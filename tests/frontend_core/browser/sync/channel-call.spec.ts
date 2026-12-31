@@ -16,28 +16,83 @@ describe('Sync conversation and meeting', () => {
         sent_at: '2026-11-28T13:00:00Z',
     }]});
 
-    it('keeps read positions independent across threads, stale pages and delayed acknowledgements', async () => {
-        const channel = 'read-questions';
+    it('refreshes only affected questions on replay, read and deletion, ignoring stale snapshots', async () => {
         const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, {user: {user_id: 'me', company_id: 'acme', name: 'Me'}});
+        await fixture.mount();
+        await waitUntil(() => fixture.requests.includes('sync/channels/mark_read_requested'));
+        fixture.confirm();
         const roots = ['one','two'].map(key => ({
-            channel_id: channel, message_id: key, support_thread_id: key, sender: {user_id: 'customer'},
+            channel_id: channelId, message_id: key, support_thread_id: 't-' + key, sender: {user_id: 'me'},
             sent_at: '2026-11-28T11:00:00Z', contents: [],
         }));
-        await seedHistory(channel, {items: roots});
-        const receipt = {thread_id: 'one', channel_id: channel, message_id: 'reply-1',
-            sent_at: '2026-11-28T12:00:00Z', unread: false};
-        bus.dispatch('sync/messages_store/thread_activity', receipt);
-        const first = () => messages()[channel]?.items[0]?.thread_activity;
+        await seedHistory(channelId, {items: roots});
+        const reply = {thread_id: 't-one', channel_id: channelId, message_id: 'reply-1',
+            sender: {user_id: 'me'}, sent_at: '2026-11-28T12:00:00Z', contents: []};
+        const read = {thread_id: 't-one', sent_at: reply.sent_at, reply_count: 1,
+            unread_count: 0, mention_count: 0, unread_message_id: null};
+        const unread = {...read, reply_count: 2, unread_count: 1, mention_count: 1, unread_message_id: 'reply-2'};
+        const batches: unknown[] = [];
+        const transport = platformWs.request;
+        let release!: () => void;
+        const pending = new Promise<void>(resolve => { release = resolve; });
+        platformWs.request = async command => {
+            if (command.type !== 'sync/support/previews_requested') return transport(command);
+            batches.push(command.payload);
+            const index = batches.length;
+            if (index === 2) await pending;
+            return {previews: {}, activity: index === 4 ? {} : {one: index === 2 ? unread : read}};
+        };
+        const items = () => messages()[channelId]?.items;
+        const first = () => items()?.find(row => row.message_id === 'one')?.thread_activity;
+        bus.dispatch('sync/message/created', reply);
+        bus.dispatch('sync/message/created', reply);
         await waitUntil(() => !!first());
-        await seedHistory(channel, {items: [{...roots[0],thread_activity:{...receipt, unread:true}}, roots[1]]});
-        expect(first()).to.deep.equal(receipt);
-        const latest = {...receipt, message_id:'reply-2', unread:true};
-        bus.dispatch('sync/messages_store/thread_activity', latest);
-        bus.dispatch('sync/messages_store/thread_activity', receipt);
-        await waitUntil(() => JSON.stringify(first()) === JSON.stringify(latest));
-        expect(messages()[channel]?.items[1]?.thread_activity).to.be.undefined;
-        bus.dispatch('sync/message/deleted', {channel_id: channel, message_id: 'reply-2'});
+        expect(first()).to.deep.equal(read);
+        expect(batches).to.deep.equal([{message_ids: ['one']}]);
+        const incoming = {...reply, message_id: 'reply-2', sender: {user_id: 'other'}, mentioned_user_ids: ['me']};
+        bus.dispatch('sync/message/created', incoming);
+        bus.dispatch('sync/message/updated', incoming);
+        await waitUntil(() => batches.length === 2);
+        bus.dispatch('sync/channel/read_updated', {channel_id: channelId, thread_id: 't-one', reader_user_id: 'me',
+            message_id: 'reply-2', read_at: incoming.sent_at});
+        bus.dispatch('sync/message/deleted', {channel_id: channelId, thread_id: 't-one', message_id: 'reply-2'});
+        release();
+        await waitUntil(() => batches.length === 3);
+        expect(first()).to.deep.equal(read);
+        expect(items()?.find(row => row.message_id === 'two')?.thread_activity).to.be.undefined;
+        bus.dispatch('sync/message/deleted', {channel_id: channelId, thread_id: 't-one', message_id: 'reply-1'});
         await waitUntil(() => first() === null);
+        expect(batches).to.have.length(4);
+    });
+
+    it('keeps the last known count on failure and lets the reader retry just the affected thread', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, {user: {user_id: 'me', company_id: 'acme', name: 'Me'}});
+        const {root, list} = await fixture.mount();
+        await waitUntil(() => fixture.requests.includes('sync/channels/mark_read_requested'));
+        fixture.confirm();
+        const summary = {thread_id: 'ticket', sent_at: '2026-11-28T12:00:00Z', reply_count: 1,
+            unread_count: 0, mention_count: 0, unread_message_id: null};
+        await seedHistory(channelId, {items: [{channel_id: channelId, sender: {user_id: 'me'}, message_id: 'first',
+            sent_at: summary.sent_at, support_thread_id: 'ticket', thread_activity: summary, contents: []}]});
+        const transport = platformWs.request;
+        const batches: unknown[] = [];
+        platformWs.request = async command => {
+            if (command.type !== 'sync/support/previews_requested') return transport(command);
+            batches.push(command.payload);
+            if (batches.length === 1) throw new WsTransportError('offline', 'unavailable');
+            return {previews: {}, activity: {first: {...summary, reply_count: 2, unread_count: 1, unread_message_id: 'new'}}};
+        };
+        bus.dispatch('sync/messages_store/thread_changed', {channel_id: channelId, thread_id: 'ticket'});
+        await waitUntil(() => !!root.querySelector('.activity-error'));
+        const bubble = () => shadow(qs(shadow(list), 'sync-message-bubble'));
+        expect(qs(bubble(), '.reply-title').textContent).to.contain('1 reply');
+        qs(root, '.activity-error platform-button').click();
+        await waitUntil(() => !!bubble().querySelector('.new-reply'));
+        expect(qs(bubble(), '.reply-title').textContent).to.contain('2 replies');
+        expect(root.querySelector('.activity-error')).to.equal(null);
+        expect(batches).to.deep.equal([{message_ids: ['first']}, {message_ids: ['first']}]);
     });
 
     it('keeps the newest question state when events arrive before the root or a stale history snapshot', async () => {

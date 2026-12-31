@@ -1,4 +1,4 @@
-"""Позиция чтения и состояние входящих реплик для текущего участника Sync."""
+"""Общая активность ветки и персональная позиция чтения участника Sync."""
 
 from __future__ import annotations
 
@@ -17,14 +17,24 @@ from core.utils.time import Instant
 
 class ThreadActivity(BaseModel):
     thread_id: str
-    message_id: str
     sent_at: Instant
-    unread: bool
+    reply_count: int
+    unread_count: int
+    mention_count: int
+    unread_message_id: str | None
 
 
 class SupportPreviewsRead(BaseModel):
     previews: dict[str, str]
     activity: dict[str, ThreadActivity]
+
+
+class SupportDeskRead(BaseModel):
+    thread_id: str
+    work_item_id: str | None = None
+    claimed_by_user_id: str | None = None
+    confirming: bool = False
+    contact_user_id: str | None = None
 
 
 class SyncThreadRead(PlatformModel):
@@ -57,25 +67,39 @@ class SyncThreadRead(PlatformModel):
         return bool(rows)
 
     @classmethod
-    async def latest_by_sent_at_and_message_id_desc(
+    async def activity_by_priority_desc_sent_at_asc(
         cls, thread_ids: list[str], user_id: str,
     ) -> dict[str, ThreadActivity]:
         if not thread_ids:
             return {}
         rows = await execute_raw(
             """
-            SELECT t.thread_id, m.message_id, m.sent_at,
-                   r.message_id IS NULL OR (m.sent_at,m.message_id)>(r.sent_at,r.message_id) AS unread
+            SELECT t.thread_id, activity.*
               FROM sync_threads t
-              JOIN LATERAL (
-                 SELECT message_id,sent_at FROM sync_messages
-                  WHERE thread_id=t.thread_id AND channel_id=t.channel_id AND company_id=t.company_id
-                    AND deleted_at IS NULL AND sender_user_id<>$1
-                  ORDER BY sent_at DESC, message_id DESC LIMIT 1
-              ) m ON TRUE
               LEFT JOIN sync_thread_reads r ON r.thread_id=t.thread_id AND r.user_id=$1
+              JOIN LATERAL (
+                 WITH replies AS (
+                    SELECT m.message_id, m.sent_at, m.sender_user_id <> $1 AND
+                           (r.message_id IS NULL OR (m.sent_at,m.message_id)>(r.sent_at,r.message_id)) AS unread
+                      FROM sync_messages m
+                     WHERE m.thread_id=t.thread_id AND m.channel_id=t.channel_id AND m.company_id=t.company_id
+                       AND m.deleted_at IS NULL
+                 ), marked AS (
+                    SELECT *, CASE WHEN unread THEN EXISTS (
+                        SELECT 1 FROM sync_message_contents c
+                         WHERE c.message_id=replies.message_id AND c.content_type='text/plain'
+                           AND c.payload->'mentions' @> $3::jsonb
+                    ) ELSE FALSE END AS mentioned FROM replies
+                 )
+                 SELECT max(sent_at) OVER () AS sent_at, count(*) OVER () AS reply_count,
+                        count(*) FILTER (WHERE unread) OVER () AS unread_count,
+                        count(*) FILTER (WHERE mentioned) OVER () AS mention_count,
+                        CASE WHEN unread THEN message_id END AS unread_message_id
+                   FROM marked
+                  ORDER BY mentioned DESC, unread DESC, marked.sent_at, marked.message_id LIMIT 1
+              ) activity ON TRUE
              WHERE t.thread_id IN (SELECT jsonb_array_elements_text($2::jsonb))
-            """, [user_id, json.dumps(thread_ids)], using="sync",
+            """, [user_id, json.dumps(thread_ids), json.dumps([user_id])], using="sync",
         )
         items = [ThreadActivity.model_validate(require_json_object(row)) for row in rows]
         return {item.thread_id: item for item in items}

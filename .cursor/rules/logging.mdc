@@ -14,7 +14,7 @@ alwaysApply: false
 
 ## Канон
 
-1. Логгер — только `core.logging.get_logger(__name__)`; сообщение — стабильный event-id snake_case с точками (`payments.payment_processed`), значения — отдельными ключами; f-string, `%s`, пробелы в event-id и эмодзи запрещены.
+1. Логгер — только `core.logging.get_logger(__name__)`; сообщение — стабильный event-id snake_case с точками (`payments.balance_updated`), значения — отдельными ключами; f-string, `%s`, пробелы в event-id и эмодзи запрещены.
 2. Запись — `LogRecordPayload` (`core/logging/contract.py`), имена полей — OpenTelemetry semantic conventions из `core/logging/attributes.py` (кастомные — `attributes.<key>`); всегда `timestamp`, `level`, `logger`, `message`, `service.name`, `service.version`, `deployment.environment`.
 3. Скоуп `system` (старт, lifespan, фоновые ticks без запроса) — поля п.2. Скоуп `request` (HTTP, WS-команда, TaskIQ, scheduler tick, background из запроса) — дополнительно `request_id`, `trace_id`; при `requires_user=True` — `user_id`, `company_id`. Нарушение — `enforce_required_fields` не пропускает запись и пишет `logging.contract_violation` в stderr.
 4. Нет значения — поле не пишется (пустые строки и `null` запрещены); строка длиннее `max_string_len` обрезается с `_truncated: true`.

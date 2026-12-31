@@ -7,6 +7,204 @@
     "x-service": "frontend"
   },
   "paths": {
+    "/frontend/api/companies/offer": {
+      "post": {
+        "tags": [
+          "public",
+          "companies",
+          "public",
+          "companies"
+        ],
+        "summary": "Present Company Offer",
+        "operationId": "present_company_offer_frontend_api_companies_offer_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Offer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/frontend/api/companies/contracts/{ticket_id}": {
+      "get": {
+        "tags": [
+          "public",
+          "companies",
+          "public",
+          "companies"
+        ],
+        "summary": "Contract Copy",
+        "operationId": "contract_copy_frontend_api_companies_contracts__ticket_id__get",
+        "parameters": [
+          {
+            "name": "ticket_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticket Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/JsonValue"
+                  },
+                  "title": "Response Contract Copy Frontend Api Companies Contracts  Ticket Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/frontend/api/companies/documents": {
+      "get": {
+        "tags": [
+          "public",
+          "companies",
+          "public",
+          "companies"
+        ],
+        "summary": "My Documents",
+        "operationId": "my_documents_frontend_api_companies_documents_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "$ref": "#/components/schemas/JsonValue"
+                    }
+                  },
+                  "title": "Response My Documents Frontend Api Companies Documents Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/frontend/api/companies/documents/pdf": {
+      "get": {
+        "tags": [
+          "public",
+          "companies",
+          "public",
+          "companies"
+        ],
+        "summary": "My Document Pdf",
+        "operationId": "my_document_pdf_frontend_api_companies_documents_pdf_get",
+        "parameters": [
+          {
+            "name": "receipt",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:accepted|order):[0-9a-f]{32}$",
+              "title": "Receipt"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/frontend/api/companies/check-slug": {
       "post": {
         "tags": [
@@ -66,7 +264,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateCompanyRequest"
+                "$ref": "#/components/schemas/CompanyCreatePayload"
               }
             }
           },
@@ -194,6 +392,51 @@
         }
       }
     },
+    "/frontend/api/public/cookie-consent/check": {
+      "post": {
+        "tags": [
+          "public-site",
+          "public-site",
+          "public-site",
+          "public"
+        ],
+        "summary": "Check Cookie Consent",
+        "operationId": "check_cookie_consent_frontend_api_public_cookie_consent_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CookieConsentCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean",
+                  "title": "Response Check Cookie Consent Frontend Api Public Cookie Consent Check Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/frontend/api/public/cookie-consent": {
       "post": {
         "tags": [
@@ -220,7 +463,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CookieConsentRecord"
+                  "$ref": "#/components/schemas/CookieConsentReceipt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/public/cookie-consent/check": {
+      "post": {
+        "tags": [
+          "public-site",
+          "public-site",
+          "public"
+        ],
+        "summary": "Check Cookie Consent",
+        "operationId": "check_cookie_consent_api_public_cookie_consent_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CookieConsentCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean",
+                  "title": "Response Check Cookie Consent Api Public Cookie Consent Check Post"
                 }
               }
             }
@@ -263,7 +550,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CookieConsentRecord"
+                  "$ref": "#/components/schemas/CookieConsentReceipt"
                 }
               }
             }
@@ -577,11 +864,15 @@
           "short_code": {
             "type": "string",
             "title": "Short Code"
+          },
+          "confirmation": {
+            "$ref": "#/components/schemas/Confirmation"
           }
         },
         "type": "object",
         "required": [
-          "short_code"
+          "short_code",
+          "confirmation"
         ],
         "title": "AcceptInviteRequest"
       },
@@ -1978,6 +2269,23 @@
         ],
         "title": "AuthzGrantSource"
       },
+      "AuthzObject": {
+        "properties": {
+          "object_type": {
+            "$ref": "#/components/schemas/AuthzObjectType"
+          },
+          "object_key": {
+            "type": "string",
+            "title": "Object Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "object_type",
+          "object_key"
+        ],
+        "title": "AuthzObject"
+      },
       "AuthzObjectType": {
         "type": "string",
         "enum": [
@@ -2006,6 +2314,9 @@
       "AuthzRelation": {
         "type": "string",
         "enum": [
+          "requester",
+          "operator",
+          "support_queue",
           "owner",
           "admin",
           "editor",
@@ -2163,6 +2474,53 @@
         ],
         "title": "BalanceAmount"
       },
+      "BankReceipt": {
+        "properties": {
+          "amount": {
+            "type": "number",
+            "multipleOf": 0.01,
+            "maximum": 1000000.0,
+            "minimum": 100.0,
+            "title": "Amount"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^LX-[A-F0-9]{32}$",
+            "title": "Number"
+          },
+          "operation": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{2,99}$",
+            "title": "Operation"
+          },
+          "payer_inn": {
+            "type": "string",
+            "pattern": "^[0-9]{10}([0-9]{2})?$",
+            "title": "Payer Inn"
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 35,
+            "title": "Reference"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "amount",
+          "number",
+          "operation",
+          "payer_inn",
+          "reference",
+          "confirmed"
+        ],
+        "title": "BankReceipt"
+      },
       "BillingPlanChangeResponse": {
         "properties": {
           "success": {
@@ -2187,8 +2545,189 @@
         "title": "BillingPlanChangeResponse",
         "description": "Результат смены тарифного плана компании."
       },
+      "BillingQuotes": {
+        "properties": {
+          "usd_conversion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsdConversion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default_retrieval": {
+            "$ref": "#/components/schemas/RetrievalStages"
+          },
+          "company_id": {
+            "type": "string",
+            "title": "Company Id"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "plan": {
+            "type": "string",
+            "title": "Plan"
+          },
+          "currency": {
+            "type": "string",
+            "const": "RUB",
+            "title": "Currency"
+          },
+          "rates": {
+            "items": {
+              "$ref": "#/components/schemas/BillingRate"
+            },
+            "type": "array",
+            "title": "Rates"
+          },
+          "provider_options": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/BillingRate"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Provider Options"
+          },
+          "rerank_models": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/BillingRate"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Rerank Models"
+          },
+          "speech_sources": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Speech Sources"
+          },
+          "sandbox_remaining_ms": {
+            "type": "integer",
+            "title": "Sandbox Remaining Ms"
+          },
+          "model_routes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModelPaymentRoute"
+            },
+            "type": "object",
+            "title": "Model Routes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "usd_conversion",
+          "default_retrieval",
+          "company_id",
+          "company_name",
+          "user_id",
+          "plan",
+          "currency",
+          "rates",
+          "provider_options",
+          "rerank_models",
+          "speech_sources",
+          "sandbox_remaining_ms",
+          "model_routes"
+        ],
+        "title": "BillingQuotes"
+      },
+      "BillingRate": {
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/PriceKey"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "paid",
+              "free",
+              "external",
+              "unavailable",
+              "included",
+              "disabled"
+            ],
+            "title": "State"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "example_quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Quantity"
+          },
+          "example_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Total"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "state",
+          "amount",
+          "example_quantity",
+          "example_total"
+        ],
+        "title": "BillingRate"
+      },
       "BillingSubscription": {
         "properties": {
+          "can_topup": {
+            "type": "boolean",
+            "title": "Can Topup"
+          },
+          "needs_receipt_email": {
+            "type": "boolean",
+            "title": "Needs Receipt Email",
+            "default": false
+          },
+          "can_invoice": {
+            "type": "boolean",
+            "title": "Can Invoice",
+            "default": false
+          },
+          "can_change_plan": {
+            "type": "boolean",
+            "title": "Can Change Plan"
+          },
           "plan": {
             "type": "string",
             "title": "Plan"
@@ -2225,6 +2764,8 @@
         },
         "type": "object",
         "required": [
+          "can_topup",
+          "can_change_plan",
           "plan",
           "balance",
           "available_balance",
@@ -3512,14 +4053,271 @@
             "maxLength": 36,
             "minLength": 1,
             "title": "Request Id"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "erased",
+              "partially_retained",
+              "not_verified",
+              "withdrawn",
+              "no_account"
+            ],
+            "title": "Resolution"
+          },
+          "identity_verified": {
+            "type": "boolean",
+            "title": "Identity Verified"
+          },
+          "evidence_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Evidence Sha256"
+          },
+          "response_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Response Sha256"
+          },
+          "retention_basis_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retention Basis Sha256"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "request_id"
+          "request_id",
+          "resolution",
+          "identity_verified",
+          "evidence_sha256",
+          "response_sha256"
         ],
         "title": "CloseDeletionRequest"
+      },
+      "CompanyContextPatch": {
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "source_links_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Links Only"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "window",
+                  "smart",
+                  "agent"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMContextBudgetPatch"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "tiny",
+                  "small",
+                  "medium",
+                  "large",
+                  "max"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          },
+          "retrieval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMContextRetrievalPatch"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "semantic",
+                  "lexical",
+                  "hybrid"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrieval"
+          },
+          "compaction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "auto",
+                  "force"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compaction"
+          },
+          "cache": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "auto",
+                  "provider_hints"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document_strategy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "whole"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Strategy"
+          },
+          "document_max_calls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 128.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Max Calls"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContextRule"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
+          },
+          "flow_overrides": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/LLMContextPatch"
+                },
+                "type": "object",
+                "maxProperties": 256
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Overrides"
+          },
+          "lock_summary_model": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lock Summary Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CompanyContextPatch",
+        "description": "Company defaults plus company-owned overrides for shared published flows."
+      },
+      "CompanyCreatePayload": {
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/CompanyDraft"
+          },
+          "confirmation": {
+            "$ref": "#/components/schemas/Confirmation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "draft",
+          "confirmation"
+        ],
+        "title": "CompanyCreatePayload"
       },
       "CompanyCreated": {
         "properties": {
@@ -3549,6 +4347,29 @@
           "redirect_url"
         ],
         "title": "CompanyCreated"
+      },
+      "CompanyDraft": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "slug": {
+            "type": "string",
+            "maxLength": 63,
+            "minLength": 3,
+            "title": "Slug"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "slug"
+        ],
+        "title": "CompanyDraft"
       },
       "CompanyMailConnection": {
         "additionalProperties": {
@@ -4071,6 +4892,73 @@
         ],
         "title": "CompanyStorageRoutePayload"
       },
+      "Condition": {
+        "properties": {
+          "metric": {
+            "type": "string",
+            "enum": [
+              "input_percent",
+              "input_tokens",
+              "remaining_tokens",
+              "messages",
+              "turns",
+              "tool_tokens",
+              "tool_percent",
+              "tool_calls",
+              "largest_result"
+            ],
+            "title": "Metric"
+          },
+          "value": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "metric",
+          "value"
+        ],
+        "title": "Condition"
+      },
+      "Confirmation": {
+        "properties": {
+          "offer_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Offer Id"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "adult": {
+            "type": "boolean",
+            "title": "Adult"
+          },
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted"
+          },
+          "authorized": {
+            "type": "boolean",
+            "title": "Authorized"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "offer_id",
+          "digest",
+          "adult",
+          "accepted",
+          "authorized"
+        ],
+        "title": "Confirmation"
+      },
       "ConsoleNamespaceCreatePayload": {
         "properties": {
           "name": {
@@ -4099,6 +4987,102 @@
         "title": "ConsoleNamespaceCreatePayload",
         "description": "Lightweight company_workspace без NETWORKLE template."
       },
+      "ContextRule": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+            "title": "Id"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "when": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/Condition"
+              },
+              "type": "array",
+              "maxItems": 9,
+              "minItems": 1
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "When"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "trim_results",
+              "hide_results",
+              "drop_completed_groups",
+              "summarize"
+            ],
+            "title": "Action"
+          },
+          "keep_waves": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Keep Waves",
+            "default": 1
+          },
+          "target_percent": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Target Percent",
+            "default": 65
+          },
+          "exclude_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "title": "Exclude Tools"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "when",
+          "action"
+        ],
+        "title": "ContextRule"
+      },
+      "CookieConsentCheck": {
+        "properties": {
+          "cookie_consent_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9-]{36}$",
+            "title": "Cookie Consent Id"
+          },
+          "consent_text_version": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Consent Text Version"
+          },
+          "counter_id": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$",
+            "title": "Counter Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cookie_consent_id",
+          "consent_text_version",
+          "counter_id"
+        ],
+        "title": "CookieConsentCheck"
+      },
       "CookieConsentCreateBody": {
         "properties": {
           "decision": {
@@ -4116,6 +5100,7 @@
           },
           "consent_text_version": {
             "type": "string",
+            "maxLength": 64,
             "minLength": 1,
             "title": "Consent Text Version"
           },
@@ -4130,7 +5115,8 @@
           "supersedes_cookie_consent_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[a-f0-9-]{36}$"
               },
               {
                 "type": "null"
@@ -4150,28 +5136,8 @@
         "title": "CookieConsentCreateBody",
         "description": "Тело публичной записи согласия на аналитические cookie."
       },
-      "CookieConsentRecord": {
+      "CookieConsentReceipt": {
         "properties": {
-          "cookie_consent_id": {
-            "type": "string",
-            "maxLength": 36,
-            "title": "Cookie Consent Id"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "brand_host": {
-            "type": "string",
-            "maxLength": 255,
-            "title": "Brand Host"
-          },
-          "apex_domain": {
-            "type": "string",
-            "maxLength": 255,
-            "title": "Apex Domain"
-          },
           "decision": {
             "type": "string",
             "enum": [
@@ -4188,6 +5154,7 @@
           "consent_text_version": {
             "type": "string",
             "maxLength": 64,
+            "minLength": 1,
             "title": "Consent Text Version"
           },
           "locale": {
@@ -4198,75 +5165,45 @@
             ],
             "title": "Locale"
           },
-          "request_id": {
-            "type": "string",
-            "maxLength": 128,
-            "title": "Request Id"
-          },
-          "user_agent": {
-            "type": "string",
-            "maxLength": 512,
-            "title": "User Agent"
-          },
-          "ip_hash": {
-            "type": "string",
-            "maxLength": 64,
-            "title": "Ip Hash"
-          },
           "supersedes_cookie_consent_id": {
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 36
+                "pattern": "^[a-f0-9-]{36}$"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Supersedes Cookie Consent Id"
+          },
+          "cookie_consent_id": {
+            "type": "string",
+            "title": "Cookie Consent Id"
+          },
+          "created_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Created At"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "cookie_consent_id",
-          "created_at",
-          "brand_host",
-          "apex_domain",
           "decision",
           "analytics_allowed",
           "consent_text_version",
           "locale",
-          "request_id",
-          "user_agent",
-          "ip_hash"
+          "cookie_consent_id",
+          "created_at"
         ],
-        "title": "CookieConsentRecord",
-        "description": "Журнал согласия на cookie. Таблица ``cookie_consents`` в ``platform_shared``."
+        "title": "CookieConsentReceipt"
       },
       "Counter": {
         "type": "integer",
         "maximum": 1.8446744073709552e+19,
         "minimum": 0.0
-      },
-      "CreateCompanyRequest": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "slug": {
-            "type": "string",
-            "title": "Slug"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name",
-          "slug"
-        ],
-        "title": "CreateCompanyRequest"
       },
       "CreateEmbedConfigRequest": {
         "properties": {
@@ -4453,14 +5390,46 @@
       },
       "CreatePaymentRequest": {
         "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "card",
+              "invoice"
+            ],
+            "title": "Method",
+            "default": "card"
+          },
           "amount": {
             "type": "number",
             "maximum": 1000000.0,
             "minimum": 100.0,
-            "title": "Amount",
-            "description": "Сумма пополнения (мин. 100₽, макс. 1,000,000₽)"
+            "title": "Amount"
           },
-          "provider": {
+          "receipt_email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 254,
+                "pattern": "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Email"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "amount"
+        ],
+        "title": "CreatePaymentRequest",
+        "description": "Amount entered for a preview. This alone never authorises Init."
+      },
+      "CreatePaymentResponse": {
+        "properties": {
+          "payment_purpose": {
             "anyOf": [
               {
                 "type": "string"
@@ -4469,19 +5438,8 @@
                 "type": "null"
               }
             ],
-            "title": "Provider",
-            "description": "Платежный провайдер (если None - используется дефолтный)"
-          }
-        },
-        "type": "object",
-        "required": [
-          "amount"
-        ],
-        "title": "CreatePaymentRequest",
-        "description": "Запрос на создание платежа"
-      },
-      "CreatePaymentResponse": {
-        "properties": {
+            "title": "Payment Purpose"
+          },
           "transaction_id": {
             "type": "string",
             "title": "Transaction Id",
@@ -5030,6 +5988,23 @@
         ],
         "title": "DashboardStats",
         "description": "Счётчики витрины /dashboard: одна команда вместо запросов в каждый сервис."
+      },
+      "DeliveryRequirement": {
+        "properties": {
+          "obj": {
+            "$ref": "#/components/schemas/AuthzObject"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/AuthzRelation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "obj",
+          "relation"
+        ],
+        "title": "DeliveryRequirement",
+        "description": "Текущее право на объект, обязательное для адресата при каждой попытке доставки."
       },
       "DemoLoginRequest": {
         "properties": {
@@ -5858,6 +6833,14 @@
             "type": "boolean",
             "title": "Broadcast",
             "default": false
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRequirement"
+            },
+            "type": "array",
+            "title": "Requirements",
+            "default": []
           }
         },
         "type": "object",
@@ -6745,6 +7728,25 @@
         ],
         "title": "FilesUploadConfigResponse"
       },
+      "FiscalReceiptLink": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "refund": {
+            "type": "boolean",
+            "title": "Refund"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url",
+          "refund"
+        ],
+        "title": "FiscalReceiptLink"
+      },
       "FlowUIConversationSettings": {
         "properties": {
           "greeting": {
@@ -7436,13 +8438,41 @@
           "context_length": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "null"
               }
             ],
             "title": "Context Length"
+          },
+          "input_token_limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Token Limit"
+          },
+          "output_token_limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Token Limit"
           },
           "capability_metadata_verified": {
             "type": "boolean",
@@ -7673,6 +8703,58 @@
               }
             ],
             "title": "Cache"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryPatch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document_strategy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "whole"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Strategy"
+          },
+          "document_max_calls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 128.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Max Calls"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContextRule"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
           }
         },
         "additionalProperties": false,
@@ -8396,12 +9478,19 @@
             "title": "Job Title"
           },
           "headcount_range": {
-            "type": "string",
-            "enum": [
-              "1_49",
-              "50_199",
-              "200_499",
-              "500_plus"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "1_49",
+                  "50_199",
+                  "200_499",
+                  "500_plus"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Headcount Range"
           },
@@ -8412,6 +9501,19 @@
             "type": "array",
             "minItems": 1,
             "title": "Interested Products"
+          },
+          "cookie_consent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cookie Consent Id"
           },
           "utm_source": {
             "anyOf": [
@@ -8502,7 +9604,6 @@
         "type": "object",
         "required": [
           "contact_name",
-          "headcount_range",
           "interested_products"
         ],
         "title": "LeadCreateBody",
@@ -8716,6 +9817,134 @@
         ],
         "title": "LeadRequest",
         "description": "Одна заявка. ``cursor_page_by_created_at_desc`` — лента для компании system."
+      },
+      "LedgerEntry": {
+        "properties": {
+          "transaction_id": {
+            "type": "string",
+            "title": "Transaction Id"
+          },
+          "company_id": {
+            "type": "string",
+            "title": "Company Id"
+          },
+          "company_name": {
+            "type": "string",
+            "title": "Company Name"
+          },
+          "amount": {
+            "type": "number",
+            "title": "Amount"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaymentStatus"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/PaymentProviderType"
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation"
+          },
+          "created_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "transaction_id",
+          "company_id",
+          "company_name",
+          "amount",
+          "status",
+          "provider",
+          "operation",
+          "created_at",
+          "completed_at"
+        ],
+        "title": "LedgerEntry"
+      },
+      "LedgerPage": {
+        "properties": {
+          "company_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Id"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentProviderType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 512,
+            "title": "Reference",
+            "default": ""
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Offset",
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 25
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "LedgerPage"
       },
       "LegalConfig": {
         "properties": {
@@ -8948,22 +10177,6 @@
           "items"
         ],
         "title": "ListResponse[MailboxBinding]"
-      },
-      "ListResponse_TransactionResponse_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/TransactionResponse"
-            },
-            "type": "array",
-            "title": "Items"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "ListResponse[TransactionResponse]"
       },
       "ListResponse_UserSearchResult_": {
         "properties": {
@@ -11304,6 +12517,15 @@
         "minLength": 1,
         "pattern": "^[^\\s*\\x00-\\x1f\\x7f]+$"
       },
+      "ModelPaymentRoute": {
+        "type": "string",
+        "enum": [
+          "free",
+          "byok",
+          "managed",
+          "unavailable"
+        ]
+      },
       "Money": {
         "type": "string"
       },
@@ -11604,6 +12826,69 @@
         },
         "type": "object"
       },
+      "Offer": {
+        "properties": {
+          "offer_id": {
+            "type": "string",
+            "title": "Offer Id"
+          },
+          "digest": {
+            "type": "string",
+            "title": "Digest"
+          },
+          "expires_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "adult_label": {
+            "type": "string",
+            "title": "Adult Label"
+          },
+          "authority_label": {
+            "type": "string",
+            "title": "Authority Label"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "offer_id",
+          "digest",
+          "expires_at",
+          "text",
+          "action",
+          "adult_label",
+          "authority_label"
+        ],
+        "title": "Offer"
+      },
+      "OfferRequest": {
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/CompanyDraft"
+          },
+          "party": {
+            "$ref": "#/components/schemas/Party"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "draft",
+          "party"
+        ],
+        "title": "OfferRequest"
+      },
       "OffsetPage_AccountDeletionRequest_": {
         "properties": {
           "items": {
@@ -11758,6 +13043,37 @@
           "offset"
         ],
         "title": "OffsetPage[EmbedConfig]"
+      },
+      "OffsetPage_LedgerEntry_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerEntry"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "OffsetPage[LedgerEntry]"
       },
       "OffsetPage_Namespace_": {
         "properties": {
@@ -11945,6 +13261,37 @@
         ],
         "title": "OffsetPage[TeamMemberResponse]"
       },
+      "OffsetPage_TransactionResponse_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "OffsetPage[TransactionResponse]"
+      },
       "OffsetPage_dict_str__JsonValue__": {
         "properties": {
           "items": {
@@ -11979,15 +13326,150 @@
         ],
         "title": "OffsetPage[dict[str, JsonValue]]"
       },
+      "Party": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "self_employed",
+              "entrepreneur",
+              "company"
+            ],
+            "title": "Kind"
+          },
+          "authority": {
+            "type": "string",
+            "enum": [
+              "self",
+              "director",
+              "proxy"
+            ],
+            "title": "Authority"
+          },
+          "inn": {
+            "type": "string",
+            "maxLength": 12,
+            "pattern": "^[0-9]*$",
+            "title": "Inn"
+          },
+          "registered_name": {
+            "type": "string",
+            "maxLength": 180,
+            "title": "Registered Name",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "authority",
+          "inn"
+        ],
+        "title": "Party"
+      },
+      "PaymentConfirmation": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "card",
+              "invoice"
+            ],
+            "title": "Method",
+            "default": "card"
+          },
+          "amount": {
+            "type": "number",
+            "maximum": 1000000.0,
+            "minimum": 100.0,
+            "title": "Amount"
+          },
+          "receipt_email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 254,
+                "pattern": "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Email"
+          },
+          "quote_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Quote Id"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "amount",
+          "quote_id",
+          "digest",
+          "confirmed"
+        ],
+        "title": "PaymentConfirmation"
+      },
       "PaymentProviderType": {
         "type": "string",
         "enum": [
           "tinkoff",
           "grant",
+          "invoice",
           "yoomoney"
         ],
         "title": "PaymentProviderType",
-        "description": "Источник пополнения. Новые Init — только tinkoff/grant."
+        "description": "Источник пополнения. Для перевода по реквизитам используем invoice."
+      },
+      "PaymentQuote": {
+        "properties": {
+          "quote_id": {
+            "type": "string",
+            "title": "Quote Id"
+          },
+          "digest": {
+            "type": "string",
+            "title": "Digest"
+          },
+          "expires_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "quote_id",
+          "digest",
+          "expires_at",
+          "text",
+          "action"
+        ],
+        "title": "PaymentQuote"
       },
       "PaymentStatus": {
         "type": "string",
@@ -11996,7 +13478,8 @@
           "success",
           "failed",
           "cancelled",
-          "refunded"
+          "refunded",
+          "review"
         ],
         "title": "PaymentStatus",
         "description": "Статус транзакции пополнения"
@@ -12167,6 +13650,11 @@
       },
       "PlatformBillingBalanceGrantRequest": {
         "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid4",
+            "title": "Operation Id"
+          },
           "company_id": {
             "type": "string",
             "minLength": 1,
@@ -12175,6 +13663,7 @@
           },
           "amount": {
             "type": "number",
+            "multipleOf": 0.01,
             "maximum": 10000000.0,
             "minimum": 0.01,
             "title": "Amount",
@@ -12196,6 +13685,7 @@
         },
         "type": "object",
         "required": [
+          "operation_id",
           "company_id",
           "amount"
         ],
@@ -12252,6 +13742,15 @@
             ],
             "title": "Subdomain"
           },
+          "system_access": {
+            "type": "string",
+            "enum": [
+              "unavailable",
+              "available",
+              "member"
+            ],
+            "title": "System Access"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -12277,6 +13776,7 @@
         "required": [
           "company_id",
           "name",
+          "system_access",
           "status",
           "tariff_plan",
           "balance",
@@ -13086,6 +14586,20 @@
         "title": "PlatformTracingSpanItem",
         "description": "Span для админского API с человекочитаемым enrichment."
       },
+      "PostingResult": {
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "title": "Applied"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "applied"
+        ],
+        "title": "PostingResult"
+      },
       "PreviewInviteRequest": {
         "properties": {
           "short_code": {
@@ -13093,6 +14607,7 @@
             "title": "Short Code"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "short_code"
@@ -13122,6 +14637,7 @@
             "title": "Invited By Name"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "company_id",
@@ -13131,6 +14647,33 @@
           "invited_by_name"
         ],
         "title": "PreviewInviteResponse"
+      },
+      "PriceKey": {
+        "type": "string",
+        "enum": [
+          "room",
+          "recording",
+          "capture",
+          "stt",
+          "tts",
+          "vad",
+          "embedding",
+          "rerank",
+          "input",
+          "output",
+          "cache_read",
+          "cache_write",
+          "cache_write_5m",
+          "cache_write_1h",
+          "cache_write_30m",
+          "cache_write_12h",
+          "usd",
+          "sandbox",
+          "tinyfish",
+          "linkup",
+          "serper",
+          "tavily"
+        ]
       },
       "ProductKey": {
         "type": "string",
@@ -14048,6 +15591,25 @@
           "redirect_uris"
         ],
         "title": "Registration"
+      },
+      "RetrievalStages": {
+        "properties": {
+          "semantic": {
+            "type": "boolean",
+            "title": "Semantic"
+          },
+          "rerank": {
+            "type": "boolean",
+            "title": "Rerank"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "semantic",
+          "rerank"
+        ],
+        "title": "RetrievalStages"
       },
       "RouteAvailability": {
         "anyOf": [
@@ -15243,14 +16805,6 @@
       },
       "RouterUsdPrice": {
         "properties": {
-          "source": {
-            "type": "string",
-            "const": "usd",
-            "title": "Source"
-          },
-          "cost_usd": {
-            "$ref": "#/components/schemas/Money"
-          },
           "rate_date": {
             "type": "string",
             "title": "Rate Date"
@@ -15260,16 +16814,24 @@
           },
           "multiplier": {
             "$ref": "#/components/schemas/Money"
+          },
+          "source": {
+            "type": "string",
+            "const": "usd",
+            "title": "Source"
+          },
+          "cost_usd": {
+            "$ref": "#/components/schemas/Money"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "source",
-          "cost_usd",
           "rate_date",
           "rub_per_usd",
-          "multiplier"
+          "multiplier",
+          "source",
+          "cost_usd"
         ],
         "title": "RouterUsdPrice"
       },
@@ -15943,6 +17505,146 @@
         "title": "SuggestsSettings",
         "description": "Настройки фоновой генерации саджестов (дубли/пропущенные)."
       },
+      "SummaryModel": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "title": "Model"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "model"
+        ],
+        "title": "SummaryModel"
+      },
+      "SummaryPatch": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "current",
+                  "company"
+                ]
+              },
+              {
+                "$ref": "#/components/schemas/SummaryModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "keep_last_messages": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Last Messages"
+          },
+          "max_output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 32768.0,
+                "minimum": 32.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output Tokens"
+          },
+          "max_chars": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 128000.0,
+                "minimum": 128.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Chars"
+          },
+          "chunk_tokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000.0,
+                "minimum": 64.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Tokens"
+          },
+          "max_calls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 128.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Calls"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 300.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SummaryPatch"
+      },
       "SwitchCompanyRequest": {
         "properties": {
           "company_id": {
@@ -16384,6 +18086,29 @@
             ],
             "title": "Completed At"
           },
+          "receipts": {
+            "items": {
+              "$ref": "#/components/schemas/FiscalReceiptLink"
+            },
+            "type": "array",
+            "title": "Receipts"
+          },
+          "receipt_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "error",
+                  "ready"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Status"
+          },
           "metadata": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
@@ -16693,6 +18418,29 @@
         ],
         "title": "UsageType",
         "description": "Типы использования ресурсов"
+      },
+      "UsdConversion": {
+        "properties": {
+          "rate_date": {
+            "type": "string",
+            "title": "Rate Date"
+          },
+          "rub_per_usd": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "multiplier": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rate_date",
+          "rub_per_usd",
+          "multiplier"
+        ],
+        "title": "UsdConversion",
+        "description": "Public terms of a captured CBR conversion, shared by quotes and receipts."
       },
       "UserSearchResult": {
         "properties": {

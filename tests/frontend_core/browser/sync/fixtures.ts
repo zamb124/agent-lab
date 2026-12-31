@@ -3,18 +3,19 @@ import { waitUntil } from '../helpers/render.js';
 import type { SyncMessagesStoreSlice } from '../../../../apps/sync/ui/events/sync.types.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
+import syncRu from '../../../../core/i18n/translations/ru/sync.json' with { type: 'json' };
 
-export function seedSyncTranslations() {
+export function seedSyncTranslations(locale: 'ru' | 'en' = 'en') {
     const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
+    const previous = bus.getState().i18n.translations[locale];
     bus.dispatch(
         CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, sync: syncEn } },
+        { locale, bundle: { ...previous, sync: locale === 'ru' ? syncRu : syncEn } },
         { source: 'system' },
     );
     bus.dispatch(
         CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'sync' },
+        { locale, default_namespace: 'sync' },
         { source: 'system' },
     );
 }

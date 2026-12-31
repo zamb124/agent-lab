@@ -22,9 +22,12 @@
  * chat_ui.deleteErrors — текст отказа под пузырём.
  */
 
+import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { supportStatusKey } from '../_helpers/sync-id-resolvers.js';
 import '@platform/lib/components/platform-price-chip.js';
-import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
+import { formatPlatformDateTime, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
+import type { ThreadActivity } from '@platform/lib/events/wire/sync.gen.js';
+import { activityTime } from './_helpers/sync-channel-display.js';
 import type { ReadPosition } from '../events/sync.types.js';
 import { joinCall } from '../_helpers/call-actions.js';
 import { isOutboxMessage, messageDelivery, messageReceipt } from './sync-message-delivery.js';
@@ -38,7 +41,8 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-user-chip.js';
 import '@platform/lib/components/platform-audio-message-player.js';
 import { parseMentionsToSegments } from '../_helpers/sync-mention-text.js';
-import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
+import { chatAvatarStyles, chatPerson, employeeBadge, renderPersonAvatar } from './_helpers/sync-chat-avatar.js';
+import { UserAvatar } from '@platform/lib/components/user-avatar.js';
 import { syncFileScope } from '../_helpers/sync-file-access.js';
 import './sync-message-file.js';
 import './sync-message-video.js';
@@ -46,7 +50,6 @@ import {
     buildPlatformFileDownloadUrl,
     platformFileImageVariantUrl,
 } from '@platform/lib/utils/platform-files-url.js';
-import { initialsFromName, syncAvatarHueVar } from '../_helpers/sync-hue.js';
 import { isSpeechOriginText, messageHasSpeechOriginText } from '../_helpers/sync-speech-origin.js';
 import { guestDisplayNameFromSenderId, isGuestSenderId } from '../_helpers/sync-guest-sender.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -56,6 +59,13 @@ const LONG_PRESS_MS = 450;
 const EMOJI_QUICK = ['👍','👎','❤️', '😂', '🔥', '🎉', '👏'];
 
 /** API хранит плоский список { user_id, emoji, created_at }; для UI — одна пилюля на emoji. */
+function isActivity(value: unknown): value is ThreadActivity {
+    return isPlainRecord(value) && typeof value.thread_id === 'string' && typeof value.sent_at === 'string'
+        && typeof value.reply_count === 'number' && typeof value.unread_count === 'number'
+        && typeof value.mention_count === 'number'
+        && (value.unread_message_id === null || typeof value.unread_message_id === 'string');
+}
+
 function _reactionsGroupedByEmoji(raw: unknown) {
     if (!Array.isArray(raw)) return [];
     const map = new Map();
@@ -101,7 +111,6 @@ export class SyncMessageBubble extends PlatformElement {
         channelType: { type: String, attribute: 'channel-type' },
         position: { type: String, reflect: true, attribute: 'data-position' },
         members: { type: Array },
-        _senderAvatarFailed: { state: true },
     };
     declare message: Record<string, unknown> | null;
     declare myUserId: string;
@@ -110,9 +119,9 @@ export class SyncMessageBubble extends PlatformElement {
     declare channelType: string;
     declare position: string;
     declare members: Record<string, unknown>[];
-    declare _senderAvatarFailed: boolean;
 
     static override styles: CSSResultGroup = css`
+        ${priceActionStyles}
         :host {
             display: block;
             box-sizing: border-box;
@@ -167,22 +176,7 @@ export class SyncMessageBubble extends PlatformElement {
             justify-content: center;
             align-items: flex-end;
         }
-        .avatar {
-            width: 32px;
-            height: 32px;
-            border-radius: 50%;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 600;
-            font-size: var(--text-xs);
-            cursor: pointer;
-        }
-        .avatar.pastel-initials {
-            --sync-avatar-h: 0;
-            background: hsl(var(--sync-avatar-h), var(--sync-pastel-avatar-s-bg), var(--sync-pastel-avatar-l-bg));
-            color: hsl(var(--sync-avatar-h), var(--sync-pastel-avatar-s-fg), var(--sync-pastel-avatar-l-fg));
-        }
+        ${chatAvatarStyles}
         .avatar.guest {
             background: var(--accent-subtle);
             color: var(--accent);
@@ -191,12 +185,6 @@ export class SyncMessageBubble extends PlatformElement {
         .avatar.guest platform-icon {
             flex-shrink: 0;
             line-height: 0;
-        }
-        .avatar img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            border-radius: 50%;
         }
         :host([data-own]) .avatar-slot { display: none; }
         :host(:not([data-show-avatar])) .avatar-slot .avatar { visibility: hidden; }
@@ -271,6 +259,7 @@ export class SyncMessageBubble extends PlatformElement {
             font-size: var(--text-xs);
             font-weight: var(--font-semibold);
         }
+        .sender .employee-badge { margin-inline-start: var(--space-1); }
         .sender.guest {
             cursor: default;
         }
@@ -358,9 +347,6 @@ export class SyncMessageBubble extends PlatformElement {
             justify-content: flex-end;
             flex-wrap: wrap;
         }
-        .tail-row--meta-only {
-            justify-content: flex-end;
-        }
         .tail-row .meta {
             margin-top: 0;
         }
@@ -400,26 +386,135 @@ export class SyncMessageBubble extends PlatformElement {
         :host([data-own]) .meta {
             color: var(--text-on-accent);
         }
+        .bubble:has(> .question-replies) {
+            --branch-line: var(--border-subtle);
+            --branch-label: var(--accent);
+            --branch-detail: var(--text-secondary);
+            --branch-counter: var(--text-on-accent);
+            --branch-mention: var(--error);
+            padding-block: var(--space-2) 0;
+        }
+        .row:has(.question-replies) .avatar-slot {
+            align-self: flex-start;
+            margin-top: var(--space-1);
+        }
+        :host([data-own]) .bubble:has(> .question-replies) {
+            --branch-line: color-mix(in srgb, currentColor 26%, transparent);
+            --branch-label: var(--text-on-accent);
+            --branch-detail: color-mix(in srgb, var(--text-on-accent) 90%, transparent);
+            --branch-counter: var(--accent);
+            --branch-mention: var(--text-on-accent);
+        }
+        .tail-row:has(.question-state) {
+            width: 100%;
+            margin-top: var(--space-1);
+        }
         .question-state {
-            display: inline-block;
-            margin-inline-start: var(--space-2);
-            color: var(--text-secondary);
-            font-size: var(--text-sm);
+            display: inline-flex;
+            align-items: center;
+            gap: var(--space-1);
+            margin-inline-end: auto;
+            color: var(--branch-detail);
+            font-size: var(--text-xs);
+            line-height: 1.35;
+        }
+        .question-state:not(:has(platform-icon))::before {
+            content: '';
+            border-radius: 50%;
+            width: 5px;
+            height: 5px;
+            background: currentColor;
         }
         .question-replies {
-            display: inline-flex;
-            gap: var(--space-2);
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr) auto;
             align-items: center;
-            align-self: flex-start;
-            color: var(--accent);
-            background: var(--accent-subtle);
+            gap: var(--space-2);
+            box-sizing: border-box;
+            width: 14rem;
+            min-width: 100%;
+            max-width: 100%;
+            min-height: 44px;
+            margin-top: var(--space-2);
+            padding: var(--space-2) 0;
+            color: var(--branch-label);
+            background: transparent;
             border: 0;
-            border-radius: var(--radius-lg);
-            padding: var(--space-2) var(--space-3);
+            border-top: 1px solid var(--branch-line);
             cursor: pointer;
+            font: inherit;
             font-size: var(--text-sm);
+            text-align: start;
+            line-height: 1.35;
+            font-variant-numeric: tabular-nums;
         }
-        .question-replies:focus-visible { outline: var(--focus-outline); }
+        .question-replies:focus-visible {
+            outline: 2px solid currentColor;
+            outline-offset: 2px;
+            border-radius: var(--radius-sm);
+        }
+        .question-replies platform-icon { flex: none; }
+        .reply-details {
+            display: grid;
+            gap: 2px;
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+        .reply-title, .reply-actions, .reply-mention {
+            display: flex;
+            gap: var(--space-1);
+            align-items: center;
+        }
+        .reply-title {
+            flex-wrap: wrap;
+            align-items: baseline;
+            font-weight: var(--font-semibold);
+        }
+        .reply-title time {
+            display: inline-flex;
+            gap: var(--space-1);
+            color: var(--branch-detail);
+            font-size: var(--text-xs);
+            font-weight: var(--font-normal);
+        }
+        .reply-title time::before { content: '·'; }
+        .new-reply {
+            display: inline-grid;
+            place-items: center;
+            box-sizing: border-box;
+            min-width: 1.375rem;
+            min-height: 1.375rem;
+            padding-inline: var(--space-1);
+            border-radius: var(--radius-lg);
+            color: var(--branch-counter);
+            background: var(--branch-label);
+            font-size: var(--text-xs);
+        }
+        .reply-mention {
+            color: var(--branch-mention);
+            font-size: var(--text-xs);
+            font-weight: var(--font-semibold);
+        }
+        .mention-mark {
+            display: grid;
+            place-items: center;
+            width: 1.75rem;
+            height: 1.75rem;
+            border-radius: var(--radius-full);
+            color: var(--branch-mention);
+            background: color-mix(in srgb, currentColor 14%, transparent);
+            font-size: var(--text-base);
+            font-weight: var(--font-bold);
+            line-height: 1;
+        }
+        @media (hover: hover) {
+            .question-replies:hover .reply-title { text-decoration: underline; text-underline-offset: 3px; }
+            .bubble:has(.question-replies:hover) .quick-reactions { display: none; }
+        }
+        @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+            .reply-actions platform-icon { transition: transform var(--motion-duration-micro); }
+            .question-replies:hover .reply-actions platform-icon { transform: translateX(2px); }
+        }
         .bubble-stack {
             display: flex;
             flex-direction: column;
@@ -429,6 +524,7 @@ export class SyncMessageBubble extends PlatformElement {
             min-width: 0;
         }
         :host([data-own]) .bubble-stack { align-items: flex-end; }
+        .bubble-stack:has(.question-replies) { max-width: min(max(70%, 16rem), 100%, 36rem); }
         .delete-status,
         .delete-error {
             margin-top: 4px;
@@ -552,34 +648,17 @@ export class SyncMessageBubble extends PlatformElement {
             font-weight: 600;
         }
         .transcribe-btn {
+            display: grid;
+            place-items: center;
+            min-width: 32px;
+            min-height: 32px;
+            border: none;
             background: transparent;
-            border: 1px solid var(--glass-border-medium);
-            color: var(--text-primary);
-            padding: 2px 8px;
-            border-radius: var(--radius-sm);
+            color: inherit;
+            border-radius: var(--radius-full);
             cursor: pointer;
-            font-size: var(--text-xs);
         }
-        :host([data-own]) .bubble .transcribe-btn {
-            color: var(--text-inverse);
-            border-color: color-mix(in srgb, var(--text-on-accent) 60%, transparent);
-        }
-        .call-boundary .transcribe-call-a-btn {
-            box-sizing: border-box;
-            min-width: 28px;
-            min-height: 28px;
-            padding: 2px 6px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .call-boundary .transcribe-a-glyph {
-            font-size: var(--text-sm);
-            font-weight: 800;
-            line-height: 1;
-            letter-spacing: -0.02em;
-            color: var(--text-primary);
-        }
+        .transcribe-btn:hover { background: var(--accent-subtle); }
         .quick-reactions {
             display: none;
             position: absolute;
@@ -631,7 +710,7 @@ export class SyncMessageBubble extends PlatformElement {
     private _longPressTimer: number | null;
     private _captureSelectStartMobile: (e: Event) => void;
     private _longPressTriggered: boolean;
-    private _senderAvatarSig: string;
+    private readonly avatar = new UserAvatar(this);
 
     constructor() {
         super();
@@ -650,8 +729,6 @@ export class SyncMessageBubble extends PlatformElement {
         this._chatUi = this.useSlice('sync/chat_ui');
         this._longPressTimer = null;
         this._longPressTriggered = false;
-        this._senderAvatarFailed = false;
-        this._senderAvatarSig = '';
         this._captureSelectStartMobile = (e: Event) => {
             if (!window.matchMedia || !window.matchMedia('(max-width: 767px)').matches) return;
             e.preventDefault();
@@ -686,14 +763,6 @@ export class SyncMessageBubble extends PlatformElement {
             this.toggleAttribute('data-only-call-boundary', onlyCallBoundary);
             const showAvatar = !own && (this.position === 'first' || this.position === 'single');
             this.toggleAttribute('data-show-avatar', showAvatar);
-            if (sender !== null && typeof sender.user_id === 'string') {
-                const au = typeof sender.avatar_url === 'string' ? sender.avatar_url : '';
-                const sig = `${sender.user_id}|${au}`;
-                if (this._senderAvatarSig !== sig) {
-                    this._senderAvatarSig = sig;
-                    this._senderAvatarFailed = false;
-                }
-            }
         }
         const slice = this._chatUi.value;
         const selectionMode = !!(slice && slice.selectionMode === true);
@@ -772,11 +841,6 @@ export class SyncMessageBubble extends PlatformElement {
         this.emit('jump-to-message', { messageId: parent });
     }
 
-    _onSenderAvatarError(e: Event) {
-        e.stopPropagation();
-        this._senderAvatarFailed = true;
-    }
-
     _onSenderClick() {
         const sender = messageSender(this.message);
         const senderId = sender !== null && typeof sender.user_id === 'string' ? sender.user_id : '';
@@ -853,14 +917,14 @@ export class SyncMessageBubble extends PlatformElement {
         return _reactionsGroupedByEmoji(raw).length > 0;
     }
 
-    _renderTailRow() {
+    private _renderTailRow(status: string | null) {
         const hasReactions = this._reactionsNonEmpty();
-        if (!hasReactions) {
-            return html`<div class="tail-row tail-row--meta-only">${this._renderMeta()}</div>`;
-        }
         return html`
-            <div class="tail-row">
-                ${this._renderReactions()}
+            <div class="tail-row${!hasReactions && !status ? ' tail-row--meta-only' : ''}">
+                ${status ? html`<span class="question-state" role="status">
+                    ${this.message?.support_state === 'done' ? html`<platform-icon name="check" size="13"></platform-icon>` : nothing}
+                    ${status}</span>` : nothing}
+                ${hasReactions ? this._renderReactions() : nothing}
                 ${this._renderMeta()}
             </div>
         `;
@@ -943,7 +1007,7 @@ export class SyncMessageBubble extends PlatformElement {
         return html`<div class="media photos" ?inert=${selecting}>${rows}</div>`;
     }
 
-    private _renderBlocks(blocks: Record<string, unknown>[], selecting: boolean) {
+    private _renderBlocks(blocks: Record<string, unknown>[], selecting: boolean, status: string | null) {
         // The composer sends the caption first. Keep transcripts and interleaved text in reading order.
         const first = blocks[0];
         const caption = first?.type === 'text/plain' && !isSpeechOriginText(first) && blocks.length > 1
@@ -964,7 +1028,7 @@ export class SyncMessageBubble extends PlatformElement {
             while (index < blocks.length && isPhoto(blocks[index])) index++;
             parts.push(this._renderPhotos(blocks.slice(start, index), selecting));
         }
-        const tail = this._renderTailRow();
+        const tail = this._renderTailRow(status);
         parts.push(caption ? html`<div class="caption">${this._renderText(first)}${tail}</div>` : tail);
         return parts;
     }
@@ -1039,14 +1103,14 @@ export class SyncMessageBubble extends PlatformElement {
                 <platform-icon name="phone-off" size="14"></platform-icon>
                 ${this.t('bubble.call_boundary_ended')}
                 ${typeof callId === 'string' && showTranscribe ? html`
-                    <button
-                        type="button"
-                        class="transcribe-btn transcribe-call-a-btn"
-                        title=${this.t('bubble.transcribe_meeting')}
-                        aria-label=${this.t('bubble.transcribe_meeting')}
-                        @click=${() => this._onTranscribeCall(callId)}
-                    ><span class="transcribe-a-glyph" aria-hidden="true">A</span></button>
-                    <platform-price-chip action="stt" compact></platform-price-chip>
+                    <span class="price-action">
+                        <button type="button" class="transcribe-btn"
+                            title=${this.t('bubble.transcribe_meeting')}
+                            aria-label=${this.t('bubble.transcribe_meeting')}
+                            @click=${() => this._onTranscribeCall(callId)}
+                        ><platform-icon name="text-fields" size="16"></platform-icon></button>
+                        <platform-price-chip action="stt" compact></platform-price-chip>
+                    </span>
                 ` : ''}
             </div>
         `;
@@ -1208,6 +1272,44 @@ export class SyncMessageBubble extends PlatformElement {
         return html`<div class="reaction-error" role="alert">${this.t('message_bubble.reaction_failed', { error })}</div>`;
     }
 
+    private questionReplies(threadId: string, value: unknown) {
+        const activity = isActivity(value) && value.thread_id === threadId ? value : null;
+        const count = activity?.reply_count;
+        const form = count && new Intl.PluralRules(this.platformLocale).select(count);
+        const title = count ? this.t(form === 'one' ? 'support.reply_one' : form === 'few'
+            ? 'support.reply_few' : 'support.reply_other', {count}) : this.t('support.replies');
+        const unread = activity?.unread_count;
+        const mentioned = activity?.mention_count;
+        const last = activity ? this.t('support.last_reply', {
+            time: formatPlatformDateTime(activity.sent_at, this.platformLocale),
+        }) : '';
+        const action = this.t(mentioned ? 'support.go_mention' : unread ? 'support.go_reply' : 'support.replies');
+        const label = [action, count && title, last, unread && this.t('support.unread_replies', {count: unread}),
+            mentioned && this.t('support.mentioned_you')].filter(Boolean).join(' · ');
+        return html`<button class="question-replies" type="button" aria-label=${label}
+            @pointerdown=${(event: PointerEvent) => event.stopPropagation()}
+            @click=${(event: Event) => {
+                event.stopPropagation();
+                this.dispatch('sync/threads/open_requested', {threadId, messageId: activity?.unread_message_id});
+            }}>
+            ${mentioned ? html`<span class="mention-mark" aria-hidden="true">@</span>`
+                : html`<platform-icon name="message-square" size="18"></platform-icon>`}
+            <span class="reply-details">
+                <span class="reply-title">${title}
+                    ${activity ? html`<time datetime=${activity.sent_at} title=${last}>
+                        ${activityTime(activity.sent_at, this.platformLocale, this.t('sidebar.time_yesterday'))}
+                    </time>` : nothing}
+                </span>
+                ${mentioned ? html`<span class="reply-mention">${this.t('support.mentioned_you')}
+                    ${mentioned > 1 ? html`<b>· ${mentioned}</b>` : nothing}</span>` : nothing}
+            </span>
+            <span class="reply-actions">
+                ${unread ? html`<strong class="new-reply" title=${this.t('support.unread_replies', {count: unread})}>${unread}</strong>` : nothing}
+                <platform-icon name="chevron-right" size="16"></platform-icon>
+            </span>
+        </button>`;
+    }
+
     _renderMeta() {
         const sentAt = this.message && this.message.sent_at;
         const time = typeof sentAt === 'string'
@@ -1278,26 +1380,16 @@ export class SyncMessageBubble extends PlatformElement {
         return sender.user_id;
     }
 
-    _renderAvatar() {
-        const sender = messageSender(this.message);
-        if (sender === null || typeof sender.user_id !== 'string') return html`<span class="avatar"></span>`;
+    private _renderAvatar(sender: ReturnType<typeof chatPerson>) {
+        if (!sender) return nothing;
         if (isGuestSenderId(sender.user_id)) {
             return html`<span class="avatar guest" title=${this._senderDisplayName(sender)}>
                 <platform-icon name="user" size="18"></platform-icon>
             </span>`;
         }
-        const name = this._senderDisplayName(sender);
-        const hueVar = syncAvatarHueVar(sender.user_id);
-        if (this._senderAvatarFailed) {
-            return html`<span class="avatar pastel-initials" style=${hueVar} @click=${this._onSenderClick}>${initialsFromName(name)}</span>`;
-        }
-        const sUrl = typeof sender.avatar_url === 'string' && sender.avatar_url !== ''
-            ? sender.avatar_url
-            : null;
-        const resolved = resolveAvatarImageSrc({ avatarUrl: sUrl, seed: sender.user_id });
-        return html`<span class="avatar" @click=${this._onSenderClick}>
-            <img src=${resolved.src} alt="" @error=${this._onSenderAvatarError} />
-        </span>`;
+        return renderPersonAvatar(this.avatar, sender, {
+            profile: { label: sender.name, open: this._onSenderClick },
+        });
     }
 
     override render(): TemplateResult {
@@ -1322,7 +1414,11 @@ export class SyncMessageBubble extends PlatformElement {
         const selected = slice && Array.isArray(slice.selectedMessageIds)
             && messageId !== ''
             && slice.selectedMessageIds.includes(messageId);
+        const question = !selectionMode && !this.insideThread && typeof this.message.support_thread_id === 'string'
+            ? this.message.support_thread_id : null;
+        const status = question ? this.t(supportStatusKey(this.message.support_state)) : null;
         const showSenderName = !isOwn && (this.position === 'first' || this.position === 'single');
+        const person = isOwn ? null : chatPerson(sender);
         const senderName = sender !== null ? this._senderDisplayName(sender) : '';
         const senderIsGuest = this._isGuestSender(sender);
         const videoError = this._videoRequestMatches() ? this._transcribeVideo.error : null;
@@ -1335,33 +1431,25 @@ export class SyncMessageBubble extends PlatformElement {
                  @click=${this._onBubbleClick}
             >
                 ${selectionMode ? html`<span class="check"><input type="checkbox" aria-label=${this.t('context_menu.select')} .checked=${!!selected} /></span>` : ''}
-                ${!isOwn ? html`<div class="avatar-slot">${this._renderAvatar()}</div>` : ''}
+                ${!isOwn ? html`<div class="avatar-slot">${this._renderAvatar(person)}</div>` : ''}
                 <div class="bubble-stack">
                     <div class="bubble">
-                        ${showSenderName && senderName ? html`<div class="sender${senderIsGuest ? ' guest' : ''}" @click=${this._onSenderClick}>${senderName}</div>` : ''}
+                        ${showSenderName && senderName ? html`<div class="sender${senderIsGuest ? ' guest' : ''}" @click=${this._onSenderClick}>${senderName}${
+                            person?.is_flow_employee && this.channelType !== 'direct' ? employeeBadge(key => this.t(key)) : nothing
+                        }</div>` : ''}
                         ${!isOwn && this.message.support_team_reply === true ? html`<span class="team-reply">
                             <platform-icon name="help" size="14"></platform-icon>${this.t('support.team_reply')}
                         </span>` : nothing}
                         ${this._renderForwarded()}
                         ${this._renderReplyQuote()}
-                        ${this.message.thread_anchor ? html`<em>${this.t('support.withdrawn')}</em>`
-                            : this._renderBlocks(relevant, selectionMode)}
+                        ${this.message.thread_anchor ? html`<em>${this.t('support.withdrawn')}</em>
+                            ${status ? this._renderTailRow(status) : nothing}`
+                            : this._renderBlocks(relevant, selectionMode, status)}
+                        ${question ? this.questionReplies(question, this.message.thread_activity) : nothing}
                         ${this.message.thread_anchor ? nothing : html`<span class="quick-reactions">
                             ${EMOJI_QUICK.map((e) => html`<span @click=${(ev: Event) => { ev.stopPropagation(); this._onReaction(e); }}>${e}</span>`)}
                         </span>`}
                     </div>
-                    ${!selectionMode && !this.insideThread && this.message.support_thread_id ? html`
-                        <button class="question-replies" type="button" @click=${(event: Event) => {
-                            event.stopPropagation();
-                            this.dispatch('sync/threads/open_requested', {threadId: this.message?.support_thread_id});
-                        }}>
-                            <platform-icon name="message-square" size="15"></platform-icon>
-                            ${this.t('support.replies')}
-                            ${isPlainRecord(this.message.thread_activity) && this.message.thread_activity.unread
-                                ? html`<strong class="new-reply"> · ${this.t('support.new_reply')}</strong>` : nothing}
-                        </button>
-                        <span class="question-state" role="status">${this.t(supportStatusKey(this.message.support_state))}</span>
-                    ` : nothing}
                     ${isOwn ? messageDelivery(this.message) : nothing}
                     ${videoError ? html`<div class="reaction-error" role="alert">${videoError}</div>` : nothing}
                     ${this._renderDeleteStatus()}

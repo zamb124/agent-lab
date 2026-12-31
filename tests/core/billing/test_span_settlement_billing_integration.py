@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 
 import pytest
 
@@ -393,8 +394,8 @@ async def test_embedding_settlement_preserves_payer_on_repeated_delivery(
         assert usage.cost > 0.0
     updated = await Company.get(company_id)
     assert updated is not None
-    assert updated.balance == pytest.approx(500.0 - usage.cost)
-    assert updated.current_month_spent == pytest.approx(usage.cost)
+    assert updated.balance == 500 - usage.cost
+    assert updated.current_month_spent == usage.cost
 
 @pytest.mark.parametrize(("origin", "amount"), [("platform", "0.000099"), ("platform", "0"), ("company", "0.000099")])
 async def test_model_quote_settles_once_without_repricing(
@@ -434,12 +435,12 @@ async def test_model_quote_settles_once_without_repricing(
     assert usage is not None
     assert usage.metadata[attr.ATTR_BILLING_RATE_ID] == "snapshot"
     assert await UsageRecord.by_span_and_rule(span.span_id, "llm_tracer_tokens") is None
-    cost = float(amount) if origin == "platform" else 0.0
-    assert usage.cost == pytest.approx(cost, abs=1e-12)
+    cost = Decimal(str(amount)) if origin == "platform" else Decimal(0)
+    assert usage.cost == cost
     updated = await Company.get(company_id)
     assert updated is not None
-    assert updated.balance == pytest.approx(100 - cost, abs=1e-10)
-    assert updated.current_month_spent == pytest.approx(cost, abs=1e-12)
+    assert updated.balance == 100 - cost
+    assert updated.current_month_spent == cost
 
 
 @pytest.mark.parametrize(("origin", "read_unit"), [("platform", 0.025), ("platform", 0.0), ("company", 0.025)])
@@ -499,8 +500,8 @@ async def test_cached_prompt_is_split_once_at_configured_prices(
     assert usage.quantity == 110
     assert await UsageRecord.by_span_and_rule(span.span_id, "read_again") is None
     factor = DEFAULT_TARIFF_PRICES[company.tariff_plan]["llm"]["*"]
-    cost = (15 * 0.1 + 80 * read_unit + 3 * 0.15 + 2 * 0.45 + 10 * 0.2) * factor if origin == "platform" else 0
-    assert usage.cost == pytest.approx(cost)
+    cost = (Decimal("4.85") + 80 * Decimal(str(read_unit))) * Decimal(str(factor)) if origin == "platform" else Decimal(0)
+    assert usage.cost == cost
     saved = await Company.get(company_id)
     assert saved is not None
-    assert saved.balance == pytest.approx(company.balance - cost)
+    assert saved.balance == company.balance - cost

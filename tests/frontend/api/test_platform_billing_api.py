@@ -536,5 +536,4 @@ async def test_platform_billing_balance_grant_creates_grant_transaction(
         assert by_id[0].payment_provider == PaymentProviderType.GRANT
         assert by_id[0].metadata["note"] == f"n-{unique_id}"
     finally:
-        await PaymentTransaction.delete_for_company(cid)
         await Company.delete_by_id(cid)

@@ -124,7 +124,12 @@ export class SyncChannelPage extends PlatformPage {
     private missing = '';
     private _channels: ControllerFor<'sync/channels'>;
     private locate?: ControllerFor<'sync/locate_message'>;
-    private focusReply = '';
+    private previews?: ControllerFor<'sync/support_previews'>;
+    private readonly changedThreads = new Set<string>();
+    private readonly failedThreads = new Set<string>();
+    private activityTimer = 0;
+    private refreshingActivity = false;
+    private activitySession = 0;
     private _messages: OpController;
     private _messagesStore: ControllerFor<'sync/messages_store'>;
     private _markRead: OpController;
@@ -138,9 +143,17 @@ export class SyncChannelPage extends PlatformPage {
         this._messages = this.useOp('sync/messages');
         this._messagesStore = this.useSlice('sync/messages_store');
         this._markRead = this.useOp('sync/channel_mark_read');
+        this.useEvent('sync/context/company_cleared', () => this.resetActivity());
+        this.useEvent('sync/messages_store/thread_changed', event => {
+            const p = event.payload;
+            if (!isPlainRecord(p) || p.channel_id !== this.channelId || typeof p.thread_id !== 'string') return;
+            this.changedThreads.add(p.thread_id);
+            this.scheduleActivity();
+        });
         this.useEvent('sync/context/channel_revoked', event => {
             if (!isPlainRecord(event.payload) || event.payload.channel_id !== this.channelId) return;
-            this.addressed = this.missing = this.focusReply = '';
+            this.resetActivity();
+            this.addressed = this.missing = '';
             this.navigate('shell', {}, {replace: true, search: ''});
         });
     }
@@ -151,10 +164,82 @@ export class SyncChannelPage extends PlatformPage {
     }
 
     override disconnectedCallback(): void {
+        this.resetActivity();
         this.questions?.reset();
         this.historyView = null;
         this.removeEventListener('jump-to-message', this._onJumpToMessageFromPinStrip);
         super.disconnectedCallback();
+    }
+
+    private resetActivity() {
+        this.activitySession++;
+        this.changedThreads.clear();
+        this.failedThreads.clear();
+        window.clearTimeout(this.activityTimer);
+        this.activityTimer = 0;
+    }
+
+    // History and previews are authoritative snapshots. Wait for in-flight pages
+    // and combine deliveries, edits, deletes and receipts for the same roots.
+    private scheduleActivity() {
+        if (!this.changedThreads.size || this.activityTimer || this.refreshingActivity
+            || this._messagesStore.value.byChannelId[this.channelId]?.page) return;
+        this.activityTimer = window.setTimeout(() => {
+            this.activityTimer = 0;
+            void this.refreshActivity();
+        }, 120);
+    }
+
+    private async refreshActivity() {
+        const channel = this.channelId;
+        const feed = this._messagesStore.value.byChannelId[channel];
+        if (feed?.page) return;
+        const roots = (feed?.items ?? []).flatMap(row =>
+            typeof row.message_id === 'string' && typeof row.support_thread_id === 'string'
+            && this.changedThreads.has(row.support_thread_id)
+                ? [{id: row.message_id, thread: row.support_thread_id}] : []);
+        this.changedThreads.clear();
+        if (!roots.length) return;
+        const session = this.activitySession;
+        this.refreshingActivity = true;
+        this.previews ??= this.useOp('sync/support_previews');
+        try {
+            while (roots.length) {
+                const batch = roots.splice(0, 100);
+                const result = await this.previews.run({message_ids: batch.map(row => row.id)});
+                if (session !== this.activitySession || channel !== this.channelId || !this.isConnected) return;
+                const current = this._messagesStore.value.byChannelId[channel];
+                if (!current) return;
+                if (current.page || current.loadedId !== feed?.loadedId) {
+                    for (const row of [...batch, ...roots]) this.changedThreads.add(row.thread);
+                    return;
+                }
+                const ids = [];
+                for (const row of batch) {
+                    if (this.changedThreads.has(row.thread)) continue;
+                    if (!result) {
+                        this.failedThreads.add(row.thread);
+                        continue;
+                    }
+                    this.failedThreads.delete(row.thread);
+                    ids.push(row.id);
+                }
+                if (ids.length && result) this.dispatch('sync/messages_store/thread_activity', {
+                    channel_id: channel, message_ids: ids, activity: result.activity,
+                });
+            }
+        } finally {
+            this.refreshingActivity = false;
+            this.requestUpdate();
+            this.scheduleActivity();
+        }
+    }
+
+    private retryActivity() {
+        for (const id of this.failedThreads) this.changedThreads.add(id);
+        this.failedThreads.clear();
+        this.requestUpdate();
+        this.scheduleActivity();
     }
 
     /**
@@ -177,6 +262,7 @@ export class SyncChannelPage extends PlatformPage {
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
+        if (changed.has('channelId')) this.resetActivity();
         const owner = JSON.stringify([this.channelId, this.account.value.activeCompanyId, this.account.value.user?.user_id, this.search.value]);
         if (this.historyOwner !== owner || (this.historyView && !this.customerChannel(this.channelId, false))) {
             this.historyOwner = owner;
@@ -193,11 +279,11 @@ export class SyncChannelPage extends PlatformPage {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
+        this.scheduleActivity();
         if (this.historyView) return;
         const query = new URLSearchParams(this.search.value);
         const message = query.get('message');
         if (!message) {
-            this.focusReply = '';
             this.addressed = '';
             this.missing = '';
             return;
@@ -209,7 +295,6 @@ export class SyncChannelPage extends PlatformPage {
         const list = this.renderRoot.querySelector('sync-message-list');
         if (!(list instanceof SyncMessageList)) return;
         this.addressed = key;
-        this.focusReply = '';
         void this.openAddress(list, key, channel, message);
     }
 
@@ -237,8 +322,7 @@ export class SyncChannelPage extends PlatformPage {
             const source = this._messagesStore.value.byChannelId[channel]?.items.find(item => item.message_id === root);
             const id = thread ?? source?.support_thread_id;
             if (typeof id === 'string') {
-                this.focusReply = thread ? message : '';
-                this.dispatch('sync/threads/open_requested', {threadId: id});
+                this.dispatch('sync/threads/open_requested', {threadId: id, messageId: thread ? message : null});
             }
         }
         this.requestUpdate();
@@ -359,6 +443,13 @@ export class SyncChannelPage extends PlatformPage {
                         my-user-id=${myUserId}
                         channel-type=${channelType}
                     ></sync-message-list>
+                    ${this.failedThreads.size && feed && !feed.error ? html`
+                        <div class="read-error activity-error" role="status">
+                            ${this.t('support.activity_failed')}
+                            <platform-button variant="ghost" density="compact" @click=${this.retryActivity}>
+                                ${this.t('support.retry')}
+                            </platform-button>
+                        </div>` : null}
                     ${support ? html`
                         <div class="support-audience" role="note">
                             ${supportAudience(support, myUserId, key => this.t(key))}
@@ -380,7 +471,7 @@ export class SyncChannelPage extends PlatformPage {
                     ${unavailable || (support && !isCustomer) ? null : html`<sync-message-composer .channelId=${this.channelId}
                         .supportService=${source ? this.t(topic?.nameKey ?? source.nameKey, null, 'platform') : ''}></sync-message-composer>`}
                 </div>
-                <sync-thread-drawer .channelId=${this.channelId} .focusReply=${this.focusReply}></sync-thread-drawer>
+                <sync-thread-drawer .channelId=${this.channelId}></sync-thread-drawer>
             </div>
             <sync-message-context-menu .privateSupport=${!!channel?.support_requester_id} .channelId=${this.channelId}></sync-message-context-menu>
         `;

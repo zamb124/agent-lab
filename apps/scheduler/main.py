@@ -25,6 +25,8 @@ from apps.idle.tasks.task_names import (
     TASK_CONTRACT_ARCHIVE,
     TASK_FILE_RETENTION_BACKFILL_TICK,
     TASK_FILE_RETENTION_PURGE_TICK,
+    TASK_LEDGER_AUDIT,
+    TASK_PAYMENT_INBOX,
     TASK_PAYMENT_SYNC_TICK,
     TASK_PLATFORM_SCHEDULES_GC_TICK,
     TASK_REALTIME_PRESENCE_TICK,
@@ -146,6 +148,14 @@ async def ensure_platform_schedules(
     await ensure_cron_schedule(
         scheduler_service=scheduler_service, config_enabled=not is_testing(), task_name=TASK_CONTRACT_ARCHIVE.name,
         cron="* * * * *", log_label="Contract archive",
+    )
+    await ensure_cron_schedule(
+        scheduler_service=scheduler_service, config_enabled=not is_testing(), task_name=TASK_PAYMENT_INBOX.name,
+        cron="* * * * *", log_label="Payment notifications",
+    )
+    await ensure_cron_schedule(
+        scheduler_service=scheduler_service, config_enabled=not is_testing(), task_name=TASK_LEDGER_AUDIT.name,
+        cron="17 2 * * *", log_label="Balance ledger audit",
     )
     payment_cfg = settings.payment_providers
     await ensure_cron_schedule(

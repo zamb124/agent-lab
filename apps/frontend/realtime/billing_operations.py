@@ -32,6 +32,7 @@ from core.models.payment_models import (
     PaymentProviderType,
     PaymentQuote,
     PaymentStatus,
+    ReceiptCopies,
     TransactionResponse,
 )
 from core.models.payment_notification import PaymentNotification
@@ -88,11 +89,11 @@ async def op_billing_subscription(
         can_change_plan=_can_change_plan(company, user),
         sandbox=await SandboxMonth.allowance(company.company_id),
         plan=company.tariff_plan.value,
-        balance=company.balance,
+        balance=float(company.balance),
         available_balance=float(available),
         router_held=float(held),
         monthly_budget=company.monthly_budget,
-        current_month_spent=company.current_month_spent,
+        current_month_spent=float(company.current_month_spent),
         billing_period_start=company.billing_period_start,
     )
 
@@ -186,26 +187,22 @@ async def op_billing_payment_history(
         and (row.balance_applied or row.status == PaymentStatus.REFUNDED) and row.external_payment_id
     }
     receipts = await PaymentNotification.receipts_for_orders_by_created_at_asc(orders)
+    items: list[TransactionResponse] = []
+    for transaction in page.items:
+        copies = receipts.get(transaction.transaction_id, ReceiptCopies())
+        items.append(TransactionResponse(
+            transaction_id=transaction.transaction_id,
+            company_id=transaction.company_id,
+            amount=float(transaction.amount),
+            status=transaction.status,
+            payment_provider=transaction.payment_provider,
+            external_payment_id=transaction.external_payment_id,
+            created_at=transaction.created_at,
+            completed_at=transaction.completed_at,
+            receipts=copies.links,
+            receipt_status=transaction.receipt_status(copies) if transaction.transaction_id in orders else None,
+            metadata=transaction.metadata,
+        ))
     return OffsetPage[TransactionResponse](
-        total=page.total, limit=page.limit, offset=page.offset,
-        items=[
-            TransactionResponse(
-                transaction_id=transaction.transaction_id,
-                company_id=transaction.company_id,
-                amount=transaction.amount,
-                status=transaction.status,
-                payment_provider=transaction.payment_provider,
-                external_payment_id=transaction.external_payment_id,
-                created_at=transaction.created_at,
-                completed_at=transaction.completed_at,
-                receipts=receipts.get(transaction.transaction_id, []),
-                receipt_status=(
-                    None if transaction.transaction_id not in orders else
-                    "waiting" if transaction.transaction_id not in receipts else
-                    "ready" if receipts[transaction.transaction_id] else "error"
-                ),
-                metadata=transaction.metadata,
-            )
-            for transaction in page.items
-        ]
+        total=page.total, limit=page.limit, offset=page.offset, items=items,
     )

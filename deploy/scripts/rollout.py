@@ -127,7 +127,9 @@ def groups(
     gpu = {name for name in pending if target[name].component == "gpu-inference"}
     # Router must be ready before GPU warm-up. Publish the new SPA after its APIs.
     # Restore paused writers early. Bring up their APIs and search tools before consuming queued work.
-    priority = ({"router", "search"}, gpu | (paused - workers), paused & workers) if paused else ()
+    priority = (
+        paused & {"frontend", "realtime"}, {"router", "search"}, gpu | (paused - workers), paused & workers,
+    ) if paused else ()
     for group in (
         *priority,
         {"router", "realtime", "secrets", "browser", "voice"},
@@ -187,13 +189,18 @@ def revision(namespace: str, release: str) -> int:
     return int(entries[0]["revision"])
 
 
-def check_ready(namespace: str, batch: tuple[str, ...], timeout: str) -> None:
+def public_checks(writers: set[str], held: dict[str, str]) -> tuple[str, ...]:
+    """Only a writer explicitly held at zero has no endpoint in this phase."""
+    return tuple(name for name in ("frontend", "realtime") if name not in writers or name not in held)
+
+
+def check_ready(namespace: str, batch: tuple[str, ...], timeout: str, services: tuple[str, ...]) -> None:
     if batch:
         _ = subprocess.run(["kubectl", "-n", namespace, "rollout", "status", "--timeout", timeout,
                         *(f"deployment/{name}" for name in batch)], check=True)
     if os.environ.get("CHECK_PUBLIC", "1") != "0":
         for host in (os.getenv("PLATFORM_APEX_HOSTS") or os.getenv("APEX_HOST", "linnex.io")).split():
-            for service in ("frontend", "realtime"):
+            for service in services:
                 code = subprocess.check_output([
                     "curl", "--max-time", "10", "--silent", "--show-error", "--output", os.devnull,
                     "--write-out", "%{http_code}", f"https://{host}/{service}/health",
@@ -256,7 +263,7 @@ def main() -> None:
             if pods:
                 _ = subprocess.run(["kubectl", "-n", args.namespace, "wait", "--for=delete",
                                     "--timeout", args.timeout, *pods], check=True)
-        check_ready(args.namespace, batch, args.timeout)
+        check_ready(args.namespace, batch, args.timeout, public_checks(set(writers), held))
 
 
 if __name__ == "__main__":

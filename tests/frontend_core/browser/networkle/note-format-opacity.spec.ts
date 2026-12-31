@@ -247,7 +247,8 @@ describe('note markdown formatting', function () {
         const price = qs(tools, 'platform-price-chip');
         const trigger = qs(shadow(price), 'button');
         await waitUntil(() => trigger.dataset.mode === 'free');
-        expect(qs(trigger, 'platform-icon').getAttribute('name')).to.equal('check');
+        expect(qs(trigger, '.price-sign > platform-icon').getAttribute('name')).to.equal('tag');
+        expect(qs(trigger, '.price-check platform-icon').getAttribute('name')).to.equal('check');
         const action = formatButton(card);
         expect(action.getAttribute('aria-label')).to.equal('Оформить текст в Markdown');
         expect(getComputedStyle(qs(action, '.format-label')).display).to.equal('none');

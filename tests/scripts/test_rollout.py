@@ -14,6 +14,7 @@ from deploy.scripts.rollout import (
     Workload,
     drain_writers,
     phases,
+    public_checks,
     workloads,
 )
 from scripts.gates.repo.router_chart import entries, identifier, section
@@ -133,3 +134,19 @@ def test_database_migration_holds_old_writers_until_replaced() -> None:
         _ = drain_writers(previous, target, {"typo"})
     with pytest.raises(ValueError, match="Invalid migration writer"):
         _ = drain_writers(previous, target, {"router"})
+
+
+def test_payment_migration_resumes_public_checks_on_first_live_phase() -> None:
+    previous = render("abc0123", {})
+    target = render("0000002", {})
+    writers = {"frontend", "idle-worker"}
+    paused = drain_writers(previous, target, writers)
+    schedule = list(phases(paused, target, writers))
+    assert schedule[0][0] == ("frontend",)
+    assert "idle-worker" in schedule[0][1]
+    assert "frontend" not in schedule[0][1]
+    drain = {name: item.manifest for name, item in paused.items()}
+    assert public_checks(writers, drain) == ("realtime",)
+    assert public_checks(set(), drain) == ("frontend", "realtime")
+    for _, held in schedule:
+        assert public_checks(writers, held) == ("frontend", "realtime")

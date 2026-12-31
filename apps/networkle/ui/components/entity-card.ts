@@ -15,6 +15,7 @@
  *   - prefillEntityType / prefillNamespace — для create
  */
 
+import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import { deepFindFocusable } from '@platform/lib/components/fields/platform-field-shell.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
@@ -146,6 +147,7 @@ export class NetworkleEntityCard extends PlatformElement {
         attachmentStyles,
         fieldPillStyles,
         css`
+        ${priceActionStyles}
             :host {
                 display: flex;
                 flex-direction: column;
@@ -1948,9 +1950,11 @@ export class NetworkleEntityCard extends PlatformElement {
     }
 
     private _renderEntityAttachmentsHeader() {
-        return html`<platform-price-chip action="indexing" compact></platform-price-chip>
+        return html`<span class="price-action">
             ${renderAttachButton(this, this._attachmentUploadOp.busy,
-                files => void this._uploadFiles(files), this._attachmentDeleteOp.busy)}`;
+                files => void this._uploadFiles(files), this._attachmentDeleteOp.busy)}
+            <platform-price-chip action="indexing" compact></platform-price-chip>
+        </span>`;
     }
 
     private _renderEntityFiles() {

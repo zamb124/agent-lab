@@ -1,14 +1,24 @@
 import {isPlainRecord} from '../events/payload.js';
-import type { WorkItemState, WorkQueueMembersList } from '../events/wire/worktracker.gen.js';
+import type { WorkItemState, WorkQueue, WorkQueueAccessChanged, WorkQueueMembersList } from '../events/wire/worktracker.gen.js';
+
+const SUPPORT_QUEUE_SLUG = 'sync-support';
+
+export function isSupportQueue(queue: Pick<WorkQueue, 'company_id' | 'work_queue_slug'> | undefined): boolean {
+    return queue?.company_id === 'system' && queue.work_queue_slug === SUPPORT_QUEUE_SLUG;
+}
+
+export function isSupportAccessChange(change: WorkQueueAccessChanged, userId: unknown): boolean {
+    return change.work_queue_slug === SUPPORT_QUEUE_SLUG && change.user_id === userId;
+}
 
 export function isTerminalWorkItemState(state: unknown): state is Extract<WorkItemState, 'done' | 'cancelled' | 'failed'> {
     return state === 'done' || state === 'cancelled' || state === 'failed';
 }
 
-export function queueMemberUserIds(list: WorkQueueMembersList | null, queueId: string): string[] {
+export function queueMemberUserIds(list: WorkQueueMembersList | null, queueId: string, role?: 'owner' | 'member'): string[] {
     if (!list) return [];
     return list.items.flatMap(row => row.work_queue_id === queueId && row.member.actor_kind === 'user'
-        ? [row.member.user_id] : []);
+        && (!role || row.role === role) ? [row.member.user_id] : []);
 }
 
 /** An operator can also be the customer. Request identity belongs to the immutable source. */

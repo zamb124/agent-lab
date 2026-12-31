@@ -423,6 +423,77 @@
         "title": "AuthVerifyView",
         "description": "Ответ `auth/verify`."
       },
+      "AuthzObject": {
+        "properties": {
+          "object_type": {
+            "$ref": "#/components/schemas/AuthzObjectType"
+          },
+          "object_key": {
+            "type": "string",
+            "title": "Object Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "object_type",
+          "object_key"
+        ],
+        "title": "AuthzObject"
+      },
+      "AuthzObjectType": {
+        "type": "string",
+        "enum": [
+          "user",
+          "group",
+          "company",
+          "platform",
+          "platform_namespace",
+          "networkle_namespace",
+          "networkle_entity",
+          "wiki_page",
+          "document_catalog",
+          "document_file",
+          "sync_channel",
+          "work_queue",
+          "mailbox_binding",
+          "flow",
+          "flow_branch",
+          "tool",
+          "flow_ui_share",
+          "datasource",
+          "stock_warehouse"
+        ],
+        "title": "AuthzObjectType"
+      },
+      "AuthzRelation": {
+        "type": "string",
+        "enum": [
+          "requester",
+          "operator",
+          "support_queue",
+          "owner",
+          "admin",
+          "editor",
+          "viewer",
+          "member",
+          "manager",
+          "parent",
+          "company",
+          "platform",
+          "namespace",
+          "catalog",
+          "source",
+          "lister",
+          "flow",
+          "company_viewer",
+          "can_share",
+          "can_view",
+          "can_edit",
+          "can_admin",
+          "can_list"
+        ],
+        "title": "AuthzRelation"
+      },
       "BadgeBindPayload": {
         "properties": {
           "user_id": {
@@ -3581,6 +3652,12 @@
             "title": "Roles",
             "description": "Роли в компании."
           },
+          "is_flow_employee": {
+            "type": "boolean",
+            "title": "Is Flow Employee",
+            "description": "Сотрудник на базе Flow.",
+            "default": false
+          },
           "avatar_url": {
             "anyOf": [
               {
@@ -3877,6 +3954,23 @@
         "title": "CustomerMeUpdatePayload",
         "description": "`POST .../customer-auth/me` — правка профиля покупателя."
       },
+      "DeliveryRequirement": {
+        "properties": {
+          "obj": {
+            "$ref": "#/components/schemas/AuthzObject"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/AuthzRelation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "obj",
+          "relation"
+        ],
+        "title": "DeliveryRequirement",
+        "description": "Текущее право на объект, обязательное для адресата при каждой попытке доставки."
+      },
       "DemoLoginRequest": {
         "properties": {
           "email": {
@@ -4092,6 +4186,14 @@
             "type": "boolean",
             "title": "Broadcast",
             "default": false
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRequirement"
+            },
+            "type": "array",
+            "title": "Requirements",
+            "default": []
           }
         },
         "type": "object",
@@ -9966,6 +10068,17 @@
             "type": "boolean",
             "title": "Confirming",
             "default": false
+          },
+          "contact_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact User Id"
           }
         },
         "type": "object",
@@ -10324,27 +10437,44 @@
             "type": "string",
             "title": "Thread Id"
           },
-          "message_id": {
-            "type": "string",
-            "title": "Message Id"
-          },
           "sent_at": {
             "type": "string",
             "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Sent At"
           },
-          "unread": {
-            "type": "boolean",
-            "title": "Unread"
+          "reply_count": {
+            "type": "integer",
+            "title": "Reply Count"
+          },
+          "unread_count": {
+            "type": "integer",
+            "title": "Unread Count"
+          },
+          "mention_count": {
+            "type": "integer",
+            "title": "Mention Count"
+          },
+          "unread_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unread Message Id"
           }
         },
         "type": "object",
         "required": [
           "thread_id",
-          "message_id",
           "sent_at",
-          "unread"
+          "reply_count",
+          "unread_count",
+          "mention_count",
+          "unread_message_id"
         ],
         "title": "ThreadActivity"
       },
@@ -10529,6 +10659,12 @@
             "type": "string",
             "title": "Display Name",
             "description": "Отображаемое имя."
+          },
+          "is_flow_employee": {
+            "type": "boolean",
+            "title": "Is Flow Employee",
+            "description": "Сотрудник на базе Flow.",
+            "default": false
           },
           "avatar_url": {
             "anyOf": [

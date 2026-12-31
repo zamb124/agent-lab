@@ -6,7 +6,9 @@ This badge shows what an action costs the active company. For recording, the car
 
 ## When to use
 
-Place `platform-price-chip` beside a setting name or before a paid command. Specify the action with `action`. Use `detailed` on the pricing page or `compact` next to a labeled control in a narrow toolbar. The accessible name retains the action and status.
+Use `platform-price-chip` beside a setting and `detailed` in the pricing list. The tag always opens the price breakdown. A green check on the tag indicates a free action.
+
+In toolbars, include `priceActionStyles` from `@platform/lib/styles/shared/price-action.styles.js`. Put the command first and the `compact` chip second inside a `.price-action` wrapper. Each control has its own focus and tap target.
 
 ## When not to use
 

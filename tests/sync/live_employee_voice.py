@@ -26,6 +26,7 @@ from core.models.identity_models import Company
 from core.models.router_operation import RouterOperation
 from core.test_scope import sync_session_test_scope
 from core.worktracker.models import WorkItem
+from tests.fixtures.financial import post_test_movement
 from tests.flows.agent_skills_harness import text_response, tool_call
 from tests.flows.fixtures.tools import captured_tool_names
 from tests.sync.employee_helpers import (
@@ -852,7 +853,7 @@ async def test_employee_speech_rejects_empty_balance_privately_and_recovers(
         try:
             company = await Company.get(company_id)
             assert company and company_id != "system"
-            await Company.add_balance(company_id, -company.balance - 1)
+            await post_test_movement(company_id, -company.balance - 1)
             assert await command(speaker, uid, "start") == "ok"
             await wait_phase(speaker, uid, "listening", sync_user2_id)
             await mic.say(speech("who_speaks.wav"))
@@ -872,7 +873,7 @@ async def test_employee_speech_rejects_empty_balance_privately_and_recovers(
             assert not await mock_llm_capture()
 
             # An explicit new capture must work on this same device and admission.
-            await Company.add_balance(company_id, 1001)
+            await post_test_movement(company_id, 1001)
             assert await command(speaker, uid, "note") == "ok"
             await wait_phase(
                 speaker, uid, "listening", sync_user2_id, previous_failure_id=metadata["failure_id"],

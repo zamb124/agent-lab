@@ -44,6 +44,7 @@ from core.rag.post_retrieval_rerank import RerankResolution, RerankScoreCache, s
 from core.types import JsonObject
 from tests.fixtures.audio_bytes import minimal_wav_silence
 from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.financial import post_test_movement
 from tests.fixtures.router_billing import admission
 from tests.fixtures.services import LiveStack
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, TEST_ROUTER_INFERENCE_TOKEN
@@ -556,8 +557,7 @@ async def test_router_cloud_speech(
             # request, operation or charge, even if the cached principal has credit.
             depleted = await Company.get(cid)
             assert depleted
-            depleted.balance = -1
-            await depleted.save()
+            _ = await post_test_movement(cid, -depleted.balance - 1)
             blocked = await invoke("audio/transcriptions", {"model": "openai/whisper-large-v3", "language": "ru"},
                                    provider="cloud_ru", audio=wav, file_name="question.wav", content_type="audio/wav", timeout=10)
             with pytest.raises(httpx2.HTTPStatusError) as denial:

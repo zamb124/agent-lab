@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from oxyde import atomic
 from oxyde.exceptions import UniqueViolationError
 
@@ -131,7 +133,7 @@ async def reserve_checkout(
                 raise ValueError("Invalid archived transaction identifier")
             stored = await PaymentTransaction.by_transaction_id(stored_id)
             if (not stored or stored.metadata.get("order_id") != receipt_id or stored.user_id != user.user_id
-                    or stored.company_id != company.company_id or stored.amount != payment.amount):
+                    or stored.company_id != company.company_id or stored.amount != Decimal(str(payment.amount))):
                 raise PlatformConflictError("Order reconciliation required")
             return stored, False
         received = utcnow()
@@ -152,7 +154,7 @@ async def reserve_checkout(
         _ = receipt.verify_original(quote)
         transaction = PaymentTransaction(
             transaction_id=order_id, created_at=received, company_id=company.company_id, user_id=user.user_id,
-            amount=payment.amount, payment_provider=PaymentProviderType(provider.provider_name) if provider else PaymentProviderType.INVOICE,
+            amount=Decimal(str(payment.amount)), payment_provider=PaymentProviderType(provider.provider_name) if provider else PaymentProviderType.INVOICE,
             metadata={"order_id": receipt_id, "provider": current["provider"]},
         )
         try:

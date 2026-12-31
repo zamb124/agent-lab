@@ -246,7 +246,12 @@ async def test_public_analytics_stays_off(ui_page_anonymous: Page, case: str) ->
                 await actions.first.click()
             await asyncio.wait_for(checked.wait(), timeout=6)
             assert calls == ["accept_all", "check"]
+            await expect(actions.first).not_to_be_visible()
         await page.reload(wait_until="networkidle")
+        if case in ("revoked", "offline"):
+            await expect(actions.first).not_to_be_visible()
+            assert calls == ["accept_all", "check", "check"]
+            assert await page.evaluate("localStorage.getItem('platform:frontend:lead_attribution')") is None
         if case.startswith("late-"):
             assert await page.evaluate("JSON.parse(localStorage.getItem('platform:frontend:cookie_consent')).analyticsAllowed") is False
         assert external == []

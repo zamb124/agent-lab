@@ -2,7 +2,10 @@
  * platform-user-info-modal: бейдж/секция flow-сотрудника, редактор, кураторы, act-as.
  */
 
-import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
+import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { syncDirectOp } from '@platform/lib/events/resources/sync-direct.resource.js';
+import { channelsResource } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
@@ -44,6 +47,7 @@ function seedAuthUser({
     getPlatformBus().dispatch(CoreEvents.AUTH_USER_LOADED, {
         user: {
             user_id: userId,
+            company_id: 'system',
             name: 'Admin',
             roles,
             canAdmin,
@@ -77,13 +81,55 @@ function footerText(el: any) {
 describe('platform-user-info-modal flow employee', () => {
     beforeEach(() => {
         resetPlatformState();
-        bootstrapTestBus();
+        bootstrapTestBus({factories: [syncDirectOp, channelsResource]});
         setDefaultI18nNamespace('platform');
         seedPlatformTranslations();
     });
 
     afterEach(() => {
         fixtureCleanup();
+    });
+
+    it('opens only the requested direct chat, rejects mismatches and ignores late replies after a company switch', async () => {
+        seedAuthUser();
+        seedTeamMembers([{user_id: 'lead', name: 'Team Lead', roles: ['member']}]);
+        const el = await mountOtherUserModal('lead');
+        const button = [...shadow(el).querySelectorAll('platform-button')]
+            .find(node => node.textContent?.trim() === 'Message in Sync') as HTMLElement;
+        const bus = getPlatformBus();
+        const routes: unknown[] = [];
+        const errors: unknown[] = [];
+        const stop = bus.subscribeType(CoreEvents.ROUTER_NAVIGATE_REQUESTED, e => routes.push(e.payload));
+        const stopErrors = bus.subscribeType(CoreEvents.UI_TOAST_SHOW, e => errors.push(e.payload));
+        const original = platformWs.request;
+        const requests: unknown[] = [];
+        const pending: Array<(value: unknown) => void> = [];
+        platformWs.request = ({type, payload}) => {
+            if (type !== 'sync/channels/create_requested') return Promise.resolve({items: [], total: 0, offset: 0, limit: 30});
+            requests.push(payload);
+            return new Promise(resolve => pending.push(resolve));
+        };
+        try {
+            button.click();
+            button.click();
+            await waitUntil(() => pending.length === 1);
+            expect(requests).to.deep.equal([{type: 'direct', member_ids: ['lead']}]);
+            pending.shift()!({type: 'direct', channel_id: 'wrong', peer: {user_id: 'other'}});
+            await waitUntil(() => errors.length > 0);
+            expect(routes).to.be.empty;
+            await elementUpdated(el);
+            button.click();
+            await waitUntil(() => pending.length === 1);
+            bus.dispatch(CoreEvents.AUTH_USER_LOADED, {user: {user_id: 'admin_1', company_id: 'customer'}});
+            pending.shift()!({type: 'direct', channel_id: 'private', peer: {user_id: 'lead'}});
+            await waitUntil(() => !syncDirectOp.selectors.slice(bus.getState()).busy);
+            await elementUpdated(el);
+            expect(routes).to.be.empty;
+        } finally {
+            platformWs.request = original;
+            stop();
+            stopErrors();
+        }
     });
 
     it('показывает бейдж и секцию AI-сотрудника с ссылкой на редактор', async () => {

@@ -6,9 +6,7 @@
 
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
-import { queueMemberUserIds } from '@platform/lib/utils/work-item-state.js';
+import { isSupportQueue, queueMemberUserIds } from '@platform/lib/utils/work-item-state.js';
 import type { TeamMemberRecord } from '@platform/lib/events/reducers/team.js';
 import { TEAM_EVENTS } from '@platform/lib/events/index.js';
 import { worktrackerSurfacesStyles } from '../styles/worktracker-surfaces.styles.js';
@@ -23,10 +21,7 @@ import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import type { PropertyValues } from 'lit';
 
-function missingAsEmpty(value: unknown): string {
-    if (value === undefined || value === null) return '';
-    return String(value);
-}
+type Candidate = TeamMemberRecord & {user_id: string};
 
 export class WorktrackerQueueDetailPage extends PlatformPage {
     static i18nNamespace = 'worktracker';
@@ -85,42 +80,36 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
             .candidate-row:hover {
                 background: var(--glass-tint-subtle);
             }
-            .empty { padding: var(--space-4); color: var(--text-tertiary); text-align: center; }
+            .member-row platform-user-chip { min-width: 0; }
             .hint { font-size: var(--text-sm); color: var(--text-secondary); margin: 0; }
         `,
     ];
 
-    private _workItems: ResourceController;
-    private readonly _queues = this.useResource('worktracker/work_queues');
+    private readonly _workItems = this.useResource('worktracker/work_items');
+    private readonly _queues = this.useResource('worktracker/work_queues', {autoload: true});
     private readonly actor = this.select(s => s.auth.user?.user_id);
     private readonly _membersOp = this.useOp('worktracker/work_queue_members_list');
-    private _addMemberOp: OpController;
-    private _removeMemberOp: OpController;
-    private _teamMembersSel: SelectController<TeamMemberRecord[]>;
-    private _teamLoadingSel: SelectController<boolean>;
+    private readonly _addMemberOp = this.useOp('worktracker/work_queue_member_add');
+    private readonly _removeMemberOp = this.useOp('worktracker/work_queue_member_remove');
+    private readonly _teamMembersSel = this.select(s => s.team.members);
+    private readonly _teamLoadingSel = this.select(s => s.team.loading);
+    private loadedQueue = '';
 
     constructor() {
         super();
         this.workQueueId = '';
         this._membersFilter = '';
-        this._workItems = this.useResource('worktracker/work_items');
-        this._addMemberOp = this.useOp('worktracker/work_queue_member_add');
-        this._removeMemberOp = this.useOp('worktracker/work_queue_member_remove');
-        this._teamMembersSel = this.select((s) => s.team.members);
-        this._teamLoadingSel = this.select((s) => s.team.loading);
-    }
-
-    override connectedCallback() {
-        super.connectedCallback();
-        this._ensureTeamMembers();
-        this._reload();
     }
 
     override updated(changed: PropertyValues<this>) {
         super.updated(changed);
-        if (changed.has('workQueueId')) {
-            this._reload();
-        }
+        const id = this._queue()?.work_queue_id ?? '';
+        if (this.loadedQueue === id) return;
+        this.loadedQueue = id;
+        this._membersFilter = '';
+        if (!id) return;
+        this._ensureTeamMembers();
+        this._reload();
     }
 
     private _ensureTeamMembers() {
@@ -135,7 +124,6 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
         if (!this.workQueueId) {
             return;
         }
-        this._queues.load({});
         this._workItems.load({
             work_queue_id: this.workQueueId,
             queue_unclaimed_only: true,
@@ -145,33 +133,42 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
     }
 
     private _queue() {
-        const queues = this._queues.items;
-        const found = queues.find((row) => row && row.work_queue_id === this.workQueueId);
-        return found === undefined ? null : found;
+        return this._queues.items.find(row => row.work_queue_id === this.workQueueId);
     }
 
     private _memberUserIds(): Set<string> {
         return new Set(queueMemberUserIds(this._membersOp.lastResult, this.workQueueId));
     }
 
-    private _candidateMembers(): TeamMemberRecord[] {
+    private _ownerIds() {
+        return new Set(queueMemberUserIds(this._membersOp.lastResult, this.workQueueId, 'owner'));
+    }
+
+    private _canManage() {
+        const actor = this.actor.value;
+        return !!this._queue() && typeof actor === 'string' && this._ownerIds().has(actor);
+    }
+
+    private _candidateMembers(): Candidate[] {
         const team = this._teamMembersSel.value;
         const already = this._memberUserIds();
+        const support = isSupportQueue(this._queue());
         const q = this._membersFilter.trim().toLowerCase();
         return team
-            .filter((m) => m && typeof m.user_id === 'string' && m.user_id.length > 0 && !already.has(m.user_id as string))
+            .filter((m): m is Candidate => typeof m.user_id === 'string' && m.user_id.length > 0
+                && !already.has(m.user_id) && !(support && m.is_flow_employee === true))
             .filter((m) => {
                 if (q.length === 0) {
                     return true;
                 }
                 const name = typeof m.name === 'string' ? m.name.toLowerCase() : '';
                 const email = typeof m.email === 'string' ? m.email.toLowerCase() : '';
-                return name.includes(q) || email.includes(q) || (m.user_id as string).toLowerCase().includes(q);
+                return name.includes(q) || email.includes(q) || m.user_id.toLowerCase().includes(q);
             });
     }
 
     private _addMember(userId: string) {
-        if (!userId || !this.workQueueId) {
+        if (!userId || !this._canManage() || this._addMemberOp.busy) {
             return;
         }
         this._addMemberOp.run({
@@ -182,7 +179,7 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
     }
 
     private _removeMember(userId: string) {
-        if (!this.workQueueId || !userId) {
+        if (!userId || !this._canManage() || this._ownerIds().has(userId) || this._removeMemberOp.busy) {
             return;
         }
         this._removeMemberOp.run({
@@ -193,6 +190,8 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
 
     private _renderMembers() {
         const members = [...this._memberUserIds()];
+        const owners = this._ownerIds();
+        const manage = this._canManage();
         if (members.length === 0) {
             return html`<platform-empty-state icon="users" title=${this.t('queue_detail_page.empty_members')}></platform-empty-state>`;
         }
@@ -200,8 +199,10 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
             <div class="members">
                 ${members.map((userId) => html`
                     <div class="member-row">
-                        <platform-user-chip user-id=${userId} size="sm" .interactive=${false}></platform-user-chip>
-                        <platform-button
+                        <platform-user-chip user-id=${userId} size="sm"></platform-user-chip>
+                        ${owners.has(userId) ? html`<span class="hint">${this.t('queue_detail_page.owner')}</span>`
+                        : manage ? html`<platform-button
+                            ?disabled=${this._removeMemberOp.busy}
                             variant="ghost"
                             danger
                             icon-only
@@ -209,7 +210,7 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
                             title=${this.t('queue_detail_page.remove_member')}
                             aria-label=${this.t('queue_detail_page.remove_member')}
                             @click=${() => this._removeMember(userId)}
-                        ><platform-icon name="x" size="16"></platform-icon></platform-button>
+                        ><platform-icon name="x" size="16"></platform-icon></platform-button>` : null}
                     </div>
                 `)}
             </div>
@@ -227,13 +228,14 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
         }
         return html`
             <div class="candidates">
-                ${candidates.map((m: TeamMemberRecord) => html`
+                ${candidates.map(m => html`
                     <button
                         type="button"
                         class="candidate-row"
-                        @click=${() => this._addMember(missingAsEmpty(m.user_id))}
+                        ?disabled=${this._addMemberOp.busy}
+                        @click=${() => this._addMember(m.user_id)}
                     >
-                        <platform-user-chip user-id=${missingAsEmpty(m.user_id)} size="sm" .interactive=${false}></platform-user-chip>
+                        <platform-user-chip user-id=${m.user_id} size="sm" .interactive=${false}></platform-user-chip>
                         <span>${this.t('queue_detail_page.add_member')}</span>
                     </button>
                 `)}
@@ -243,17 +245,29 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
 
     override render() {
         const queue = this._queue();
-        const items = this._workItems.items;
-        const ready = this._membersOp.lastResult !== null && !this._membersOp.busy;
-        const queueLabel = queue && typeof queue.name === 'string' ? queue.name : this.workQueueId;
+        if (!queue) {
+            if (this._queues.loading || this._queues.refreshing) return html`<platform-empty-state loading></platform-empty-state>`;
+            return html`<page-header .title=${this.t('queues_page.title')}></page-header>
+                <section class="wt-page wt-section" role="status">
+                    <p>${this.t(this._queues.error ? 'queue_detail_page.load_failed' : 'queue_detail_page.unavailable')}</p>
+                    <platform-button @click=${() => this.navigate('queues')}>${this.t('queues_page.title')}</platform-button>
+                    <platform-button variant="ghost" @click=${() => this._queues.load({})}>
+                        ${this.t('work_item.retry', null, 'platform')}
+                    </platform-button>
+                </section>`;
+        }
+        const items = this._workItems.items.filter(item => item.assignment?.assignee_kind === 'queue'
+            && item.assignment.work_queue_id === this.workQueueId);
+        const ready = this.loadedQueue === this.workQueueId && this._membersOp.lastResult !== null && !this._membersOp.busy;
+        const queueLabel = queue.name;
+        const manage = this._canManage();
         return html`
             <page-header
                 .title=${this.t('queue_detail_page.title', { name: queueLabel })}
                 .breadcrumbLabel=${queueLabel}
             ></page-header>
             <div class="wt-page sections">
-                ${ready && queue?.work_queue_slug === 'sync-support' && queue.company_id === 'system'
-                    && queue.owner_user_id === this.actor.value ? html`
+                ${ready && manage && isSupportQueue(queue) ? html`
                     <worktracker-response-policy .queue=${queue} .members=${[...this._memberUserIds()]}
                         .busy=${this._queues.isBusy(queue.work_queue_id)}
                         @save=${(event: CustomEvent) => this._queues.update(queue.work_queue_id, {response_policy: event.detail})}>
@@ -280,7 +294,7 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
                         @click=${() => this._membersOp.run({work_queue_id: this.workQueueId})}>
                         ${this.t('work_item.retry', null, 'platform')}
                     </platform-button>` : !ready ? html`<platform-empty-state loading></platform-empty-state>` : html`
-                        <p class="hint">${this.t('queue_detail_page.members_hint')}</p>
+                        ${manage ? html`<p class="hint">${this.t('queue_detail_page.members_hint')}</p>
                         <div class="add-block">
                             <platform-field
                                 type="string"
@@ -297,7 +311,7 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
                                 }}
                             ></platform-field>
                             ${this._renderCandidates()}
-                        </div>
+                        </div>` : html`<p class="hint">${this.t('queue_detail_page.owner_only')}</p>`}
                         ${this._renderMembers()}
                     `}
                 </section>

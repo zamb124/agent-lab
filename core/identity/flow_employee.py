@@ -146,8 +146,8 @@ async def ensure_flow_employee(
     if clean_name and user.name != clean_name:
         user.name = clean_name
         user_changed = True
-    normalized_avatar = avatar_url.strip() if avatar_url is not None else None
-    if normalized_avatar and user.avatar_url != normalized_avatar:
+    normalized_avatar = (avatar_url or "").strip() or None
+    if user.avatar_url != normalized_avatar:
         user.avatar_url = normalized_avatar
         user_changed = True
     if user_changed:

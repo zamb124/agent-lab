@@ -23,6 +23,8 @@ TASK_INIT_SYSTEM_COMPANY = declare_task(
 )
 
 TASK_PAYMENT_SYNC_TICK = declare_task("payment_sync_tick", queue="idle", scheduled=True)
+TASK_LEDGER_AUDIT = declare_task("ledger_audit", queue="idle", scheduled=True)
+TASK_PAYMENT_INBOX = declare_task("payment_inbox", queue="idle", scheduled=True)
 TASK_CBR_RATE_REFRESH = declare_task("cbr_rate_refresh", queue="idle", scheduled=True)
 
 TASK_CALENDAR_SYNC_TICK = declare_task("calendar_sync_tick", queue="idle", scheduled=True)
@@ -70,6 +72,8 @@ __all__ = [
     "TASK_INIT_NEW_COMPANY",
     "TASK_INIT_SYSTEM_COMPANY",
     "TASK_NAMESPACE_PERSONAL_BACKFILL",
+    "TASK_LEDGER_AUDIT",
+    "TASK_PAYMENT_INBOX",
     "TASK_PAYMENT_SYNC_TICK",
     "TASK_PLATFORM_SCHEDULES_GC_TICK",
     "TASK_PUSH_NOTIFICATION_SEND",

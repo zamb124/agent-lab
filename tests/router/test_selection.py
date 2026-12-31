@@ -16,8 +16,8 @@ from core.ai.models.model_record import AIModelRecord
 from core.ai.router_control import RouterControl
 from core.ai.router_routes import RouterDeployment, RouterTarget
 from core.models.billing_resource_price import BillingResourcePrice
-from core.models.identity_models import Company
 from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.financial import post_test_movement
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 from tests.router.application import (
     CONTROL,
@@ -87,7 +87,7 @@ async def test_same_alias_checks_the_whole_selection_before_first_send(
     models = ["test/chat", "test/backup"]
     grant = {**policy("managed"), "grants": {name: ["chat/completions"] for name in models}}
     owner, secret = await seed_application_key(auth_headers, grant)
-    _ = await Company.add_balance(owner.company_id, 10)
+    _ = await post_test_movement(owner.company_id, 10)
     await BillingResourcePrice.replace_catalog(owner.company_id, {"llm": {"*": 0.001}})
     blocked = AIModelRecord(provider="openai", model_id=uuid4().hex, availability_status="disabled")
     primary = RouterTarget(

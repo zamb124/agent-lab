@@ -7,7 +7,10 @@ import pytest
 
 from core.ai.models import AIModelRecord
 from core.ai.providers import AICapability
-from core.billing.default_settlement_rules import SANDBOX_COMPUTE_RULE, default_settlement_rules_document
+from core.billing.default_settlement_rules import (
+    SANDBOX_COMPUTE_RULE,
+    default_settlement_rules_document,
+)
 from core.billing.quotes import BillingQuotes, BillingRate, company_quotes, quote_catalog
 from core.billing.service import BillingService
 from core.billing.span_billing_settlement import SpanBillingSettlement
@@ -22,7 +25,11 @@ from core.models.billing_settlement_rules import BillingSettlementRules
 from core.models.exchange_rate import ExchangeRate
 from core.models.identity_models import Company
 from core.models.sandbox_month import SandboxMonth
-from core.rag_indexing_schema import IndexProfileSearchDefaults, RerankerSearchDefaults, SearchChannelsDefaults
+from core.rag_indexing_schema import (
+    IndexProfileSearchDefaults,
+    RerankerSearchDefaults,
+    SearchChannelsDefaults,
+)
 from core.tracing.attributes import ATTR_BILLING_QUANTITY
 from core.tracing.models import Span
 from tests.fixtures.auth import set_test_company_member_roles
@@ -316,8 +323,8 @@ async def test_shown_example_matches_settled_usage(
         assert len(records) == 1
         assert records[0].resource_name == f"livekit:{resource}"
         assert records[0].quantity == shown.example_quantity
-        assert records[0].cost == pytest.approx(float(shown.example_total))
+        assert records[0].cost == Decimal(str(shown.example_total))
         after = await Company.get(unique_id)
-        assert after and after.balance == pytest.approx(100 - float(shown.example_total))
+        assert after and after.balance == 100 - Decimal(str(shown.example_total))
     finally:
         await BillingResourcePrice.replace_catalog(unique_id, {})

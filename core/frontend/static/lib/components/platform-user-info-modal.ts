@@ -51,7 +51,9 @@ import { TEAM_EVENTS } from '../events/reducers/team.js';
 import { hasFactory } from '../events/factory-registry.js';
 import { httpRequest } from '../events/http.js';
 import type { SelectController } from '../events/select-controller.js';
-import type { ResourceController, OpController } from '../base/use-resource.js';
+import type { ControllerFor, ResourceController, OpController } from '../base/use-resource.js';
+import { resolveDirectChannel } from '../events/resources/sync-direct.resource.js';
+import { serviceObjectUrl } from '../utils/linked-objects.js';
 
 interface AuthUserRecord {
     id?: string;
@@ -217,6 +219,7 @@ export class PlatformUserInfoModal extends PlatformFormModal {
 
     private _sharedChannelsPeerId: string;
     private _sharedChannelsOp: OpController | null;
+    private direct?: ControllerFor<'sync/direct'>;
     private _teamSel: SelectController<TeamSliceView>;
     private _authSel: SelectController<AuthSliceView>;
     private _localeSel: SelectController<string>;
@@ -976,9 +979,15 @@ export class PlatformUserInfoModal extends PlatformFormModal {
         super.close();
     }
 
-    _openSync(): void {
-        if (typeof this.userId !== 'string' || this.userId.length === 0) return;
-        window.location.href = `/sync?direct=${encodeURIComponent(this.userId)}`;
+    async _openSync(): Promise<void> {
+        const peer = this.userId;
+        if (!peer || !this._authSel.value.activeCompanyId || this.direct?.busy) return;
+        this.direct ??= this.useOp('sync/direct');
+        const channelId = await resolveDirectChannel(this.direct, peer);
+        if (!channelId || !this.isConnected || !this.open || this.closing || this.userId !== peer) return;
+        if (!await this.closeWithConfirmation()) return;
+        if (hasFactory('sync/channels')) this.navigate('channel', {channelId});
+        else window.location.assign(serviceObjectUrl({kind: 'sync_channel', id: channelId}));
     }
 
     _openTeamPage(): void {
@@ -1085,7 +1094,8 @@ export class PlatformUserInfoModal extends PlatformFormModal {
                         </platform-button>
                     </div>
                 ` : null}
-                <platform-button variant="primary" @click=${() => this._openSync()}>
+                <platform-button variant="primary" ?loading=${this.direct?.busy} ?disabled=${this.direct?.busy}
+                    @click=${this._openSync}>
                     ${this.t('user_info_modal.action_write_sync')}
                 </platform-button>
                 <platform-button variant="secondary" @click=${() => this._openTeamPage()}>

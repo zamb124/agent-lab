@@ -11,8 +11,20 @@ import { initialsFromName, syncAvatarHueVar } from '../../_helpers/sync-hue.js';
 import { renderEmptyCollection } from '@platform/lib/components/platform-empty-state.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { getTypingIndicatorLine } from '../../_helpers/sync-typing.js';
-import { findCompanyMember } from '../../_helpers/sync-presence.js';
-import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { browserTimeZone, calendarToday, formatPlatformDate, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
+import { dateAt, readInstantMilliseconds } from '@platform/lib/utils/instant.js';
+
+export function activityTime(iso: string, locale: string, yesterday: string): string {
+    const ms = readInstantMilliseconds(iso);
+    if (ms === null) return '';
+    const zone = browserTimeZone();
+    const days = dateAt(ms, zone).until(calendarToday(zone)).days;
+    if (days === 0) return formatPlatformTime(ms, locale, zone);
+    if (days === 1) return yesterday;
+    const options: Intl.DateTimeFormatOptions = days > 1 && days < 7
+        ? { weekday: 'short' } : { day: '2-digit', month: '2-digit' };
+    return formatPlatformDate(ms, locale, { ...options, timeZone: zone });
+}
 
 /** В своём личном чате адресат — поддержка. Оператору нужен автор и адрес компании. */
 export function supportCaption(
@@ -46,7 +58,7 @@ export function renderChannelListState(
     empty: string,
     t: (key: string) => string,
 ) {
-    const error = channels.error ?? members?.error ?? null;
+    const error = channels.error ?? (members ? members.error : null);
     return renderEmptyCollection({
         loading: error === null && (channels.loading || members?.loading === true),
         error,
@@ -70,12 +82,14 @@ export function renderChannelListState(
  */
 export function buildChatSubtitle({
     channel,
+    peer,
     typingByChannel,
     t,
     myUserId,
     members,
 }: {
     channel: Record<string, unknown> | null | undefined;
+    peer: { is_flow_employee: boolean; online: boolean; lastSeen: string } | null;
     typingByChannel: Record<string, Record<string, { ts?: unknown; thread_id?: unknown }>> | null | undefined;
     t: (key: string, vars?: Record<string, string | number> | null) => string;
     myUserId: unknown;
@@ -91,12 +105,10 @@ export function buildChatSubtitle({
         t,
     });
     if (typingLine !== '') return typingLine;
-    if (channel.type === 'direct' && isPlainRecord(channel.peer)) {
-        const member = findCompanyMember(members, channel.peer.user_id);
-        if (member && member.is_online === true) return t('chat_header.subtitle_online');
-        if (member && typeof member.last_seen_at === 'string' && member.last_seen_at !== '') {
-            return t('chat_header.subtitle_last_seen', { at: member.last_seen_at });
-        }
+    if (peer) {
+        if (peer.is_flow_employee) return '';
+        if (peer.online) return t('chat_header.subtitle_online');
+        if (peer.lastSeen) return t('chat_header.subtitle_last_seen', { at: peer.lastSeen });
         return t('chat_header.subtitle_direct');
     }
     if (typeof channel.last_message_preview === 'string' && channel.last_message_preview !== '') {

@@ -11,6 +11,13 @@ from core.worktracker.service import WorkQueueNotFound
 pytestmark = pytest.mark.asyncio
 
 
+async def test_support_contact_is_internal_and_does_not_grant_access(worktracker_service, unique_id: str) -> None:
+    queue = await worktracker_service.ensure_support_queue()
+    assert await worktracker_service.support_contact(queue.owner_user_id) == queue.owner_user_id
+    assert await worktracker_service.support_contact(unique_id) is None
+    assert await worktracker_service.list_queues("system", user_id=unique_id) == []
+
+
 async def test_support_queue_cannot_be_claimed_by_manual_creation(worktracker_service, unique_id: str) -> None:
     with pytest.raises(ValueError, match="Reserved"):
         await worktracker_service.create_queue(

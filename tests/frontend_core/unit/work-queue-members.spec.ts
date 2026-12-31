@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {CoreEvents} from '@platform/lib/events/contract.js';
 import {platformWs} from '@platform/lib/events/effects/ws.effect.js';
 import {canClaimWorkItem, canChangeWorkItem} from '../../../apps/worktracker/ui/_helpers/work-item-detail-shared.js';
-import {isOwnQuestion, isSupportQuestion, queueMemberUserIds, responseVersion} from '@platform/lib/utils/work-item-state.js';
+import {isOwnQuestion, isSupportAccessChange, isSupportQuestion, isSupportQueue, queueMemberUserIds, responseVersion} from '@platform/lib/utils/work-item-state.js';
 import {
     workQueuesResource as queues, workQueueMembersListOp as roster, workQueueMemberAddOp, workQueueMemberRemoveOp,
 } from '@platform/lib/events/resources/work-queues.resource.js';
@@ -22,6 +22,19 @@ function loaded() {
 }
 
 describe('Queue operators in Sync and Worktracker', () => {
+    it('recognizes the managed System queue and only reacts to changes for the active user', () => {
+        const queue = {company_id: 'system', work_queue_slug: 'sync-support'};
+        expect(isSupportQueue(queue)).toBe(true);
+        expect(isSupportQueue(undefined)).toBe(false);
+        expect(isSupportQueue({...queue, company_id: 'customer'})).toBe(false);
+        expect(isSupportQueue({...queue, work_queue_slug: 'demo'})).toBe(false);
+        const grant = {...queue, work_queue_id: 'q', user_id: 'peer', removed: false};
+        expect(isSupportAccessChange(grant, 'peer')).toBe(true);
+        expect(isSupportAccessChange({...grant, removed: true}, 'peer')).toBe(true);
+        expect(isSupportAccessChange(grant, 'lead')).toBe(false);
+        expect(isSupportAccessChange({...grant, work_queue_slug: 'demo'}, 'peer')).toBe(false);
+    });
+
     it('purges the lost queue before a refresh and rechecks the same scope on re-entry', async () => {
         const query = {limit: 42};
         const visible = [{work_queue_id:'keep'}, {work_queue_id:'drop'}];
@@ -103,6 +116,8 @@ describe('Queue operators in Sync and Worktracker', () => {
         for (const actor of [owner, owner, user('b'), system]) state = roster.reducer(state, add(actor));
         expect(state.lastResult?.items).toEqual([owner, user('b'), system]);
         expect(queueMemberUserIds(state.lastResult, 'q')).toEqual(['a', 'b']);
+        expect(queueMemberUserIds(state.lastResult, 'q', 'owner')).toEqual(['a']);
+        expect(queueMemberUserIds(state.lastResult, 'q', 'member')).toEqual(['b']);
         expect(queueMemberUserIds(state.lastResult, 'other')).toEqual([]);
         state = roster.reducer(state, remove({work_queue_id: 'q', member: owner.member}));
         expect(queueMemberUserIds(state.lastResult, 'q')).toEqual(['b']);

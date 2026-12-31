@@ -12,6 +12,7 @@ import { formatFileSize } from '../../utils/format-file-size.js';
 import { composerFieldStyles, installComposerSizing } from '../../components/composer-field.js';
 import { renderFileInput } from '../../components/file-input.js';
 import { blockStyles, renderBlocks } from '../blocks/registry.js';
+import { voiceAction } from '../blocks/inputs.js';
 import { memorySources } from '../blocks/memory.js';
 import { activityChips } from '../blocks/platform.js';
 import { openSessionFile } from '../../utils/open-platform-file.js';
@@ -556,7 +557,6 @@ export class FlowUIConversation extends LitElement {
         const delivery = host.store.checkingDelivery;
         const unavailableReason = this._blockedModel;
         const remind = this._missingFiles > 0 && !waitingOperator && !editing;
-        const voiceLabel = flowUIText(locale, host.voiceSessionActive ? 'voice_stop' : 'voice_start');
         return html`<div class="composer" data-editing=${editing ? 'true' : nothing}
             ?data-inline-actions=${!waitingOperator && !placeholderLabel && !showModels && runningModel === nothing && host.hitlMode === null}
             ?data-drop-active=${filesAllowed && this._dropActive}
@@ -609,10 +609,7 @@ export class FlowUIConversation extends LitElement {
                 ` : nothing}
                 ${runningModel === nothing && showModels ? this._modelPicker(host, turnActive || streaming) : runningModel}
                 <span class="spacer"></span>
-                ${voiceAllowed ? host.voicePrice : nothing}
-                ${voiceAllowed ? html`<button type="button" class="icon-btn composer-voice-session" aria-pressed=${host.voiceSessionActive ? 'true' : 'false'}
-                    aria-label=${voiceLabel} title=${voiceLabel}
-                    @click=${() => host.toggleVoiceSession()}>${flowUIGlyph(host.voiceSessionActive ? 'mic-off' : 'mic', 18, host.platformUiOrigin)}</button>` : ''}
+                ${voiceAllowed ? voiceAction(host, locale, host.platformUiOrigin) : nothing}
                 ${canStop
                     ? html`<flow-ui-task-controls composer active can-cancel locale=${locale} .cancelling=${host.store.cancelling}
                         @task-cancel=${() => host.requestTaskCancellation()}></flow-ui-task-controls>`

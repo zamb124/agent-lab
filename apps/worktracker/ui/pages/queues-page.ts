@@ -4,7 +4,7 @@
 
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
-import type { ResourceController } from '@platform/lib/base/use-resource.js';
+import { isSupportQueue } from '@platform/lib/utils/work-item-state.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
@@ -111,22 +111,27 @@ export class WorktrackerQueuesPage extends PlatformPage {
                 font-family: var(--font-mono);
             }
             platform-empty-state { margin-top: var(--space-8); }
+            .access-hint {
+                display: flex;
+                gap: var(--space-2);
+                align-items: flex-start;
+                max-width: 70ch;
+                margin: 0 0 var(--space-4);
+                font-size: var(--text-sm);
+                color: var(--text-secondary);
+            }
+            .access-hint platform-icon { flex-shrink: 0; color: var(--accent); }
         `,
     ];
 
-    private _queues: ResourceController;
+    private readonly _queues = this.useResource('worktracker/work_queues', {autoload: true});
+    private readonly company = this.select(s => s.auth.activeCompanyId);
 
     constructor() {
         super();
         this._name = '';
         this._slug = '';
         this._showCreate = false;
-        this._queues = this.useResource('worktracker/work_queues');
-    }
-
-    override connectedCallback() {
-        super.connectedCallback();
-        this._queues.load({});
     }
 
     private _openQueue(workQueueId: string) {
@@ -195,11 +200,21 @@ export class WorktrackerQueuesPage extends PlatformPage {
                     </div>
                 </section>
             ` : ''}
+            ${this.company.value === 'system' && !this._queues.loading && !this._queues.error && !queues.some(isSupportQueue)
+                ? html`<p class="access-hint" role="status">
+                    <platform-icon name="help" size="18"></platform-icon>
+                    ${this.t('work_item.support_access', null, 'platform')}
+                </p>` : null}
             ${this._queues.loading ? html`<platform-empty-state loading></platform-empty-state>`
+            : this._queues.error ? html`<section role="alert">
+                ${this.t('queue_detail_page.load_failed')}
+                <platform-button variant="ghost" @click=${() => this._queues.load({})}>
+                    ${this.t('work_item.retry', null, 'platform')}
+                </platform-button></section>`
             : queues.length > 0 ? html`
                 <div class="queue-list">
-                    ${queues.map((q: Record<string, unknown>) => html`
-                        <button type="button" class="queue-row" @click=${() => this._openQueue(q.work_queue_id === undefined || q.work_queue_id === null ? '' : String(q.work_queue_id))}>
+                    ${queues.map(q => html`
+                        <button type="button" class="queue-row" @click=${() => this._openQueue(q.work_queue_id)}>
                             <span class="queue-icon">
                                 <platform-icon name="layers" size="18"></platform-icon>
                             </span>

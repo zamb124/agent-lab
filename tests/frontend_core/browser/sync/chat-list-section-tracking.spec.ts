@@ -42,6 +42,7 @@ function channel(fields: {
         last_message_at: fields.last_message_at,
         last_message_preview: fields.last_message_preview,
         unread_count: 0,
+        mention_unread_count: 0,
         peer: fields.peer ?? null,
     };
 }
@@ -91,6 +92,14 @@ function list(): HTMLElement {
         throw new Error('chat list required');
     }
     return el;
+}
+
+function folder() {
+    return list().shadowRoot!.querySelector<HTMLButtonElement>('.support-toggle');
+}
+
+function rowCount() {
+    return list().shadowRoot!.querySelectorAll('sync-channel-row').length;
 }
 
 function deepText(root: ParentNode): string {
@@ -178,6 +187,7 @@ describe('sync chat list section tracking', function () {
 
     afterEach(() => {
         fixtureCleanup();
+        delete document.documentElement.dataset.theme;
     });
 
     it('различает три одинаковых чата по компании и ищет по поддомену и идентификатору', async () => {
@@ -198,6 +208,9 @@ describe('sync chat list section tracking', function () {
         await elementUpdated(list());
         const labels = () => Array.from(list().shadowRoot?.querySelectorAll('sync-channel-row') ?? [],
             row => row.shadowRoot?.querySelector('.row-body')?.getAttribute('aria-label') ?? '');
+        await waitUntil(() => folder()?.getAttribute('aria-expanded') === 'false', 'collapsed on mobile');
+        expect(labels()).to.have.length(0);
+        folder()!.click();
         await waitUntil(() => labels().length === 3 && labels().every(label => label.includes('@')), 'three labelled rows');
         expect(new Set(labels()).size).to.equal(3);
         expect(list().scrollWidth).to.be.at.most(list().clientWidth);
@@ -207,9 +220,12 @@ describe('sync chat list section tracking', function () {
             input.dispatchEvent(new Event('input', {bubbles: true}));
             await waitUntil(() => labels().length === 1 && labels().some(label => label.includes(expected)), query);
         }
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await waitUntil(() => labels().length === 3 && folder()?.getAttribute('aria-expanded') === 'true', 'restore expanded');
     });
 
-    it('не прячет открытый канал и обычные чаты, ищет за пределами последних трёх компаний', async () => {
+    it('сначала показывает обычные чаты, при переходе в поддержку не раскрывает папку, ищет по всем компаниям', async () => {
         await fixture<TestEl>(html`<sync-chat-list mode="page"></sync-chat-list>`);
         const companies = Array.from({length: 10}, (_, i) => ({
             ...channel({channel_id: `c-${i}`, type: 'support', name: 'Поддержка',
@@ -219,23 +235,167 @@ describe('sync chat list section tracking', function () {
         seedLists([...companies, ...CHANNELS], []);
         seedSyncTranslations();
         getPlatformBus().dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {routeKey: 'channel', params: {channelId: 'c-0'}});
-        const rows = () => list().shadowRoot!.querySelectorAll('sync-channel-row').length;
-        const button = () => list().shadowRoot!.querySelector<HTMLButtonElement>('.show-support');
-        await waitUntil(() => rows() === 7 && text().includes('@north-0') && text().includes('@north-9'), 'active channel');
+        await waitUntil(() => rowCount() === 3 && folder()?.hasAttribute('data-selected') === true, 'active folder');
         expect(text()).to.include('Support desk');
-        expect(text()).not.to.include('@north-5');
-        expect(button()!.getAttribute('aria-expanded')).to.equal('false');
-        expect(button()!.getAttribute('aria-label')).to.equal('All support chats · 10');
-        button()!.click();
-        await waitUntil(() => rows() === 13, 'all support channels');
-        expect(button()!.getAttribute('aria-expanded')).to.equal('true');
-        button()!.click();
-        await waitUntil(() => rows() === 7, 'collapsed list');
+        expect(text()).not.to.include('@north-');
+        expect(folder()!.getAttribute('aria-expanded')).to.equal('false');
+        expect(folder()!.getAttribute('aria-label')).to.equal('Support chats · 10');
+        expect(folder()!.getAttribute('aria-controls')).to.equal('support-chats');
+        const panel = list().shadowRoot!.querySelector<HTMLElement>('#support-chats')!;
+        expect(panel.hidden).to.equal(true);
+        folder()!.click();
+        await waitUntil(() => rowCount() === 13 && text().includes('@north-0'), 'all support channels');
+        expect(panel.hidden).to.equal(false);
+        expect(folder()!.getAttribute('aria-expanded')).to.equal('true');
+        expect(text().indexOf(LONG_CHANNEL)).to.be.lessThan(text().indexOf('@north-9'));
+        expect(text().indexOf('@north-9')).to.be.lessThan(text().indexOf('@north-0'));
+        folder()!.click();
+        await waitUntil(() => rowCount() === 3, 'collapsed list');
         const input = searchInput();
         input.value = 'north';
         input.dispatchEvent(new Event('input', {bubbles:true}));
-        await waitUntil(() => rows() === 10 && text().includes('@north-5'), 'full search');
-        expect(button()).to.equal(null);
+        await waitUntil(() => rowCount() === 10 && text().includes('@north-5'), 'full search');
+        expect(folder()).to.equal(null);
+        input.value = '';
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+        await waitUntil(() => rowCount() === 3 && folder()?.getAttribute('aria-expanded') === 'false', 'restore collapsed');
+    });
+
+    it('в System собирает общие и личные обращения в одну папку с актуальными счётчиками', async () => {
+        document.documentElement.dataset.theme = 'dark';
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, {user: {user_id: 'u-me', name: 'Максим', company_id: 'system'}});
+        await fixture<TestEl>(html`
+            <div style="width:264px;height:870px;display:flex;background:var(--bg-primary);">
+                <sync-chat-list mode="sidebar"></sync-chat-list>
+            </div>
+        `);
+        const team = {
+            ...channel({channel_id: 'team', type: 'support', name: 'Поддержка',
+                last_message_at: '2026-11-23T12:15:00Z', last_message_preview: 'Вопрос по доступу'}),
+            company_id: 'system', owner_company_name: 'System', owner_company_subdomain: 'system',
+        };
+        const privateChat = {...team, channel_id: 'private', support_requester_id: 'u-me',
+            last_message_id: 'id-1', last_message_preview: 'Личные данные'};
+        const client = {...team, channel_id: 'client', company_id: 'north',
+            owner_company_name: 'Север', owner_company_subdomain: 'north'};
+        const regular = [
+            {...CHANNELS[0]!, name: 'Команда продукта', last_message_preview: 'Обсудим макеты в 15:00?'},
+            CHANNELS[1]!, {...CHANNELS[2]!, name: 'Дизайн', last_message_preview: 'Обновил иконки'},
+        ];
+        seedLists([...regular, team, privateChat, client], []);
+        seedSyncTranslations('ru');
+        const inbox = () => list().shadowRoot!.querySelector('.support-inbox');
+        await waitUntil(() => folder()?.getAttribute('aria-label') === 'Чаты поддержки · 3' && rowCount() === 3, 'one folder');
+        expect(folder()!.querySelector('.badge')).to.equal(null);
+        expect(inbox()).to.equal(null);
+        expect(text()).not.to.include('@system');
+        expect(text()).not.to.include('@north');
+        await shoot('/tmp/sync-support-folder-quiet.png', folder()!);
+        seedLists([...regular, {...team, unread_count: 2}, {...privateChat, unread_count: 1},
+            {...client, unread_count: 5, mention_unread_count: 2}], []);
+        await waitUntil(() => folder()?.querySelector('.badge.mention')?.textContent === '@2', 'new mentions');
+        expect(folder()!.querySelector('.badge:not(.mention)')?.textContent).to.equal('8');
+        expect(folder()!.getAttribute('aria-label')).to.include('Упоминаний — 2');
+        expect(rowCount()).to.equal(3);
+        expect(folder()!.scrollWidth).to.be.at.most(folder()!.clientWidth);
+        expect(folder()!.offsetHeight).to.equal(44);
+        await shoot('/tmp/sync-support-folder-ru.png', folder()!);
+        folder()!.click();
+        await waitUntil(() => rowCount() === 6 && inbox() !== null && text().includes('@north'), 'visible support');
+        expect(text()).to.include('Поддержка вашей компании');
+        expect(text()).to.include('Поддержка компаний');
+        expect(text()).not.to.include('Личные данные');
+        await shoot('/tmp/sync-support-open-ru.png', list().shadowRoot!.querySelector<HTMLElement>('#support-chats')!);
+        bus.dispatch('sync/context/company_cleared', {}, {source: 'system'});
+        await elementUpdated(list());
+        expect(folder()!.getAttribute('aria-expanded')).to.equal('false');
+        expect(inbox()).to.equal(null);
+    });
+
+    for (const mode of ['sidebar', 'page']) {
+        it(`показывает начало раскрытой папки в длинном списке · ${mode}`, async () => {
+            await fixture<TestEl>(html`
+                <div style="width:264px;height:480px;display:flex;"><sync-chat-list mode=${mode}></sync-chat-list></div>
+            `);
+            const regular = Array.from({length: 12}, (_, i) => ({...CHANNELS[0]!, channel_id: `regular-${i}`}));
+            const companies = Array.from({length: 8}, (_, i) => ({
+                ...CHANNELS[0]!, channel_id: `channel-${i}`, type: 'support' as const,
+                company_id: `id-${i}`, owner_company_name: `Компания ${i}`, owner_company_subdomain: `tenant-${i}`,
+                unread_count: 70, mention_unread_count: 40,
+            }));
+            seedLists([...companies, ...regular], []);
+            seedSyncTranslations('ru');
+            await waitUntil(() => rowCount() === 12 && folder() !== null, 'list');
+            const viewport = list().shadowRoot!.querySelector<HTMLElement>(mode === 'page' ? '.body' : '.section-content')!;
+            expect(viewport.scrollHeight).to.be.greaterThan(viewport.clientHeight);
+            viewport.scrollTop = viewport.scrollHeight;
+            const bounds = viewport.getBoundingClientRect();
+            expect(folder()!.getBoundingClientRect().top).to.be.greaterThan(bounds.top);
+            expect(folder()!.querySelector('.badge.mention')?.textContent).to.equal('@99+');
+            expect(folder()!.scrollWidth).to.be.at.most(folder()!.clientWidth);
+            await shoot(`/tmp/sync-support-large-${mode}.png`, folder()!);
+            expect(folder()!.offsetHeight).to.equal(44);
+            folder()!.focus();
+            folder()!.click();
+            await waitUntil(() => rowCount() === 20, 'support opened');
+            const first = list().shadowRoot!.querySelector('#support-chats sync-channel-row')!;
+            expect(first.getBoundingClientRect().bottom).to.be.at.most(bounds.bottom);
+            expect(folder()!.getBoundingClientRect().top).to.be.at.least(bounds.top - 1);
+            expect(list().shadowRoot!.activeElement).to.equal(folder());
+            folder()!.click();
+            await waitUntil(() => rowCount() === 12, 'support hidden');
+            expect(list().shadowRoot!.activeElement).to.equal(folder());
+            expect(folder()!.getBoundingClientRect().bottom).to.be.at.most(bounds.bottom + 1);
+        });
+    }
+
+    it('оставляет очередь в System без обращений, прячет её в личных чатах и при поиске', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, {user: {user_id: 'u-me', company_id: 'system'}});
+        await fixture<TestEl>(html`<sync-chat-list mode="page"></sync-chat-list>`);
+        seedLists([], []);
+        await waitUntil(() => folder() !== null, 'queue available');
+        expect(folder()!.getAttribute('aria-label')).to.equal('Support chats');
+        folder()!.click();
+        await waitUntil(() => list().shadowRoot!.querySelector('.support-inbox') !== null, 'queue opened');
+        scopeButton('Search in direct messages').click();
+        await waitUntil(() => !folder() && text().includes('No results'), 'direct scope');
+        expect(list().shadowRoot!.querySelector('.support-inbox')).to.equal(null);
+        scopeButton('Search in direct messages').click();
+        await waitUntil(() => folder()?.getAttribute('aria-expanded') === 'true', 'folder state retained');
+        const input = searchInput();
+        input.value = 'missing';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await waitUntil(() => !folder() && text().includes('No results'), 'no unrelated actions in results');
+    });
+
+    it('в узкой панели компании выделяет упоминания, обновляет прочитанное и не показывает очередь', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, {user: {user_id: 'u-me', company_id: 'north'}});
+        await fixture<TestEl>(html`
+            <div style="display:flex;width:48px;height:600px;"><sync-chat-list compact></sync-chat-list></div>
+        `);
+        const support = {...channel({channel_id: 'north-chat', type: 'support', name: 'Поддержка',
+            last_message_at: '2026-11-23T12:15:00Z', last_message_preview: ''}),
+            company_id: 'north', owner_company_name: 'Север', owner_company_subdomain: 'north'};
+        seedLists([{...support, unread_count: 103, mention_unread_count: 2}], []);
+        await waitUntil(() => folder()?.querySelector('.badge.mention')?.textContent === '@2', 'mention in compact');
+        expect(folder()!.getAttribute('aria-label')).to.include('Unread messages: 103');
+        expect(folder()!.querySelectorAll('.badge')).to.have.length(1);
+        expect(folder()!.scrollWidth).to.be.at.most(folder()!.clientWidth);
+        seedLists([{...support, unread_count: 100}], []);
+        await waitUntil(() => folder()?.querySelector('.badge')?.textContent === '99+', 'compact unread');
+        seedLists([support], []);
+        await waitUntil(() => folder()?.querySelector('.badge') === null, 'read');
+        folder()!.click();
+        await waitUntil(() => rowCount() === 1, 'one support chat');
+        expect(list().shadowRoot!.querySelector('.support-inbox')).to.equal(null);
+        const row = list().shadowRoot!.querySelector('sync-channel-row')!;
+        expect(row.hasAttribute('compact')).to.equal(true);
+        seedLists([{...support, unread_count: 7, mention_unread_count: 2}], []);
+        await waitUntil(() => row.shadowRoot?.querySelector('.badge.mention')?.textContent === '@2', 'mention in open compact folder');
+        expect(row.shadowRoot!.querySelectorAll('.badge')).to.have.length(1);
     });
 
     it('подзаголовок совпадает с секцией, список переживает поиск, фильтр и пустоту', async () => {

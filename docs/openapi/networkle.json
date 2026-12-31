@@ -1924,6 +1924,77 @@
         "title": "AuthVerifyView",
         "description": "Ответ `auth/verify`."
       },
+      "AuthzObject": {
+        "properties": {
+          "object_type": {
+            "$ref": "#/components/schemas/AuthzObjectType"
+          },
+          "object_key": {
+            "type": "string",
+            "title": "Object Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "object_type",
+          "object_key"
+        ],
+        "title": "AuthzObject"
+      },
+      "AuthzObjectType": {
+        "type": "string",
+        "enum": [
+          "user",
+          "group",
+          "company",
+          "platform",
+          "platform_namespace",
+          "networkle_namespace",
+          "networkle_entity",
+          "wiki_page",
+          "document_catalog",
+          "document_file",
+          "sync_channel",
+          "work_queue",
+          "mailbox_binding",
+          "flow",
+          "flow_branch",
+          "tool",
+          "flow_ui_share",
+          "datasource",
+          "stock_warehouse"
+        ],
+        "title": "AuthzObjectType"
+      },
+      "AuthzRelation": {
+        "type": "string",
+        "enum": [
+          "requester",
+          "operator",
+          "support_queue",
+          "owner",
+          "admin",
+          "editor",
+          "viewer",
+          "member",
+          "manager",
+          "parent",
+          "company",
+          "platform",
+          "namespace",
+          "catalog",
+          "source",
+          "lister",
+          "flow",
+          "company_viewer",
+          "can_share",
+          "can_view",
+          "can_edit",
+          "can_admin",
+          "can_list"
+        ],
+        "title": "AuthzRelation"
+      },
       "AutoNoteAiAnalyzeUpdateRequest": {
         "properties": {
           "auto_note_ai_analyze": {
@@ -3735,6 +3806,23 @@
         "title": "DailySummaryRequest",
         "description": "Получение cached/SWR дневной сводки через /entities/daily-summary."
       },
+      "DeliveryRequirement": {
+        "properties": {
+          "obj": {
+            "$ref": "#/components/schemas/AuthzObject"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/AuthzRelation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "obj",
+          "relation"
+        ],
+        "title": "DeliveryRequirement",
+        "description": "Текущее право на объект, обязательное для адресата при каждой попытке доставки."
+      },
       "DemoLoginRequest": {
         "properties": {
           "email": {
@@ -5420,6 +5508,14 @@
             "type": "boolean",
             "title": "Broadcast",
             "default": false
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRequirement"
+            },
+            "type": "array",
+            "title": "Requirements",
+            "default": []
           }
         },
         "type": "object",
@@ -13152,6 +13248,11 @@
           "resolved_by_reply": {
             "type": "boolean",
             "title": "Resolved By Reply",
+            "default": false
+          },
+          "confirmed_by_requester": {
+            "type": "boolean",
+            "title": "Confirmed By Requester",
             "default": false
           },
           "notified": {

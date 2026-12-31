@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import ClassVar, Self
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import ClassVar, Literal, Self
 
 from oxyde import Field as DbField
 from oxyde import Index, Q, atomic
 from oxyde.exceptions import UniqueViolationError
 
-from core.models.external_payment_claim import ExternalPaymentClaim
+from core.models.external_payment_claim import ExternalPaymentClaim, PaymentAlreadyClaimed
 from core.models.identity_models import Company
-from core.models.payment_models import PaymentProviderType, PaymentStatus
-from core.models.payment_notification import PaymentNotification
-from core.models.platform_model import PlatformModel, instant_field
+from core.models.payment_models import PaymentProviderType, PaymentStatus, ReceiptCopies
+from core.models.platform_model import PlatformModel, instant_field, numeric_field
 from core.pagination import OffsetPage
 from core.types import JsonObject
 from core.utils.time import utcnow
@@ -36,11 +36,12 @@ class PaymentTransaction(PlatformModel):
             Index(["company_id", "created_at"]),
             Index(["status", "created_at"]),
             Index(["payment_provider", "status", "next_check_at"]),
+            Index(["receipt_check_at", "transaction_id"]),
         ]
 
     company_id: str = DbField(db_index=True)
     user_id: str = DbField()
-    amount: float = DbField()
+    amount: Decimal = numeric_field()
     status: PaymentStatus = DbField(default=PaymentStatus.PENDING, db_index=True)
     payment_provider: PaymentProviderType = DbField()
     external_payment_id: str | None = DbField(default=None)
@@ -51,6 +52,7 @@ class PaymentTransaction(PlatformModel):
     )
     completed_at: datetime | None = instant_field(default=None)
     next_check_at: datetime | None = instant_field(default=None)
+    receipt_check_at: datetime | None = instant_field(default=None)
     metadata: JsonObject = DbField(default_factory=dict)
     balance_applied: bool = DbField(default=False)
 
@@ -115,6 +117,47 @@ class PaymentTransaction(PlatformModel):
             "items": await query.offset(offset).limit(limit).all(), "total": await query.count(),
             "limit": limit, "offset": offset,
         })
+
+    def has_receipt_terms(self) -> bool:
+        reference = self.metadata.get("order_id")
+        return (
+            self.payment_provider == PaymentProviderType.TINKOFF
+            and isinstance(reference, str) and reference.startswith("order:")
+        )
+
+    def missing_receipts(self, copies: ReceiptCopies) -> set[bool]:
+        """A refund receipt cannot replace the original receipt or vice versa."""
+        expected = set[bool]()
+        if self.balance_applied:
+            expected.add(False)
+        if self.status == PaymentStatus.REFUNDED:
+            expected.add(True)
+        return expected.difference(link.refund for link in copies.links)
+
+    def receipt_status(self, copies: ReceiptCopies) -> Literal["waiting", "error", "ready"]:
+        missing = self.missing_receipts(copies)
+        if not missing:
+            return "ready"
+        if missing & copies.failed or (self.has_receipt_terms() and self.receipt_check_at is None):
+            return "error"
+        return "waiting"
+
+    def _schedule_receipt_check(self) -> None:
+        if self.has_receipt_terms():
+            self.receipt_check_at = utcnow() + timedelta(minutes=15)
+
+    @classmethod
+    async def due_receipts_by_receipt_check_at_and_transaction_id_asc(cls, now: datetime, limit: int) -> list[Self]:
+        return await cls.objects.filter(
+            payment_provider=PaymentProviderType.TINKOFF, receipt_check_at__lte=now,
+        ).order_by("receipt_check_at", "transaction_id").limit(limit).all()
+
+    async def finish_receipt_check(self, *, retry: bool = False) -> bool:
+        # Do not clear the new deadline if the payment was refunded during inspection.
+        updated = await type(self).objects.filter(
+            transaction_id=self.transaction_id, receipt_check_at=self.receipt_check_at, status=self.status,
+        ).update(receipt_check_at=utcnow() + timedelta(minutes=1) if retry else None)
+        return updated == 1
 
     @classmethod
     async def due_for_reconciliation_by_due_at_asc(
@@ -191,17 +234,33 @@ class PaymentTransaction(PlatformModel):
             row.verify_payment(payment)
             if row.status == PaymentStatus.REFUNDED or (row.status == PaymentStatus.REVIEW and not full):
                 return False
+            if reported_kopecks <= 0 or (full and row.amount * 100 != reported_kopecks):
+                raise ValueError("Invalid bank refund amount")
+            # A return can arrive before capture. The ID is still consumed even when
+            # no balance adjustment is due. A later capture cannot fund a second order.
+            if not row.balance_applied:
+                claim = await ExternalPaymentClaim.get(f"{row.payment_provider.value}:{payment.external_payment_id}")
+                if claim is None:
+                    await ExternalPaymentClaim.claim(
+                        payment_provider=row.payment_provider, external_payment_id=payment.external_payment_id,
+                        transaction_id=row.transaction_id,
+                    )
+                elif claim.transaction_id != row.transaction_id:
+                    raise PaymentAlreadyClaimed("Bank refund belongs to another order")
             row.external_payment_id = payment.external_payment_id
             row.payment_url = None
             row.completed_at = utcnow()
             row.metadata = {**row.metadata, "return_reported_kopecks": reported_kopecks}
             if full:
-                if row.balance_applied:
-                    _ = await Company.add_balance(row.company_id, -row.amount)
                 row.status = PaymentStatus.REFUNDED
+                row._schedule_receipt_check()
             else:
                 row.status = PaymentStatus.REVIEW
             _ = await row.save()
+            if full and row.balance_applied:
+                _ = await Company.add_balance(
+                    row.company_id, -row.amount, kind="refund", reference=row.transaction_id, actor_id="bank",
+                )
             return True
 
     @classmethod
@@ -225,7 +284,9 @@ class PaymentTransaction(PlatformModel):
             raise ValueError("Payment does not match the stored order")
 
     @classmethod
-    async def finalize_credit(cls, transaction: Self, *, bank_reconciled: bool = False) -> Company | None:
+    async def finalize_credit(
+        cls, transaction: Self, *, bank_reconciled: bool = False, actor_id: str | None = None,
+    ) -> Company | None:
         """Ставит success, claim внешней операции и зачисление в одной транзакции shared.
 
         Повтор после ``balance_applied`` возвращает None. Строки ещё нет (грант) — вставка.
@@ -254,6 +315,7 @@ class PaymentTransaction(PlatformModel):
             effective.external_payment_id = transaction.external_payment_id
             effective.completed_at = transaction.completed_at
             effective.balance_applied = True
+            effective._schedule_receipt_check()
             external_payment_id = effective.external_payment_id
             if external_payment_id == "":
                 raise ValueError("external_payment_id must be non-empty")
@@ -277,12 +339,7 @@ class PaymentTransaction(PlatformModel):
                     raise
             else:
                 _ = await effective.save()
-            return await Company.add_balance(effective.company_id, effective.amount)
-
-    @classmethod
-    async def delete_for_company(cls, company_id: str) -> int:
-        rows = await cls.objects.filter(company_id=company_id).all()
-        for row in rows:
-            _ = await PaymentNotification.delete_for_transaction(row.transaction_id)
-            _ = await ExternalPaymentClaim.delete_for_transaction(row.transaction_id)
-        return await cls.objects.filter(company_id=company_id).delete()
+            return await Company.add_balance(
+                effective.company_id, effective.amount, kind=effective.payment_provider.value,
+                reference=effective.transaction_id, actor_id=actor_id or effective.user_id,
+            )

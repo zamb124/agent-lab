@@ -1,6 +1,7 @@
 /** One cursor for the journal and ranked search. Note updates merge in the list resource.
  * Search and dictation seed the same note editor through networkle/note_compose.
  */
+import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { calendarToday, formatPlatformDate, formatPlatformTime, normalizeIsoDateForField } from '@platform/lib/utils/format-platform-date.js';
 import { isCalendarDay } from '@platform/lib/utils/instant.js';
@@ -115,6 +116,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         contextProgressStyles,
         analysisNoticeStyles,
         css`
+        ${priceActionStyles}
             :host {
                 display: flex;
                 flex-direction: column;
@@ -221,7 +223,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 gap: var(--space-2);
             }
             .published-at platform-icon, .match-score { color: var(--accent); }
-            .analysis-controls { grid-area: action; display: flex; align-items: center; position: relative; }
+            .analysis-controls { grid-area: action; align-self: center; position: relative; }
             .note-copy { grid-area: copy; min-width: 0; overflow-wrap: anywhere; }
             .note-title { margin: 0; font-size: var(--text-lg); line-height: 1.4; letter-spacing: -0.02em; }
             .note-open {
@@ -1355,6 +1357,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             ? preview.match(/^.{1,95}?[.!?…](?=\s|$)/u)?.[0] ?? preview
             : '';
         const date = this._notes.filters.q ? this._dayLabel(this._noteDay(note)) : '';
+        const showPrice = !draft && !applied && !isAnalyzing && !analysisFailed;
         return html`
             <article class=${date ? 'note-card search-match' : 'note-card'}>
                 <div class="published-at">
@@ -1402,15 +1405,15 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                         </div>
                     ` : nothing}
                 </div>
-                <div class="analysis-controls">
-                    ${!draft && !applied && !isAnalyzing && !analysisFailed
-                        ? html`<platform-price-chip action="analysis" ?with-attachments=${files > 0} compact></platform-price-chip>` : nothing}
+                <div class="analysis-controls ${showPrice ? 'price-action' : ''}">
                     <button class="analyze-btn ${analyzeBtnModifier}" type="button"
                         ?disabled=${isAnalyzing} @click=${() => this._onAnalyzeNote(note)}
                         aria-label=${analyzeTitle} title=${analyzeTitle}>
                         ${isAnalyzing ? html`<platform-spinner size="18"></platform-spinner>`
                             : html`<platform-icon name="ai" size="18" ?colored=${!analysisFailed}></platform-icon>`}
                     </button>
+                    ${showPrice
+                        ? html`<platform-price-chip action="analysis" ?with-attachments=${files > 0} compact></platform-price-chip>` : nothing}
                 </div>
             </article>
         `;

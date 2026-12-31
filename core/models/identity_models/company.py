@@ -12,10 +12,11 @@ from oxyde import Index, atomic, execute_raw
 from oxyde.queries.base import SupportsExecute
 from pydantic import BaseModel, Field
 
+from core.models.balance_entry import BalanceEntry
 from core.models.billing_models import TariffPlan
 from core.models.embedding_space import EmbeddingSpace
 from core.models.identity_models.contracts import AI_PROVIDERS_METADATA_KEY, SYSTEM_COMPANY_ID
-from core.models.platform_model import PlatformModel, instant_field
+from core.models.platform_model import PlatformModel, instant_field, numeric_field
 from core.pagination import OffsetPage
 from core.types import JsonObject, parse_json_object, require_json_object
 from core.utils.time import utcnow
@@ -98,11 +99,12 @@ class Company(PlatformModel):
         description="Тарифный план компании (free, basic, premium, enterprise)",
         json_schema_extra={"groups": {"admin": {"readonly": False}, "user": {"readonly": True}}},
     )
-    balance: float = Field(
-        default=50.0,
+    balance_version: int = DbField(default=0, db_type="BIGINT", json_schema_extra={"readonly": True})
+    balance: Decimal = numeric_field(
+        default=Decimal(50),
         title="Баланс",
         description="Баланс компании в RUB; отрицательное значение — задолженность после списаний",
-        json_schema_extra={"groups": {"admin": {"readonly": False}, "user": {"readonly": True}}},
+        json_schema_extra={"readonly": True},
     )
     monthly_budget: float = Field(
         default=0.0,
@@ -111,8 +113,8 @@ class Company(PlatformModel):
         ge=0.0,
         json_schema_extra={"groups": {"admin": {"readonly": False}, "user": {"readonly": True}}},
     )
-    current_month_spent: float = Field(
-        default=0.0,
+    current_month_spent: Decimal = numeric_field(
+        default=Decimal(0),
         title="Потрачено в месяце",
         description="Потрачено компанией в текущем месяце в RUB",
         ge=0.0,
@@ -139,6 +141,8 @@ class Company(PlatformModel):
         json_schema_extra={"readonly": True},
     )
 
+    _FINANCIAL_FIELDS: ClassVar[frozenset[str]] = frozenset({"balance", "current_month_spent", "billing_period_start", "balance_version"})
+
     @override
     async def save(
         self,
@@ -148,11 +152,13 @@ class Company(PlatformModel):
         update_fields: Iterable[str] | None = None,
     ) -> Self:
         """A profile snapshot must never overwrite concurrent ledger or usage updates."""
-        if update_fields is None:
-            update_fields = type(self).model_fields.keys() - {
-                "company_id", "balance", "current_month_spent", "billing_period_start",
-            }
-        return await super().save(client=client, using=using, update_fields=update_fields)
+        fields = (
+            type(self).model_fields.keys() - self._FINANCIAL_FIELDS - {"company_id"}
+            if update_fields is None else tuple(update_fields)
+        )
+        if self._FINANCIAL_FIELDS.intersection(fields):
+            raise ValueError("Financial fields cannot be changed through Company.save")
+        return await super().save(client=client, using=using, update_fields=fields)
 
     @classmethod
     async def list_after_by_company_id_asc(cls, after: str, *, limit: int) -> list[CompanyOwnerEntry]:
@@ -361,14 +367,39 @@ class Company(PlatformModel):
         return company
 
     @classmethod
-    async def add_balance(cls, company_id: str, amount: float) -> Self:
-        if company_id == "":
-            raise ValueError("company_id is required")
+    async def add_balance(
+        cls, company_id: str, amount: Decimal | float, *, kind: str, reference: str, actor_id: str,
+    ) -> Self:
         async with atomic(using="shared"):
             company = await cls.lock_by_id(company_id)
-            company.balance = float(Decimal(str(company.balance)) + Decimal(str(amount)))
-            _ = await company.save(update_fields=["balance"])
+            await company.post_locked_balance_delta(amount, kind=kind, reference=reference, actor_id=actor_id)
             return company
+
+    async def post_locked_balance_delta(
+        self, amount: Decimal | float, *, kind: str, reference: str, actor_id: str,
+        rollover_period: datetime | None = None,
+    ) -> None:
+        entry = await BalanceEntry.post(
+            company_id=self.company_id, position=self.balance_version, kind=kind, reference=reference,
+            actor_id=actor_id, amount=Decimal(str(amount)), balance=self.balance, spent=self.current_month_spent,
+            period=self.billing_period_start, rollover_period=rollover_period,
+        )
+        self.balance = entry.balance_after
+        self.current_month_spent = entry.spent_after
+        self.billing_period_start = entry.period_start
+        self.balance_version = entry.position
+
+    @classmethod
+    async def start_billing_period(cls, company_id: str) -> bool:
+        async with atomic(using="shared"):
+            company = await cls.lock_by_id(company_id)
+            start = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            if company.billing_period_start >= start:
+                return False
+            await company.post_locked_balance_delta(
+                Decimal(0), kind="period", reference=start.strftime("%Y-%m"), actor_id="scheduler", rollover_period=start,
+            )
+            return True
 
     @classmethod
     async def discard_member(cls, company_id: str, user_id: str) -> Self:

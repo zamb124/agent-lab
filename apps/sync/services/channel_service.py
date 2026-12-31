@@ -27,11 +27,11 @@ from apps.sync.models.channels import (
     ChannelType,
     ChannelUpdate,
 )
-from apps.sync.models.common import UserBrief
 from apps.sync.models.company_members import CompanyMemberRead
 from apps.sync.models.message import SyncMessage
 from apps.sync.models.thread_read import SupportPreviewsRead, SyncThreadRead
 from apps.sync.models.threads import QuestionResults, QuestionScope, SyncThread
+from apps.sync.sender_display import user_brief
 from apps.sync.services.channel_scope import require_channel_scope, require_unmanaged_channel
 from apps.sync.services.support_history import is_support_operator
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
@@ -41,6 +41,7 @@ from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
 from core.context.command import protect_command_reply
 from core.events import publish_events
+from core.identity.flow_employee import is_flow_employee
 from core.logging import get_logger
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
 from core.namespace import NamespaceService
@@ -316,7 +317,7 @@ class SyncChannelService:
         owners = {channel.channel_id: channel.company_id for channel in visible}
         allowed = {root: q for root, q in questions.items() if owners.get(q.channel_id) == q.company_id}
         protect_command_reply(*(channel_requirement(cid) for cid in owners))
-        activity = await SyncThreadRead.latest_by_sent_at_and_message_id_desc(
+        activity = await SyncThreadRead.activity_by_priority_desc_sent_at_asc(
             [q.thread_id for q in allowed.values()], user_id,
         )
         return SupportPreviewsRead(
@@ -491,9 +492,6 @@ class SyncChannelService:
         user_obj = await User.get(user_id)
         if user_obj is None:
             raise WsCommandError("not_found", f"User {user_id} not found.", error_code="not_found")
-        user_brief = UserBrief(
-            user_id=user_id, display_name=user_obj.name, avatar_url=user_obj.avatar_url
-        )
         recipients = await self._channel_access.list_member_user_ids(channel_id)
         await publish_events(
             [
@@ -501,7 +499,7 @@ class SyncChannelService:
                     channel_id=channel_id,
                     thread_id=thread_id if thread_id else None,
                     typing=typing,
-                    user=user_brief,
+                    user=user_brief(user_obj),
                     company_id=scope.tenant_company_id,
                     recipient_user_ids=recipients,
                 ),
@@ -611,6 +609,7 @@ class SyncChannelService:
                     name=member_user.name,
                     roles=list(roles_raw),
                     avatar_url=member_user.avatar_url,
+                    is_flow_employee=is_flow_employee(member_user),
                     is_online=pr.is_online,
                     last_seen_at=pr.last_seen_at,
                 )

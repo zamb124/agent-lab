@@ -27,11 +27,11 @@ from core.config.router_egress import ProviderEgress
 from core.http.proxy_pool import ProxyPool
 from core.http.router_egress import NoRouterProxy, RouterEgress
 from core.models.billing_resource_price import BillingResourcePrice
-from core.models.identity_models import Company
 from core.models.router_operation import RouterOperation
 from core.types import JsonObject, parse_json_object, require_json_object
 from core.utils.time import utcnow
 from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.financial import post_test_movement
 from tests.router.application import (
     CONTROL,
     CUSTOM,
@@ -64,7 +64,7 @@ async def setup_proxy(
         maximum_token_rub=Decimal(1) if managed else None,
     )
     if managed:
-        _ = await Company.add_balance(record.company_id, 10)
+        _ = await post_test_movement(record.company_id, 10)
         await BillingResourcePrice.replace_catalog(record.company_id, {"llm": {"*": 0.001}})
     else:
         await attach_chat_provider(client, auth, target, capability="voice_stt" if mode == "audio" else "llm_chat")

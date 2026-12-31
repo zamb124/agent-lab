@@ -29,6 +29,7 @@ export const threadsResource = createResourceCollection({
     listQuery: ({ channel_id }) => ({ channel_id }),
     extraInitial: {
         selectedThreadId: null,
+        selectedReplyId: null,
         byChannelId: Object.freeze({}),
     },
     extraEvents: {
@@ -59,7 +60,7 @@ export const threadsResource = createResourceCollection({
                 delete byChannelId[row.channel_id];
                 const items = state.items.filter(thread => thread.channel_id !== row.channel_id);
                 const byId = Object.fromEntries(Object.entries(state.byId).filter(([, t]) => t.channel_id !== row.channel_id));
-                return {...state, byChannelId, items, byId, selectedThreadId: row.active ? null : state.selectedThreadId};
+                return {...state, byChannelId, items, byId, ...(row.active ? {selectedThreadId: null, selectedReplyId: null} : {})};
             }
             case 'sync/context/company_cleared': {
                 return {
@@ -71,6 +72,7 @@ export const threadsResource = createResourceCollection({
                     busyIds: Object.freeze({}),
                     lastError: Object.freeze({}),
                     selectedThreadId: null,
+                    selectedReplyId: null,
                     byChannelId: Object.freeze({}),
                 };
             }
@@ -106,11 +108,11 @@ export const threadsResource = createResourceCollection({
             case 'sync/threads/open_requested': {
                 const p = event.payload;
                 if (!isPlainRecord(p) || typeof p.threadId !== 'string') return state;
-                return { ...state, selectedThreadId: p.threadId };
+                return { ...state, selectedThreadId: p.threadId, selectedReplyId: typeof p.messageId === 'string' ? p.messageId : null };
             }
             case 'sync/channels/channel_selected':
             case 'sync/threads/drawer_closed':
-                return { ...state, selectedThreadId: null };
+                return { ...state, selectedThreadId: null, selectedReplyId: null };
             default:
                 return state;
         }

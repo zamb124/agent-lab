@@ -18,6 +18,8 @@ from apps.sync.models.messages import (
     MessageRead,
     TextPlainContent,
 )
+from apps.sync.sender_display import resolve_user_brief, sender_brief_for_message
+from core.identity.flow_employee import deactivate_flow_employee, ensure_flow_employee
 from core.models.identity_models import User
 
 
@@ -109,6 +111,38 @@ async def test_channel_read_direct_peer_with_user_repository(
     assert read.peer is not None
     assert read.peer.user_id == peer_id
     assert read.peer.display_name == "Peer Display Name"
+    assert not read.peer.is_flow_employee
+
+
+@pytest.mark.asyncio
+async def test_flow_employee_identity_in_peer_sender_and_directory(
+    sync_auth_token: str, sync_user_id: str, company_id: str, unique_id: str, sync_di,
+) -> None:
+    flow_id = f"chat_profile_{unique_id}"
+    avatar = "https://example.com/portrait.jpg"
+    employee = await ensure_flow_employee(
+        sync_di.authz_service,
+        company_id=company_id,
+        flow_id=flow_id,
+        name="Lara",
+        roles=["member"],
+        curator_user_ids=[sync_user_id],
+        avatar_url=avatar,
+    )
+    try:
+        peer = await resolve_user_brief(employee.user_id, resolve_user=True)
+        assert peer.is_flow_employee and peer.avatar_url == avatar
+        assert await sender_brief_for_message(employee.user_id, resolve_user=True) == peer
+        members = await sync_di.channel_service.list_company_members_by_name_asc(
+            company_id=company_id, user_id=sync_user_id, limit=100, offset=0
+        )
+        member = next(item for item in members.items if item.user_id == employee.user_id)
+        assert member.is_flow_employee and member.avatar_url == avatar
+    finally:
+        await deactivate_flow_employee(
+            sync_di.authz_service, flow_id=flow_id, company_id=company_id
+        )
+        _ = await User.delete_by_id(employee.user_id)
 
 
 @pytest.mark.asyncio

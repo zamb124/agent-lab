@@ -11,6 +11,10 @@ from core.models.payment_models import PaymentProviderType
 from core.models.platform_model import PlatformModel
 
 
+class PaymentAlreadyClaimed(ValueError):
+    """The bank operation is already assigned to another order."""
+
+
 class ExternalPaymentClaim(PlatformModel):
     """Одна внешняя операция провайдера принадлежит одной транзакции."""
 
@@ -48,11 +52,4 @@ class ExternalPaymentClaim(PlatformModel):
                 )
             )
         except UniqueViolationError as exc:
-            raise ValueError(
-                "External payment operation is already linked to another transaction: "
-                + external_payment_id
-            ) from exc
-
-    @classmethod
-    async def delete_for_transaction(cls, transaction_id: str) -> int:
-        return await cls.objects.filter(transaction_id=transaction_id).delete()
+            raise PaymentAlreadyClaimed("External payment operation is already linked to another transaction") from exc

@@ -9,8 +9,7 @@
  *   - deleteErrors — текст отказа удаления по message_id;
  *   - forwardModal — { open, message } | null для модалки forward;
  *   - pinnedNavigateIndex — текущий индекс при цикле по pinned messages;
- *   - sidebarSectionOpen — состояние раскрытых секций sidebar (хранится в
- *     localStorage через sync-persist.effect.js);
+ *   - supportChatsOpen — папка поддержки в текущей компании до перезагрузки;
  *   - sidebarSearchScope — фильтр списка чатов при поиске: все каналы и личные,
  *     только групповые каналы, только личные (direct) и контакты для нового DM.
  *
@@ -25,8 +24,6 @@ function eventRecord(payload: unknown): Record<string, unknown> | null {
     return isPlainRecord(payload) ? payload : null;
 }
 
-const EMPTY_SECTIONS = Object.freeze({ spaces: true, channels: true, direct: true });
-
 export const chatUiResource = createSlice({
     name: 'sync/chat_ui',
     extraInitial: {
@@ -38,7 +35,7 @@ export const chatUiResource = createSlice({
         reactionErrors: Object.freeze({}),
         forwardModal: null,
         pinnedNavigateIndex: 0,
-        sidebarSectionOpen: EMPTY_SECTIONS,
+        supportChatsOpen: false,
         inboxPosition: null,
         sidebarSearchQuery: '',
         sidebarSearchScope: 'all',
@@ -56,8 +53,7 @@ export const chatUiResource = createSlice({
         FORWARD_OPENED: 'forward_opened',
         FORWARD_CLOSED: 'forward_closed',
         PINNED_INDEX_SET: 'pinned_index_set',
-        SECTION_TOGGLED: 'section_toggled',
-        SECTION_HYDRATED: 'section_hydrated',
+        SUPPORT_CHATS_TOGGLED: 'support_chats_toggled',
         INBOX_POSITION_SAVED: 'inbox_position_saved',
         SIDEBAR_SEARCH_SET: 'sidebar_search_set',
         SIDEBAR_SEARCH_SCOPE_SET: 'sidebar_search_scope_set',
@@ -75,8 +71,7 @@ export const chatUiResource = createSlice({
         openForward: 'forward_opened',
         closeForward: 'forward_closed',
         setPinnedIndex: 'pinned_index_set',
-        toggleSection: 'section_toggled',
-        hydrateSections: 'section_hydrated',
+        toggleSupportChats: 'support_chats_toggled',
         saveInboxPosition: 'inbox_position_saved',
         setSidebarSearch: 'sidebar_search_set',
         setSidebarSearchScope: 'sidebar_search_scope_set',
@@ -96,6 +91,7 @@ export const chatUiResource = createSlice({
                     forwardModal: null,
                     pinnedNavigateIndex: 0,
                     inboxPosition: null,
+                    supportChatsOpen: false,
                     sidebarSearchQuery: '',
                     sidebarSearchScope: 'all',
                 };
@@ -208,25 +204,8 @@ export const chatUiResource = createSlice({
                 if (p === null || typeof p.index !== 'number') return state;
                 return { ...s, pinnedNavigateIndex: p.index };
             }
-            case 'sync/chat_ui/section_toggled': {
-                const p = eventRecord(event.payload);
-                if (p === null || typeof p.section !== 'string') return state;
-                if (!Object.prototype.hasOwnProperty.call(EMPTY_SECTIONS, p.section)) return state;
-                const cur = s.sidebarSectionOpen;
-                const next = { ...cur, [p.section]: !cur[p.section] };
-                return { ...s, sidebarSectionOpen: Object.freeze(next) };
-            }
-            case 'sync/chat_ui/section_hydrated': {
-                const p = eventRecord(event.payload);
-                if (p === null || !isPlainRecord(p.sections)) return state;
-                const sections = p.sections;
-                const next = { ...s.sidebarSectionOpen };
-                for (const key of Object.keys(EMPTY_SECTIONS)) {
-                    const value = sections[key];
-                    if (typeof value === 'boolean') next[key] = value;
-                }
-                return { ...s, sidebarSectionOpen: Object.freeze(next) };
-            }
+            case 'sync/chat_ui/support_chats_toggled':
+                return { ...s, supportChatsOpen: !s.supportChatsOpen };
             case 'sync/chat_ui/inbox_position_saved': {
                 const p = eventRecord(event.payload);
                 if (p === null) return {...s, inboxPosition: null};

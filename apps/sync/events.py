@@ -113,6 +113,7 @@ class MessageDeletedEventPayload(BaseModel):
     """Payload `sync/message/deleted`."""
 
     anchor_thread_id: str | None = None
+    thread_id: str | None = None
     message_id: str
     channel_id: str
 
@@ -286,6 +287,7 @@ def event_message_deleted(
     message_id: str,
     *,
     anchor_thread_id: str | None = None,
+    thread_id: str | None = None,
     company_id: str,
     recipient_user_ids: list[str],
 ) -> PlatformEvent:
@@ -293,7 +295,7 @@ def event_message_deleted(
         type="sync/message/deleted",
         channel_id=channel_id,
         payload=MessageDeletedEventPayload(
-            message_id=message_id, channel_id=channel_id, anchor_thread_id=anchor_thread_id,
+            message_id=message_id, channel_id=channel_id, anchor_thread_id=anchor_thread_id, thread_id=thread_id,
         ).model_dump(mode="json", exclude_none=True),
         company_id=company_id,
         recipient_user_ids=recipient_user_ids,

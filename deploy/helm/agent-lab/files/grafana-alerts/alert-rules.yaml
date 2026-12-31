@@ -276,6 +276,50 @@ groups:
     labels:
       severity: warning
       service: frontend
+  - uid: payment-recovery
+    title: Payment Recovery
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 900
+        to: 0
+      datasourceUid: loki
+      model:
+        queryType: instant
+        expr: >-
+          sum by (message) (count_over_time({namespace="platform"} | json | message=~"payments[.](inbox_retry|bank_conflict|sync_provider_missing|ledger_error|ledger_conflict)" [15m]))
+          or absent_over_time({namespace="platform"} | json | message="idle.payment_inbox" [5m])
+        refId: A
+    - refId: B
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        expression: A
+        reducer: last
+        refId: B
+        type: reduce
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        expression: $B > 0
+        refId: C
+        type: math
+    noDataState: OK
+    execErrState: Error
+    for: 0m
+    keepFiringFor: 30m
+    annotations:
+      summary: 'Check payment recovery worker'
+      description: 'No completed payment inbox run for 5 minutes or a failed payment, bank reconciliation or receipt check in the last 15 minutes. Check the idle worker, scheduler and System payment queue.'
+    labels:
+      severity: critical
+      service: idle
   - uid: mail-sync-errors
     title: Mail Sync Errors
     condition: C

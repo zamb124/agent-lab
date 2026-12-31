@@ -6,7 +6,7 @@ import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { serviceObjectUrl } from '@platform/lib/utils/linked-objects.js';
 import { openUrlSameWindowOrTab } from '@platform/lib/utils/native-app-shell.js';
-import { isOwnQuestion, isTerminalWorkItemState, queueMemberUserIds, responseVersion } from '@platform/lib/utils/work-item-state.js';
+import { isOwnQuestion, isSupportQueue, isTerminalWorkItemState, queueMemberUserIds, responseVersion } from '@platform/lib/utils/work-item-state.js';
 import { css, html, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import type {ThreadActivity} from '@platform/lib/events/wire/sync.gen.js';
@@ -122,7 +122,7 @@ export class SyncSupportInbox extends PlatformPage {
 
     constructor() {
         super();
-        this.useEvent('sync/messages_store/thread_activity', event => {
+        this.useEvent('sync/messages_store/thread_changed', event => {
             const row = event.payload;
             if (isPlainRecord(row) && this.questions.some(q => q.channelId === row.channel_id)) this.refreshActivity();
         });
@@ -130,7 +130,6 @@ export class SyncSupportInbox extends PlatformPage {
             this.useEvent(type, event => {
                 if (!isPlatformEventType(event, 'sync/message/updated') && !isPlatformEventType(event, 'sync/message/deleted')) return;
                 const id = event.payload.message_id;
-                if ([...this.activity.values()].some(a => a.message_id === id)) this.refreshActivity();
                 if (this.questions.some(q => q.messageId === id)) {
                     this.titles.delete(id);
                     this.previewRevision++;
@@ -151,7 +150,7 @@ export class SyncSupportInbox extends PlatformPage {
 
     private get queueId() {
         if (!this.account.value.user?.user_id || this.account.value.activeCompanyId !== 'system') return undefined;
-        return this.queues.items.find(q => q.company_id === 'system' && q.work_queue_slug === 'sync-support')?.work_queue_id;
+        return this.queues.items.find(isSupportQueue)?.work_queue_id;
     }
 
     override willUpdate(changed: PropertyValues<this>) {
@@ -474,14 +473,15 @@ export class SyncSupportInbox extends PlatformPage {
                 </h2>
                 <platform-work-item-row .item=${{...item, title, due_date: null}}></platform-work-item-row>
                 <div class="status">
-                    ${activity?.unread ? html`<span class="unread">${this.t('support.reply_unread')}</span>` : nothing}
+                    ${activity?.unread_count ? html`<span class="unread">${activity.mention_count
+                        ? this.t('support.mentioned_you') : this.t('support.reply_unread')} · ${activity.unread_count}</span>` : nothing}
                     ${this.responseTime(item)}
                 </div>
                 <div class="actions">
                     ${channelId && messageId ? html`
                         <platform-button class="reply" icon="message-square"
-                            aria-label=${this.t(activity?.unread ? 'support.go_reply' : 'support.to_chat')}
-                            @click=${() => this.openQuestion(channelId, messageId, activity?.unread ? activity.message_id : messageId)}>
+                            aria-label=${this.t(activity?.mention_count ? 'support.go_mention' : activity?.unread_count ? 'support.go_reply' : 'support.to_chat')}
+                            @click=${() => this.openQuestion(channelId, messageId, activity?.unread_message_id ?? messageId)}>
                         </platform-button>`
                         : html`<platform-button class="reply" ?disabled=${this.mail.busy}
                             @click=${() => this.openMail(item)}>${this.t('support.to_mail')}</platform-button>`}
@@ -577,7 +577,9 @@ export class SyncSupportInbox extends PlatformPage {
             ${this.failureNotice()}
             ${queue && this.previews.error ? html`<p role="status">${this.t('support.preview_failed')}</p>` : nothing}
             ${busy ? html`<platform-spinner></platform-spinner>` : error ? html`<p role="alert">${this.t('support.queue_failed')}</p>`
-                : !queue ? html`<p>${this.t('support.no_queue')}</p>` : cards.length ? repeat(cards, row => row.item.work_item_id,
+                : !queue ? html`<p role="status">${this.account.value.activeCompanyId === 'system'
+                    ? this.t('work_item.support_access', null, 'platform') : this.t('support.operators_only')}</p>`
+                : cards.length ? repeat(cards, row => row.item.work_item_id,
                     ({item, channelId, messageId}) => this.card(item, channelId, messageId)) : html`
                     <p role="status">${this.t(this.filter === 'all' ? 'support.no_work' : 'support.no_matches')}</p>
                     ${this.filter !== 'all' ? html`<platform-button variant="ghost" @click=${() => this.chooseView('all')}>${this.t('support.reset_filters')}</platform-button>` : nothing}`}

@@ -12,7 +12,7 @@ from core.clients.payment.factory import PaymentProviderFactory
 from core.clients.payment.tinkoff_provider import (
     TinkoffProvider,
     _check_order_terminal_operations,
-    _platform_status,
+    tinkoff_status,
 )
 from core.clients.payment.tinkoff_token import compute_tinkoff_token
 from core.config import get_settings
@@ -63,10 +63,6 @@ async def _seed_billing_company(
         user_id=owner_user_id,
         roles=["owner"],
     )
-
-
-async def _delete_company_payments(company_id: str) -> None:
-    _ = await PaymentTransaction.delete_for_company(company_id)
 
 
 @pytest.mark.asyncio
@@ -322,7 +318,7 @@ class TestTinkoffCheckOrderStatus:
         )
         assert len(ops) == 1
         assert ops[0].status == PaymentStatus.SUCCESS
-        assert _platform_status("CONFIRMED") == PaymentStatus.SUCCESS.value
+        assert tinkoff_status("CONFIRMED") == PaymentStatus.SUCCESS.value
 
     def test_skips_pending_then_takes_confirmed(self) -> None:
         ops = _check_order_terminal_operations(
@@ -637,7 +633,6 @@ class TestTinkoffWebhookCredits:
                 co = await Company.get(cid)
                 assert co and co.balance == balance
         finally:
-            await _delete_company_payments(cid)
             await Company.delete_by_id(cid)
 
 
@@ -671,7 +666,6 @@ class TestPaymentSyncReconciliation:
                 payment_provider=PaymentProviderType.TINKOFF,
                 created_at=now,
                 completed_at=now,
-                balance_applied=True,
             )
             _ = await PaymentTransaction.set(txn)
         sync_service = PaymentSyncService(
@@ -684,7 +678,6 @@ class TestPaymentSyncReconciliation:
             assert stats.checked == 0
             assert bank_http.calls == []
         finally:
-            await _delete_company_payments(cid)
             await Company.delete_by_id(cid)
 
     async def test_stale_pending_stays_recoverable_after_inconclusive_check(
@@ -753,5 +746,4 @@ class TestPaymentSyncReconciliation:
             co = await Company.get(cid)
             assert co and co.balance == 10.0
         finally:
-            await _delete_company_payments(cid)
             await Company.delete_by_id(cid)

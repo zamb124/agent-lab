@@ -126,20 +126,33 @@ export class PlatformPriceChip extends PlatformElement {
         button {
             display:inline-flex; align-items:center; justify-content:center;
             max-inline-size:100%; border:0; background:transparent; padding:0;
+            transition:var(--motion-transition-colors);
             font:inherit; cursor:pointer; color:var(--accent); border-radius:var(--radius-full);
         }
         button:focus-visible { outline:var(--focus-outline); outline-offset:var(--space-1); }
-        :host([compact]) .badge { padding:var(--space-1); }
-        :host([compact]) .badge span { display:none; }
+        :host([compact]) .badge { padding:var(--space-1); min-height:26px; }
+        :host([compact]) button { min-width:28px; min-height:28px; }
+        :host([compact]) .badge-label { display:none; }
+        .price-sign { position:relative; display:inline-flex; flex:none; }
+        [data-mode=free] .badge { gap:var(--space-2); }
+        .price-check {
+            position:absolute; inset-inline-end:-3px; inset-block-end:-3px;
+            display:grid; place-items:center;
+            border-radius:var(--radius-full);
+            background:var(--success); color:var(--bg-elevated);
+        }
         .badge {
             display:inline-flex; align-items:center; gap:var(--space-1);
             min-height:22px; box-sizing:border-box; padding:2px var(--space-2);
             border-radius:var(--radius-full); background:var(--accent-subtle);
             border:1px solid color-mix(in srgb, currentColor 14%, transparent);
-            font-size:var(--text-xs); font-weight:600; text-align:start;
+            font-size:var(--text-xs); font-weight:var(--font-semibold); text-align:start;
+            font-variant-numeric:tabular-nums;
             transition:var(--motion-transition-colors);
         }
-        button:hover .badge, button[aria-expanded=true] .badge { border-color:currentColor; }
+        button:is(:hover, :focus-visible, [aria-expanded=true]) .badge {
+            border-color:color-mix(in srgb, currentColor 40%, transparent);
+        }
         [data-mode=free] .badge, [data-mode=included] .badge { color:var(--success); background:var(--success-bg); }
         [data-mode=unavailable] .badge, [data-mode=disabled] .badge,
         [data-mode=loading] .badge, [data-mode=restricted] .badge { color:var(--text-secondary); background:var(--glass-tint-subtle); }
@@ -157,6 +170,7 @@ export class PlatformPriceChip extends PlatformElement {
         article {
             box-sizing:border-box; width:min(344px, calc(100vw - 32px)); padding:var(--space-4);
             display:grid; gap:var(--space-3); font-family:var(--font-sans);
+            text-transform:none;
             font-size:var(--text-sm); font-weight:400; text-align:start;
             line-height:1.45; color:var(--text-primary); white-space:normal;
             font-variant-numeric:tabular-nums; overflow-wrap:anywhere; letter-spacing:normal;
@@ -166,7 +180,11 @@ export class PlatformPriceChip extends PlatformElement {
         .payer, footer { display:flex; align-items:flex-start; gap:var(--space-2); color:var(--text-secondary); }
         platform-icon { flex:none; }
         .payer platform-icon, footer platform-icon { margin-block-start:3px; }
-        .primary { display:grid; color:var(--text-secondary); }
+        .primary {
+            display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--space-1) var(--space-2);
+            color:var(--text-secondary); font-size:var(--text-sm);
+        }
+        .primary > span { flex-basis:100%; }
         .primary b { font-size:var(--text-2xl); font-weight:700; color:var(--text-primary); letter-spacing:-.03em; }
         .line, .example { display:flex; gap:var(--space-2); justify-content:space-between; align-items:baseline; }
         .line { padding-block-start:var(--space-2); border-top:1px solid var(--border-subtle); }
@@ -180,11 +198,14 @@ export class PlatformPriceChip extends PlatformElement {
         .line[data-route=free] b, .line[data-chat-default=free] b { color:var(--success); }
         .line[data-route=managed] b, .line[data-chat-default=managed] b { color:var(--accent); }
         .line small { display:block; font-size:var(--text-xs); color:var(--text-secondary); }
-        .example { padding:var(--space-3); border-radius:var(--radius-md); background:var(--accent-subtle); color:var(--accent); }
+        .example {
+            padding:var(--space-2) var(--space-3);
+            border-radius:var(--radius-md); background:var(--accent-subtle); color:var(--accent);
+        }
         .amount { white-space:nowrap; }
         footer { font-size:var(--text-xs); }
         @media (pointer:coarse), (hover:none) {
-            button { min-height:var(--control-min-tap-target); min-width:var(--control-min-tap-target); }
+            button, :host([compact]) button { min-height:var(--control-min-tap-target); min-width:var(--control-min-tap-target); }
         }
         @media (forced-colors:active) { .badge { border-color:ButtonText; } }
     `];
@@ -353,15 +374,24 @@ export class PlatformPriceChip extends PlatformElement {
         const help = labelMode === 'unavailable' || labelMode === 'loading' || labelMode === 'restricted'
             ? labelMode : mode === 'external' && !models.length && this.action !== 'voice' ? 'external' : route === 'free' ? 'pool' : topic;
         return html`
-            <button type="button" aria-expanded=${String(this.expanded)} aria-controls="price"
-                aria-label=${[title, badge, unit].filter(Boolean).join(' · ')} aria-describedby=${this.expanded ? 'price' : nothing} data-mode=${mode}
+            <button type="button" part="trigger" aria-expanded=${String(this.expanded)} aria-controls="price"
+                aria-label=${[this.t('price.details'), title, badge, unit].filter(Boolean).join(' · ')}
+                aria-describedby=${this.expanded ? 'price' : nothing} data-mode=${mode}
                 @click=${(event: Event) => {
                     event.stopPropagation();
                     this.renderRoot.querySelector<PlatformPopover>('platform-popover')?.show();
                 }}>
                 ${this.detailed ? html`<span class="label">${title}
                     ${unit ? html`<small>${unit}</small>` : nothing}</span>` : nothing}
-                <span class="badge"><platform-icon name=${mode === 'free' ? 'check' : 'tag'} size="14"></platform-icon><span>${badge}</span></span>
+                <span class="badge" part="badge">
+                    <span class="price-sign" aria-hidden="true">
+                        <platform-icon name="tag" size=${this.compact ? '16' : '14'}></platform-icon>
+                        ${mode === 'free' ? html`<span class="price-check">
+                            <platform-icon name="check" size="11"></platform-icon>
+                        </span>` : nothing}
+                    </span>
+                    <span class="badge-label">${badge}</span>
+                </span>
             </button>
             <platform-popover id="price" trigger="hover" role="tooltip" placement=${this.detailed ? 'bottom-end' : this.narrow.matches ? 'bottom-start' : 'right-start'}
                 @popover-open=${() => { this.expanded = true; this.refresh(3000); }}

@@ -1,37 +1,31 @@
 /**
  * sync-direct-member-row — строка участника компании в DM-секции sidebar.
  *
- * Клик: ищет direct в списке; если есть — navigate и закрытие моб. сайдбара;
- * иначе create; после sync/channels/created с тем же peer — navigate.
- * Дубликаты direct на сервере не создаются (идемпотентный create).
+ * Открывает тот же личный чат, что и кнопка в профиле.
  *
  * Отображает аватар (или цветные инициалы), имя, presence subtitle (online /
  * last seen) и пульсирующий зелёный dot online.
  */
 
-import type { ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { chatShortcut, chatShortcutStyles } from './sync-chat-shortcut.js';
-import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
+import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import type { PlatformEvent } from '@platform/lib/events/contract.js';
+import { resolveDirectChannel } from '@platform/lib/events/resources/sync-direct.resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-import { resolveDisplayName } from '../_helpers/sync-id-resolvers.js';
-import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
-import { initialsFromName, syncAvatarHueVar } from '../_helpers/sync-hue.js';
-import { getPeerPresenceSubtitle, isOnline } from '../_helpers/sync-presence.js';
+import { chatAvatarStyles, chatPerson, chatSubtitle, renderPersonAvatar } from './_helpers/sync-chat-avatar.js';
+import { UserAvatar } from '@platform/lib/components/user-avatar.js';
+import { getPeerPresenceSubtitle } from '../_helpers/sync-presence.js';
 import '@platform/lib/components/platform-icon.js';
-import { SYNC_CHANNELS_CREATED } from '../events/types.js';
 
 export class SyncDirectMemberRow extends PlatformElement {
     static override properties: PropertyDeclarations = {
         compact: { type: Boolean, reflect: true },
         member: { type: Object },
-        _avatarImgFailed: { state: true },
     };
     declare compact: boolean;
     declare member: Record<string, unknown> | null;
-    declare _avatarImgFailed: unknown;
 
     static override styles: CSSResultGroup = css`
         :host {
@@ -50,45 +44,12 @@ export class SyncDirectMemberRow extends PlatformElement {
         .row-inner:hover {
             background: var(--glass-tint-medium);
         }
-        .avatar {
-            width: 32px;
-            height: 32px;
-            border-radius: 50%;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 600;
-            font-size: var(--text-xs);
-            flex-shrink: 0;
-            position: relative;
+        ${chatAvatarStyles}
+        .row-inner:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
+        @media (pointer: coarse), (hover: none) {
+            .row-inner { min-height: var(--control-min-tap-target); }
         }
-        .avatar.pastel-initials {
-            --sync-avatar-h: 0;
-            background: hsl(var(--sync-avatar-h), var(--sync-pastel-avatar-s-bg), var(--sync-pastel-avatar-l-bg));
-            color: hsl(var(--sync-avatar-h), var(--sync-pastel-avatar-s-fg), var(--sync-pastel-avatar-l-fg));
-        }
-        .avatar img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            border-radius: 50%;
-        }
-        .presence-dot {
-            position: absolute;
-            right: -1px;
-            bottom: -1px;
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            background: var(--success);
-            border: 2px solid var(--glass-solid-medium);
-            animation: subtle-pulse 2s ease-in-out infinite;
-        }
-        @keyframes subtle-pulse {
-            0%, 100% { transform: scale(1); }
-            50% { transform: scale(1.1); }
-        }
-        .text { flex: 1; min-width: 0; }
+        .text { container: identity / inline-size; flex: 1; min-width: 0; }
         .name {
             font-size: var(--text-sm);
             white-space: nowrap;
@@ -106,104 +67,43 @@ export class SyncDirectMemberRow extends PlatformElement {
         ${chatShortcutStyles}
     `;
     private _channels: ControllerFor<'sync/channels'>;
-    private _avatarMemberSig: string;
-    private _pendingOpenDmPeerId: string | null;
+    private readonly avatar = new UserAvatar(this);
+    private direct?: ControllerFor<'sync/direct'>;
 
     constructor() {
         super();
         this.compact = false;
         this.member = null;
-        this._avatarImgFailed = false;
-        this._avatarMemberSig = '';
-        this._pendingOpenDmPeerId = null;
         this._channels = this.useResource('sync/channels');
-        this.useEvent(SYNC_CHANNELS_CREATED, (e) => this._onChannelsCreated(e));
-        this.useEvent('sync/channels/create_failed', () => {
-            this._pendingOpenDmPeerId = null;
-        });
     }
 
-    _onChannelsCreated(e: PlatformEvent) {
-        if (this._pendingOpenDmPeerId === null) return;
-        if (!isPlainRecord(e.payload)) return;
-        const item = e.payload.item;
-        if (!isPlainRecord(item)) return;
-        if (item.type !== 'direct') return;
-        const peer = item.peer;
-        const peerId = isPlainRecord(peer) && typeof peer.user_id === 'string' ? peer.user_id : '';
-        if (peerId === '' || peerId !== this._pendingOpenDmPeerId) return;
-        this._pendingOpenDmPeerId = null;
-        const channelId = item.channel_id;
-        if (typeof channelId !== 'string' || channelId === '') return;
-        this.navigate('channel', { channelId });
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
-        if (this.member && typeof this.member.user_id === 'string') {
-            const au = typeof this.member.avatar_url === 'string' ? this.member.avatar_url : '';
-            const sig = `${this.member.user_id}|${au}`;
-            if (this._avatarMemberSig !== sig) {
-                this._avatarMemberSig = sig;
-                this._avatarImgFailed = false;
-            }
+    async _onClick() {
+        const peerId = this.member?.user_id;
+        if (typeof peerId !== 'string' || !peerId || this.direct?.busy) return;
+        const existing = this._channels.items.find(channel => channel.type === 'direct'
+            && isPlainRecord(channel.peer) && channel.peer.user_id === peerId);
+        const channelId = existing?.channel_id ?? await resolveDirectChannel(this.direct ??= this.useOp('sync/direct'), peerId);
+        if (typeof channelId === 'string' && channelId && this.member?.user_id === peerId) {
+            this.navigate('channel', {channelId});
         }
-    }
-
-    _onMemberAvatarError() {
-        this._avatarImgFailed = true;
-    }
-
-    _findDirectChannel() {
-        if (!this.member) return null;
-        const member = this.member;
-        return this._channels.items.find((c) => {
-            if (c.type !== 'direct' || member === null) return false;
-            const peer = c.peer;
-            return isPlainRecord(peer) && peer.user_id === member.user_id;
-        });
-    }
-
-    _onClick() {
-        if (!this.member) return;
-        const existing = this._findDirectChannel();
-        if (existing) {
-            this.navigate('channel', { channelId: typeof existing.channel_id === 'string' ? existing.channel_id : '' });
-            return;
-        }
-        if (typeof this.member.user_id !== 'string' || !this.member.user_id) return;
-        this._pendingOpenDmPeerId = this.member.user_id;
-        this._channels.create({ type: 'direct', member_ids: [this.member.user_id] });
-    }
-
-    _renderAvatar() {
-        const m = this.member;
-        if (!m) return html``;
-        const name = resolveDisplayName(m);
-        const hueVar = syncAvatarHueVar(m.user_id);
-        if (this._avatarImgFailed) {
-            return html`<span class="avatar pastel-initials" style=${hueVar}>${initialsFromName(name)}</span>`;
-        }
-        const mUrl = typeof m.avatar_url === 'string' && m.avatar_url !== '' ? m.avatar_url : null;
-        const resolved = resolveAvatarImageSrc({ avatarUrl: mUrl, seed: typeof m.user_id === 'string' ? m.user_id : '' });
-        return html`<span class="avatar"><img src=${resolved.src} alt="" @error=${this._onMemberAvatarError} /></span>`;
     }
 
     override render(): TemplateResult {
-        if (!this.member) return html``;
-        if (this.compact) return chatShortcut(resolveDisplayName(this.member), this._renderAvatar(), this._onClick);
-        const subtitle = getPeerPresenceSubtitle(this.member, (k, v) => this.t(k, v), this.platformLocale);
+        const member = chatPerson(this.member);
+        if (!member) return html``;
+        const employee = member.is_flow_employee;
+        const avatar = renderPersonAvatar(this.avatar, member, { compact: this.compact, presence: true });
+        const label = employee ? `${member.name} · ${this.t('sidebar.employee')}` : member.name;
+        if (this.compact) return chatShortcut(label, avatar, this._onClick);
+        const subtitle = employee ? undefined
+            : getPeerPresenceSubtitle(this.member, (k, v) => this.t(k, v), this.platformLocale);
         return html`
-            <div class="row-inner" @click=${this._onClick}>
-                <span style="position: relative;">
-                    ${this._renderAvatar()}
-                    ${isOnline(this.member)
-                        ? html`<span class="presence-dot" title=${this.t('sidebar.row_online')}></span>`
-                        : ''}
-                </span>
+            <div class="row-inner" role="link" tabindex="0" aria-label=${label} @click=${this._onClick}
+                @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') void this._onClick(); }}>
+                ${avatar}
                 <div class="text">
-                    <div class="name">${resolveDisplayName(this.member)}</div>
-                    ${subtitle ? html`<div class="subtitle">${subtitle}</div>` : ''}
+                    <div class="name">${member.name}</div>
+                    ${chatSubtitle(subtitle, member, key => this.t(key))}
                 </div>
             </div>
         `;

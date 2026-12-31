@@ -13,6 +13,7 @@
  * Сворачивание сохраняет комнату и потоки до завершения звонка.
  */
 
+import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { randomUuid } from '@platform/lib/utils/uuid.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { messageDelivery, messageReceipt } from '../components/sync-message-delivery.js';
@@ -194,6 +195,7 @@ export class SyncCallOverlayModal extends PlatformModal {
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
         messageViewportStyles,
         css`
+        ${priceActionStyles}
             :host {
                 position: fixed;
                 inset: 0;
@@ -872,6 +874,11 @@ export class SyncCallOverlayModal extends PlatformModal {
                 box-shadow: 0 0 0 3px var(--call-speaker);
             }
             .employee-actions { --call-ctrl-size: 40px; min-height: var(--call-ctrl-size); }
+            .employee-actions .price-action {
+                color: var(--sync-call-text);
+                background: var(--sync-call-surface-strong);
+            }
+            .employee-actions platform-price-chip::part(badge) { color: var(--sync-call-text); }
             .employee-actions .employee-note[data-filled] { color: var(--call-speaker); }
             .employee-actions .employee-ask, .header .ctrl.employee-picker[aria-expanded="true"] {
                 color: var(--sync-call-tile);
@@ -2509,8 +2516,6 @@ export class SyncCallOverlayModal extends PlatformModal {
                     <span>${status}</span>
                 </span>
                 <div class="employee-actions">
-                    ${(ready || send) && canSpeak ? html`<platform-price-chip
-                        .action=${send && state.takingNote ? 'stt' : 'employee'} compact></platform-price-chip>` : nothing}
                     ${replay ? html`
                         <button type="button" class="ctrl employee-ask motion-enter" ?disabled=${recording}
                             aria-label=${this.t('call_overlay.employee_replay')} title=${this.t('call_overlay.employee_replay')}
@@ -2524,11 +2529,14 @@ export class SyncCallOverlayModal extends PlatformModal {
                             <platform-icon name="pin" size="20"></platform-icon>
                         </button>` : nothing}
                     ${(ready || send) && canSpeak ? html`
-                        <button type="button" class=${replay ? "ctrl" : "ctrl employee-ask"} ?disabled=${ready && recording}
-                            aria-label=${action} title=${action}
-                            @click=${() => this._employeeCommand(id, send ? 'send' : 'start', state)}>
-                            <platform-icon name=${send ? (state.takingNote ? 'check' : 'send') : 'mic'} size="18"></platform-icon>
-                        </button>` : nothing}
+                        <span class="price-action">
+                            <button type="button" class=${replay ? "ctrl" : "ctrl employee-ask"} ?disabled=${ready && recording}
+                                aria-label=${action} title=${action}
+                                @click=${() => this._employeeCommand(id, send ? 'send' : 'start', state)}>
+                                <platform-icon name=${send ? (state.takingNote ? 'check' : 'send') : 'mic'} size="18"></platform-icon>
+                            </button>
+                            <platform-price-chip .action=${send && state.takingNote ? 'stt' : 'employee'} compact></platform-price-chip>
+                        </span>` : nothing}
                     ${!ready && (mine || this._isLocalAdmin()) ? html`
                         <button type="button" class="ctrl" aria-label=${this.t('call_overlay.employee_stop')}
                             title=${this.t('call_overlay.employee_stop')}

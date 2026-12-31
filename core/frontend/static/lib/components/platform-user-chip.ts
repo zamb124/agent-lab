@@ -66,6 +66,7 @@ interface ChipUser {
     email: string | null;
     avatar_url: string | null;
     is_self: boolean;
+    is_flow_employee?: boolean;
 }
 
 export class PlatformUserChip extends PlatformElement {
@@ -274,6 +275,7 @@ export class PlatformUserChip extends PlatformElement {
                 name: typeof member.name === 'string' && member.name.trim() ? member.name : this.t('user_chip.unknown'),
                 email: typeof member.email === 'string' ? member.email : null,
                 avatar_url: typeof member.avatar_url === 'string' ? member.avatar_url : null,
+                is_flow_employee: member.is_flow_employee === true,
                 is_self: false,
             };
         }

@@ -6,8 +6,10 @@ import json
 import sys
 from base64 import b64decode
 from datetime import timedelta
+from decimal import Decimal
 from http.cookies import SimpleCookie
 from pathlib import Path
+from uuid import uuid4
 
 import pymupdf
 import pytest
@@ -16,6 +18,7 @@ from oxyde import atomic
 
 from apps.frontend.di import FrontendDi
 from apps.idle.tasks.company_init_tasks import file_contract
+from core.billing.router import RouterAdmission, RouterReceipt, RouterUsage
 from core.clients.payment.tinkoff_provider import TinkoffProvider
 from core.clients.payment.tinkoff_token import compute_tinkoff_token
 from core.config import get_settings
@@ -23,7 +26,7 @@ from core.config.models import LegalRelease
 from core.errors.boundary import PlatformAccessDeniedError, PlatformUnavailableError
 from core.identity.agreements import Offer
 from core.identity.legal_access import agreement_for, check_workspace, edition
-from core.models.identity_models import Company, LegalRecord, PendingProposal
+from core.models.identity_models import SYSTEM_COMPANY_ID, Company, LegalRecord, PendingProposal
 from core.models.payment_models import (
     PaymentProviderType,
     PaymentQuote,
@@ -32,6 +35,7 @@ from core.models.payment_models import (
     ReceiptTerms,
 )
 from core.models.payment_transaction import PaymentTransaction
+from core.models.router_operation import RouterOperation
 from core.platform_brand.resolver import require_brand_resolver, resolve_brand
 from core.types import JsonObject, parse_json_array, parse_json_object, require_json_object
 from core.utils.time import format_instant, utcnow
@@ -45,6 +49,7 @@ from tests.fixtures.agreements import (
     workspace_request,
 )
 from tests.fixtures.payments import require_configured_provider
+from tests.fixtures.router_billing import AGE, admit, service
 
 API = "/frontend/api/companies"
 pytestmark = pytest.mark.asyncio
@@ -266,6 +271,43 @@ async def test_production_self_service_without_operator_approval(
     assert not resolver.server.legal_releases
 
 
+@pytest.mark.parametrize("endpoint", ["embeddings", "rerank", "chat/completions"])
+async def test_production_router_without_archive_respects_workspace_hold(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], unique_id: str, monkeypatch: pytest.MonkeyPatch,
+    system_user_id: str, endpoint: str,
+) -> None:
+    resolver = require_brand_resolver()
+    monkeypatch.setattr(resolver, "server", resolver.server.model_copy(update={"env": "production", "legal_releases": {}}))
+    workspace = await business_workspace(frontend_client, auth_headers, unique_id)
+    owner = workspace.company.owner_user_id
+    assert owner
+    billing = service()
+    chat = endpoint == "chat/completions"
+    for company_id, user_id in ((SYSTEM_COMPANY_ID, system_user_id), (workspace.company.company_id, owner)):
+        request = RouterAdmission(
+            operation_id=uuid4(), request_digest="e" * 64, company_id=company_id, user_id=user_id,
+            project_id="inference", principal_id=f"inference:{user_id}", connection_revision="v1",
+            endpoint=endpoint, model_id="local", cost_origin="platform",
+            free_provider="inference" if chat else None, inference_units=None if chat else 4,
+        )
+        operation = await admit(billing, request, max_age=AGE)
+        assert operation.state == "admitted" and operation.held_rub == 0
+        receipt = RouterReceipt(
+            operation_id=request.operation_id, outcome="completed", inference_units=request.inference_units,
+            usage=RouterUsage(prompt_tokens=5, completion_tokens=2, total_tokens=7) if chat else None,
+        )
+        settled, fresh = await billing.settle_router_operation(company_id, receipt)
+        assert fresh and settled.state == "settled" and settled.charged_rub == 0
+
+        if company_id == workspace.company.company_id:
+            await workspace.hold(True)
+            blocked = request.model_copy(update={"operation_id": uuid4()})
+            with pytest.raises(PlatformAccessDeniedError) as denied:
+                _ = await admit(billing, blocked, max_age=AGE)
+            assert denied.value.error_code == "workspace_suspended"
+            assert await RouterOperation.get(str(blocked.operation_id)) is None
+
+
 async def test_public_offer_without_archive_cannot_silently_change_edition(
     frontend_client: AsyncClient, auth_headers: dict[str, str], unique_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -455,7 +497,7 @@ async def test_contract_ticket_and_invoice_reconciliation(
     duplicate = await frontend_client.post(settle, headers=admin, json={**match, "number": other, "reference": other})
     assert duplicate.status_code == 409, duplicate.text
     updated = await Company.get(company.company_id)
-    assert updated and updated.balance == pytest.approx(company.balance + 527.14)
+    assert updated and updated.balance == company.balance + Decimal("527.14")
     assert duplicate.json()["error_code"] == "invoice_claimed"
     replay = await frontend_client.post(path, headers=owner, json=original_request)
     assert replay.status_code == 200, replay.text
@@ -554,7 +596,7 @@ async def test_contract_ticket_and_invoice_reconciliation(
         result = await frontend_client.post("/frontend/api/v1/payments/webhook/" + bank.registry_name, json=notice)
         assert result.status_code == 200 and result.text == "OK"
     balance = await Company.get(company.company_id)
-    assert balance and balance.balance == pytest.approx(company.balance + 527.14 + 110.25)
+    assert balance and balance.balance == company.balance + Decimal("637.39")
     combined = await frontend_client.post(ledger, headers=admin, json={"status": "success"})
     assert combined.status_code == 200, combined.text
     rows = {r["transaction_id"]: r for r in combined.json()["items"]}
@@ -575,7 +617,7 @@ async def test_contract_ticket_and_invoice_reconciliation(
         result = await frontend_client.post("/frontend/api/v1/payments/webhook/" + bank.registry_name, json=notice)
         assert result.status_code == 200 and result.text == "OK"
         current = await Company.get(company.company_id)
-        assert current and current.balance == pytest.approx(company.balance + 527.14 + delta)
+        assert current and current.balance == company.balance + Decimal("527.14") + Decimal(str(delta))
         history = await frontend_client.post(ledger, headers=admin, json={"reference": transaction_id})
         assert history.json()["items"][0]["status"] == expected
 
@@ -662,7 +704,7 @@ async def test_one_statement_entry_cannot_fund_two_invoices_concurrently(
             assert settlement and settlement.verified_data()["operation"] == bank.upper()
             assert transaction.balance_applied and transaction.status == PaymentStatus.SUCCESS
     credited = await Company.get(company.company_id)
-    assert credited and credited.balance == pytest.approx(company.balance + 190.03)
+    assert credited and credited.balance == company.balance + Decimal("190.03")
 
 
 async def test_proposal_retention_skips_inflight_and_preserves_receipts(

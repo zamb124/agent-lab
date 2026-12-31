@@ -25,10 +25,11 @@ import {
 import '../../../../apps/sync/ui/pages/sync-channel-page.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-import {syncSupportSearchOp} from '../../../../apps/sync/ui/events/resources/support.resource.js';
+import {syncSupportPreviewsOp, syncSupportSearchOp} from '../../../../apps/sync/ui/events/resources/support.resource.js';
 
 const FACTORIES = [
     syncSupportSearchOp,
+    syncSupportPreviewsOp,
     channelsResource,
     channelMarkReadOp,
     channelTypingOp,

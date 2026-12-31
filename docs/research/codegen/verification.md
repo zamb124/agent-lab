@@ -73,7 +73,7 @@ CSV содержит позиции начала раздела по языка�
 
 ## Как доказать улучшение на задачах
 
-Существующая основа тестов — [генерация и повтор в Sandbox](../../../tests/capabilities/test_new_capability_handlers.py#L276), [шлюз и возврат состояния](../../../tests/flows/tools/test_capability_routed_tools.py#L225), [публикация Kata](../../../tests/sandbox/test_kata_publication.py), [проект Code Agent](../../../tests/flows/integration/test_code_agent_execution.py), [проверки Desktop](../linnex-desktop-recheck.md). Проверка с заранее заданным вызовом полезна для транспорта. Самостоятельный выбор моделью измерять отдельно.
+Существующая основа тестов — [генерация и повтор в Sandbox](../../../tests/capabilities/test_new_capability_handlers.py#L276), [шлюз и возврат состояния](../../../tests/flows/tools/test_capability_routed_tools.py#L225), [публикация Kata](../../../tests/sandbox/test_kata_publication.py), [проект Code Agent](../../../tests/flows/integration/test_code_agent_execution.py), [проверки Desktop](https://github.com/zamb124/agent-lab/blob/543d7e82eda9eb9b2a5d8fc3169330db591e7cfd/docs/research/linnex-desktop-recheck.md). Проверка с заранее заданным вызовом полезна для транспорта. Самостоятельный выбор моделью измерять отдельно.
 
 Предлагаемый контрольный набор. Все данные синтетические, запись производится в тестовом контуре, внешние эффекты фиксируются приёмником. Это план испытаний, результаты по нему пока не получены.
 

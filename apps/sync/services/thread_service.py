@@ -5,30 +5,18 @@ from __future__ import annotations
 from uuid import uuid4
 
 from apps.sync.events import event_thread_created
-from apps.sync.models.common import UserBrief
 from apps.sync.models.message import SyncMessage
 from apps.sync.models.threads import SyncThread, ThreadCreate, ThreadRead, ThreadRow
 from apps.sync.realtime.handlers import channel_recipient_user_ids
+from apps.sync.sender_display import resolve_user_brief
 from apps.sync.services.channel_scope import require_channel_scope
 from apps.sync.services.support_history import eligible_support_authors
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from core.authz.service import AuthzService
 from core.events import publish_events
-from core.models.identity_models import User
 from core.pagination import OffsetPage
 from core.utils.time import utcnow
 from core.websocket import WsCommandError
-
-
-async def _user_brief(user_id: str, *, resolve_user: bool) -> UserBrief:
-    display_name = user_id
-    avatar_url = None
-    if resolve_user:
-        user = await User.get(user_id)
-        if user is not None:
-            display_name = user.name
-            avatar_url = user.avatar_url
-    return UserBrief(user_id=user_id, display_name=display_name, avatar_url=avatar_url)
 
 
 class SyncThreadService:
@@ -108,7 +96,7 @@ class SyncThreadService:
             root_message_id=entity.root_message_id,
             title=entity.title,
             created_at=entity.created_at,
-            created_by=await _user_brief(entity.created_by_user_id, resolve_user=True),
+            created_by=await resolve_user_brief(entity.created_by_user_id, resolve_user=True),
         )
         if not created or body.register_question:
             return thread

@@ -55,18 +55,6 @@ class PaymentResponse(BaseModel):
 
     payment_url: str = Field(description="URL для оплаты")
     external_payment_id: str | None = Field(default=None, description="ID платежа у провайдера")
-    metadata: JsonObject = Field(default_factory=dict, description="Дополнительные данные")
-
-
-class WebhookVerificationResult(BaseModel):
-    """Результат проверки webhook"""
-
-    is_valid: bool = Field(description="Валидна ли подпись")
-    transaction_id: str | None = Field(default=None, description="ID транзакции")
-    amount: float | None = Field(default=None, description="Сумма платежа")
-    external_payment_id: str | None = Field(default=None, description="ID платежа у провайдера")
-    status: str | None = Field(default=None, description="Статус платежа")
-    error_message: str | None = Field(default=None, description="Сообщение об ошибке")
 
 
 class BasePaymentProvider(ABC, Generic[ProviderConfigT]):
@@ -86,8 +74,8 @@ class BasePaymentProvider(ABC, Generic[ProviderConfigT]):
         pass
 
     @abstractmethod
-    async def verify_webhook(self, webhook_data: JsonObject) -> WebhookVerificationResult:
-        """Проверяет подпись webhook и извлекает данные"""
+    def verify_webhook(self, webhook_data: JsonObject) -> bool:
+        """Проверяет подпись и принадлежность уведомления терминалу"""
         pass
 
     @abstractmethod

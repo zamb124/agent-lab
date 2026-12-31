@@ -1,3 +1,4 @@
+import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
 import {css, html, nothing} from 'lit';
 import {PlatformElement} from '@platform/lib/platform-element/index.js';
@@ -26,6 +27,7 @@ export class SyncMessageVideo extends PlatformElement {
     declare _failed: boolean;
 
     static override styles = css`
+        ${priceActionStyles}
         :host {
             display: grid;
             position: relative;
@@ -103,16 +105,22 @@ export class SyncMessageVideo extends PlatformElement {
         }
         /* Native controls also occupy the top edge when paused in WebKit. */
         video[controls] ~ .tools { display: none; }
-        .tools > * {
+        .tools :is(button, a) {
             width: 48px;
             height: 48px;
             border-radius: var(--radius-full);
         }
+        .tools .price-action {
+            color: inherit;
+            background: transparent;
+            box-shadow: none;
+        }
+        .tools platform-price-chip::part(badge) { color: var(--media-paper); }
         .tools button:disabled { cursor: progress; }
         @media (hover: hover) and (pointer: fine) {
             .tools { top: var(--space-2); }
             .tools::before { inset: 0; }
-            .tools > * { width: 36px; height: 36px; }
+            .tools :is(button, a) { width: 36px; height: 36px; }
             :host(:not(:hover):not(:focus-within)) .tools:not(:has(:disabled)) {
                 opacity: 0;
                 pointer-events: none;
@@ -198,11 +206,13 @@ export class SyncMessageVideo extends PlatformElement {
             `}
             <div class="tools">
                 ${!this.canTranscribe || this.file.transcription_status === 'done' ? nothing : html`
-                    <platform-price-chip action="stt" compact></platform-price-chip>
-                    <button type="button" title=${transcribe} aria-label=${transcribe} ?disabled=${busy}
-                        @click=${() => this.emit('request-transcription', {})}>
-                        <platform-icon name=${busy ? 'hourglass-top' : 'text-fields'} size="18"></platform-icon>
-                    </button>`}
+                    <span class="price-action">
+                        <button type="button" title=${transcribe} aria-label=${transcribe} ?disabled=${busy}
+                            @click=${() => this.emit('request-transcription', {})}>
+                            <platform-icon name=${busy ? 'hourglass-top' : 'text-fields'} size="18"></platform-icon>
+                        </button>
+                        <platform-price-chip action="stt" compact></platform-price-chip>
+                    </span>`}
                 <a href=${this.src} download=${name} title=${download} aria-label=${download + ' ' + name}>
                     <platform-icon name="download" size="18"></platform-icon>
                 </a>

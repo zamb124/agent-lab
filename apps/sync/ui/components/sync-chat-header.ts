@@ -8,6 +8,7 @@
  *           useOp('sync/calls_invite'), dispatch overlay_expanded.
  */
 
+import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { joinCall } from '../_helpers/call-actions.js';
 import type { SyncPresenceSlice } from '../events/sync.types.js';
@@ -17,7 +18,7 @@ import { html, css, nothing } from 'lit';
 import { buildScenarioDocumentationUrl, documentationService } from '@platform/lib/utils/documentation-url.js';
 import { isStandaloneOrNativeAppShell } from '@platform/lib/utils/native-app-shell.js';
 import { openPlatformLaraAssistant } from '@platform/lib/flow-ui/shell/preferences.js';
-import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
+import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
@@ -28,12 +29,10 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-user-chip.js';
 import '@platform/lib/components/platform-spinner.js';
 import './sync-call-route.js';
-import { buildChatSubtitle, supportAvatar, supportCaption } from './_helpers/sync-channel-display.js';
-import { isOnline, findCompanyMember } from '../_helpers/sync-presence.js';
-import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
-import { initialsFromName, syncAvatarHueVar } from '../_helpers/sync-hue.js';
-import { supportIdentity, resolveChannelTitle, resolveDisplayName } from '../_helpers/sync-id-resolvers.js';
-import { syncChannelPlaceholderCollection } from '../_helpers/sync-channel-placeholder-collection.js';
+import { chatAvatarStyles, chatPerson, chatSubtitle, renderChannelAvatar } from './_helpers/sync-chat-avatar.js';
+import { buildChatSubtitle, supportCaption } from './_helpers/sync-channel-display.js';
+import { UserAvatar } from '@platform/lib/components/user-avatar.js';
+import { supportIdentity, resolveChannelTitle } from '../_helpers/sync-id-resolvers.js';
 import { mobileStickyHeaderSyncChatHostStyles } from '@platform/lib/styles/shared/mobile-sticky-header.styles.js';
 
 function isSyncPresenceSlice(value: unknown): value is SyncPresenceSlice {
@@ -45,7 +44,6 @@ export class SyncChatHeader extends PlatformElement {
         channelId: { type: String },
         supportSource: { attribute: false },
         _menuOpen: { state: true },
-        _headerAvatarFailed: { state: true },
         /** Узкий экран: в строке только звонок, остальные действия — под ⋯ */
         _headerMobile: { state: true },
     };
@@ -53,13 +51,14 @@ export class SyncChatHeader extends PlatformElement {
     declare supportSource?: string;
     private readonly locale = this.select(s => s.i18n.locale);
     declare _menuOpen: boolean;
-    declare _headerAvatarFailed: boolean;
     declare _headerMobile: boolean;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         css`
+        ${priceActionStyles}
         :host {
+            --chat-control-size: var(--control-height);
             display: flex;
             align-items: center;
             gap: var(--space-3);
@@ -74,7 +73,18 @@ export class SyncChatHeader extends PlatformElement {
             background: var(--accent-gradient);
             color: var(--text-inverse);
         }
-        /* Mobile shell 2026: гамбургер удалён, back-кнопка только на мобиле для channel-маршрута */
+        @media (pointer: coarse), (hover: none) {
+            :host { --chat-control-size: var(--control-min-tap-target); }
+        }
+        ${chatAvatarStyles}
+        .avatar, .back-btn, .icon-btn {
+            box-sizing: border-box;
+            width: var(--chat-control-size);
+            height: var(--chat-control-size);
+            flex: none;
+            align-items: center;
+            justify-content: center;
+        }
         .back-btn {
             display: none;
             background: transparent;
@@ -87,56 +97,10 @@ export class SyncChatHeader extends PlatformElement {
         }
         .back-btn:hover { background: var(--glass-tint-medium); }
         @media (max-width: 767px) {
-            .back-btn, .icon-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex: none;
-                width: var(--control-height);
-                height: var(--control-height);
-            }
-        }
-        .avatar {
-            width: 44px;
-            height: 44px;
-            border-radius: 50%;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            color: var(--text-inverse);
-            font-weight: var(--font-semibold);
-            font-size: var(--text-sm);
-            flex-shrink: 0;
-            position: relative;
-            overflow: hidden;
-            background: var(--accent-subtle);
-            box-shadow: var(--glass-shadow-subtle), inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
-            cursor: pointer;
-            transition: transform var(--motion-duration-micro);
-        }
-        .avatar.pastel-initials {
-            --sync-avatar-h: 0;
-            background: hsl(var(--sync-avatar-h), var(--sync-pastel-avatar-s-bg), var(--sync-pastel-avatar-l-bg));
-            color: hsl(var(--sync-avatar-h), var(--sync-pastel-avatar-s-fg), var(--sync-pastel-avatar-l-fg));
-        }
-        .avatar:hover { transform: scale(1.05); }
-        .avatar img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            border-radius: 50%;
-        }
-        .presence-dot {
-            position: absolute;
-            right: 0;
-            bottom: 0;
-            width: 12px;
-            height: 12px;
-            border-radius: 50%;
-            background: var(--success);
-            border: 2px solid var(--bg-elevated);
+            .back-btn { display: inline-flex; }
         }
         .text {
+            container: identity / inline-size;
             display: flex;
             flex-direction: column;
             flex: 1;
@@ -178,12 +142,6 @@ export class SyncChatHeader extends PlatformElement {
             gap: var(--space-1);
             position: relative;
         }
-        .actions-divider {
-            width: 1px;
-            height: 24px;
-            background: var(--glass-border-medium);
-            margin: 0 var(--space-1);
-        }
         .icon-btn {
             background: var(--glass-tint-medium);
             border: none;
@@ -192,15 +150,17 @@ export class SyncChatHeader extends PlatformElement {
             cursor: pointer;
             border-radius: var(--radius-full);
             display: inline-flex;
-            align-items: center;
-            justify-content: center;
             transition: background var(--motion-duration-micro), color var(--motion-duration-micro);
         }
         .icon-btn:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
         .icon-btn:focus-visible {
             outline: var(--focus-outline);
         }
-        .icon-btn.accent:hover {
+        .price-action .accent {
+            background: transparent;
+            color: inherit;
+        }
+        .price-action .icon-btn:hover {
             background: var(--accent-subtle);
             color: var(--accent);
         }
@@ -263,9 +223,9 @@ export class SyncChatHeader extends PlatformElement {
         }
         .ws-dot.connected { background: var(--success); }
         .ws-dot.connecting { background: var(--warning); }
-        .avatar.channel-placeholder { color: var(--accent); }
         .text .motion-skeleton { width: min(100%, 12rem); height: 1em; }
         .overflow-anchor {
+            display: flex;
             position: relative;
             flex-shrink: 0;
         }
@@ -280,7 +240,7 @@ export class SyncChatHeader extends PlatformElement {
     private _wsSel: SelectController<NetworkState>;
     private _callInvite: OpController;
     private _callAccept: OpController;
-    private _headerAvatarSig: string;
+    private readonly avatar = new UserAvatar(this);
     private _headerMql: MediaQueryList | null;
     private _onDocClick: (e: Event) => void;
     private _onHeaderMqlChange: () => void;
@@ -293,8 +253,6 @@ export class SyncChatHeader extends PlatformElement {
             typeof window !== 'undefined'
             && typeof window.matchMedia === 'function'
             && window.matchMedia('(max-width: 767px)').matches;
-        this._headerAvatarFailed = false;
-        this._headerAvatarSig = '';
         this._channels = this.useResource('sync/channels');
         this._members = this.useResource('sync/company_members');
         this._authSel = this.select((s) => s.auth.user);
@@ -344,28 +302,6 @@ export class SyncChatHeader extends PlatformElement {
             this._headerMql = null;
         }
         super.disconnectedCallback();
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated?.(changed);
-        const channel = this._channel();
-        if (channel) {
-            const peer = channel.peer;
-            let sig;
-            if (channel.type === 'direct' && peer) {
-                const au = typeof peer.avatar_url === 'string' ? peer.avatar_url : '';
-                sig = `dm:${peer.user_id}|${au}`;
-            } else {
-                const id = typeof channel.channel_id === 'string' ? channel.channel_id : '';
-                const au = typeof channel.avatar_url === 'string' ? channel.avatar_url : '';
-                const coll = syncChannelPlaceholderCollection(channel);
-                sig = `ch:${id}|${au}|${coll}`;
-            }
-            if (this._headerAvatarSig !== sig) {
-                this._headerAvatarSig = sig;
-                this._headerAvatarFailed = false;
-            }
-        }
     }
 
     _channel(): ChannelRead | undefined {
@@ -440,63 +376,6 @@ export class SyncChatHeader extends PlatformElement {
         this.openLinkedObject({ kind: 'user', id: userId });
     }
 
-    _onHeaderAvatarError() {
-        this._headerAvatarFailed = true;
-    }
-
-    _renderAvatar(channel: ChannelRead) {
-        const support = supportIdentity(channel);
-        if (support) return supportAvatar(support);
-        const peer = channel.peer;
-        if (channel.type === 'direct' && peer) {
-            const member = findCompanyMember(this._members.items, peer.user_id);
-            const online = isOnline(member);
-            const name = resolveDisplayName(peer);
-            const hueVar = syncAvatarHueVar(peer.user_id);
-            if (this._headerAvatarFailed) {
-                return html`
-                    <span class="avatar pastel-initials" style=${hueVar} @click=${() => this._onPeerClick(channel)}>
-                        ${initialsFromName(name)}
-                        ${online ? html`<span class="presence-dot"></span>` : ''}
-                    </span>
-                `;
-            }
-            const peerUrl = typeof peer.avatar_url === 'string' && peer.avatar_url !== ''
-                ? peer.avatar_url
-                : null;
-            const resolved = resolveAvatarImageSrc({ avatarUrl: peerUrl, seed: peer.user_id });
-            return html`
-                <span class="avatar" @click=${() => this._onPeerClick(channel)}>
-                    <img src=${resolved.src} alt="" @error=${this._onHeaderAvatarError} />
-                    ${online ? html`<span class="presence-dot"></span>` : ''}
-                </span>
-            `;
-        }
-        const seed = typeof channel.channel_id === 'string' ? channel.channel_id : 'sync';
-        const hueVar = syncAvatarHueVar(seed);
-        const name = typeof channel.name === 'string' && channel.name !== '' ? channel.name : '#';
-        if (this._headerAvatarFailed) {
-            return html`
-                <span class="avatar pastel-initials" style=${hueVar}>
-                    ${initialsFromName(name)}
-                </span>
-            `;
-        }
-        const chUrl = typeof channel.avatar_url === 'string' && channel.avatar_url !== ''
-            ? channel.avatar_url
-            : null;
-        const resolved = resolveAvatarImageSrc({
-            avatarUrl: chUrl,
-            seed,
-            collection: syncChannelPlaceholderCollection(channel),
-        });
-        return html`
-            <span class="avatar">
-                <img src=${resolved.src} alt="" @error=${this._onHeaderAvatarError} />
-            </span>
-        `;
-    }
-
     override render(): TemplateResult {
         const channel = this._channel();
         const back = html`
@@ -527,17 +406,15 @@ export class SyncChatHeader extends PlatformElement {
         const managed = channel.type === 'support';
         const caption = support && supportCaption(support, myUserId, key => this.t(key));
         const title = managed ? caption?.title ?? this.t('support.unavailable') : resolveChannelTitle(channel);
+        const peer = channel.type === 'direct' ? chatPerson(channel.peer, this._members.items) : null;
         const subtitle = managed ? caption?.detail : buildChatSubtitle({
             channel,
+            peer,
             typingByChannel,
             t: (k, vars) => this.t(k, vars),
             myUserId,
             members: this._members.items,
         });
-        const peerUserId = channel.peer?.user_id;
-        const isPeerOnline = channel.type === 'direct'
-            && peerUserId !== undefined
-            && isOnline(findCompanyMember(this._members.items, peerUserId));
         const active = callUi.activeCall;
         const current = callUi.activeCallChannels[this.channelId];
         const minimized = callUi.overlayMinimized && !!active
@@ -556,10 +433,12 @@ export class SyncChatHeader extends PlatformElement {
                     <span class="subtitle">${this.t('chat_view.call_banner_subtitle')}</span>
                 </button>
             ` : html`
-                ${this._renderAvatar(channel)}
+                ${renderChannelAvatar(this.avatar, channel, peer, false, {
+                    label: this.t('chat_view.peer_profile_aria'), open: () => this._onPeerClick(channel),
+                })}
                 <div class="text">
                     <div class="title">${title}</div>
-                    ${subtitle ? html`<div class="subtitle ${isPeerOnline ? 'online' : ''}">${subtitle}</div>` : ''}
+                    ${chatSubtitle(subtitle, peer, key => this.t(key))}
                 </div>
             `}
             <div class="actions">
@@ -568,13 +447,15 @@ export class SyncChatHeader extends PlatformElement {
                         <platform-icon name="phone-off" size="18"></platform-icon>
                     </button>
                 ` : html`
-                    ${managed ? nothing : html`<platform-price-chip action="room" compact></platform-price-chip>
-                    <button type="button" class="icon-btn accent" @click=${this._onCall}
-                        ?disabled=${this._callInvite.busy || this._callAccept.busy} title=${action} aria-label=${action}>
-                        <platform-icon name=${current ? 'videocam' : 'phone'} size="20"></platform-icon>
-                    </button>`}
+                    ${managed ? nothing : html`
+                        <div class="price-action">
+                            <button type="button" class="icon-btn accent" @click=${this._onCall}
+                                ?disabled=${this._callInvite.busy || this._callAccept.busy} title=${action} aria-label=${action}>
+                                <platform-icon name=${current ? 'videocam' : 'phone'} size="20"></platform-icon>
+                            </button>
+                            <platform-price-chip action="room" compact></platform-price-chip>
+                        </div>`}
                     ${this._headerMobile ? nothing : html`
-                        <span class="actions-divider"></span>
                         <button class="icon-btn" @click=${this._onSettings} title=${this.t('chat_header.action_settings')} aria-label=${this.t('chat_header.action_settings')}>
                             <platform-icon name="settings" size="20"></platform-icon>
                         </button>

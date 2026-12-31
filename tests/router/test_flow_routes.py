@@ -39,6 +39,7 @@ from core.models.router_operation import RouterOperation
 from core.types import JsonObject
 from core.utils.time import utcnow
 from tests.fixtures.auth import seed_principal
+from tests.fixtures.financial import fund_test_company
 from tests.fixtures.messages import text_message
 from tests.router.application import CUSTOM, application_access, attach_chat_provider
 from tests.router.client import Router
@@ -118,8 +119,9 @@ async def test_workflow_payer_and_receipt(
     builtin = mode == "builtin"
     initial = 10 if managed else 0
     _ = await Company.objects.filter(company_id=principal.company_id).update(
-        tariff_plan=TariffPlan.BASIC, balance=initial, monthly_budget=0,
+        tariff_plan=TariffPlan.BASIC, monthly_budget=0,
     )
+    await fund_test_company(principal.company_id, initial)
     target = RouterTarget(
         company_id=principal.company_id, project_id="office", user_id=principal.user_id,
         flow_id="office" if scope is None else None, proxy_scope=scope,
@@ -257,7 +259,7 @@ async def test_workflow_payer_and_receipt(
     assert operation.principal_id.startswith((scope.kind if scope else "flows") + ":")
     assert operation.held_rub == 0 and operation.charged_rub == (Decimal("0.0001") if managed else 0)
     company = await Company.get(principal.company_id)
-    assert company and company.balance == (9.9999 if managed else 0)
+    assert company and company.balance == (Decimal("9.9999") if managed else 0)
 
 
 @pytest.mark.parametrize("mode", ["managed", "native", "builtin", "native_byok"])
@@ -270,8 +272,9 @@ async def test_signed_images_require_correct_method_and_persist_once(
     origin, sends, _ = router_control_url
     principal = await seed_principal(frontend_di, unique_id=unique_id)
     _ = await Company.objects.filter(company_id=principal.company_id).update(
-        tariff_plan=TariffPlan.BASIC, balance=10, monthly_budget=0,
+        tariff_plan=TariffPlan.BASIC, monthly_budget=0,
     )
+    await fund_test_company(principal.company_id, 10)
     native, builtin = mode in ("native", "native_byok"), mode in ("builtin", "native_byok")
     item = AIModelRecord(provider="google" if native else "openrouter", model_id=f"image-{unique_id}",
                          capabilities=(AICapability.IMAGE_GEN,))
@@ -380,6 +383,6 @@ async def test_signed_images_require_correct_method_and_persist_once(
             assert company.balance == 10
         else:
             assert sends == (["provider-key"] * 3 if native else ["Bearer provider-key"])
-            assert company.balance == pytest.approx(9.991 if native else 8.77)
+            assert company.balance == Decimal("9.991" if native else "8.77")
     finally:
         _ = await AIModelRecord.delete_by_id(item.ai_model_id)

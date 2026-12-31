@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
 import pytest
 from httpx2 import AsyncClient
 
 from apps.frontend.models import CookieConsentRecord
-from core.identity.legal_access import analytics_edition
+from core.config.models import LegalRelease
+from core.identity.legal_access import analytics_edition, edition
 from core.middleware.auth.route_config import RouteMatcher
-from core.platform_brand.resolver import resolve_brand
+from core.platform_brand.resolver import require_brand_resolver, resolve_brand
+from core.types import parse_json_object
+from core.utils.time import utcnow
 
 
 def _body(**overrides: object) -> dict[str, object]:
@@ -107,6 +111,53 @@ async def test_record_cookie_consent_accept_all_requires_configured_analytics(
         assert response.json()["analytics_allowed"] is True
         return
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize("decision", ["accept_all", "custom"])
+async def test_production_records_choice_without_permitting_analytics_until_release(
+    frontend_client: AsyncClient, monkeypatch: pytest.MonkeyPatch, decision: str,
+) -> None:
+    route = "/frontend/api/public/cookie-consent"
+    resolver = require_brand_resolver()
+    domain = "linnex.io"
+    brand = resolve_brand(domain)
+    monkeypatch.setattr(brand.public_site, "yandex_metrika_id", "123456")
+    server = resolver.server.model_copy(update={"env": "production", "legal_releases": {}})
+    monkeypatch.setattr(resolver, "server", server)
+    bundle = await frontend_client.get("/frontend/api/public/site-bundle")
+    assert bundle.status_code == 200
+    site = parse_json_object(bundle.content)
+    assert site["analytics_configured"] is True
+    version = site["cookie_consent_text_version"]
+    assert isinstance(version, str) and version
+    response = await frontend_client.post(route, json=_body(
+        decision=decision, analytics_allowed=True, consent_text_version=version,
+    ))
+    assert response.status_code == 200, response.text
+    receipt = parse_json_object(response.content)
+    assert receipt["decision"] == decision and receipt["analytics_allowed"] is True
+    assert receipt["consent_text_version"] == version
+    identifier = receipt["cookie_consent_id"]
+    assert isinstance(identifier, str) and identifier
+    record = await CookieConsentRecord.get(identifier)
+    assert record and record.decision == decision and record.analytics_allowed is True
+
+    payload = {
+        "cookie_consent_id": identifier, "consent_text_version": version, "counter_id": "123456",
+    }
+    check = await frontend_client.post(route + "/check", json=payload)
+    assert check.status_code == 200 and check.json() is False
+    server.legal_releases[domain] = LegalRelease(
+        parties=frozenset({"personal"}), terms_sha256=edition(domain, brand),
+        approved_at=utcnow() - timedelta(minutes=5), expires_at=utcnow() + timedelta(minutes=10),
+        contracts="2" * 64, security="3" * 64, data_map="4" * 64,
+    )
+    check = await frontend_client.post(route + "/check", json=payload)
+    assert check.status_code == 200 and check.json() is True
+    refusal = await frontend_client.post(route, json=_body(supersedes_cookie_consent_id=identifier))
+    assert refusal.status_code == 200 and refusal.json()["supersedes_cookie_consent_id"] == identifier
+    check = await frontend_client.post(route + "/check", json=payload)
+    assert check.status_code == 200 and check.json() is False
 
 
 @pytest.mark.asyncio

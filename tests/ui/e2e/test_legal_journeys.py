@@ -2,7 +2,9 @@
 
 import re
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pymupdf
 import pytest
@@ -10,17 +12,22 @@ from httpx2 import AsyncClient
 from playwright.async_api import Locator, Page, expect
 
 from apps.frontend.di import FrontendDi
+from apps.idle.tasks.payment_sync_tasks import check_receipts, recover_notification
 from core.identity.agreements import Offer, document_copy
 from core.identity.authority import set_workspace_hold
+from core.models.balance_entry import BalanceEntry
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, LegalRecord
-from core.models.payment_models import CreatePaymentResponse
+from core.models.payment_models import CreatePaymentResponse, ReceiptCopies
+from core.models.payment_notification import PaymentNotification
+from core.models.payment_transaction import PaymentTransaction
 from core.platform_brand.resolver import resolve_brand
 from core.types import parse_json_array, parse_json_object, require_json_object
-from core.utils.time import format_instant
+from core.utils.time import format_instant, utcnow
+from core.worktracker.models import UserActor, WorkQueue
 from scripts.tools.legal_evidence import verify_export
 from tests.fixtures.agreements import business_workspace, checkout_request
-from tests.fixtures.auth import principal_without_email
+from tests.fixtures.auth import Principal, principal_without_email
 from tests.fixtures.payments import pending_card, signed_event
 from tests.ui.e2e.platform_menu import (
     open_mobile_user_menu,
@@ -30,6 +37,7 @@ from tests.ui.e2e.platform_menu import (
 )
 from tests.ui.e2e.sync_e2e_helpers import sync_e2e_dismiss_pwa_install_banner
 from tests.ui.e2e.ui_gallery import OUT, SYSTEM_FRONTEND, capture_screen
+from tests.ui.e2e.worktracker_e2e_helpers import worktracker_claim_task
 from tests.ui.harness import AppUI, dismiss_cookie_banner, ui_form_submit
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(120)]
@@ -540,7 +548,15 @@ async def _settle_in_system(
     await expect(row).to_have_count(1)
     await expect(row).to_contain_text(invoice.transaction_id)
     posted = await Company.get(company.company_id)
-    assert posted and posted.balance == pytest.approx(initial_balance + invoice.amount)
+    assert invoice.amount == 10900
+    assert posted and posted.balance == initial_balance + 10900
+    entries = await BalanceEntry.for_company_by_position_asc(company.company_id, after=company.balance_version)
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.kind == "invoice" and entry.reference == invoice.transaction_id
+    assert entry.actor_id == transfer.actor_id and entry.delta == 10900
+    assert entry.balance_after == posted.balance
+    assert not await BalanceEntry.discrepancies_by_company_id_asc(company.company_id)
 
 
 async def _verify_printable_link(page: Page, link: Locator, url: str, receipt_number: str) -> None:
@@ -611,7 +627,10 @@ async def test_card_receipt_in_history(
         assert failed.text == "OK"
         await refresh.click()
         await expect(row).to_contain_text("Receipt unavailable")
-        await expect(row.get_by_role("link")).to_have_count(0)
+        await expect(row.get_by_role("link")).to_have_count(1)
+        await expect(row.get_by_role("link", name="Contact support")).to_have_attribute(
+            "href", re.compile(r"/sync/support\?from=frontend&topic=topup&private=1$"),
+        )
         await _screen(page, "card-receipt-failed-en", row)
     target = "https://receipts.example.test/copy/01"
     for _ in range(2):
@@ -633,6 +652,23 @@ async def test_card_receipt_in_history(
     await _verify_printable_link(page, link, target, "INCOME-01")
     returned = "https://receipts.example.test/copy/02"
     assert (await signed_event(frontend_client, card, "REFUNDED")).text == "OK"
+    await refresh.click()
+    await expect(row).to_contain_text("Чек возврата пока не появился" if ru else "Refund receipt pending")
+    await expect(displayed_balance).to_contain_text(re.compile(r"(?<![0-9])50[,.]00"))
+    await expect(link).to_have_attribute("href", target)
+    await expect(row.get_by_role("link")).to_have_count(1)
+    await _screen(page, f"card-refund-waiting-{language}", row)
+    assert (await signed_event(frontend_client, card, "RECEIPT", extra={
+        "Type": "IncomeReturn", "Success": False, "ErrorCode": "72",
+    })).text == "OK"
+    await refresh.click()
+    await expect(row.get_by_role("link", name="Написать в поддержку" if ru else "Contact support")).to_be_visible()
+    await expect(row).to_contain_text("Не удалось получить чек возврата" if ru else "Refund receipt unavailable")
+    await expect(link).to_have_attribute("href", target)
+    await _view(page, 320)
+    await row.scroll_into_view_if_needed()
+    await _assert_receipt_alignment(row)
+    await _screen(page, f"card-refund-error-{language}", row)
     assert (await signed_event(frontend_client, card, "RECEIPT", extra={
         "Type": "IncomeReturn", "Url": returned, "FnNumber": "060123", "FiscalDocumentNumber": 2,
     })).text == "OK"
@@ -748,10 +784,17 @@ async def test_invoice_history_and_profile_copy(
     assert current and current.balance == workspace.company.balance
 
 
-async def test_payment_help_is_private(sync_ui: AppUI, ui_page_system: Page) -> None:
-    page = ui_page_system
+async def _assert_receipt_alignment(row: Locator) -> None:
+    notice = await row.locator(".receipt-message").bounding_box()
+    action = await row.locator('a[href*="/sync/support"]').bounding_box()
+    assert notice and action
+    assert abs(notice["x"] - action["x"]) <= 1
+    assert action["y"] >= notice["y"] + notice["height"] - 1
+    assert action["height"] >= 44
+
+
+async def _check_private_support(sync_ui: AppUI, page: Page) -> None:
     await _view(page, 390)
-    _ = await page.goto(f"{sync_ui.origin}/sync/support?from=frontend&topic=topup&private=1", wait_until="domcontentloaded")
     await sync_ui.expect_shell(page)
     await sync_e2e_dismiss_pwa_install_banner(page)
     await expect(page.locator("sync-message-composer")).to_be_visible(timeout=30000)
@@ -908,3 +951,111 @@ async def test_issue_from_billing_dialog(
     await (await paid.value).save_as(after)
     assert first.read_bytes() == after.read_bytes()
     assert not errors, errors
+
+
+async def test_payment_review_in_system(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, unique_id: str,
+    ui_page_system_admin: Page, system_admin_page_token: str, worktracker_ui: AppUI,
+) -> None:
+    workspace = await business_workspace(frontend_client, auth_headers, unique_id, personal=True)
+    order = await pending_card(workspace.company)
+    assert order.external_payment_id
+    response = await signed_event(frontend_client, order, "CONFIRMED", amount=14900)
+    assert response.text == "OK"
+    event = await PaymentNotification.objects.filter(transaction_id=order.transaction_id).get()
+    assert event.issue == "amount_mismatch"
+    event.created_at = utcnow() - timedelta(minutes=6)
+    _ = await event.save(update_fields=["created_at"])
+    work = frontend_di.work_items
+    assert await recover_notification(event, frontend_di.payment_service, work)
+    filed = await PaymentNotification.get(event.notification_id)
+    assert filed and filed.work_item_id
+    operator = Principal(system_admin_page_token)
+    if WorkQueue.PAYMENTS_ID not in await work.operator_queue_ids(operator.user_id):
+        _ = await work.add_queue_member(
+            company_id="system", work_queue_id=WorkQueue.PAYMENTS_ID, member=UserActor(user_id=operator.user_id),
+        )
+    page = ui_page_system_admin
+    await _view(page, 1440)
+    _ = await page.add_init_script("localStorage.setItem('platform:core:pwa_banner_dismissed', 'true')")
+    _ = await page.goto(
+        worktracker_ui.company_origin("system") + f"/worktracker/tasks/{filed.work_item_id}",
+        wait_until="domcontentloaded",
+    )
+    editor = page.locator(f"work-item-detail-editor[work-item-id='{filed.work_item_id}']")
+    await expect(editor).to_be_visible(timeout=20000)
+    await dismiss_cookie_banner(page, optional=True)
+    await expect(editor).to_contain_text("В заказе 100,00 ₽")
+    await expect(editor).to_contain_text("В уведомлении 149,00 ₽")
+    await expect(editor).to_contain_text("Сверка платежей")
+    await expect(editor).not_to_contain_text(event.notification_id)
+    await expect(editor).to_contain_text(order.transaction_id)
+    await expect(editor).to_contain_text(order.external_payment_id)
+    await expect(editor).to_contain_text("Не проводите платёж грантом")
+    await expect(page.locator("worktracker-work-item-detail-page")).to_contain_text("149,00")
+    for width in (1440, 390):
+        await _view(page, width)
+        await _screen(page, "payment-review", editor)
+    await _view(page, 1440)
+    await worktracker_claim_task(page, editor)
+    current = await Company.get(workspace.company.company_id)
+    assert current and current.balance == workspace.company.balance
+
+
+async def test_missing_receipt_after_review(
+    frontend_ui: AppUI, frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
+    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], unique_id: str, sync_ui: AppUI,
+) -> None:
+    workspace = await business_workspace(
+        frontend_client, auth_headers, unique_id, domain=frontend_ui.domain, personal=True,
+    )
+    slug = workspace.company.subdomain
+    assert slug
+    card = await pending_card(workspace.company, receipt_terms=True)
+    assert (await signed_event(frontend_client, card, "CONFIRMED")).text == "OK"
+    stored = await PaymentTransaction.by_transaction_id(card.transaction_id)
+    assert stored and stored.receipt_check_at
+    stored.receipt_check_at = utcnow() - timedelta(seconds=1)
+    _ = await stored.save(update_fields=["receipt_check_at"])
+    assert await check_receipts(stored, ReceiptCopies(), frontend_di.work_items) == 1
+    page = await ui_authenticated_page_factory(workspace.token)
+    await _view(page, 390)
+    _ = await page.add_init_script("localStorage.setItem('platform:core:pwa_banner_dismissed', 'true')")
+    _ = await page.goto(frontend_ui.company_origin(slug) + "/billing", wait_until="domcontentloaded")
+    billing = page.locator("frontend-billing-page")
+    row = billing.locator(".history tbody tr").filter(has_text="Т-Банк")
+    await expect(row).to_contain_text("Не удалось получить чек.", timeout=20000)
+    await expect(row).to_contain_text("Зачислено")
+    await expect(row.get_by_role("link")).to_have_count(1)
+    help_link = row.get_by_role("link", name="Написать в поддержку")
+    path = "/sync/support?from=frontend&topic=topup&private=1"
+    tenant = urlsplit(page.url)
+    assert tenant.hostname == f"{slug}.{frontend_ui.domain}"
+    origin = f"{tenant.scheme}://{tenant.hostname}"
+    dev_link = f"{origin}:8005{path}"
+    await expect(help_link).to_have_attribute("href", dev_link)
+    await row.scroll_into_view_if_needed()
+    await _assert_receipt_alignment(row)
+    await _screen(page, "card-no-receipt", row)
+    # The local service catalog uses the dev port. Only redirect the initial navigation
+    # to the isolated Sync server. The real tenant, path, session and query stay intact.
+    await page.context.route(dev_link, lambda route: route.fulfill(
+        status=307, headers={"Location": f"{origin}:{sync_ui.spec.port}{path}"},
+    ), times=1)
+    async with page.expect_popup() as popup:
+        await help_link.click()
+    support = await popup.value
+    try:
+        await support.wait_for_load_state("domcontentloaded")
+        assert urlsplit(support.url).hostname == tenant.hostname
+        await _check_private_support(sync_ui, support)
+    finally:
+        await support.close()
+    url = "https://receipts.example.test/copy/late"
+    assert (await signed_event(frontend_client, card, "RECEIPT", extra={"Url": url, "Type": "Income"})).text == "OK"
+    await billing.get_by_role("button", name="Обновить", exact=True).click()
+    await expect(row.get_by_role("link", name="Открыть чек")).to_have_attribute("href", url)
+    await expect(help_link).to_have_count(0)
+    await expect(row).to_contain_text("Зачислено")
+    current = await Company.get(workspace.company.company_id)
+    assert current and current.balance == workspace.company.balance + 100

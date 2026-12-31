@@ -2,8 +2,8 @@
 
 import asyncio
 import sys
-from collections.abc import AsyncIterator
 from datetime import timedelta
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -23,30 +23,19 @@ from core.payments.sync_service import PaymentSyncService
 from core.types import JsonObject
 from tests.fixtures.agreements import business_workspace, checkout_request
 from tests.fixtures.auth import seed_principal
+from tests.fixtures.financial import post_test_movement
 from tests.fixtures.payments import (
     AcquiringTerminal,
     pending_card,
     require_configured_provider,
     signed_event,
 )
+from tests.fixtures.process import spawn_tool
 
 pytestmark = pytest.mark.asyncio
 
 
-@pytest.fixture
-async def account(system_user_id: str, unique_id: str) -> AsyncIterator[Company]:
-    company = Company(
-        company_id=f"pay_{unique_id}", owner_user_id=system_user_id, name="Тест", balance=50.0
-    )
-    await Company.set(company)
-    try:
-        yield company
-    finally:
-        await PaymentTransaction.delete_for_company(company.company_id)
-        await Company.delete_by_id(company.company_id)
-
-
-async def balance(company: Company) -> float:
+async def balance(company: Company) -> Decimal:
     current = await Company.get(company.company_id)
     assert current
     return current.balance
@@ -74,7 +63,7 @@ async def test_http_parallel_and_reverse_order(
 ) -> None:
     t = await pending_card(account)
     responses = await asyncio.gather(
-        *(signed_event(frontend_client, t, "CONFIRMED") for _ in range(12))
+        *(signed_event(frontend_client, t, "CONFIRMED") for _ in range(100))
     )
     assert all(r.status_code == 200 and r.text == "OK" for r in responses)
     assert (await signed_event(frontend_client, t, "AUTHORIZED")).text == "OK"
@@ -297,7 +286,7 @@ async def test_lost_init_response(
     sync = PaymentSyncService(frontend_di.payment_service, get_settings().payment_providers)
     assert (await sync.sync_pending_transactions(workspace.company.company_id)).updated == 1
     stored = await PaymentTransaction.by_transaction_id(orders[0])
-    assert stored and stored.external_payment_id == bank_id
+    assert stored and stored.external_payment_id == bank_id and stored.receipt_check_at
     assert (await signed_event(frontend_client, stored, "CONFIRMED")).text == "OK"
     assert await balance(workspace.company) == workspace.company.balance + 100
 
@@ -353,8 +342,15 @@ async def test_receipt_recovery_after_error(
     ))
     assert all(r.status_code == 200 and r.text == "OK" for r in deliveries)
     row = (await frontend_client.get(path, headers=headers)).json()["items"][0]
-    assert row["receipt_status"] == "ready" and row["receipts"] == [{"url": url, "refund": True}]
+    assert row["receipt_status"] == "error" and row["receipts"] == [{"url": url, "refund": True}]
     assert row["status"] == "success"
+    income = "https://receipts.example.test/income"
+    assert (await signed_event(frontend_client, card, "RECEIPT", extra={
+        "Type": "Income", "Url": income, "FnNumber": "100", "FiscalDocumentNumber": 2,
+    })).text == "OK"
+    row = (await frontend_client.get(path, headers=headers)).json()["items"][0]
+    assert row["receipt_status"] == "ready"
+    assert row["receipts"] == [{"url": url, "refund": True}, {"url": income, "refund": False}]
     assert await balance(workspace.company) == workspace.company.balance + 100
 
 
@@ -405,18 +401,41 @@ async def test_settings_vs_card(
 
 
 async def test_stale_company_set_preserves_ledger(account: Company) -> None:
+    stale = account.model_copy(deep=True)
     async with atomic(using="shared"):
-        current = await Company.lock_by_id(account.company_id)
-        current.balance = 86.75
-        current.current_month_spent = 13.25
-        current.billing_period_start += timedelta(days=31)
-        await current.save(update_fields=["balance", "current_month_spent", "billing_period_start"])
+        _ = await post_test_movement(account.company_id, 50)
+        current = await post_test_movement(account.company_id, -13.25)
+    account.billing_period_start += timedelta(days=31)
     account.name = "Changed"
     await Company.set(account)
     stored = await Company.get(account.company_id)
     assert stored and stored.name == account.name
     assert (stored.balance, stored.current_month_spent) == (86.75, 13.25)
     assert stored.billing_period_start == current.billing_period_start
+    with pytest.raises(ValueError, match="financial state changed"):
+        await stale.post_locked_balance_delta(50, kind="grant", reference="stale", actor_id="test")
+
+
+@pytest.mark.parametrize("field", ["balance", "current_month_spent", "billing_period_start", "balance_version"])
+async def test_profile_cannot_write_financial_fields(account: Company, field: str) -> None:
+    metadata = Company.model_fields[field].json_schema_extra
+    assert isinstance(metadata, dict) and metadata.get("readonly") is True
+    account.balance = 9999
+    account.current_month_spent = 100
+    account.billing_period_start += timedelta(days=31)
+    account.name = "Untrusted"
+    with pytest.raises(ValueError, match="Financial fields"):
+        _ = await account.save(update_fields=iter(["name", field]))
+    stored = await Company.get(account.company_id)
+    assert stored and stored.name != account.name and stored.balance == 50 and stored.current_month_spent == 0
+    assert stored.billing_period_start != account.billing_period_start
+
+
+@pytest.mark.parametrize("amount", [float("inf"), float("-inf"), float("nan")])
+async def test_invalid_movements_are_rolled_back(account: Company, amount: float) -> None:
+    with pytest.raises(ValueError, match="Non-finite"):
+        _ = await Company.add_balance(account.company_id, amount, kind="grant", reference="bad", actor_id="test")
+    assert await balance(account) == 50
 
 
 @pytest.mark.parametrize("bank_status", ["CONFIRMED", "REJECTED"])
@@ -487,7 +506,8 @@ async def test_unsafe_receipt_is_not_exposed(account: Company, frontend_client: 
     event = await signed_event(frontend_client, card, "RECEIPT", extra={"Url": url})
     assert event.status_code == 200 and event.text == "OK"
     orders = {card.transaction_id: card.external_payment_id}
-    assert await PaymentNotification.receipts_for_orders_by_created_at_asc(orders) == {card.transaction_id: []}
+    copies = await PaymentNotification.receipts_for_orders_by_created_at_asc(orders)
+    assert not copies[card.transaction_id].links and copies[card.transaction_id].failed == {False}
     assert await balance(account) == 50
 
 
@@ -514,16 +534,16 @@ async def test_tampered_receipt_and_wrong_terminal_cannot_replace_link(
     })).text == "OK"
     orders = {card.transaction_id: card.external_payment_id}
     receipts = await PaymentNotification.receipts_for_orders_by_created_at_asc(orders)
-    assert [item.url for item in receipts[card.transaction_id]] == [url]
+    assert [item.url for item in receipts[card.transaction_id].links] == [url]
     assert not await PaymentNotification.receipts_for_orders_by_created_at_asc({card.transaction_id: "another"})
     assert await balance(account) == 50
 
 
 async def test_small_credits_preserve_sub_kopeck_usage(account: Company) -> None:
-    await Company.add_balance(account.company_id, -0.00005)
+    await post_test_movement(account.company_id, -0.00005)
     for _ in range(20):
-        await Company.add_balance(account.company_id, 0.01)
-    assert await balance(account) == 50.19995
+        await post_test_movement(account.company_id, 0.01)
+    assert await balance(account) == Decimal("50.19995")
 
 
 # Only this isolated child deliberately exits without running Python cleanup.
@@ -569,7 +589,7 @@ asyncio.run(run())
 @pytest.mark.parametrize("when", ["before", "after"])
 async def test_worker_stops_at_commit(account: Company, frontend_client: AsyncClient, when: str) -> None:
     card = await pending_card(account)
-    child = await asyncio.create_subprocess_exec(
+    child = await spawn_tool(
         sys.executable, "-B", "-c", _SETTLEMENT_WORKER, when, card.transaction_id,
         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
     )
@@ -588,3 +608,15 @@ async def test_worker_stops_at_commit(account: Company, frontend_client: AsyncCl
     for _ in range(2):
         assert (await signed_event(frontend_client, card, "CONFIRMED")).text == "OK"
     assert await balance(account) == 150
+
+
+@pytest.mark.parametrize(("code", "shown"), [("72", "72"), ("payer@example.test", "unknown")])
+async def test_bank_failure_does_not_echo_buyer_data(bank_http: AcquiringTerminal, code: str, shown: str) -> None:
+    async def lookup(_provider: TinkoffProvider, method: str, fields: JsonObject) -> JsonObject:
+        assert method == "GetState" and fields["PaymentId"] == "123"
+        return {"Success": False, "ErrorCode": code, "Message": "payer@example.test", "Details": "private"}
+
+    bank_http.reply = lookup
+    with pytest.raises(ValueError) as error:
+        _ = await bank_http.provider.check_payment_status("123")
+    assert str(error.value) == f"Tinkoff GetState failed (ErrorCode={shown})"

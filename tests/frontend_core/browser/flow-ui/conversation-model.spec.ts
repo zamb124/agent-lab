@@ -45,7 +45,7 @@ describe('Модель и контекст в общем чате', function () 
             await elementUpdated(root);
         };
         await show('platform', 'inference');
-        expect(qs(ui, selector).nextElementSibling).to.equal(qs(ui, '.composer-voice-session'));
+        expect(qs(ui, selector).previousElementSibling).to.equal(qs(ui, '.composer-voice-session'));
         await waitUntil(() => mode() === 'free');
         await show('platform', 'cloud_ru');
         await waitUntil(() => mode() === 'paid');

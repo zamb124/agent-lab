@@ -504,8 +504,16 @@ async def test_support_channel_system_agent_replies(
         "Откройте поддержку над профилем",
         support_page,
         label_en="Open Support above your profile",
-        details="Нажмите «Поддержка» над профилем. Сообщения видят все участники вашей компании и команда поддержки.",
-        details_en="Select Support above your profile. Everyone in your company and the support team can read this chat.",
+        details=(
+            "Нажмите «Поддержка» над профилем. Общий чат видят все сотрудники компании и команда поддержки. "
+            "Если при пополнении баланса появилась ошибка, нажмите «Поддержка» под сообщением об ошибке. "
+            "Откроется личный чат. Его видите только вы и операторы поддержки."
+        ),
+        details_en=(
+            "Select Support above your profile. Everyone in your company and the support team can read the shared chat. "
+            "If a top-up fails, select Support below the error message. "
+            "This opens a private chat that only you and the support agents can read."
+        ),
         screenshot_name="support-channel-opened",
         focus=None,
     )
@@ -534,9 +542,18 @@ async def test_support_channel_system_agent_replies(
             has_text=re.compile(rf"^{re.escape(address)}\s*·\s*(Общий чат|Company chat)\s*$")
         ),
     )
+    folder = system_agent_page.locator("sync-sidebar .support-toggle")
+    await expect(folder).to_have_attribute("aria-expanded", "false", timeout=30_000)
+    await expect(row).to_have_count(0)
+    await folder.press("Enter")
+    await expect(folder).to_have_attribute("aria-expanded", "true")
     await expect(row).to_have_count(1, timeout=30_000)
     await row.locator(".row-body").click()
     await expect(system_agent_page.locator(".choose-question")).to_be_visible(timeout=45_000)
+    await expect(folder).to_have_attribute("aria-expanded", "true")
+    await folder.press("Space")
+    await expect(folder).to_have_attribute("aria-expanded", "false")
+    await expect(row).to_have_count(0)
     await expect(system_agent_page.locator(".body-main sync-message-composer")).to_have_count(0)
     assert _channel_id_from_url(system_agent_page) == _channel_id_from_url(support_page)
     for page in [support_page, system_agent_page]:
@@ -547,8 +564,8 @@ async def test_support_channel_system_agent_replies(
         "Команда платформы видит обращение",
         system_agent_page,
         label_en="Platform team sees the request",
-        details="Обращение появляется в списке чатов команды поддержки — агент открывает канал и читает вопрос.",
-        details_en="The request appears in the support team chat list — the agent opens the channel and reads the question.",
+        details="В Sync откройте «Чаты поддержки» после обычных чатов и выберите компанию по @адресу.",
+        details_en="In Sync, expand Support chats below your regular chats and choose the company by its @address.",
         screenshot_name="agent-sees-request",
         focus=None,
     )
@@ -573,9 +590,13 @@ async def test_support_channel_system_agent_replies(
         focus=None,
     )
 
-    await support_page.reload(wait_until="domcontentloaded")
+    await expect(agent_question.locator(".reply-title")).to_contain_text("1 ответ", timeout=30_000)
+    await expect(agent_question.locator(".new-reply")).to_have_count(0)
     customer_question = support_page.locator("sync-message-bubble").filter(has_text=question)
-    await expect(customer_question.locator(".new-reply")).to_be_visible(timeout=30_000)
+    await expect(customer_question.locator(".new-reply")).to_have_text("1", timeout=30_000)
+    await expect(customer_question.locator(".reply-title time")).to_be_visible()
+    await support_page.reload(wait_until="domcontentloaded")
+    await expect(customer_question.locator(".new-reply")).to_have_text("1", timeout=30_000)
     await customer_question.locator(".question-replies").click(timeout=30_000)
     await expect(customer_question.locator(".new-reply")).to_have_count(0, timeout=30_000)
     await expect(support_page.locator("sync-thread-drawer").get_by_text(answer, exact=True)).to_be_visible(timeout=30_000)
@@ -588,6 +609,7 @@ async def test_support_channel_system_agent_replies(
     await expect(answer_bubble).to_be_visible(timeout=30_000)
     await expect(answer_bubble.locator(".team-reply")).to_be_visible()
     await expect(customer_question.locator(".new-reply")).to_have_count(0)
+    await expect(customer_question.locator(".reply-title")).to_contain_text("1 ответ")
     await expect(support_page.locator("sync-thread-drawer .audience")).to_contain_text(address)
     await scenario.step(
         "Ответ поддержки получен",
@@ -604,6 +626,23 @@ async def test_support_channel_system_agent_replies(
         screenshot_name="support-reply-received",
         focus=None,
     )
+    await support_page.locator("sync-thread-drawer .close").click()
+    customer_id = await customer_question.get_attribute("my-user-id")
+    assert customer_id
+    composer = thread.locator('textarea[data-canon="composer"]')
+    await composer.fill(f"Проверьте доступ, @{customer_id}")
+    await thread.locator(f'.mention-popup [data-user-id="{customer_id}"]').click()
+    await _submit_message(thread)
+    await expect(customer_question.locator(".reply-mention")).to_be_visible(timeout=30_000)
+    await expect(agent_question.locator(".reply-mention")).to_have_count(0)
+    await composer.fill("Инструкция обновлена")
+    await _submit_message(thread)
+    await expect(customer_question.locator(".new-reply")).to_have_text("2", timeout=30_000)
+    await expect(customer_question.locator(".reply-mention")).to_be_visible()
+    await customer_question.locator(".question-replies").click()
+    await expect(support_page.locator("sync-thread-drawer .mention")).to_be_visible(timeout=30_000)
+    await expect(customer_question.locator(".reply-mention")).to_have_count(0, timeout=30_000)
+    await expect(customer_question.locator(".reply-title")).to_contain_text("3 ответа")
     await support_page.close()
 
 
@@ -658,6 +697,97 @@ async def test_removing_operator_closes_both_live_private_views(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(200)
+async def test_support_owner_adds_operator_from_tasks(
+    sync_ui: AppUI,
+    worktracker_ui: AppUI,
+    worktracker_di: WorktrackerDi,
+    ui_page_company2_member: Page,
+    system_operator: UserActor,
+    system_agent_page: Page,
+    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]],
+    unique_id: str,
+) -> None:
+    """Сотрудник узнаёт владельца в Sync, тот добавляет его в Задачах без смены прав компании."""
+    service = worktracker_di.work_item_service
+    queue = await service.ensure_support_queue()
+    assert await service.remove_queue_member(
+        company_id=queue.company_id, work_queue_id=queue.work_queue_id,
+        member=system_operator, actor_user_id=queue.owner_user_id,
+    )
+    tasks_url = f"{worktracker_ui.company_origin('system')}/worktracker/queues"
+    staff = system_agent_page
+    detail_url = f"{tasks_url}/{queue.work_queue_id}"
+    _ = await staff.goto(detail_url, wait_until="domcontentloaded")
+    await expect(staff.locator("worktracker-queue-detail-page [role=status]")).to_contain_text(
+        "Очередь недоступна", timeout=30_000,
+    )
+    await expect(staff.locator(".candidate-row, .member-row")).to_have_count(0)
+    await staff.locator("worktracker-queue-detail-page platform-button").filter(has_text="Очереди").click()
+    await expect(staff.locator("worktracker-queues-page .access-hint")).to_contain_text("только участники")
+    await expect(staff.locator(".queue-row").filter(has_text=queue.work_queue_slug)).to_have_count(0)
+    customer = ui_page_company2_member
+    await sync_e2e_open(SYNC_UI_COMPANY2, customer)
+    _ = await customer.goto(f"{SYNC_UI_COMPANY2.origin}/sync/support", wait_until="domcontentloaded")
+    question = f"Вопрос новому оператору {unique_id}"
+    await _send_message(customer, question)
+    channel_id = _channel_id_from_url(customer)
+    question_url = f"{sync_ui.company_origin('system')}/sync/c/{channel_id}"
+    _ = await staff.goto(question_url, wait_until="domcontentloaded")
+    await sync_ui.expect_shell(staff)
+    await sync_e2e_dismiss_pwa_install_banner(staff)
+    await ui_wait_ws_open(staff)
+    replies = staff.locator("sync-message-bubble").filter(has_text=question).locator(".question-replies")
+    await replies.click(timeout=30_000)
+    thread = staff.locator("sync-thread-drawer")
+    contact = thread.locator(".assignment platform-user-chip")
+    await expect(contact).to_have_attribute("user-id", queue.owner_user_id, timeout=30_000)
+    await expect(thread.locator(".claim, .notes, .back-to-inbox, sync-message-composer")).to_have_count(0)
+    await thread.locator(".check-access").click()
+    await expect(contact).to_be_visible()
+    await contact.click()
+    profile = staff.locator("platform-user-info-modal")
+    await profile.get_by_text("Написать в Sync", exact=True).click()
+    await expect(profile).to_be_hidden()
+    await staff.wait_for_url(lambda url: "/sync/c/" in url and channel_id not in url, timeout=20_000)
+    direct_id = _channel_id_from_url(staff)
+    await expect(staff.locator(".body-main sync-message-composer")).to_be_visible(timeout=20_000)
+    await staff.locator("sync-chat-header .avatar").click()
+    await expect(profile).to_have_js_property("userId", queue.owner_user_id)
+    await profile.get_by_text("Написать в Sync", exact=True).click()
+    await expect(profile).to_be_hidden()
+    assert _channel_id_from_url(staff) == direct_id
+    _ = await staff.goto(question_url, wait_until="domcontentloaded")
+    await replies.click(timeout=30_000)
+    await expect(contact).to_be_visible(timeout=20_000)
+
+    token = get_token_service().create_token(queue.owner_user_id, company_id=queue.company_id)
+    owner = await ui_authenticated_page_factory(token)
+    _ = await owner.goto(tasks_url, wait_until="domcontentloaded")
+    await owner.locator(".queue-row").filter(has_text=queue.work_queue_slug).click(timeout=30_000)
+    detail = owner.locator("worktracker-queue-detail-page")
+    await expect(detail.locator(".member-row").filter(has_text="Владелец").first).to_be_visible(timeout=30_000)
+    await expect(detail.locator(".member-row").filter(has_text="Владелец").locator("platform-button")).to_have_count(0)
+    await detail.locator(".add-block input").fill(f"{system_operator.user_id}@system.test")
+    add = detail.locator(".candidate-row")
+    await expect(add).to_have_count(1, timeout=20_000)
+    await expect(add.locator("platform-user-chip")).to_have_attribute("user-id", system_operator.user_id)
+    await add.click()
+    await expect(detail.locator(f'.member-row platform-user-chip[user-id="{system_operator.user_id}"]')).to_be_visible()
+    await expect(thread.locator(".claim")).to_be_visible(timeout=30_000)
+    await expect(thread.locator(".check-access")).to_have_count(0)
+    await thread.locator(".claim").click()
+    reply = f"Ответ нового оператора {unique_id}"
+    await thread.locator('textarea[data-canon="composer"]').fill(reply)
+    await _submit_message(thread)
+    await expect(thread.get_by_text(reply, exact=True)).to_be_visible(timeout=30_000)
+    _ = await staff.goto(detail_url, wait_until="domcontentloaded")
+    team = staff.locator("worktracker-queue-detail-page")
+    await expect(team.locator(".member-row").filter(has_text="Владелец").first).to_be_visible(timeout=30_000)
+    await expect(team.locator(".add-block, .member-row platform-button, worktracker-response-policy")).to_have_count(0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.timeout(200)
 async def test_private_question_in_operator_queue(
     sync_ui: AppUI,
     ui_page_company2: Page,
@@ -701,6 +831,8 @@ async def test_private_question_in_operator_queue(
         await sync_e2e_dismiss_pwa_install_banner(agent)
         await ui_wait_ws_open(agent)
         inbox = agent.locator("sync-sidebar .support-inbox")
+        await expect(inbox).to_have_count(0)
+        await agent.locator("sync-sidebar .support-toggle").click(timeout=30_000)
         await expect(inbox).to_be_visible(timeout=20_000)
         await inbox.click()
         card = agent.locator(f'sync-support-inbox article[data-channel="{private}"][data-message="{original_id}"]')

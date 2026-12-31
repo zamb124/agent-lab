@@ -2,7 +2,7 @@
 
 > Проектные решения и расширенные критерии приёмки. Фактическое поведение и пределы проверки описаны в [карте реализации](README.md).
 
-[Решение](README.md) · [Наблюдения A01–A14](audit.md) · [Медиапуть](media.md) · [Результаты встречи](capture.md)
+[Решение](README.md) · [Наблюдения A01–A14](https://github.com/zamb124/agent-lab/blob/543d7e82eda9eb9b2a5d8fc3169330db591e7cfd/docs/research/sync-calls/audit.md) · [Медиапуть](media.md) · [Результаты встречи](capture.md)
 
 Все изменения ниже проектные. Имена новых полей обозначают форму контракта, которую надо провести от Pydantic до UI и тестов. Реализация должна соответствовать [кодексу](../../../.cursor/rules/main.mdc), [транспорту](../../../.cursor/rules/architecture.mdc), [правилам базы](../../../.cursor/rules/database.mdc) и [событиям](../../../.cursor/rules/events.mdc).
 

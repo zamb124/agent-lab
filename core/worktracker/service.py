@@ -21,6 +21,7 @@ from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
 from core.authz.types import AuthzObjectType, AuthzRelation, AuthzSubjectKind
 from core.context.command import protect_command_reply
+from core.events.contract import DeliveryRequirement
 from core.files.file_ref import FileRef
 from core.identity.flow_employee import is_flow_employee_user_id
 from core.lanes import publish_lane_run
@@ -239,7 +240,7 @@ class WorkItemService:
         if (
             isinstance(assignment, QueueAssignment)
             and assignment.work_queue_id in WorkQueue.RESERVED.values()
-            and (assignment.work_queue_id == WorkQueue.CONTRACTS_ID or source is None or company_id != SYSTEM_COMPANY_ID)
+            and (assignment.work_queue_id != WorkQueue.SUPPORT_ID or source is None or company_id != SYSTEM_COMPANY_ID)
         ):
             raise ValueError("This queue only accepts registered support questions")
         if links and any(isinstance(link, MailThreadLink) for link in links):
@@ -848,6 +849,21 @@ class WorkItemService:
     async def ensure_support_queue(self) -> WorkQueue:
         return await self._reserved_queue(WorkQueue.SUPPORT_SLUG, "Поддержка")
 
+    async def support_contact(self, user_id: str) -> str | None:
+        """Для команды System публикуем только контакт действующего владельца поддержки."""
+        company = AuthzObject.company(SYSTEM_COMPANY_ID)
+        if is_flow_employee_user_id(user_id) or not await self._authz.check(
+            AuthzSubject.user(user_id), AuthzRelation.MEMBER, company
+        ):
+            return None
+        queue = await WorkQueue.by_id(SYSTEM_COMPANY_ID, WorkQueue.SUPPORT_ID)
+        if not queue or not await self._authz.can_admin(
+            AuthzObject.work_queue(queue.work_queue_id), user_id=queue.owner_user_id
+        ) or not await self._authz.check(AuthzSubject.user(queue.owner_user_id), AuthzRelation.MEMBER, company):
+            return None
+        protect_command_reply(DeliveryRequirement(obj=company, relation=AuthzRelation.MEMBER))
+        return queue.owner_user_id
+
     async def _reserved_queue(self, slug: str, name: str) -> WorkQueue:
         queue = await WorkQueue.by_slug(SYSTEM_COMPANY_ID, slug)
         if queue is None:
@@ -870,14 +886,35 @@ class WorkItemService:
         item = WorkItem(
             work_item_id=f"wi_contract_{reference}", company_id=SYSTEM_COMPANY_ID,
             title=f"Договор принят · {reference[:10].upper()}", created_by=SystemActor(),
-            description="Условия приняты при создании пространства. Ответ не требуется.",
+            description="Условия приняты при создании компании. Ответ не требуется.",
             assignment=QueueAssignment(work_queue_id=queue.work_queue_id), queue_only=True,
             created_at=now, updated_at=now, state=WorkItemState.DONE,
             resolution=WorkItemResolution(resolved_by=SystemActor(), text="Копия сохранена"),
         )
+        saved = await self._register_system_record(item)
+        if saved.state != WorkItemState.DONE:
+            raise ValueError("Conflicting contract ticket")
+        return saved
+
+    async def open_payment_case(
+        self, *, reference: str, title: str, description: str, due_date: datetime,
+    ) -> WorkItem:
+        """One queue-only incident. Redelivery must respect existing claims and resolutions."""
+        if len(reference) != 32 or uuid.UUID(hex=reference).hex != reference:
+            raise ValueError("Invalid payment case reference")
+        queue = await self._reserved_queue(WorkQueue.PAYMENTS_SLUG, "Сверка платежей")
+        now = utcnow()
+        return await self._register_system_record(WorkItem(
+            work_item_id=f"wi_payment_{reference}", company_id=SYSTEM_COMPANY_ID,
+            title=title, description=description, created_by=SystemActor(), queue_only=True,
+            assignment=QueueAssignment(work_queue_id=queue.work_queue_id),
+            priority=WorkItemPriority.HIGH, created_at=now, updated_at=now, due_date=due_date,
+        ))
+
+    async def _register_system_record(self, item: WorkItem) -> WorkItem:
         recipients = await self._queue_recipients(item)
         if not recipients:
-            raise ValueError("The contract queue has no owner")
+            raise ValueError("The system queue has no owner")
         event = work_item_platform_event(
             type=WORK_ITEM_CREATED, item=item, recipient_user_ids=recipients,
             payload={"work_item": item.model_dump(mode="json")},
@@ -885,8 +922,10 @@ class WorkItemService:
         run = await WorkItem.create_from_source(item, event=event, actor_user_id=hook_dispatch_internal_user_id(item))
         await publish_lane_run(run, using="worktracker")
         saved = await WorkItem.require_in_company(item.company_id, item.work_item_id)
-        if not saved.queue_only or saved.assignment != item.assignment or saved.state != WorkItemState.DONE:
-            raise ValueError("Conflicting contract ticket")
+        if (not saved.queue_only or not isinstance(saved.assignment, QueueAssignment)
+                or not isinstance(item.assignment, QueueAssignment)
+                or saved.assignment.work_queue_id != item.assignment.work_queue_id):
+            raise ValueError("Conflicting system ticket")
         return saved
 
     async def create_queue(

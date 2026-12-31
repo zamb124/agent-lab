@@ -22,6 +22,7 @@ class UserBrief(BaseModel):
 
     user_id: str = Field(description="Идентификатор пользователя.")
     display_name: str = Field(description="Отображаемое имя.")
+    is_flow_employee: bool = Field(default=False, description="Сотрудник на базе Flow.")
     avatar_url: str | None = Field(
         default=None,
         description="URL аватара пользователя.",

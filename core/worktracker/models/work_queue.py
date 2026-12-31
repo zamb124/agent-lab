@@ -18,9 +18,13 @@ class WorkQueue(PlatformModel):
     __global_model__: ClassVar[bool] = True
     CONTRACTS_ID: ClassVar[str] = "wq_system_contracts"
     CONTRACTS_SLUG: ClassVar[str] = "contracts"
+    PAYMENTS_ID: ClassVar[str] = "wq_system_payments"
+    PAYMENTS_SLUG: ClassVar[str] = "payment-reconciliation"
     SUPPORT_SLUG: ClassVar[str] = "sync-support"
     SUPPORT_ID: ClassVar[str] = "wq_system_sync_support"
-    RESERVED: ClassVar[dict[str, str]] = {SUPPORT_SLUG: SUPPORT_ID, CONTRACTS_SLUG: CONTRACTS_ID}
+    RESERVED: ClassVar[dict[str, str]] = {
+        SUPPORT_SLUG: SUPPORT_ID, CONTRACTS_SLUG: CONTRACTS_ID, PAYMENTS_SLUG: PAYMENTS_ID,
+    }
 
     work_queue_id: str = DbField(db_pk=True, max_length=64, min_length=1)
     company_id: str = DbField(max_length=100, min_length=1, db_index=True)

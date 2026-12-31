@@ -7,20 +7,10 @@ from apps.sync.models.channel_member import SyncChannelMember
 from apps.sync.models.channels import ChannelRead, ChannelType
 from apps.sync.models.common import UserBrief
 from apps.sync.models.lane_preview import ChannelLaneSummary
+from apps.sync.sender_display import resolve_user_brief
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from core.models.identity_models import Company, User
 from core.models.identity_models.company import CompanyDirectoryEntry
-
-
-async def _user_brief(user_id: str, *, resolve_user: bool) -> UserBrief:
-    display_name = user_id
-    avatar_url = None
-    if resolve_user:
-        u = await User.get(user_id)
-        if u is not None:
-            display_name = u.name
-            avatar_url = u.avatar_url
-    return UserBrief(user_id=user_id, display_name=display_name, avatar_url=avatar_url)
 
 
 async def channel_read_from_entity(
@@ -51,7 +41,7 @@ async def channel_read_from_entity(
         member_ids = await channel_access.list_member_user_ids(entity.channel_id)
         others = [uid for uid in member_ids if uid != viewer_user_id]
         if len(others) >= 1:
-            peer = await _user_brief(others[0], resolve_user=resolve_user)
+            peer = await resolve_user_brief(others[0], resolve_user=resolve_user)
             peer_membership = await SyncChannelMember.find_membership(entity.channel_id, others[0])
     if viewer_settings is None:
         viewer_settings = await SyncChannelMember.viewer_settings(viewer_user_id, [entity.channel_id])

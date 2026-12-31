@@ -43,7 +43,7 @@ describe('Support queue', function () {
         await ensureTokensLoaded();
         bus.dispatch(CoreEvents.AUTH_USER_LOADED, {user: {user_id: 'operator', name: 'Оператор', company_id}});
         const activity = {
-            first: {thread_id: 't1', message_id: 'latest', sent_at: '2026-03-01T10:00:00Z', unread: true},
+            first: {thread_id: 't1', unread_message_id: 'latest', sent_at: '2026-03-01T10:00:00Z', reply_count: 2, unread_count: 1, mention_count: 0},
         };
         const permissions = {operator: true};
         const batches: unknown[] = [];
@@ -127,6 +127,7 @@ describe('Support queue', function () {
         permissions.operator = false;
         bus.dispatch('worktracker/work_queue/access_changed', {...queue, user_id:'operator', removed:true});
         await waitUntil(() => !root.querySelector('article') && !messages().chat);
+        await waitUntil(() => !!root.textContent?.includes('только участники'));
         expect(root.textContent).not.to.contain('@north');
         expect(messages().personal?.items).to.have.length(1);
         const drafts = messagesStoreSlice.selectors.slice(bus.getState()).drafts;
@@ -165,13 +166,17 @@ describe('Support queue', function () {
         } finally {
             stop();
         }
-        activity.first.unread = false;
+        activity.first.mention_count = 1;
+        bus.dispatch('sync/messages_store/thread_changed', {thread_id: 't1', channel_id: 'chat'});
+        await waitUntil(() => root.querySelector('.unread')?.textContent?.includes('Вас упомянули') === true);
+        expect(root.querySelector('article .reply')?.getAttribute('aria-label')).to.equal('К вашему упоминанию');
+        activity.first.mention_count = activity.first.unread_count = 0;
         for (const id of ['other', 'chat', 'chat']) {
-            bus.dispatch('sync/messages_store/thread_activity', {...activity.first, channel_id: id});
+            bus.dispatch('sync/messages_store/thread_changed', {thread_id: 't1', channel_id: id});
         }
         await waitUntil(() => !root.querySelector('.unread'));
         expect(root.querySelector('article .status')?.textContent).to.contain('Ждёт ответа');
-        expect(batches).to.have.length(2);
+        expect(batches).to.have.length(3);
         expect(root.querySelector('article .reply')?.getAttribute('aria-label')).to.equal('В чат');
     });
 
@@ -386,6 +391,7 @@ describe('Support queue', function () {
     it('does not open a cached System queue under a customer company', async () => {
         const {root, batches} = await mount('customer');
         await waitUntil(() => root.textContent?.includes('назначенным операторам') === true, 'not an operator');
+        expect(root.textContent).not.to.contain('имя владельца');
         expect(root.querySelectorAll('article')).to.have.length(0);
         expect(batches).to.have.length(0);
     });

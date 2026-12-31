@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 
 import pytest
 
@@ -184,8 +185,8 @@ async def test_search_provider_company_origin_records_zero_cost_usage(
     assert row.metadata.get("cost_origin") == "company"
     fresh = await Company.get(cid)
     assert fresh is not None
-    assert fresh.balance == pytest.approx(1000.0)
-    assert fresh.current_month_spent == pytest.approx(0.0)
+    assert fresh.balance == 1000
+    assert fresh.current_month_spent == 0
 
 
 @pytest.mark.asyncio
@@ -392,7 +393,7 @@ async def test_settle_span_rule_charge_cost_matches_unit_times_quantity_livekit(
     billing = _isolated_production_billing(frontend_di)
     unit = await billing.get_resource_cost_for_company(fresh, "livekit:room_minute")
     qty = 4
-    expected = unit * qty
+    expected = Decimal(str(unit)) * qty
 
     rule = SettlementRule(
         rule_id=f"rule_cost_{unique_id}",
@@ -417,7 +418,7 @@ async def test_settle_span_rule_charge_cost_matches_unit_times_quantity_livekit(
     recs = (await UsageRecord.admin_search_by_timestamp_desc(company_id=cid, limit=30)).items
     row = next(r for r in recs if r.usage_id == usage_id)
     assert row.quantity == qty
-    assert row.cost == pytest.approx(expected)
+    assert row.cost == expected
     assert row.resource_name == "livekit:room_minute"
 
 
@@ -445,7 +446,7 @@ async def test_settle_span_rule_charge_llm_tokens_attr_production_base(
     billing = _isolated_production_billing(frontend_di)
     tokens = 10_000
     unit = await billing.get_resource_cost_for_company(fresh, "llm:*")
-    expected = unit * tokens
+    expected = Decimal(str(unit)) * tokens
 
     tok_attr = "platform.llm.total_tokens"
     rule = SettlementRule(
@@ -472,7 +473,7 @@ async def test_settle_span_rule_charge_llm_tokens_attr_production_base(
     recs = (await UsageRecord.admin_search_by_timestamp_desc(company_id=cid, limit=30)).items
     row = next(r for r in recs if r.usage_id == usage_id)
     assert row.quantity == tokens
-    assert row.cost == pytest.approx(expected)
+    assert row.cost == expected
     assert row.usage_type == UsageType.LLM_REQUEST
 
 
@@ -543,4 +544,4 @@ async def test_settle_pending_first_win_single_usage_high_priority_rule(
     assert len(span_recs) == 1
     assert span_recs[0].metadata.get("rule_id") == f"r_hi_{unique_id}"
     assert span_recs[0].resource_name == "livekit:room_minute"
-    assert span_recs[0].cost == pytest.approx(unit_room)
+    assert span_recs[0].cost == Decimal(str(unit_room))

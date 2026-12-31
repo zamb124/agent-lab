@@ -42,8 +42,8 @@ if TYPE_CHECKING:
     numeric_field = Field
     instant_field = Field
 else:
-    def numeric_field(*, default: Decimal | None) -> FieldInfo:
-        field: FieldInfo = Field(db_type="NUMERIC", default=default)
+    def numeric_field(**options: JsonValue | Decimal) -> FieldInfo:
+        field: FieldInfo = Field(db_type="NUMERIC", **options)
         field.metadata.append(PlainSerializer(numeric_text, return_type=str, when_used="unless-none"))
         return field
 

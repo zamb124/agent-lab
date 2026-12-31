@@ -8,7 +8,7 @@
 
 ## Step 1. Open Support above your profile
 
-Select Support above your profile. Everyone in your company and the support team can read this chat.
+Select Support above your profile. Everyone in your company and the support team can read the shared chat. If a top-up fails, select Support below the error message. This opens a private chat that only you and the support agents can read.
 
 ![Open Support above your profile](support-channel-platform-team-reply--01-support-channel-opened.png)
 
@@ -20,7 +20,7 @@ The message goes to the platform team — they answer in the same channel, the h
 
 ## Step 3. Platform team sees the request
 
-The request appears in the support team chat list — the agent opens the channel and reads the question.
+In Sync, expand Support chats below your regular chats and choose the company by its @address.
 
 ![Platform team sees the request](support-channel-platform-team-reply--03-agent-sees-request.png)
 

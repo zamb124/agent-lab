@@ -3,6 +3,7 @@
  * VoiceMediaSession STT-only: PCM → WS /voice/api/ws/session/{id} → VAD → transcript final.
  * Событие `transcribed` detail: { text, provider }.
  */
+import { priceActionStyles } from '../styles/shared/price-action.styles.js';
 import './platform-price-chip.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
@@ -46,6 +47,7 @@ export class PlatformVoiceDictation extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         css`
+        ${priceActionStyles}
             :host {
                 display: inline-flex;
                 flex: 0 0 auto;
@@ -67,6 +69,7 @@ export class PlatformVoiceDictation extends PlatformElement {
                 transition: var(--motion-transition-interactive);
             }
 
+            .price-action { --price-target: 28px; }
             :host([density='dense']) button {
                 width: 28px;
                 height: 28px;
@@ -240,17 +243,19 @@ export class PlatformVoiceDictation extends PlatformElement {
         const phaseClass: string = this._phase === 'idle' ? '' : this._phase;
         const iconName = this._phase === 'recording' ? 'square' : 'mic';
         return html`
-            <platform-price-chip action="stt" compact .restricted=${!!this.companyId && this.companyId !== this._companyIdSel.value}></platform-price-chip>
-            <button
-                type="button"
-                class=${phaseClass}
-                title=${this._tooltip()}
-                aria-label=${this._tooltip()}
-                ?disabled=${this.disabled || this._phase === 'processing'}
-                @click=${() => this._onToggle()}
-            >
-                <platform-icon name=${iconName} size="16"></platform-icon>
-            </button>
+            <span class="price-action">
+                <button
+                    type="button"
+                    class=${phaseClass}
+                    title=${this._tooltip()}
+                    aria-label=${this._tooltip()}
+                    ?disabled=${this.disabled || this._phase === 'processing'}
+                    @click=${() => this._onToggle()}
+                >
+                    <platform-icon name=${iconName} size="16"></platform-icon>
+                </button>
+                <platform-price-chip action="stt" compact .restricted=${!!this.companyId && this.companyId !== this._companyIdSel.value}></platform-price-chip>
+            </span>
         `;
     }
 }

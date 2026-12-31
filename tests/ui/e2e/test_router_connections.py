@@ -25,6 +25,7 @@ from scripts.testing.router_console import console_routes
 from tests.fixtures.ai_provider_defaults import build_test_ai_providers
 from tests.fixtures.auth import AccountCompany, Principal
 from tests.fixtures.emulators import serve_http
+from tests.fixtures.financial import post_test_movement
 from tests.fixtures.router_gateway import router_executable as router_executable
 from tests.fixtures.services import LiveStack
 from tests.fixtures.test_database_env import TEST_ROUTER_PROVIDER_PORT
@@ -195,7 +196,7 @@ async def test_router_console_key_lifecycle(
         finally:
             await flows_api_delete_flow(origin, owner.token, flow_id)
         assert not sends
-        _ = await Company.add_balance(tenant, 10)
+        _ = await post_test_movement(tenant, 10)
         await BillingResourcePrice.replace_catalog(tenant, {"llm": {"*": 0.001}})
         for target, mode, width in ((own, "byok", 390), (paid, "managed", 1280)):
             await _exercise_project(

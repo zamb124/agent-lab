@@ -52,7 +52,13 @@ from core.pagination import OffsetPage
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from core.utils.time import utcnow
 from scripts.testing.router_console import project_pair
-from tests.fixtures.auth import AccountCompany, Principal, seed_principal, set_test_company_member_roles
+from tests.fixtures.auth import (
+    AccountCompany,
+    Principal,
+    seed_principal,
+    set_test_company_member_roles,
+)
+from tests.fixtures.financial import fund_test_company, post_test_movement
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 from tests.router.application import (
     CONTROL,
@@ -263,7 +269,7 @@ async def test_offer_confirmation_is_scoped_and_read_only(
     access = application_access(managed, frontend_di, control)
     access.deployment.routes = [managed, byok]
     monkeypatch.setattr(frontend_di.router_http, "access", access)
-    _ = await Company.add_balance(tenant, 10)
+    _ = await post_test_movement(tenant, 10)
     await BillingResourcePrice.replace_catalog(tenant, {"llm": {"*": 0.001}})
     preview = await frontend_client.get(f"{KEYS}/project-models", headers=headers)
     assert preview.status_code == 200
@@ -643,7 +649,7 @@ async def test_managed_publication_confirms_every_recipient_and_charges_only_the
     access.llm.aitunnel = AITunnelProviderConfig(api_key="alternate-key", base_url=paid.endpoint)
     access.deployment.routes = [second, first]
     monkeypatch.setattr(frontend_di.router_http, "access", access)
-    _ = await Company.add_balance(tenant, 10)
+    _ = await post_test_movement(tenant, 10)
     await BillingResourcePrice.replace_catalog(tenant, {"llm": {"*": 0.001}})
     entries = [AIModelRecord(
         provider=item.provider, model_id=item.provider_model, availability_status="available",
@@ -883,7 +889,7 @@ async def test_application_key_lifecycle(
     assert listed.status_code == 200 and secret not in listed.text and record.key_hash not in listed.text
     assert "support" in listed.text and key_id in listed.text
     if managed:
-        _ = await Company.add_balance(record.company_id, 10)
+        _ = await post_test_movement(record.company_id, 10)
         await BillingResourcePrice.replace_catalog(record.company_id, {"llm": {"*": 0.001}})
     async with sdk(url, secret) as client:
         with pytest.raises(PermissionDeniedError):
@@ -1172,8 +1178,9 @@ async def test_managed_image_catalog_and_billing(
         **policy("managed"), "grants": {model: ["images/generations", "images/edits"]},
     })
     _ = await Company.objects.filter(company_id=owner.company_id).update(
-        tariff_plan=TariffPlan.BASIC, balance=10, monthly_budget=0,
+        tariff_plan=TariffPlan.BASIC, monthly_budget=0,
     )
+    await fund_test_company(owner.company_id, 10)
     item = AIModelRecord(provider="openrouter", model_id=f"image-{uuid4().hex}", capabilities=(AICapability.IMAGE_EDIT,))
     target = RouterTarget(
         company_id=owner.company_id, project_id="support", user_id=owner.created_by,
@@ -1230,7 +1237,7 @@ async def test_managed_image_catalog_and_billing(
             assert operation.tariff["rate_id"] == usd_rub_rate.rate_id
             assert operation.held_rub == 0 and operation.charged_rub == Decimal("1.23")
             company = await Company.get(owner.company_id)
-            assert company and company.balance == 8.77
+            assert company and company.balance == Decimal("8.77")
             source = ("source.png", PNG, "image/png")
             with pytest.raises(BadRequestError):
                 _ = await client.images.edit(model=model, prompt="edit", image=source, mask=source)
@@ -1265,8 +1272,9 @@ async def test_managed_usd_from_project_to_settlement(
     origin, sends, _ = router_control_url
     record, secret = await seed_application_key(auth_headers, policy("managed"))
     _ = await Company.objects.filter(company_id=record.company_id).update(
-        tariff_plan=TariffPlan.BASIC, balance=10, monthly_budget=0,
+        tariff_plan=TariffPlan.BASIC, monthly_budget=0,
     )
+    await fund_test_company(record.company_id, 10)
     target = RouterTarget(
         company_id=record.company_id, project_id="support", user_id=record.created_by,
         model_id="test/chat", methods=["chat/completions"], revision="usd-v1", provider="openrouter",
@@ -1295,7 +1303,7 @@ async def test_managed_usd_from_project_to_settlement(
     assert require_json_object(usage["prompt_tokens_details"])["cached_tokens"] == 80
     assert operation.held_rub == 0 and operation.charged_rub == Decimal("0.0001")
     company = await Company.get(record.company_id)
-    assert company and company.balance == 9.9999
+    assert company and company.balance == Decimal("9.9999")
 
 
 @pytest.mark.parametrize("adapter", ["anthropic", "gemini"])
@@ -1429,7 +1437,7 @@ async def test_authority_change_during_network_selection(
     from core.ai.router_access import InvalidRouterKey, RouterAccessDenied
 
     record, secret = await seed_application_key(auth_headers, policy("managed"))
-    _ = await Company.add_balance(record.company_id, 10)
+    _ = await post_test_movement(record.company_id, 10)
     target = RouterTarget(
         company_id=record.company_id, project_id="support", user_id=record.created_by,
         model_id="test/chat", methods=["chat/completions"], revision="rev-1", provider="openai", provider_model="upstream",
@@ -1479,7 +1487,7 @@ async def test_lost_authority_does_not_strand_a_reservation(
     record, secret = await seed_application_key(auth_headers, policy("managed"))
     key_id = record.key_id
     assert record.router_policy
-    _ = await Company.add_balance(record.company_id, 10)
+    _ = await post_test_movement(record.company_id, 10)
     await BillingResourcePrice.replace_catalog(record.company_id, {"llm": {"*": 0.001}})
     target = RouterTarget(
         company_id=record.company_id, project_id="support", user_id=record.created_by,

@@ -1,7 +1,9 @@
 /* Детерминированный локальный SVG. В URL нет имени или идентификатора пользователя. */
+import { serviceLogoSrc } from './platform-services-catalog.js';
 import { indexFromSeed } from './hash-string.js';
 import { platformFileImageVariantUrl } from './platform-files-url.js';
 
+export const PLACEHOLDER_FLOW_COLLECTION = 'flow';
 export const DEFAULT_PLACEHOLDER_AVATAR_COLLECTION = 'memo';
 
 const collections = new Set(['memo', 'notion', 'vibrent', 'toon', '3d', 'bluey', 'teams', 'upstream']);
@@ -28,6 +30,7 @@ export function placeholderAvatarIndexFromSeed(seed: string, modulo: number): nu
 export function getPlaceholderAvatarUrl(seed: string, options: { collection?: string } = {}): string {
     if (typeof seed !== 'string' || !seed) throw new Error('getPlaceholderAvatarUrl: seed required');
     const { collection = DEFAULT_PLACEHOLDER_AVATAR_COLLECTION } = options;
+    if (collection === PLACEHOLDER_FLOW_COLLECTION) return serviceLogoSrc('flows');
     if (!collections.has(collection)) throw new Error('getPlaceholderAvatarUrl: unknown collection');
     const key = `${collection}:${seed}`;
     const hue = indexFromSeed(key, 360);

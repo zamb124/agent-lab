@@ -1,3 +1,4 @@
+import { billingQuotesOp } from '@platform/lib/events/resources/billing-quotes.resource.js';
 import { PLATFORM_LOCALE_STORAGE_KEY } from '@platform/lib/utils/i18n-initial-locale.js';
 import { storageSet } from '@platform/lib/utils/platform-storage.js';
 import { resetPlatformState } from '../helpers/reset.js';
@@ -17,6 +18,7 @@ import { presenceResource } from '../../../../apps/sync/ui/events/resources/pres
 import { seedSyncTranslations } from './fixtures.js';
 
 const FACTORIES = [
+    billingQuotesOp,
     channelsResource,
     companyMembersResource,
     chatUiResource,
@@ -27,9 +29,9 @@ const FACTORIES = [
     presenceResource,
 ];
 
-export function bootstrapChatList(): void {
+export function bootstrapChatList(locale: 'ru' | 'en' = 'en'): void {
     resetPlatformState();
-    storageSet(PLATFORM_LOCALE_STORAGE_KEY, 'en');
+    storageSet(PLATFORM_LOCALE_STORAGE_KEY, locale);
     setDefaultI18nNamespace('sync');
     for (const factory of FACTORIES) registerFactory(factory);
     const collected = collectFactories(FACTORIES);
@@ -39,5 +41,5 @@ export function bootstrapChatList(): void {
         slices: collected.slices,
         effects: [],
     });
-    seedSyncTranslations();
+    seedSyncTranslations(locale);
 }

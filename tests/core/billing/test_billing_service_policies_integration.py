@@ -6,7 +6,10 @@ BillingService: can_use_resource, stats, reset_monthly_billing, ошибки mer
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
+from oxyde import atomic
 
 from core.billing.default_settlement_rules import default_settlement_rules_document
 from core.billing.service import (
@@ -19,7 +22,9 @@ from core.models.billing_settlement_rules import (
     BillingSettlementRules,
 )
 from core.models.identity_models import Company, User
+from core.utils.time import utcnow
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
+from tests.fixtures.financial import post_test_movement
 
 
 def _minimal_base_prices() -> dict:
@@ -209,12 +214,18 @@ async def test_reset_monthly_billing(frontend_di, unique_id, system_user_id) -> 
         balance=100.0,
         monthly_budget=0.0,
         current_month_spent=42.0,
+        billing_period_start=utcnow() - timedelta(days=35),
     )
     await Company.set(company)
     await billing.reset_monthly_billing(cid)
     updated = await Company.get(cid)
     assert updated is not None
     assert updated.current_month_spent == 0.0
+    async with atomic(using="shared"):
+        _ = await post_test_movement(cid, -2.50)
+    await billing.reset_monthly_billing(cid)
+    after = await Company.get(cid)
+    assert after and after.current_month_spent == 2.50 and after.balance == 97.50
 
 
 @pytest.mark.asyncio

@@ -63,6 +63,7 @@ import {
 } from '../events/resources/work-items.resource.js';
 import { accountDeletionOp } from '../events/resources/account-deletion.resource.js';
 import { billingQuotesOp } from '../events/resources/billing-quotes.resource.js';
+import { syncDirectOp } from '../events/resources/sync-direct.resource.js';
 import { setDefaultI18nNamespace } from '../utils/i18n-namespace.js';
 import { prefersReducedMotion } from '../utils/motion.js';
 import { resolveVoiceHttpOrigin } from '../voice/voice-http-origin.js';
@@ -407,6 +408,7 @@ export class PlatformApp extends PlatformElement {
             ...collectableFactories(worktrackerWorkItemFactories, 'worktrackerWorkItemFactories'),
             accountDeletionOp,
             billingQuotesOp,
+            syncDirectOp,
             ...(Array.isArray(ctor.factories) ? ctor.factories : []),
         ];
         const factorySlices: Record<string, SliceDef> = {};

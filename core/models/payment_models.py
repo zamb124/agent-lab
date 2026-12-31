@@ -210,6 +210,13 @@ class FiscalReceiptLink(StrictBaseModel):
     refund: bool
 
 
+class ReceiptCopies(StrictBaseModel):
+    """Keep delivery failures by receipt kind, independent of the order's payment status."""
+
+    links: list[FiscalReceiptLink] = Field(default_factory=list)
+    failed: set[bool] = Field(default_factory=set)
+
+
 class TransactionResponse(BaseModel):
     """Информация о транзакции"""
 

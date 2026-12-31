@@ -5,6 +5,7 @@
  */
 
 import { css } from 'lit';
+import { priceActionStyles } from '../../styles/shared/price-action.styles.js';
 import { contextProgressStyles } from '../../components/llm/context-progress.js';
 import { disclosureStyles } from '../../styles/shared/disclosure.styles.js';
 import { timeChoiceStyles } from '../../utils/time-choice.js';
@@ -31,6 +32,8 @@ export const fileStyles = css`
 `;
 
 export const blockStyles = css`
+    ${priceActionStyles}
+    .price-action { color: var(--flow-ui-accent); background: var(--flow-ui-accent-muted); }
     ${fileStyles}
     ${disclosureStyles}
     ${contextProgressStyles}

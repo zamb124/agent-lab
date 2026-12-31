@@ -2,6 +2,7 @@
  * office-file-toolbar — single-row explorer toolbar.
  */
 
+import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import '@platform/lib/components/platform-button.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -46,9 +47,8 @@ export class OfficeFileToolbar extends PlatformElement {
         PlatformElement.styles,
         surfaceActionStyles,
         css`
+        ${priceActionStyles}
             .toolbar { margin-bottom: 0; }
-            .upload-tools { display: inline-flex; gap: var(--space-1); align-items: center; }
-            .upload-tools platform-price-chip { margin: 0; }
             :host {
                 display: block;
                 min-height: var(--documents-explorer-toolbar-height);
@@ -224,9 +224,9 @@ export class OfficeFileToolbar extends PlatformElement {
                 </div>
                 </div>
                 ${showIndexing ? html`
-                    <div slot="actions" class="upload-tools">
-                        <platform-price-chip action="indexing" compact></platform-price-chip>
+                    <div slot="actions" class="price-action">
                         ${upload}
+                        <platform-price-chip action="indexing" compact></platform-price-chip>
                     </div>
                 ` : nothing}
                 ${this.searchMode === 'files' ? html`

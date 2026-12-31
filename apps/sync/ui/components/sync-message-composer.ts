@@ -35,6 +35,7 @@ import '@platform/lib/components/platform-button.js';
 import { SYNC_MESSAGE_TEXT_MAX_CHARS } from './_helpers/sync-limits.js';
 import { PlatformFilePickerModal, type PickedFile } from '@platform/lib/components/platform-file-picker-modal.js';
 import { resolveChannelTitle, resolveDisplayName, supportIdentity } from '../_helpers/sync-id-resolvers.js';
+import { extractMentionedUserIdsFromPlainText, mentionParticipants } from '../_helpers/sync-mention-text.js';
 import { hasGetUserMediaApi, pickVoiceMimeType } from '@platform/lib/utils/voice-recording.js';
 import { formatDurationMs } from '@platform/lib/utils/format-duration.js';
 
@@ -587,7 +588,7 @@ export class SyncMessageComposer extends PlatformElement {
         const cursor = textarea.selectionStart;
         const before = text.slice(0, cursor);
         const lastAt = before.lastIndexOf('@');
-        if (lastAt < 0) {
+        if (lastAt < 0 || /[\p{L}\p{N}_.+-]$/u.test(before.slice(0, lastAt))) {
             this._mentionQuery = null;
             return;
         }
@@ -599,11 +600,20 @@ export class SyncMessageComposer extends PlatformElement {
         this._mentionQuery = { query, atPos: lastAt };
     }
 
+    private mentionCandidates() {
+        const channel = this._channels.items.find(row => row.channel_id === this.channelId);
+        const messages = this._store.value.byChannelId[this.channelId]?.items ?? [];
+        const candidates = mentionParticipants(channel?.support_requester_id ? [] : this._members.items, messages);
+        const viewer = this._authSel.value?.user_id;
+        if (typeof viewer === 'string') candidates.delete(viewer);
+        return candidates;
+    }
+
     _filteredMembers() {
         if (!this._mentionQuery) return [];
         const q = this._mentionQuery.query.toLowerCase();
         const channelMemberIds = this._channelMemberIdSet();
-        return this._members.items
+        return [...this.mentionCandidates().values()]
             .filter((m: Record<string, unknown>) => {
                 const name = resolveDisplayName(m).toLowerCase();
                 const userId = m && typeof m.user_id === 'string' ? m.user_id.toLowerCase() : '';
@@ -891,15 +901,23 @@ export class SyncMessageComposer extends PlatformElement {
         if (this._draft.length > SYNC_MESSAGE_TEXT_MAX_CHARS || !this.channelId || this._session.signal.aborted
             || this._uploadCount || this._requestingMic || this._recording || this._uploadFailed) return;
 
+        const ids = extractMentionedUserIdsFromPlainText(text);
+        const candidates = ids.length ? this.mentionCandidates() : null;
+        const mentions = ids.filter(id => candidates?.has(id));
+        const data = mentions.length ? {body: text, mentions} : {body: text};
         if (editId) {
             if (this._editOp.busy || editId !== this._activeEdit) return;
             const {signal} = this._session;
             const previous = this._target(editId)?.contents;
             if (!Array.isArray(previous) || !previous.every(isPlainRecord)) return;
             const first = previous.findIndex(block => block.type === 'text/plain');
-            const edited = previous.map((block, index) => index === first
-                ? {...block, data: {...(isPlainRecord(block.data) ? block.data : {}), body: text}} : block);
-            if (first < 0) edited.push({type: 'text/plain', data: {body: text}, order: edited.length});
+            const edited = previous.map((block, index) => {
+                if (index !== first) return block;
+                const fields = isPlainRecord(block.data) ? {...block.data} : {};
+                delete fields.mentions;
+                return {...block, data: {...fields, ...data}};
+            });
+            if (first < 0) edited.push({type: 'text/plain', data, order: edited.length});
             const saved = await this._editOp.run({
                 channel_id: this.channelId, message_id: editId, body: {contents: edited},
             });
@@ -911,7 +929,7 @@ export class SyncMessageComposer extends PlatformElement {
         if (this._activeEdit) return;
         const contents: Record<string, unknown>[] = [];
         if (text.length > 0) {
-            contents.push({ type: 'text/plain', data: { body: text }, order: 0 });
+            contents.push({ type: 'text/plain', data, order: 0 });
         }
         for (const att of this._attachments) {
             const contentType = typeof att.content_type === 'string' ? att.content_type : '';

@@ -72,6 +72,10 @@
   "queue_detail_page": {
     "title": "Queue: {{name}}",
     "inbox": "Queue inbox",
+    "owner": "Owner",
+    "owner_only": "Only the queue owner can add and remove members. Select the owner’s name to open their profile.",
+    "unavailable": "This queue is unavailable. Check your current company or ask the owner to add you.",
+    "load_failed": "Could not load queues. Try again.",
     "members": "Members",
     "members_hint": "Add members from the company team.",
     "members_filter": "Search member",
@@ -81,7 +85,7 @@
     "add_member": "Add",
     "remove_member": "Remove",
     "empty_inbox": "No unclaimed tasks in this queue.",
-    "empty_members": "No members yet — add people from the company team."
+    "empty_members": "No members in this queue yet."
   },
   "work_item_card": {
     "actions": "Actions",
@@ -198,7 +202,7 @@
     "label_name": "Name",
     "label_slug": "Slug",
     "create": "Create queue",
-    "empty": "No queues yet."
+    "empty": "You don’t have access to any queues yet."
   },
   "work_item_create_modal": {
     "header": "New task",

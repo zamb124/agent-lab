@@ -30,6 +30,7 @@ from core.types import JsonObject
 from core.utils.tokens import get_token_service
 from tests.fixtures.agreements import checkout_request, workspace_request
 from tests.fixtures.chromium import Browsers
+from tests.fixtures.financial import post_test_movement
 
 TINKOFF_LIVE_AMOUNT = 100.0
 TEST_RECEIPT = ReceiptTerms(name="Пополнение баланса", method="full_prepayment", subject="service", tax="none")
@@ -85,7 +86,7 @@ def require_tinkoff_live_provider() -> TinkoffProvider:
     if terminal_key.startswith(_PLACEHOLDER_PREFIX) or password.startswith(_PLACEHOLDER_PREFIX):
         pytest.skip("Tinkoff DEMO credentials are placeholders")
     if "DEMO" not in terminal_key:
-        pytest.fail(f"Tinkoff live terminal_key must contain DEMO, got {terminal_key!r}")
+        pytest.fail("Tinkoff live tests require a DEMO terminal")
     if not provider.config.receipt_enabled:
         pytest.fail("Tinkoff live suite requires receipt_enabled=true for Receipt / Test 7")
     return provider
@@ -399,8 +400,7 @@ async def tinkoff_pay_company(
     assert company and company.owner_user_id
     company_id, user_id = company.company_id, company.owner_user_id
     # Assertions for the bank suite measure only the funds credited by the acquiring provider.
-    company.balance = 0.0
-    _ = await company.save(update_fields=["balance"])
+    company = await post_test_movement(company_id, -company.balance)
     user = await User.get(user_id)
     assert user and user.emails
     email = user.emails[0]

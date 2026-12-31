@@ -4,6 +4,7 @@ from core.clients.flow_ui_client import FlowUIClient, task_ui_events
 from core.types import JsonObject
 from core.ui_document.document import FlowUIButton
 from core.ui_document.protocol import FlowUIActionMessage, FlowUIRender
+from tests.fixtures.test_database_env import TEST_DATABASE_ENV
 
 
 def click(task: JsonObject, name: str, amount: int | float | None = None) -> FlowUIActionMessage:
@@ -24,7 +25,7 @@ def request_review(ref: str) -> FlowUIActionMessage:
 
 async def open_support(flow_id: str, headers: dict[str, str], unique_id: str, *, language: str = "ru") -> FlowUIClient:
     client = FlowUIClient(
-        "http://localhost:9001/flows", flow_id=flow_id, headers={**headers, "Accept-Language": language}, timeout=100.0,
+        TEST_DATABASE_ENV["SERVER__FLOWS_SERVICE_URL"] + "/flows", flow_id=flow_id, headers={**headers, "Accept-Language": language}, timeout=100.0,
     )
     _ = await client.open(context_id=f"ctx-{unique_id}")
     return client

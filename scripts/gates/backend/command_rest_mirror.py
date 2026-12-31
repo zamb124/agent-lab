@@ -151,6 +151,7 @@ CORE_FACTORY_FILE_SERVICE: dict[str, str] = {
     "secrets-variable-versions.resource.ts": "secrets",
     "secrets-variables-resolve.resource.ts": "secrets",
     "secrets-variables.resource.ts": "secrets",
+    "sync-direct.resource.ts": "sync",
     "voice-company-pronunciation-rules.resource.ts": "voice",
     "voice-company-providers.resource.ts": "voice",
     "voice-providers-catalog.resource.ts": "voice",

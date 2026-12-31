@@ -56,6 +56,7 @@ from scripts.testing.load_metrics import elapsed, timings
 from scripts.testing.paths import RUN_DIR
 from tests.fixtures.auth import seed_principal
 from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.financial import post_test_movement
 from tests.fixtures.llm_runtime import (
     confirm_emulated_free,
     make_test_llm_models_service,
@@ -119,7 +120,7 @@ async def test_flow_auto_free_turn(
     company = await Company.get(record.company_id)
     assert company
     if company.balance:
-        company = await Company.add_balance(record.company_id, -company.balance)
+        company = await post_test_movement(record.company_id, -company.balance)
     assert company.balance == 0
     owner = record.user_id
     flow = "agent"

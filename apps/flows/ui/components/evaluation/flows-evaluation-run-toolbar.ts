@@ -1,3 +1,4 @@
+import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { rowMeta } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -81,6 +82,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
         PlatformElement.styles,
         toolbarShellStyles,
         css`
+        ${priceActionStyles}
             :host {
                 container: evaluation-toolbar / inline-size;
                 display: block;
@@ -551,9 +553,11 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                         <platform-button variant="danger" density="compact" icon="square"
                             aria-label=${this.t('evaluation.toolbar.cancel')} ?disabled=${this.busy} @click=${this._cancel}></platform-button>
                     ` : html`
-                        <platform-price-chip action="evaluation" compact></platform-price-chip>
-                        <platform-button variant="primary" density="compact" icon="play"
-                            aria-label=${this.t('evaluation.toolbar.run')} ?disabled=${suiteDisabled || this.busy} @click=${this._run}></platform-button>
+                        <span class="price-action">
+                            <platform-button variant="primary" density="compact" icon-only icon="play"
+                                aria-label=${this.t('evaluation.toolbar.run')} ?disabled=${suiteDisabled || this.busy} @click=${this._run}></platform-button>
+                            <platform-price-chip action="evaluation" compact></platform-price-chip>
+                        </span>
                     `}
                 </div>
             </div>

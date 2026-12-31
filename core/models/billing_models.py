@@ -3,6 +3,7 @@
 """
 
 from datetime import datetime
+from decimal import Decimal
 from enum import Enum, StrEnum
 from typing import ClassVar, Literal, Self
 
@@ -10,7 +11,7 @@ from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 
 from core.facet_query import ADMIN_FACETS_MAX_LIMIT, facet_query_fragment
-from core.models.platform_model import PlatformModel, instant_field
+from core.models.platform_model import PlatformModel, instant_field, numeric_field
 from core.pagination import OffsetPage
 from core.types import JsonObject, require_json_object
 from core.utils.time import utcnow
@@ -68,7 +69,7 @@ class UsageRecord(PlatformModel):
     session_id: str | None = DbField(default=None, title="ID сессии")
     usage_type: UsageType = DbField(db_index=True, title="Тип использования")
     resource_name: str = DbField(db_index=True, title="Название ресурса")
-    cost: float = DbField(default=0.0, title="Стоимость в RUB")
+    cost: Decimal = numeric_field(default=Decimal(0), title="Стоимость в RUB")
     quantity: int = DbField(default=1, title="Количество")
     metadata: JsonObject = DbField(default_factory=dict, title="Дополнительные данные")
     span_id: str | None = DbField(default=None, db_index=True)

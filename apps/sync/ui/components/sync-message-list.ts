@@ -18,6 +18,7 @@
 
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { peerPosition } from '../_helpers/read-position.js';
+import { mentionParticipants } from '../_helpers/sync-mention-text.js';
 import { MessageViewport, messageViewportStyles } from '../_helpers/message-viewport.js';
 import { loadInitial, loadOlder, messageLane } from '../_helpers/message-actions.js';
 import { html, css } from 'lit';
@@ -237,7 +238,8 @@ export class SyncMessageList extends PlatformElement {
             await this.updateComplete;
             const el = this.renderRoot.querySelector(`sync-message-bubble[data-id="${CSS.escape(messageId)}"]`);
             if (el) {
-                el.scrollIntoView({ behavior: prefersReducedMotion() ? 'instant' : 'smooth', block: 'center' });
+                if (this.threadId) this._viewport.reveal(el);
+                else el.scrollIntoView({ behavior: prefersReducedMotion() ? 'instant' : 'smooth', block: 'center' });
                 this._store.flash({ messageId });
                 window.setTimeout(() => this._store.clearFlash(null), 1800);
                 return true;
@@ -285,6 +287,9 @@ export class SyncMessageList extends PlatformElement {
             return html`<div class="scroll"><platform-empty-state icon="chat" title=${this.t('message_list.empty')}></platform-empty-state></div>`;
         }
         const grouped = groupMessagesForRender(items, (k: string) => this.t(k), this.platformLocale);
+        const participants = mentionParticipants(this._members.items, channelData.items);
+        if (this.myUserId) participants.set(this.myUserId, {user_id: this.myUserId, name: this.t('composer.you')});
+        const members = [...participants.values()];
         const pinnedSet = this._pinnedIdsSet();
         const peerRead = peerPosition(this._channels.state, this.channelId);
         const loadingOlder = channelData.page?.older;
@@ -303,7 +308,7 @@ export class SyncMessageList extends PlatformElement {
                     ? html`<div class="day" data-day-key=${entry.key}><span class="day-pill">${entry.label}</span></div>`
                     : html`<sync-message-bubble
                         .message=${this._messageForBubble(entry.message, pinnedSet)}
-                        .members=${this._members.items}
+                        .members=${members}
                         .peerRead=${peerRead}
                         .insideThread=${!!this.threadId}
                         my-user-id=${this.myUserId}

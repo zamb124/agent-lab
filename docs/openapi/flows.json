@@ -1891,6 +1891,77 @@
         "title": "AuthVerifyView",
         "description": "Ответ `auth/verify`."
       },
+      "AuthzObject": {
+        "properties": {
+          "object_type": {
+            "$ref": "#/components/schemas/AuthzObjectType"
+          },
+          "object_key": {
+            "type": "string",
+            "title": "Object Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "object_type",
+          "object_key"
+        ],
+        "title": "AuthzObject"
+      },
+      "AuthzObjectType": {
+        "type": "string",
+        "enum": [
+          "user",
+          "group",
+          "company",
+          "platform",
+          "platform_namespace",
+          "networkle_namespace",
+          "networkle_entity",
+          "wiki_page",
+          "document_catalog",
+          "document_file",
+          "sync_channel",
+          "work_queue",
+          "mailbox_binding",
+          "flow",
+          "flow_branch",
+          "tool",
+          "flow_ui_share",
+          "datasource",
+          "stock_warehouse"
+        ],
+        "title": "AuthzObjectType"
+      },
+      "AuthzRelation": {
+        "type": "string",
+        "enum": [
+          "requester",
+          "operator",
+          "support_queue",
+          "owner",
+          "admin",
+          "editor",
+          "viewer",
+          "member",
+          "manager",
+          "parent",
+          "company",
+          "platform",
+          "namespace",
+          "catalog",
+          "source",
+          "lister",
+          "flow",
+          "company_viewer",
+          "can_share",
+          "can_view",
+          "can_edit",
+          "can_admin",
+          "can_list"
+        ],
+        "title": "AuthzRelation"
+      },
       "BadgeBindPayload": {
         "properties": {
           "user_id": {
@@ -5990,6 +6061,17 @@
             "type": "integer",
             "title": "Input Limit"
           },
+          "output_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Limit"
+          },
           "before": {
             "type": "integer",
             "title": "Before"
@@ -6076,7 +6158,8 @@
                   "input",
                   "prompt",
                   "calls",
-                  "packet"
+                  "packet",
+                  "output"
                 ]
               },
               {
@@ -6193,6 +6276,45 @@
             "maximum": 2000000.0,
             "minimum": 512.0,
             "title": "Summary Window"
+          },
+          "input_cap": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Cap"
+          },
+          "output_cap": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Cap"
+          },
+          "requested_output": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2000000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Output"
           }
         },
         "additionalProperties": false,
@@ -8477,6 +8599,23 @@
         "additionalProperties": false,
         "type": "object",
         "title": "DebugStatus"
+      },
+      "DeliveryRequirement": {
+        "properties": {
+          "obj": {
+            "$ref": "#/components/schemas/AuthzObject"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/AuthzRelation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "obj",
+          "relation"
+        ],
+        "title": "DeliveryRequirement",
+        "description": "Текущее право на объект, обязательное для адресата при каждой попытке доставки."
       },
       "DemoLoginRequest": {
         "properties": {
@@ -14278,6 +14417,14 @@
             "type": "boolean",
             "title": "Broadcast",
             "default": false
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRequirement"
+            },
+            "type": "array",
+            "title": "Requirements",
+            "default": []
           }
         },
         "type": "object",
@@ -14671,6 +14818,21 @@
             ],
             "title": "Response",
             "description": "Ответ агента"
+          },
+          "document_processing": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Processing",
+            "description": "Результат разбиения документа в текущей задаче"
           },
           "result": {
             "$ref": "#/components/schemas/JsonValue",
@@ -15483,6 +15645,21 @@
             ],
             "title": "Response",
             "description": "Ответ агента"
+          },
+          "document_processing": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Processing",
+            "description": "Результат разбиения документа в текущей задаче"
           },
           "result": {
             "$ref": "#/components/schemas/JsonValue",
@@ -17980,6 +18157,27 @@
             "title": "Memory Banks",
             "default": []
           },
+          "voice_providers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "stt",
+                    "tts",
+                    "vad"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice Providers"
+          },
           "skill_catalog": {
             "anyOf": [
               {
@@ -18849,6 +19047,11 @@
       },
       "FlowToolReference-Input": {
         "properties": {
+          "tool_exception_as_response": {
+            "type": "boolean",
+            "title": "Tool Exception As Response",
+            "default": true
+          },
           "tool_id": {
             "type": "string",
             "minLength": 1,
@@ -19049,6 +19252,11 @@
       },
       "FlowToolReference-Output": {
         "properties": {
+          "tool_exception_as_response": {
+            "type": "boolean",
+            "title": "Tool Exception As Response",
+            "default": true
+          },
           "tool_id": {
             "type": "string",
             "minLength": 1,
@@ -28913,7 +29121,9 @@
           "context_length": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "null"
@@ -28925,6 +29135,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "exclusiveMinimum": 0.0
               },
               {
@@ -28937,6 +29148,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "exclusiveMinimum": 0.0
               },
               {
@@ -34101,7 +34313,7 @@
           "exception_as_response": {
             "type": "boolean",
             "title": "Exception As Response",
-            "description": "Исключения при выполнении ноды или её tools (llm_node) записывать в state.execution_exceptions и не рвать граф; для llm_node ошибка tool попадает ещё в messages как результат вызова",
+            "description": "Записывать исключения ноды в state.execution_exceptions и продолжать граф. Возврат ошибки модели настраивается на каждом инструменте отдельно.",
             "default": false
           },
           "exception_allow_types": {
@@ -34991,7 +35203,7 @@
           "exception_as_response": {
             "type": "boolean",
             "title": "Exception As Response",
-            "description": "Исключения при выполнении ноды или её tools (llm_node) записывать в state.execution_exceptions и не рвать граф; для llm_node ошибка tool попадает ещё в messages как результат вызова",
+            "description": "Записывать исключения ноды в state.execution_exceptions и продолжать граф. Возврат ошибки модели настраивается на каждом инструменте отдельно.",
             "default": false
           },
           "exception_allow_types": {
@@ -35282,7 +35494,9 @@
           "context_length": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "null"
@@ -35294,6 +35508,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "exclusiveMinimum": 0.0
               },
               {
@@ -35306,6 +35521,7 @@
             "anyOf": [
               {
                 "type": "integer",
+                "maximum": 2147483647.0,
                 "exclusiveMinimum": 0.0
               },
               {
@@ -40446,6 +40662,11 @@
             "type": "string",
             "title": "Company Id",
             "default": ""
+          },
+          "tool_exception_as_response": {
+            "type": "boolean",
+            "title": "Tool Exception As Response",
+            "default": true
           },
           "tool_id": {
             "type": "string",

@@ -88,11 +88,11 @@ async def test_one_request_one_settlement(
     duplicate = await control.finish(receipt)
     assert operation.usage_id == duplicate.usage_id
     usage = await UsageRecord.by_span_and_rule(operation.operation_id, "router:inference")
-    assert usage and usage.cost == (0.0001 if managed else 0)
+    assert usage and usage.cost == (Decimal("0.0001") if managed else 0)
     assert isinstance(receipt.usage, RouterUsage)
     assert receipt.usage.prompt_tokens_details and receipt.usage.prompt_tokens_details.cached_tokens == 80
     company = await Company.get(request.company_id)
-    assert company and company.balance == (9.9999 if managed else 0)
+    assert company and company.balance == (Decimal("9.9999") if managed else 0)
 
 
 @pytest.mark.parametrize(("code", "hint"), [
@@ -206,7 +206,7 @@ async def test_token_tariff_paid_once_via_sdk(
     assert operation and operation.state == "settled" and operation.charged_rub == Decimal(price)
     assert operation.tariff and "rate_id" not in operation.tariff
     company = await Company.get(binding.company_id)
-    assert company and company.balance == float(10 - Decimal(price)) and company.current_month_spent == float(price)
+    assert company and company.balance == 10 - Decimal(price) and company.current_month_spent == Decimal(price)
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -232,7 +232,7 @@ async def test_responses_cache_prices_paid_once(
     # 40 input = 3 ordinary + 32 reads + 3 short + 2 long. Reasoning is already in the 15 output.
     assert operation and operation.charged_rub == Decimal("4.9") and operation.held_rub == 0
     company = await Company.get(binding.company_id)
-    assert company and company.balance == 5.1 and company.current_month_spent == 4.9
+    assert company and company.balance == Decimal("5.1") and company.current_month_spent == Decimal("4.9")
 
 
 async def test_two_replicas_cannot_overbook_last_ten_rubles(
@@ -277,7 +277,7 @@ async def test_two_replicas_cannot_overbook_last_ten_rubles(
             updated = await control.billing.reconcile_router_operation(binding.company_id, decision)
             assert updated.charged_rub == Decimal("0.70")
         company, available, held = await control.billing.subscription_funds(binding.company_id)
-        assert company.balance == 9.3 and held == 8 and available == Decimal("1.30")
+        assert company.balance == Decimal("9.3") and held == 8 and available == Decimal("1.30")
         user = await User.get(system_user_id)
         assert user
         allowed, _reason = await control.billing.can_use_resource(user, company, "llm:*", quantity=14)

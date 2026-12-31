@@ -9,7 +9,6 @@ from core.clients.payment.base_provider import (
     PaymentProviderConfig,
     PaymentRequest,
     PaymentResponse,
-    WebhookVerificationResult,
 )
 from core.clients.payment.tinkoff_ssl import tinkoff_ssl_context
 from core.clients.payment.tinkoff_token import (
@@ -95,13 +94,20 @@ def _require_int(value: JsonValue, field_name: str) -> int:
     raise ValueError(f"{field_name} must be an integer")
 
 
+def _bank_error(method: str, data: JsonObject) -> ValueError:
+    # Provider messages and details can echo fields supplied by the payer.
+    code = str(data.get("ErrorCode"))
+    safe_code = code if code.isascii() and code.isdigit() and len(code) <= 16 else "unknown"
+    return ValueError(f"Tinkoff {method} failed (ErrorCode={safe_code})")
+
+
 def _require_bool(value: JsonValue, field_name: str) -> bool:
     if isinstance(value, bool):
         return value
     raise ValueError(f"{field_name} must be a boolean")
 
 
-def _platform_status(bank_status: str) -> str:
+def tinkoff_status(bank_status: str) -> str:
     if bank_status == "RECEIPT":
         return "receipt"
     if bank_status == TINKOFF_CONFIRMED:
@@ -129,9 +135,11 @@ def _check_order_terminal_operations(
     for payment in payments:
         item = require_json_object(payment, "Tinkoff CheckOrder payment")
         pid = _require_str(item["PaymentId"], "Payments.PaymentId")
+        status = PaymentStatus(tinkoff_status(_require_str(item["Status"], "Payments.Status")))
         if external_payment_id and pid != external_payment_id:
+            if status in (PaymentStatus.SUCCESS, PaymentStatus.REFUNDED, PaymentStatus.REVIEW):
+                logger.error("payments.bank_conflict", transaction_id=transaction_id, reason="unmatched_operation")
             continue
-        status = PaymentStatus(_platform_status(_require_str(item["Status"], "Payments.Status")))
         if status == PaymentStatus.PENDING:
             unresolved = True
             continue
@@ -143,6 +151,7 @@ def _check_order_terminal_operations(
         ))
     settled = [op for op in matches if op.status != PaymentStatus.FAILED]
     if len(settled) > 1:
+        logger.error("payments.bank_conflict", transaction_id=transaction_id, reason="multiple_operations")
         raise ValueError("Ambiguous bank operations")
     if settled:
         return settled
@@ -158,10 +167,6 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
             raise ValueError("tinkoff terminal password is required")
         if config.api_url.strip() == "":
             raise ValueError("tinkoff api_url is required")
-        logger.info(
-            "payments.tinkoff_provider_initialized",
-            terminal_key=config.terminal_key,
-        )
 
     def _endpoint(self, method: str) -> str:
         return f"{self.config.api_url.rstrip('/')}/{method}"
@@ -258,13 +263,7 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
         data = await self._post_json("Init", body)
         success = _require_bool(data["Success"], "Init.Success")
         if not success:
-            error_code = data.get("ErrorCode")
-            message = data.get("Message")
-            details = data.get("Details")
-            raise ValueError(
-                "Tinkoff Init failed: "
-                + f"ErrorCode={error_code} Message={message} Details={details}"
-            )
+            raise _bank_error("Init", data)
         payment_url = data.get("PaymentURL")
         if not isinstance(payment_url, str) or payment_url.strip() == "":
             raise ValueError("Tinkoff Init response missing PaymentURL")
@@ -272,43 +271,15 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
         return PaymentResponse(
             payment_url=payment_url,
             external_payment_id=payment_id,
-            metadata={
-                "provider": "tinkoff",
-                "terminal_key": self.config.terminal_key,
-            },
         )
 
     @override
-    async def verify_webhook(self, webhook_data: JsonObject) -> WebhookVerificationResult:
-        token_value = webhook_data.get("Token")
-        if not isinstance(token_value, str) or token_value.strip() == "":
-            return WebhookVerificationResult(
-                is_valid=False,
-                error_message="Tinkoff webhook missing Token",
-            )
-        expected = compute_tinkoff_token(webhook_data, self.config.password)
-        if expected != token_value:
-            logger.error("payments.tinkoff_webhook_token_mismatch")
-            return WebhookVerificationResult(
-                is_valid=False,
-                error_message="Invalid Tinkoff webhook Token",
-            )
-        terminal_key = _require_str(webhook_data["TerminalKey"], "TerminalKey")
-        if terminal_key != self.config.terminal_key:
-            return WebhookVerificationResult(
-                is_valid=False,
-                error_message="Tinkoff webhook TerminalKey mismatch",
-            )
-        order_id = _require_str(webhook_data["OrderId"], "OrderId")
-        payment_id = _require_str(webhook_data["PaymentId"], "PaymentId")
-        amount_kopecks = _require_int(webhook_data["Amount"], "Amount")
-        bank_status = _require_str(webhook_data["Status"], "Status")
-        return WebhookVerificationResult(
-            is_valid=True,
-            transaction_id=order_id,
-            amount=kopecks_to_rubles(amount_kopecks),
-            external_payment_id=payment_id,
-            status=_platform_status(bank_status),
+    def verify_webhook(self, webhook_data: JsonObject) -> bool:
+        token = webhook_data.get("Token")
+        return (
+            isinstance(token, str) and bool(token.strip())
+            and webhook_data.get("TerminalKey") == self.config.terminal_key
+            and compute_tinkoff_token(webhook_data, self.config.password) == token
         )
 
     @override
@@ -325,10 +296,7 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
         )
         success = _require_bool(data["Success"], "GetState.Success")
         if not success:
-            raise ValueError(
-                "Tinkoff GetState failed: "
-                + f"ErrorCode={data.get('ErrorCode')} Message={data.get('Message')}"
-            )
+            raise _bank_error("GetState", data)
         return _require_str(data["Status"], "GetState.Status")
 
     async def cancel_payment(
@@ -359,13 +327,7 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
         data = await self._post_json("Cancel", fields)
         success = _require_bool(data["Success"], "Cancel.Success")
         if not success:
-            error_code = data.get("ErrorCode")
-            message = data.get("Message")
-            details = data.get("Details")
-            raise ValueError(
-                "Tinkoff Cancel failed: "
-                + f"ErrorCode={error_code} Message={message} Details={details}"
-            )
+            raise _bank_error("Cancel", data)
         bank_status = _require_str(data["Status"], "Cancel.Status")
         logger.info(
             "payments.tinkoff_cancel_succeeded",
@@ -397,7 +359,6 @@ class TinkoffProvider(BasePaymentProvider[TinkoffConfig]):
                     "payments.tinkoff_check_order_failed",
                     transaction_id=transaction_id,
                     error_code=data.get("ErrorCode"),
-                    message=data.get("Message"),
                 )
                 continue
             if (data.get("OrderId") != transaction_id or data.get("TerminalKey") != self.config.terminal_key

@@ -18,6 +18,7 @@ alwaysApply: false
 
 - `FlowEmployeeConfig` (`apps/flows/src/models/flow_config.py`): `enabled`, `roles` (`["member"]`), `curator_user_ids` (≥ 1 человек), `display_name`, `avatar_url`.
 - Хелперы — `core/identity/flow_employee.py`: `ensure_flow_employee`, `deactivate_flow_employee` (принимают `AuthzService`).
+- При синхронизации Flows записывает в `User.avatar_url` личный `employee.avatar_url`, при его отсутствии — `store_card_image_url`, при удалении обоих очищает поле. Sync передаёт `is_flow_employee` в `UserBrief` и `CompanyMemberRead` из атрибутов пользователя. Без изображения общий аватар показывает `serviceLogoSrc('flows')`.
 - `ExecutionState.initiator_user_id` — кто запустил (уведомления, `ask_user`, `user_*` в промпте); identity, память и tools — от сотрудника.
 
 ## Инварианты

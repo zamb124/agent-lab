@@ -48,6 +48,23 @@ describe('Sync media bubbles', () => {
     });
     afterEach(fixtureCleanup);
 
+    it('keeps the thread action under attachments and the receipt inside the same message', async () => {
+        const host = await bubble([]);
+        for (const contents of [[photo(1)], [caption, photo(1), photo(2)]]) {
+            host.message = {...message(contents), support_thread_id: 'ticket', support_state: 'open'};
+            await elementUpdated(host);
+            const surface = qs(shadow(host), '.bubble');
+            const media = qs(surface, '.media');
+            const status = qs(surface, '.tail-row .question-state');
+            const footer = qs(surface, '.question-replies');
+            expect(qsa(surface, '.meta')).to.have.length(1);
+            expect(status.getBoundingClientRect().top).to.be.at.least(media.getBoundingClientRect().bottom);
+            expect(footer.getBoundingClientRect().top).to.be.greaterThan(status.getBoundingClientRect().bottom);
+            expect(footer.getBoundingClientRect().bottom).to.be.at.most(surface.getBoundingClientRect().bottom);
+            expect(footer.scrollWidth).to.be.at.most(footer.clientWidth + 1);
+        }
+    });
+
     it('fills each row of 1–10 photos, keeps the order and places one receipt on the media', async () => {
         const host = await bubble([]);
         const root = shadow(host);

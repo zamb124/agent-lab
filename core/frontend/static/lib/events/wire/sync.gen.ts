@@ -823,6 +823,10 @@ export interface CompanyMemberRead {
      */
     "roles": string[];
     /**
+     * Сотрудник на базе Flow.
+     */
+    "is_flow_employee"?: boolean | undefined;
+    /**
      * URL аватара.
      */
     "avatar_url"?: string | null | undefined;
@@ -1252,6 +1256,7 @@ export interface MessageCreatedEventPayload {
  */
 export interface MessageDeletedEventPayload {
     "anchor_thread_id"?: string | null | undefined;
+    "thread_id"?: string | null | undefined;
     "message_id": string;
     "channel_id": string;
     [key: string]: unknown;
@@ -1945,6 +1950,7 @@ export interface SupportDeskRead {
     "work_item_id"?: string | null | undefined;
     "claimed_by_user_id"?: string | null | undefined;
     "confirming"?: boolean | undefined;
+    "contact_user_id"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -2077,9 +2083,11 @@ export interface TextPlainContent {
  */
 export interface ThreadActivity {
     "thread_id": string;
-    "message_id": string;
     "sent_at": string;
-    "unread": boolean;
+    "reply_count": number;
+    "unread_count": number;
+    "mention_count": number;
+    "unread_message_id": string | null;
     [key: string]: unknown;
 }
 
@@ -2202,6 +2210,10 @@ export interface UserBrief {
      * Отображаемое имя.
      */
     "display_name": string;
+    /**
+     * Сотрудник на базе Flow.
+     */
+    "is_flow_employee"?: boolean | undefined;
     /**
      * URL аватара пользователя.
      */

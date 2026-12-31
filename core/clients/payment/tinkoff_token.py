@@ -1,6 +1,7 @@
 """Подпись запросов и уведомлений интернет-эквайринга Т-Банка (SHA-256 Token)."""
 
 from collections.abc import Mapping
+from decimal import Decimal
 from hashlib import sha256
 
 from core.types import JsonScalar, JsonValue
@@ -9,11 +10,12 @@ TINKOFF_ORDER_ID_MAX_LEN = 50
 TINKOFF_TRANSACTION_SUFFIX_HEX_LEN = 12
 
 
-def rubles_to_kopecks(amount: float) -> int:
-    if amount <= 0:
+def rubles_to_kopecks(amount: float | Decimal) -> int:
+    exact = Decimal(str(amount))
+    if not exact.is_finite() or exact <= 0:
         raise ValueError("amount must be positive")
-    kopecks = round(amount * 100)
-    if abs(amount * 100 - kopecks) > 1e-6:
+    kopecks = int(exact * 100)
+    if exact * 100 != kopecks:
         raise ValueError(f"amount must have at most 2 decimal places: {amount}")
     return kopecks
 

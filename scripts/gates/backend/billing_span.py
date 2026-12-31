@@ -9,6 +9,7 @@ CI-gate: деньги проходят только через billing spans.
    проверяется по литеральному префиксу до первой `{`.
 3. `require_balance_for_billable_operation` и `record_llm_response` — только в
    allowlist (LLMClient, billing, speech/embedding/rerank/livekit/sandbox/search).
+4. Денежные изменения разрешены только внутри проведения платежа, расхода или смены периода.
 """
 
 from __future__ import annotations
@@ -111,6 +112,24 @@ def _covered(operation_name: str, prefixes: list[str], exact: set[str]) -> bool:
     return any(operation_name.startswith(prefix) or prefix.startswith(operation_name) for prefix in prefixes if operation_name)
 
 
+_COMPANY_MODEL = "core/models/identity_models/company.py"
+_PAYMENT_MODEL = "core/models/payment_transaction.py"
+_BALANCE_WRITERS = {
+    "add_balance": {(_PAYMENT_MODEL, "finalize_credit"), (_PAYMENT_MODEL, "apply_return")},
+    "post_locked_balance_delta": {(_COMPANY_MODEL, "add_balance"), (_COMPANY_MODEL, "start_billing_period"),
+                                  ("core/billing/service.py", "_record_locked_usage")},
+    "start_billing_period": {("core/billing/service.py", "reset_monthly_billing")},
+}
+
+
+def _direct_financial_update(node: ast.Call) -> bool:
+    if not isinstance(node.func, ast.Attribute) or node.func.attr != "update":
+        return False
+    if not any(k.arg in {"balance", "current_month_spent", "billing_period_start", "balance_version"} for k in node.keywords):
+        return False
+    return any(isinstance(part, ast.Attribute) and part.attr in {"objects", "filter"} for part in ast.walk(node.func.value))
+
+
 def main() -> int:
     prefixes, exact = _rule_matchers()
     errors: list[str] = []
@@ -124,6 +143,11 @@ def main() -> int:
                 continue
             callee = node.func
             name = callee.id if isinstance(callee, ast.Name) else callee.attr if isinstance(callee, ast.Attribute) else ""
+            if name in _BALANCE_WRITERS or (name == "update" and _direct_financial_update(node)):
+                caller = functions_by_line.get(node.lineno)
+                allowed = _BALANCE_WRITERS.get(name, set())
+                if not caller or (rel, caller.name) not in allowed:
+                    errors.append(f"{rel}:{node.lineno}: изменение денежных полей через {name} вне проведения операции")
             if name in {"record_usage", "_record_locked_usage"} and path != SETTLEMENT_ALLOWED_FILE:
                 errors.append(f"{rel}:{node.lineno}: прямой {name} — расход фиксирует только Billing")
             if name == "require_balance_for_billable_operation" and rel not in REQUIRE_BALANCE_ALLOWLIST:

@@ -148,6 +148,18 @@ async def test_support_system_member_reads_cross_company(
             AuthzObject.sync_channel(channel_id),
         )
         assert can_view, "system-участник обязан видеть support-канал клиента через каскад"
+        question = await sync_client.post(
+            f"/sync/api/v1/channels/{channel_id}/messages", headers=sync_auth_headers,
+            json={"contents": [{"type": "text/plain", "data": {"body": "Вопрос о доступе"}, "order": 0}]},
+        )
+        thread_id = question.raise_for_status().json()["support_thread_id"]
+        queue = await di.support_registration.ensure_queue()
+        desk = await di.support_registration.operator_desk(thread_id, sys_user_id)
+        assert desk.contact_user_id == queue.owner_user_id
+        assert desk.work_item_id is None and desk.claimed_by_user_id is None and not desk.confirming
+        assert not await di.authz_service.can_view(AuthzObject.work_queue(queue.work_queue_id), user_id=sys_user_id)
+        owner = await di.support_registration.operator_desk(thread_id, queue.owner_user_id)
+        assert owner.work_item_id and owner.contact_user_id is None
     finally:
         # roster-членство без User-строки отравляет ensure_system_user_bindings
         # (User not found) во всех последующих прогонах mail-тестов — убираем за собой.
@@ -308,6 +320,11 @@ async def test_question_registered_once_and_isolated(sync_client, outsider_heade
     sends = await asyncio.gather(*(sync_client.post(path, headers=headers, json=body) for _ in range(3)))
     first = sends[0].raise_for_status().json()
     assert first["support_thread_id"]
+    denied = await sync_client.post(
+        "/sync/api/v1/support/desk", headers=headers, json={"thread_id": first["support_thread_id"]},
+    )
+    assert denied.status_code == 403
+    assert "contact_user_id" not in denied.text
     assert all(r.raise_for_status().json() == first for r in sends)
     questions = await SyncThread.support_questions([first["message_id"]])
     question = questions[first["message_id"]]

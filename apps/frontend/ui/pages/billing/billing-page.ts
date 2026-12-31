@@ -15,6 +15,7 @@ import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
 import { renderMeter } from '@platform/lib/components/progress.js';
+import { renderSupportLink } from '@platform/lib/components/support-link.js';
 import { statusTagStyles } from '../../styles/frontend-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { billingReadOnly, canTopup, invoiceDownloadUrl, topupOptions } from '../../app/billing-access.js';
@@ -162,6 +163,7 @@ export class FrontendBillingPage extends PlatformPage {
             }
             .records-table .num { font-variant-numeric: tabular-nums; }
             .records-table .invoice-id {word-break:break-all;user-select:all;font-size:var(--text-xs)}
+            .records-table .receipt-documents {display:flex;flex-direction:column;align-items:flex-start;min-width:0}
             .records-table .receipt-message {max-width:28ch;color:var(--text-secondary);font-size:var(--text-sm)}
             .records-table .receipt-links {display:flex;flex-wrap:wrap;gap:var(--space-2)}
             .records-table a[download], .records-table .receipt-link {
@@ -451,11 +453,17 @@ export class FrontendBillingPage extends PlatformPage {
         if (row.payment_provider === 'invoice') return html`<code class="invoice-id">${row.transaction_id}</code>`;
         if (!row.receipt_status) return note || '—';
         const links = Array.isArray(row.receipts) ? row.receipts.filter(isPlainRecord) : [];
-        if (links.length === 0) {
-            return html`<span class="receipt-message" role="status">${row.receipt_status === 'error'
-                ? this.t('history_table.receipt_error') : this.t('history_table.receipt_waiting')}</span>`;
-        }
-        return html`<div class="receipt-links">${links.map(link => {
+        const failed = row.receipt_status === 'error';
+        const refund = row.status === 'refunded' && !links.some(link => link.refund);
+        const message = refund
+            ? (failed ? this.t('history_table.refund_error') : this.t('history_table.refund_waiting'))
+            : (failed ? this.t('history_table.receipt_error') : this.t('history_table.receipt_waiting'));
+        const notice = row.receipt_status === 'ready' ? nothing : html`
+            <span class="receipt-message" role="status">${message}</span>
+            ${failed ? renderSupportLink(this.t('history_table.receipt_support'), {
+                className: 'receipt-link', topic: 'topup', personal: true,
+            }) : nothing}`;
+        const documents = links.length === 0 ? nothing : html`<div class="receipt-links">${links.map(link => {
             if (typeof link.url !== 'string' || !link.url.startsWith('https://')) return nothing;
             const sameKind = links.filter(other => other.refund === link.refund);
             const label = link.refund ? this.t('history_table.refund_receipt') : this.t('history_table.open_receipt');
@@ -465,6 +473,7 @@ export class FrontendBillingPage extends PlatformPage {
                 <platform-icon name="external-link" size="16" aria-hidden="true"></platform-icon>
             </a>`;
         })}</div>`;
+        return html`<div class="receipt-documents">${documents}${notice}</div>`;
     }
 
     private get _historyOffset(): number {

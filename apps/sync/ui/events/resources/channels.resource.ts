@@ -11,6 +11,8 @@
  */
 
 import { FILES_EVENTS } from '@platform/lib/events/reducers/files.js';
+import { isSupportAccessChange } from '@platform/lib/utils/work-item-state.js';
+import { syncDirectOp } from '@platform/lib/events/resources/sync-direct.resource.js';
 import { syncFileScope } from '../../_helpers/sync-file-access.js';
 import { covers, viewerPosition } from '../../_helpers/read-position.js';
 import { createAsyncOp, createResourceCollection, reloadLastList } from '@platform/lib/events/index.js';
@@ -101,11 +103,11 @@ export const channelsResource = createResourceCollection({
         selectChannel: 'channel_selected',
     },
     extraEffect(event, ctx, events): boolean {
+        if (event.type === syncDirectOp.events.SUCCEEDED) return reloadLastList(ctx, channelsResource);
         if (isPlatformEventType(event, 'worktracker/work_queue/access_changed')) {
-            const {removed, user_id, work_queue_slug} = event.payload;
-            if (work_queue_slug !== 'sync-support') return false;
+            const {removed, user_id} = event.payload;
             const root = eventRecord(ctx.getState());
-            if (!root || eventRecord(eventRecord(root.auth)?.user)?.user_id !== user_id) return false;
+            if (!root || !isSupportAccessChange(event.payload, eventRecord(eventRecord(root.auth)?.user)?.user_id)) return false;
             if (removed) {
                 const channels = channelsResource.selectors.slice(root);
                 for (const row of channels.items) {
@@ -127,16 +129,18 @@ export const channelsResource = createResourceCollection({
         const channels = channelsResource.selectors.slice(root);
         const channel = channels.items.find(item => item.channel_id === event.payload.channel_id);
         if (!channel || typeof viewer !== 'string' || !viewer) return false;
+        const thread = event.payload.thread_id;
+        if (thread) {
+            if (!receipt || event.payload.reader_user_id === viewer) {
+                ctx.dispatch('sync/messages_store/thread_changed', {
+                    channel_id: event.payload.channel_id, thread_id: thread,
+                }, {causation_id: event.id, source: 'local'});
+            }
+            return true;
+        }
         if (receipt) {
             const row = event.payload;
             const own = row.reader_user_id === viewer;
-            if (row.thread_id) {
-                if (own) ctx.dispatch('sync/messages_store/thread_activity', {
-                    channel_id: row.channel_id, thread_id: row.thread_id, message_id: row.message_id,
-                    sent_at: row.read_at, unread: false,
-                }, {causation_id: event.id, source: 'local'});
-                return true;
-            }
             const previous = own ? viewerPosition(channel) : channels.peerReadByChannel[row.channel_id];
             if (!row.reader_user_id || covers(previous, row.read_at, row.message_id)) return true;
             if (events.READ_RECEIVED) ctx.dispatch(events.READ_RECEIVED, {
@@ -156,13 +160,7 @@ export const channelsResource = createResourceCollection({
             return true;
         }
         const row = event.payload;
-        if (row.thread_id && created && row.sender.user_id !== viewer) {
-            ctx.dispatch('sync/messages_store/thread_activity', {
-                channel_id: row.channel_id, thread_id: row.thread_id, message_id: row.message_id,
-                sent_at: row.sent_at, unread: true,
-            }, {causation_id: event.id, source: 'local'});
-        }
-        if (row.thread_id || (updated && !latest) || (created && latest)) return true;
+        if ((updated && !latest) || (created && latest)) return true;
         if (!latest && channel.last_message_at && channel.last_message_id
             && covers({at: channel.last_message_at, id: channel.last_message_id}, row.sent_at, row.message_id)) return true;
         const incoming = created && row.sender.user_id !== viewer

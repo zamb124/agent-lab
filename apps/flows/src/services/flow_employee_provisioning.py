@@ -52,7 +52,7 @@ async def sync_flow_employee(
             name=display_name,
             roles=employee.roles,
             curator_user_ids=employee.curator_user_ids,
-            avatar_url=employee.avatar_url,
+            avatar_url=(employee.avatar_url or "").strip() or flow_config.store_card_image_url,
         )
         await _ensure_employee_company_mailbox(
             mail_service,

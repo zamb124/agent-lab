@@ -14,6 +14,18 @@ import { flowUIGlyph } from '../utils/glyph.js';
 import type { FlowUiBlock, FlowUiBlockRenderer, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
 import { fileRecord } from './data.js';
 
+type VoiceHost = Pick<FlowUiRenderContext['host'], 'voicePrice' | 'voiceSessionActive' | 'toggleVoiceSession'>;
+
+export function voiceAction(host: VoiceHost, locale: string, origin: string, field?: {disabled: boolean}) {
+    const {voiceSessionActive: active, voicePrice} = host;
+    const label = flowUIText(locale, active ? 'voice_stop' : 'voice_start');
+    const button = html`<button type="button" class=${field ? 'fu-button' : 'icon-btn composer-voice-session'}
+        data-variant=${field ? (active ? 'danger' : 'secondary') : nothing} ?disabled=${field?.disabled}
+        aria-pressed=${String(active)} aria-label=${label} title=${label}
+        @click=${() => host.toggleVoiceSession()}>${flowUIGlyph(active ? 'mic-off' : 'mic', 18, origin)}</button>`;
+    return voicePrice && voicePrice !== nothing ? html`<span class="price-action">${button}${voicePrice}</span>` : button;
+}
+
 function controlValue(event: Event): string {
     const target = event.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
@@ -209,18 +221,12 @@ export const INPUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Objec
 
     voice_input(block, ctx) {
         const value = currentValue(block, ctx, '');
-        const active = ctx.host.voiceSessionActive === true;
         return fieldShell(block, ctx, html`<div class="fu-control-row">
             <input id=${`fu-${block.block_id}`} type="text" .value=${String(value)} placeholder=${shown(text(ctx, block.placeholder))}
                 ?disabled=${ctx.readonly} ?required=${block.required}
                 @input=${(event: Event) => ctx.onFieldChange(block.field, controlValue(event))}
                 @keydown=${onEnter(block, ctx)}>
-            ${ctx.host.voicePrice}
-            <button type="button" class="fu-button" data-variant=${active ? 'danger' : 'secondary'}
-                aria-pressed=${active ? 'true' : 'false'}
-                ?disabled=${ctx.readonly || !ctx.host.voiceSessionReady()}
-                title=${flowUIText(ctx.locale, active ? 'voice_stop' : 'voice_start')}
-                @click=${() => ctx.host.toggleVoiceSession()}>${flowUIGlyph(active ? 'mic-off' : 'mic', 18, ctx.platformUiOrigin)}</button>
+            ${voiceAction(ctx.host, ctx.locale, ctx.platformUiOrigin, {disabled: ctx.readonly || !ctx.host.voiceSessionReady()})}
         </div>`);
     },
 });

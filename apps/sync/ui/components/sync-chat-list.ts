@@ -41,10 +41,10 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-button.js';
 import './sync-channel-row.js';
 import './sync-direct-member-row.js';
+import { chatBadges, chatBadgeStyles } from './sync-chat-shortcut.js';
 import { renderChannelListState } from './_helpers/sync-channel-display.js';
 
 const DEFAULT_NAMESPACE = 'default';
-const RECENT_SUPPORT = 3;
 
 export class SyncChatList extends PlatformElement {
     static i18nNamespace = 'sync';
@@ -52,16 +52,15 @@ export class SyncChatList extends PlatformElement {
     static override properties: PropertyDeclarations = {
         compact: { type: Boolean, reflect: true },
         mode: { type: String, reflect: true },
-        expanded: { state: true },
     };
     declare compact: boolean;
     declare mode: string;
-    private declare expanded: boolean;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         sidebarNavItemStyles,
         sidebarSectionStyles,
+        chatBadgeStyles,
         css`
             :host {
                 display: flex;
@@ -191,31 +190,71 @@ export class SyncChatList extends PlatformElement {
                 letter-spacing: var(--tracking-wide);
             }
 
-            .show-support {
+            .support-toggle {
+                position: relative;
+                display: flex;
+                flex: none;
+                align-items: center;
+                gap: var(--space-1);
+                min-height: 44px;
+                padding: var(--space-2) var(--space-3);
+                margin-top: var(--space-1);
                 background: transparent;
                 border: 0;
-                color: var(--accent);
-                display: flex;
-                gap: var(--space-2);
-                align-items: center;
-                justify-content: center;
+                border-radius: var(--radius-lg);
+                color: var(--text-secondary);
                 font: inherit;
-                font-size: var(--text-sm);
-                min-height: 44px;
-                border-radius: var(--radius-md);
+                text-align: start;
                 cursor: pointer;
+                transition: var(--motion-transition-interactive);
             }
-            .show-support:hover { background: var(--accent-subtle); }
-            .show-support:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+            .support-label {
+                flex: 1;
+                min-width: 0;
+                margin-inline-start: var(--space-1);
+                font-size: var(--text-sm);
+                font-weight: var(--font-medium);
+                overflow-wrap: anywhere;
+            }
+            .support-count {
+                color: var(--text-tertiary);
+                font-size: var(--text-xs);
+                font-variant-numeric: tabular-nums;
+            }
+            .support-toggle:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
+            .support-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+            .support-toggle[aria-expanded='true'],
+            .support-toggle[data-selected] {
+                background: var(--accent-subtle);
+                color: var(--accent);
+            }
+            :host([compact]) .support-toggle {
+                min-height: 48px;
+                padding: var(--space-1);
+                justify-content: center;
+            }
 
-            .section-content {
+            .section-content,
+            #support-chats:not([hidden]) {
                 gap: var(--space-1);
+            }
+            .section-content { container: chat-list / inline-size; }
+            @container chat-list (max-width: 16.25rem) {
+                .support-toggle:has(.badge) { padding-inline: 0; }
+                .support-toggle:has(.badge) .support-label { margin-inline-start: 0; }
+                :host(:not([compact])) .support-toggle:has(.badge) platform-icon[name="folder"] { display: none; }
+            }
+            #support-chats:not([hidden]) {
+                display: flex;
+                flex-direction: column;
+                flex: none;
             }
         `,
     ];
     private readonly activeCompany = this.select(s => s.auth.activeCompanyId);
     private readonly viewer = this.select(s => s.auth.user?.user_id);
     private readonly current = this.select(s => s.router.routeKey === 'channel' ? s.router.params.channelId : undefined);
+    private readonly inboxOpen = this.select(s => s.router.routeKey === 'support_inbox');
     private _channels: ControllerFor<'sync/channels'>;
     private _members: ResourceController;
     private _chatUi: ControllerFor<'sync/chat_ui'>;
@@ -225,7 +264,6 @@ export class SyncChatList extends PlatformElement {
     constructor() {
         super();
         this.compact = false;
-        this.expanded = false;
         this.mode = 'sidebar';
         this._channels = this.useResource('sync/channels', { autoload: true });
         this._members = this.useResource('sync/company_members', { autoload: true });
@@ -387,22 +425,96 @@ export class SyncChatList extends PlatformElement {
         `;
     }
 
-    renderChats() {
-        const chats = this._unifiedChats();
-        const ordinary = chats.filter(c => c.type !== 'support');
-        const support = chats.filter(c => c.type === 'support');
+    private async toggleSupport() {
+        this._chatUi.toggleSupportChats(null);
+        await this.updateComplete;
+        if (!this._chatUi.value.supportChatsOpen) return;
+        // Если папка у нижней границы, показываем содержимое, сохраняя кнопку в поле зрения.
+        const viewport = this.renderRoot.querySelector<HTMLElement>(this.mode === 'page' ? '.body' : '.section-content');
+        const toggle = this.renderRoot.querySelector('.support-toggle');
+        const panel = this.renderRoot.querySelector('#support-chats');
+        if (!viewport || !toggle || !panel) return;
+        const bounds = viewport.getBoundingClientRect();
+        const overflow = panel.getBoundingClientRect().bottom - bounds.bottom;
+        const room = toggle.getBoundingClientRect().top - bounds.top;
+        if (overflow > 0 && room > 0) viewport.scrollTop += Math.min(overflow, room);
+    }
+
+    private renderSupportToggle(open: boolean, selected: boolean, total: number, unread: number, mentions: number) {
+        const label = this.t('support.chats');
+        const description = [
+            label,
+            total > 0 ? total : '',
+            unread > 0 ? this.t('support.chats_unread', { count: unread }) : '',
+            mentions > 0 ? this.t('support.chats_mentions', { count: mentions }) : '',
+        ].filter(Boolean).join(' · ');
+        return html`
+            <button type="button" class="support-toggle"
+                aria-controls="support-chats" aria-expanded=${open ? 'true' : 'false'}
+                aria-label=${description} title=${description}
+                ?data-selected=${selected && !open}
+                @click=${this.toggleSupport}>
+                <platform-icon name="folder" size="18"></platform-icon>
+                ${this.compact ? null : html`<span class="support-label">${label}</span>`}
+                ${!open && (unread || mentions)
+                    ? chatBadges({ unread_count: unread, mention_unread_count: mentions }, this.compact)
+                    : !this.compact && total ? html`<span class="support-count">${total}</span>` : null}
+                ${this.compact ? null : html`<platform-icon name=${open ? 'chevron-down' : 'chevron-right'} size="14"></platform-icon>`}
+            </button>
+        `;
+    }
+
+    private renderChannelGroups(chats: ReturnType<SyncChatList['_unifiedChats']>) {
+        const ordinary: typeof chats = [];
         const own: typeof chats = [];
         const incoming: typeof chats = [];
-        for (const chat of support) {
+        const search = this._searchQuery() !== '';
+        const queue = this.activeCompany.value === 'system' && !search && this._searchScope() !== 'direct';
+        const open = this._chatUi.value.supportChatsOpen;
+        let selected = queue && this.inboxOpen.value;
+        let unread = 0;
+        let mentions = 0;
+        for (const chat of chats) {
+            if (chat.type !== 'support') {
+                ordinary.push(chat);
+                continue;
+            }
+            unread += chat.unread_count ?? 0;
+            mentions += chat.mention_unread_count ?? 0;
+            selected ||= chat.channel_id === this.current.value;
             const mine = chat.company_id === this.activeCompany.value
                 && (!chat.support_requester_id || chat.support_requester_id === this.viewer.value);
             (mine ? own : incoming).push(chat);
         }
-        const recent = incoming.filter((chat, index) => index < RECENT_SUPPORT || chat.channel_id === this.current.value);
-        const collapsible = !this._searchQuery() && recent.length < incoming.length;
+        const total = own.length + incoming.length;
         const rows = (items: typeof chats) => repeat(items, c => c.channel_id, c => html`
             <sync-channel-row ?compact=${this.compact} .channel=${c}></sync-channel-row>
         `);
+        const visible = open || search;
+        const folder = total || queue ? html`
+            ${search ? null : this.renderSupportToggle(open, selected, total, unread, mentions)}
+            <div id="support-chats" ?hidden=${!visible}>
+                ${visible && queue ? html`
+                    <platform-button class="support-inbox" variant="ghost" icon="message-square"
+                        ?icon-only=${this.compact} title=${this.t('support.queue')}
+                        aria-label=${this.t('support.queue')}
+                        @click=${() => this.navigate('support_inbox')}></platform-button>
+                ` : null}
+                ${visible && own.length ? html`
+                    <div class="section-subheader">${this.t('support.own')}</div>
+                    ${rows(own)}
+                ` : null}
+                ${visible && incoming.length ? html`
+                    <div class="section-subheader">${this.t('support.incoming')} · ${incoming.length}</div>
+                    ${rows(incoming)}
+                ` : null}
+            </div>
+        ` : null;
+        return html`${rows(ordinary)}${folder}`;
+    }
+
+    renderChats() {
+        const chats = this._unifiedChats();
         const members = this._membersWithoutDm();
         const empty = chats.length === 0 && members.length === 0;
         return html`
@@ -422,24 +534,7 @@ export class SyncChatList extends PlatformElement {
                         </div>
                     </div>
                     <div class="section-content">
-                        ${own.length ? html`<div class="section-subheader">${this.t('support.own')}</div>${rows(own)}` : null}
-                        ${this.activeCompany.value === 'system' && !this.compact ? html`
-                            <platform-button class="support-inbox" variant="ghost" icon="message-square"
-                                aria-label=${this.t('support.queue')} @click=${() => this.navigate('support_inbox')}></platform-button>
-                        ` : null}
-                        ${incoming.length ? html`
-                            <div class="section-subheader">${this.t('support.incoming')} · ${incoming.length}</div>
-                            ${rows(collapsible && !this.expanded ? recent : incoming)}
-                            ${collapsible ? html`<button type="button" class="show-support"
-                                aria-expanded=${this.expanded ? 'true' : 'false'}
-                                aria-label=${this.t(this.expanded ? 'support.show_recent' : 'support.show_all_chats', {count: incoming.length})}
-                                @click=${() => { this.expanded = !this.expanded; }}>
-                                <platform-icon name=${this.expanded ? 'chevron-up' : 'chevron-down'} size="16"></platform-icon>
-                                ${this.compact ? null : this.t(this.expanded ? 'support.show_recent' : 'support.show_all_chats', {count: incoming.length})}
-                            </button>` : null}
-                        ` : null}
-                        ${ordinary.length && (incoming.length || own.length) ? html`<div class="section-subheader">${this.t('support.other')}</div>` : null}
-                        ${rows(ordinary)}
+                        ${this.renderChannelGroups(chats)}
                         ${members.length > 0 ? html`
                             <div class="section-subheader">${this.t('sidebar.subheader_start_dm')}</div>
                             ${members.map((m) => html`<sync-direct-member-row ?compact=${this.compact} .member=${m}></sync-direct-member-row>`)}

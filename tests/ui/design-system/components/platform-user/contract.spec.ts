@@ -36,7 +36,9 @@ describe('platform-user', () => {
         await sendKeys({press:'Space'});
         await elementUpdated(el);
         expect(profile.getAttribute('aria-expanded')).to.equal('true');
-        expect(root.querySelectorAll('.user-menu platform-icon[tile]').length).to.equal(10);
+        expect(root.querySelectorAll('a.support-entry[href*="/support"]')).to.have.lengthOf(1);
+        expect(root.querySelector('.user-menu [data-menu-action="support"]')).to.equal(null);
+        expect(root.querySelectorAll('.user-menu platform-icon[tile]')).to.have.lengthOf(9);
         expect(qs(root, '.user-menu platform-icon[tile]').getBoundingClientRect().width).to.equal(26);
         const language = qs(root, 'platform-segmented-control');
         const segment = qs(shadow(language), 'button[aria-pressed="true"]');

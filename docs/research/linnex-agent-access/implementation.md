@@ -1,6 +1,6 @@
 # Что можно проверить в рабочей копии
 
-[План и приёмка](delivery.md) · [Проект](architecture.md) · [Путь пользователя](connect.md) · [Исходный аудит](audit.md)
+[План и приёмка](delivery.md) · [Проект](architecture.md) · [Путь пользователя](connect.md) · [Исходный аудит](https://github.com/zamb124/agent-lab/blob/543d7e82eda9eb9b2a5d8fc3169330db591e7cfd/docs/research/linnex-agent-access/audit.md)
 
 Рабочая копия от 20 декабря 2026. Для выпуска нужна проверка реальных установок и внешнего ingress. Пакеты и Desktop из этой копии не публиковались.
 

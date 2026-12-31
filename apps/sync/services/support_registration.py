@@ -18,9 +18,11 @@ from apps.sync.events import (
 )
 from apps.sync.models.channel_member import SyncChannelMember
 from apps.sync.models.message import SyncMessage
+from apps.sync.models.thread_read import SupportDeskRead
 from apps.sync.models.threads import SyncThread
 from apps.sync.services.sync_channel_access_service import SyncChannelAccessService
 from core.config.models import DatabaseConfig
+from core.context.command import protect_command_reply
 from core.db.advisory_lock import session_advisory_lock, try_session_advisory_lock
 from core.events import PlatformEvent, PlatformEventGroupConsumer, publish_events
 from core.identity.flow_employee import is_flow_employee_user_id
@@ -87,16 +89,25 @@ class SupportRegistration:
             and item.work_item_id == WorkItemService.source_id(SYSTEM_COMPANY_ID, link)
         )
 
-    async def operator_item(self, thread_id: str, user_id: str) -> WorkItem | None:
+    async def operator_desk(self, thread_id: str, user_id: str) -> SupportDeskRead:
         question = await SyncThread.get(thread_id)
         if (
             not question or not question.is_support_question
             or not await self._channel_access.can_view(question.channel_id, user_id=user_id)
         ):
             raise WsCommandError("not_found", "Question unavailable", error_code="not_found")
+        protect_command_reply(channel_requirement(question.channel_id))
         if WorkQueue.SUPPORT_ID not in await self._work_items.operator_queue_ids(user_id):
-            return None
-        return await self.register(question)
+            contact = await self._work_items.support_contact(user_id)
+            return SupportDeskRead(thread_id=thread_id, contact_user_id=contact)
+        item = await self.register(question)
+        if not self.matches_destination(question, item) or not isinstance(item.assignment, QueueAssignment):
+            raise WsCommandError("not_found", "Question unavailable", error_code="not_found")
+        protect_command_reply(operator_requirement(item.assignment.work_queue_id))
+        return SupportDeskRead(
+            thread_id=thread_id, work_item_id=item.work_item_id,
+            claimed_by_user_id=item.assignment.claimed_by_user_id, confirming=item.reply_intent is not None,
+        )
 
     @staticmethod
     async def _require_latest(question: SyncThread, message_id: str) -> None:

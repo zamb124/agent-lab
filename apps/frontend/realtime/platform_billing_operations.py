@@ -225,9 +225,9 @@ async def op_platform_billing_companies_overview(
                 system_access=_system_access(company, user),
                 status=company.status,
                 tariff_plan=company.tariff_plan.value,
-                balance=company.balance,
+                balance=float(company.balance),
                 monthly_budget=company.monthly_budget,
-                current_month_spent=company.current_month_spent,
+                current_month_spent=float(company.current_month_spent),
             )
             for company in page.items
         ],
@@ -439,7 +439,8 @@ async def op_platform_billing_usage_report(
         row["trace_id"] = record.metadata.get("trace_id")
         row["rule_id"] = record.metadata.get("rule_id")
         row["settlement_source"] = record.metadata.get("settlement_source")
-        row["unit_cost"] = record.cost / record.quantity if record.quantity > 0 else None
+        row["cost"] = float(record.cost)
+        row["unit_cost"] = float(record.cost / record.quantity) if record.quantity > 0 else None
     return OffsetPage[JsonObject](items=serialized, total=page.total, limit=page.limit, offset=page.offset)
 
 
@@ -484,7 +485,7 @@ async def op_payment_ledger(payload: LedgerPage, *, user: User, di: Di) -> Offse
         entries.append(LedgerEntry(
             transaction_id=item.transaction_id, company_id=item.company_id,
             company_name=company.name if company else item.company_id,
-            amount=item.amount, status=item.status, provider=item.payment_provider, operation=item.external_payment_id,
+            amount=float(item.amount), status=item.status, provider=item.payment_provider, operation=item.external_payment_id,
             created_at=item.created_at, completed_at=item.completed_at,
         ))
     return OffsetPage[LedgerEntry](items=entries, total=page.total, limit=page.limit, offset=page.offset)

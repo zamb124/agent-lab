@@ -49,7 +49,7 @@ from apps.sync.realtime.task_names import (
     SYNC_TRANSCRIBE_AUDIO_MESSAGE,
     SYNC_TRANSCRIBE_VIDEO_MESSAGE,
 )
-from apps.sync.sender_display import sender_brief_for_message
+from apps.sync.sender_display import sender_brief_for_message, user_brief
 from apps.sync.services.channel_scope import load_channel_row, require_channel_scope
 from apps.sync.services.support_history import eligible_support_authors
 from apps.sync.services.support_registration import SupportRegistration
@@ -124,12 +124,12 @@ async def _listed_message_sender_brief(
     u = users_by_id.get(sender_user_id)
     if u is None:
         return await sender_brief_for_message(sender_user_id, resolve_user=False)
-    return UserBrief(user_id=sender_user_id, display_name=u.name, avatar_url=u.avatar_url)
+    return user_brief(u)
 
 
 async def _attach_questions(messages: list[MessageRead], *, reader_id: str | None = None) -> None:
     questions = await SyncThread.support_questions([item.message_id for item in messages])
-    activity = await SyncThreadRead.latest_by_sent_at_and_message_id_desc(
+    activity = await SyncThreadRead.activity_by_priority_desc_sent_at_asc(
         [thread.thread_id for thread in questions.values()], reader_id,
     ) if reader_id else {}
     for item in messages:
@@ -226,42 +226,42 @@ async def _enqueue_channel_message_notifications(
         )
 
 
-async def _normalize_message_create_mentions(
-    body: MessageCreate,
+async def _normalize_mentions(
+    contents: list[MessageContentModel],
     *,
     channel_id: str,
     actor_user_id: str,
     channel_access: SyncChannelAccessService,
-) -> MessageCreate:
-    member_ids = set(await channel_access.list_member_user_ids(channel_id))
-
-    def validate_mention_ids(raw: list[str]) -> list[str]:
-        ordered = list(dict.fromkeys(raw))
+    mentioned_user_ids: list[str] | None = None,
+) -> list[MessageContentModel]:
+    first = min(
+        (i for i, block in enumerate(contents) if block.type == MessageContentType.TEXT_PLAIN),
+        key=lambda i: contents[i].order, default=None,
+    )
+    if first is None:
+        if mentioned_user_ids:
+            raise ValueError("Mentions require a text/plain block.")
+        return contents
+    data = contents[first].data
+    if not isinstance(data, TextPlainContent):
+        raise ValueError("text/plain: expected TextPlainContent.")
+    if any(i != first and isinstance(block.data, TextPlainContent) and block.data.mentions for i, block in enumerate(contents)):
+        raise ValueError("Mentions belong to the first text/plain block.")
+    raw = mentioned_user_ids if mentioned_user_ids is not None else data.mentions
+    if raw is None:
+        return contents
+    ordered = list(dict.fromkeys(raw))
+    if ordered:
+        member_ids = set(await channel_access.list_member_user_ids(channel_id))
         for uid in ordered:
             if uid not in member_ids:
                 raise ValueError(f"Mention: user {uid} is not a channel member.")
             if uid == actor_user_id:
                 raise ValueError("Cannot mention yourself.")
-        return ordered
-
-    first = min(
-        (i for i, block in enumerate(body.contents) if block.type == MessageContentType.TEXT_PLAIN),
-        key=lambda i: body.contents[i].order, default=None,
-    )
-    if first is None:
-        if body.mentioned_user_ids:
-            raise ValueError("Mentions require a text/plain block.")
-        return body
-    data = body.contents[first].data
-    if not isinstance(data, TextPlainContent):
-        raise ValueError("text/plain: expected TextPlainContent.")
-    raw = body.mentioned_user_ids if body.mentioned_user_ids is not None else data.mentions
-    if raw is None:
-        return body
-    normalized = data.model_copy(update={"mentions": validate_mention_ids(list(raw)) or None})
-    contents = list(body.contents)
-    contents[first] = contents[first].model_copy(update={"data": normalized})
-    return body.model_copy(update={"contents": contents, "mentioned_user_ids": None})
+    normalized = data.model_copy(update={"mentions": ordered or None})
+    result = list(contents)
+    result[first] = contents[first].model_copy(update={"data": normalized})
+    return result
 
 
 def _find_first_audio_content_index(contents: list[MessageContentModel]) -> int | None:
@@ -550,12 +550,13 @@ async def send_message_with_side_effects(
             "not_found", f"Channel {channel_id} not found.", error_code="not_found"
         )
     company_id = channel_row.company_id
-    normalized_body = await _normalize_message_create_mentions(
-        body,
+    contents = await _normalize_mentions(
+        body.contents, mentioned_user_ids=body.mentioned_user_ids,
         channel_id=channel_id,
         actor_user_id=user.user_id,
         channel_access=channel_access,
     )
+    normalized_body = body.model_copy(update={"contents": contents, "mentioned_user_ids": None})
     thread = None
     if body.thread_id is not None:
         thread = await SyncThread.get(body.thread_id)
@@ -952,6 +953,9 @@ class SyncMessageService:
         _require_user_contents(
             await SyncMessageContent.content_models_by_order_index_and_content_id_asc(message_id)
         )
+        contents = await _normalize_mentions(
+            contents, channel_id=channel_id, actor_user_id=user_id, channel_access=self._channel_access,
+        )
         edited_at = utcnow()
         await SyncMessage.replace_contents(message_id, contents, edited_at)
         m2 = await SyncMessage.by_message_id(message_id)
@@ -1001,6 +1005,7 @@ class SyncMessageService:
                 channel_id,
                 message_id,
                 anchor_thread_id=anchor_id,
+                thread_id=m.thread_id,
                 company_id=company_id,
                 recipient_user_ids=recipients,
             ),

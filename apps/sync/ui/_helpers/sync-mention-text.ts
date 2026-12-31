@@ -6,8 +6,21 @@
  */
 
 import { resolveDisplayName } from './sync-id-resolvers.js';
+import { isPlainRecord } from '@platform/lib/events/payload.js';
 
-const SYNC_MENTION_IN_TEXT_RE = /@([a-zA-Z0-9_-]{6,})/g;
+const SYNC_MENTION_IN_TEXT_RE = /(?<![\p{L}\p{N}_.+-])@([a-zA-Z0-9_-]{6,})/gu;
+
+/** Собеседник из другой компании уже виден в истории, но отсутствует в справочнике. */
+export function mentionParticipants(members: readonly Record<string, unknown>[], messages: readonly Record<string, unknown>[]) {
+    const participants = new Map<string, Record<string, unknown>>();
+    for (const {sender} of messages) {
+        if (isPlainRecord(sender) && typeof sender.user_id === 'string') participants.set(sender.user_id, sender);
+    }
+    for (const member of members) {
+        if (typeof member.user_id === 'string') participants.set(member.user_id, member);
+    }
+    return participants;
+}
 
 /**
  * Возвращает читабельную метку упоминания: имя участника, иначе сам user_id.

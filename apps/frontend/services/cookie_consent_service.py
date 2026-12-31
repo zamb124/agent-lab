@@ -143,8 +143,7 @@ class CookieConsentService:
                 error_code="host_header_required",
             )
         brand_host = host_header.strip()
-        if body.analytics_allowed:
-            _ = await require_release(brand_host)
+        # Журнал фиксирует выбор посетителя. Допуск к аналитике проверяет permits_analytics перед использованием.
         analytics_is_configured = analytics_configured(brand.public_site)
         _validate_decision(
             decision=body.decision,

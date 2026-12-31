@@ -14,6 +14,7 @@ from core.di.boundary import http_di, task_di
 from core.di.platform import PlatformDi
 from core.files.backfill import FileRetentionBackfillService
 from core.files.purge import FilePurgeService
+from core.payments.service import PaymentService
 from core.payments.sync_service import PaymentSyncService
 from core.provider_balances import ProviderBalanceStore
 from core.redis_inventory.service import RedisInventoryService
@@ -38,6 +39,7 @@ class IdleDi(PlatformDi, recipes=(work_queue_access, broker_redis_client,)):
     proxy: ProxyConfig
     file_purge_service: FilePurgeService
     file_retention_backfill_service: FileRetentionBackfillService
+    payment_service: PaymentService
     payment_sync_service: PaymentSyncService
     llm_models_service: LLMModelsService
     platform_free_models_cache: PlatformFreeModelsCache

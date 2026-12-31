@@ -118,7 +118,7 @@ class PaymentSyncService:
                 logger.error("payments.sync_provider_missing", transaction_id=key)
                 return False, False, False
             candidate = PaymentSyncCandidate(
-                transaction_id=key, amount=order.amount, created_at=order.created_at,
+                transaction_id=key, amount=float(order.amount), created_at=order.created_at,
                 external_payment_id=order.external_payment_id,
             )
             checked = True
@@ -141,7 +141,10 @@ class PaymentSyncService:
             if updated:
                 logger.info("payments.transaction_synced", transaction_id=key, status=operation.status.value)
             return True, True, updated
-        except (httpx2.HTTPError, OSError, ValueError, KeyError, TypeError) as exc:
+        except (ValueError, KeyError, TypeError) as exc:
+            logger.error("payments.bank_conflict", transaction_id=key, reason=type(exc).__name__)
+            return checked, False, False
+        except (httpx2.HTTPError, OSError) as exc:
             logger.warning("payments.bank_check_retry", transaction_id=key, reason=type(exc).__name__)
             return checked, False, False
         finally:

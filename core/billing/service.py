@@ -59,7 +59,7 @@ from core.billing.span_billing_settlement import SpanBillingSettlement
 from core.context import get_context
 from core.errors.boundary import PlatformConflictError
 from core.i18n import t
-from core.identity.legal_access import check_model_route
+from core.identity.legal_access import check_workspace
 from core.logging import get_logger
 from core.models.billing_models import (
     BillingCostOrigin,
@@ -468,7 +468,7 @@ class BillingService:
         """Resolve, reserve and bind one grant under the same principal and account locks."""
         async with RouterOperation.lock_admission(company_id, lock_principal) as company:
             request, route = authorize(company)
-            await check_model_route(company, request, network_path)
+            _ = await check_workspace(company, request.user_id)
             operation = await self._reserve_router_operation(
                 company, request, max_age=max_age, network_path=network_path, replacing=replacing,
             )
@@ -775,7 +775,7 @@ class BillingService:
         # abort settlement instead of accepting a charge from another operation.
         operation.usage_id = await self._record_locked_usage(
             user=user, company=company, resource_name=resource, usage_type=usage_type, quantity=quantity,
-            cost=float(charge), cost_origin=origin, span_id=operation.operation_id, rule_id="router:inference",
+            cost=charge, cost_origin=origin, span_id=operation.operation_id, rule_id="router:inference",
             metadata={
                 "operation_id": operation.operation_id, "project_id": operation.project_id,
                 "model": operation.model_id, "endpoint": operation.endpoint,
@@ -923,7 +923,7 @@ class BillingService:
         user: User,
         company: Company,
         resource_name: str,
-        cost: float,
+        cost: float | Decimal,
         usage_type: UsageType = UsageType.TOOL_CALL,
         quantity: int = 1,
         metadata: JsonObject | None = None,
@@ -964,11 +964,13 @@ class BillingService:
 
         company.balance = current.balance
         company.current_month_spent = current.current_month_spent
+        company.balance_version = current.balance_version
+        company.billing_period_start = current.billing_period_start
         return usage_id
 
     @staticmethod
     async def _record_locked_usage(
-        *, user: User, company: Company, resource_name: str, cost: float, usage_type: UsageType,
+        *, user: User, company: Company, resource_name: str, cost: Decimal | float, usage_type: UsageType,
         quantity: int, metadata: JsonObject | None, cost_origin: BillingCostOrigin,
         span_id: str | None, rule_id: str | None,
     ) -> str:
@@ -977,7 +979,9 @@ class BillingService:
         session_id = context.session_id if context else None
 
         is_company = cost_origin == COST_ORIGIN_COMPANY
-        effective_cost = 0.0 if is_company else cost
+        effective_cost = Decimal(0) if is_company else Decimal(str(cost))
+        if not effective_cost.is_finite() or effective_cost < 0:
+            raise ValueError("Invalid usage cost")
 
         record_metadata: JsonObject = dict(metadata) if metadata is not None else {}
         record_metadata["cost_origin"] = cost_origin
@@ -998,10 +1002,9 @@ class BillingService:
 
         _ = await UsageRecord.set(usage_record)
         if effective_cost != 0:
-            charge = Decimal(str(effective_cost))
-            company.balance = float(Decimal(str(company.balance)) - charge)
-            company.current_month_spent = float(Decimal(str(company.current_month_spent)) + charge)
-            _ = await company.save(update_fields=["balance", "current_month_spent"])
+            await company.post_locked_balance_delta(
+                -effective_cost, kind="usage", reference=usage_record.usage_id, actor_id=user.user_id,
+            )
 
         logger.info(
             "billing.usage_id.cost_origin",
@@ -1049,7 +1052,7 @@ class BillingService:
         cost_origin = span.billing_cost_origin_or_default()
         quoted = rule.quantity_from == f"attr:{trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB}"
         quantity = 1 if quoted else quantity_from_span(rule.quantity_from, span)
-        cost = 0.0
+        cost = Decimal(0)
         if quantity > 0 and cost_origin == COST_ORIGIN_PLATFORM:
             if quoted:
                 if resource_name != "billing:rub":
@@ -1057,8 +1060,8 @@ class BillingService:
                 value = span.attributes.get(trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB)
                 if isinstance(value, bool) or not isinstance(value, (str, int, float)):
                     raise ValueError("Missing final RUB amount")
-                cost = float(Decimal(str(value)))
-                if not isfinite(cost) or cost < 0:
+                cost = Decimal(str(value))
+                if not cost.is_finite() or cost < 0:
                     raise ValueError("Invalid final RUB amount")
             elif resource_name == "llm:*" and rule.quantity_from == f"attr:{trace_attr.ATTR_LLM_TOTAL_TOKENS}":
                 cost = await self._llm_token_cost(company, span, quantity)
@@ -1150,19 +1153,19 @@ class BillingService:
             count += 1
         return count
 
-    async def _unit_cost_for_company(self, company: Company, resource_name: str) -> float:
+    async def _unit_cost_for_company(self, company: Company, resource_name: str) -> Decimal:
         if resource_name == COMPUTE_RESOURCE:
-            return PRICE_PER_SECOND / 1000
+            return Decimal(str(PRICE_PER_SECOND)) / 1000
         if ":" not in resource_name:
             raise ValueError(f"Invalid resource_name format: {resource_name}. Expected 'category:resource'")
 
         category, resource = resource_name.split(":", 1)
         if category == "tool":
-            return 0.0
+            return Decimal(0)
 
         base_prices = await self.get_effective_resource_base_prices_for_company(company.company_id)
         unit = self.catalog_unit(base_prices, company.tariff_plan, category, resource)
-        return 0.0 if unit is None else float(unit)
+        return Decimal(0) if unit is None else unit
 
     def catalog_unit(
         self, catalog: dict[str, dict[str, float]], plan: TariffPlan, category: str, resource: str,
@@ -1193,7 +1196,7 @@ class BillingService:
             cache_write_12h_rub=unit("cache_write_12h") if "cache_write_12h" in prices else None,
         )
 
-    async def _llm_token_cost(self, company: Company, span: Span, total: int) -> float:
+    async def _llm_token_cost(self, company: Company, span: Span, total: int) -> Decimal:
         """Ввод включает чтение и запись кеша. Каждая единица оплачивается один раз."""
         def counter(key: str) -> int:
             return quantity_from_span(f"attr:{key}", span) if key in span.attributes else 0
@@ -1206,14 +1209,14 @@ class BillingService:
             return counter(key) if key in span.attributes else None
 
         tariff = await self._token_tariff(company)
-        return float(tariff.quote(
+        return tariff.quote(
             prompt, output, optional(trace_attr.ATTR_LLM_CACHE_READ_TOKENS),
             optional(trace_attr.ATTR_LLM_CACHE_WRITE_TOKENS),
             write_5m=optional(trace_attr.ATTR_LLM_CACHE_WRITE_5M_TOKENS),
             write_1h=optional(trace_attr.ATTR_LLM_CACHE_WRITE_1H_TOKENS),
             write_30m=optional(trace_attr.ATTR_LLM_CACHE_WRITE_30M_TOKENS),
             write_12h=optional(trace_attr.ATTR_LLM_CACHE_WRITE_12H_TOKENS),
-        ).total)
+        ).total
 
     async def get_resource_cost_for_company(self, company: Company, resource_name: str) -> float:
         """Получает стоимость единицы ресурса с учётом базового прайса (global + company) и тарифа."""
@@ -1224,7 +1227,7 @@ class BillingService:
             company_id=company.company_id,
             unit=unit,
         )
-        return unit
+        return float(unit)
 
     async def get_company_usage_stats(self, company_id: str) -> CompanyUsageStats:
         """Получает статистику использования компании за месяц (оптимизировано)"""
@@ -1243,20 +1246,20 @@ class BillingService:
         user_ids: set[str] = set()
 
         for record in all_usage_records:
-            stats["total_cost"] += record.cost
+            stats["total_cost"] += float(record.cost)
             calls = 1 if record.resource_name == COMPUTE_RESOURCE else record.quantity
             stats["total_calls"] += calls
 
             # По ресурсам
             if record.resource_name not in stats["by_resource"]:
                 stats["by_resource"][record.resource_name] = {"cost": 0.0, "calls": 0}
-            stats["by_resource"][record.resource_name]["cost"] += record.cost
+            stats["by_resource"][record.resource_name]["cost"] += float(record.cost)
             stats["by_resource"][record.resource_name]["calls"] += calls
 
             # По пользователям
             if record.user_id not in stats["by_user"]:
                 stats["by_user"][record.user_id] = {"cost": 0.0, "calls": 0, "user_name": None}
-            stats["by_user"][record.user_id]["cost"] += record.cost
+            stats["by_user"][record.user_id]["cost"] += float(record.cost)
             stats["by_user"][record.user_id]["calls"] += calls
             user_ids.add(record.user_id)
 
@@ -1273,9 +1276,5 @@ class BillingService:
     async def reset_monthly_billing(self, company_id: str):
         """Сбрасывает месячный биллинг компании (вызывается в начале месяца)"""
 
-        async with atomic(using="shared"):
-            company = await Company.lock_by_id(company_id)
-            company.current_month_spent = 0.0
-            company.billing_period_start = utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-            _ = await company.save(update_fields=["current_month_spent", "billing_period_start"])
-        logger.info("billing.monthly_reset", company_id=company_id)
+        if await Company.start_billing_period(company_id):
+            logger.info("billing.monthly_reset", company_id=company_id)

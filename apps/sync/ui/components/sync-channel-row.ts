@@ -12,15 +12,12 @@
  * группы — sync.channel_edit, личные — platform.user_info.
  */
 
-import { browserTimeZone, calendarToday, formatPlatformDate, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
-import { dateAt, readInstantMilliseconds } from '@platform/lib/utils/instant.js';
-import { readInstantDate } from '@platform/lib/utils/instant.js';
 import { joinCall } from '../_helpers/call-actions.js';
 import type { SyncPresenceSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { ResourceController, ControllerFor, OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
-import { chatShortcut, chatShortcutStyles } from './sync-chat-shortcut.js';
+import { chatBadges, chatBadgeStyles, chatShortcut, chatShortcutStyles } from './sync-chat-shortcut.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -28,11 +25,9 @@ import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import type { ChannelRead } from '@platform/lib/events/wire/sync.gen.js';
 import '@platform/lib/components/platform-icon.js';
 import { resolveChannelTitle, supportIdentity } from '../_helpers/sync-id-resolvers.js';
-import { resolveAvatarImageSrc } from '@platform/lib/utils/placeholder-avatar.js';
-import { syncChannelPlaceholderCollection } from '../_helpers/sync-channel-placeholder-collection.js';
-import { supportAvatar, supportCaption } from './_helpers/sync-channel-display.js';
-import { initialsFromName, syncAvatarHueVar } from '../_helpers/sync-hue.js';
-import { findCompanyMember, isOnline } from '../_helpers/sync-presence.js';
+import { UserAvatar } from '@platform/lib/components/user-avatar.js';
+import { chatAvatarStyles, chatPerson, employeeBadge, renderChannelAvatar } from './_helpers/sync-chat-avatar.js';
+import { activityTime, supportCaption } from './_helpers/sync-channel-display.js';
 import { getTypingIndicatorLine } from '../_helpers/sync-typing.js';
 
 function isSyncPresenceSlice(value: unknown): value is SyncPresenceSlice {
@@ -45,16 +40,15 @@ export class SyncChannelRow extends PlatformElement {
         channel: { type: Object },
         /** Режим выбора в модалке (клик не ведёт в канал, без шестерёнки и «Войти»). */
         pickMode: { type: Boolean, attribute: 'pick-mode' },
-        _avatarImgFailed: { state: true },
     };
     declare compact: boolean;
     declare channel: ChannelRead | null;
     declare pickMode: boolean;
-    declare _avatarImgFailed: boolean;
 
     static override styles: CSSResultGroup = css`
         :host {
             display: flex;
+            min-width: 0;
             align-items: center;
             padding: var(--space-3);
             margin: 0;
@@ -80,51 +74,14 @@ export class SyncChannelRow extends PlatformElement {
             align-items: center;
             gap: var(--space-3);
         }
-        .avatar {
-            width: 48px;
-            height: 48px;
-            border-radius: 50%;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            color: var(--text-inverse);
-            font-weight: var(--font-semibold);
-            font-size: var(--text-sm);
-            flex-shrink: 0;
-            position: relative;
-            overflow: hidden;
-            background: var(--accent-subtle);
-            box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
-        }
-        .avatar.pastel-initials {
-            --sync-avatar-h: 0;
-            background: hsl(var(--sync-avatar-h), var(--sync-pastel-avatar-s-bg), var(--sync-pastel-avatar-l-bg));
-            color: hsl(var(--sync-avatar-h), var(--sync-pastel-avatar-s-fg), var(--sync-pastel-avatar-l-fg));
-            box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
-        }
+        ${chatAvatarStyles}
+        .avatar { width: 48px; height: 48px; }
         .support-address {
             color: var(--accent);
             font-size: var(--text-xs);
             overflow-wrap: anywhere;
         }
         .row-body:focus-visible { outline: var(--focus-outline); border-radius: var(--radius-md); }
-        .avatar img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            border-radius: 50%;
-        }
-        .presence-dot {
-            position: absolute;
-            right: 0;
-            bottom: 0;
-            width: 14px;
-            height: 14px;
-            border-radius: 50%;
-            background: var(--success);
-            border: 2px solid var(--bg-elevated);
-        }
-
         .text {
             flex: 1;
             min-width: 0;
@@ -137,8 +94,14 @@ export class SyncChannelRow extends PlatformElement {
             align-items: baseline;
             gap: var(--space-2);
         }
-        .title {
+        .identity {
             flex: 1;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: var(--space-1);
+        }
+        .title {
             min-width: 0;
             font-size: var(--text-base);
             font-weight: var(--font-semibold);
@@ -197,22 +160,6 @@ export class SyncChannelRow extends PlatformElement {
             gap: var(--space-1);
             flex-shrink: 0;
         }
-        .badge {
-            min-width: 20px;
-            height: 20px;
-            padding: 0 6px;
-            border-radius: 999px;
-            background: var(--accent);
-            color: var(--text-on-accent);
-            font-size: var(--text-xs);
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: var(--font-bold);
-            box-shadow: var(--glass-shadow-subtle);
-        }
-        .badge.mention { background: var(--error); }
-
         .call-pill {
             display: inline-flex;
             align-items: center;
@@ -244,9 +191,10 @@ export class SyncChannelRow extends PlatformElement {
             cursor: pointer;
             border-radius: var(--radius-sm);
         }
-        :host(:hover) .gear { opacity: 1; }
+        :host(:hover) .gear, .gear:focus-visible { opacity: 1; }
         .gear:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
 
+        ${chatBadgeStyles}
         ${chatShortcutStyles}
     `;
     private _presenceSel: SelectController<SyncPresenceSlice | undefined>;
@@ -255,15 +203,13 @@ export class SyncChannelRow extends PlatformElement {
     private _openChannel: SelectController<string | undefined>;
     private _authSel: SelectController<AuthUser | null>;
     private _members: ResourceController;
-    private _avatarRowSig: string;
+    private readonly avatar = new UserAvatar(this);
 
     constructor() {
         super();
         this.compact = false;
         this.channel = null;
         this.pickMode = false;
-        this._avatarImgFailed = false;
-        this._avatarRowSig = '';
         this._presenceSel = this.select((s) => isSyncPresenceSlice(s.syncPresence) ? s.syncPresence : undefined);
         this._accept = this.useOp('sync/calls_accept');
         this._callUi = this.useSlice('sync/call_ui');
@@ -274,31 +220,11 @@ export class SyncChannelRow extends PlatformElement {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
-        if (this.channel) {
-            const peer = this.channel.peer;
-            let sig;
-            if (this.channel.type === 'direct' && peer) {
-                const au = typeof peer.avatar_url === 'string' ? peer.avatar_url : '';
-                sig = `dm:${peer.user_id}|${au}`;
-            } else {
-                const id = typeof this.channel.channel_id === 'string' ? this.channel.channel_id : '';
-                const au = typeof this.channel.avatar_url === 'string' ? this.channel.avatar_url : '';
-                sig = `ch:${id}|${au}`;
-            }
-            if (this._avatarRowSig !== sig) {
-                this._avatarRowSig = sig;
-                this._avatarImgFailed = false;
-            }
-        }
         const selected = !this.pickMode && this.channel !== null && this._openChannel.value === this.channel.channel_id;
         this.toggleAttribute('data-selected', selected);
         const mention = !!(this.channel && typeof this.channel.mention_unread_count === 'number'
             && this.channel.mention_unread_count > 0);
         this.toggleAttribute('data-mention', mention);
-    }
-
-    _onRowAvatarError() {
-        this._avatarImgFailed = true;
     }
 
     _onClick() {
@@ -332,49 +258,6 @@ export class SyncChannelRow extends PlatformElement {
         }
     }
 
-    _renderAvatar() {
-        const channel = this.channel;
-        if (!channel) return html``;
-        const support = supportIdentity(channel);
-        if (support) return supportAvatar(support);
-        const peer = channel.peer;
-        if (channel.type === 'direct' && peer) {
-            const member = findCompanyMember(this._members.items, peer.user_id);
-            const online = isOnline(member);
-            const name = peer.display_name !== '' ? peer.display_name : peer.user_id;
-            const hueVar = syncAvatarHueVar(peer.user_id);
-            if (this._avatarImgFailed) {
-                return html`<span class="avatar pastel-initials" style=${hueVar}>
-                    ${initialsFromName(name)}
-                    ${online ? html`<span class="presence-dot"></span>` : ''}
-                </span>`;
-            }
-            const peerUrl = typeof peer.avatar_url === 'string' && peer.avatar_url !== ''
-                ? peer.avatar_url
-                : null;
-            const resolved = resolveAvatarImageSrc({ avatarUrl: peerUrl, seed: peer.user_id });
-            return html`<span class="avatar">
-                <img src=${resolved.src} alt="" @error=${this._onRowAvatarError} />
-                ${online ? html`<span class="presence-dot"></span>` : ''}
-            </span>`;
-        }
-        const name = typeof channel.name === 'string' && channel.name !== '' ? channel.name : '#';
-        const chId = typeof channel.channel_id === 'string' ? channel.channel_id : 'sync';
-        const hueVar = syncAvatarHueVar(chId);
-        if (this._avatarImgFailed) {
-            return html`<span class="avatar pastel-initials" style=${hueVar}>${initialsFromName(name)}</span>`;
-        }
-        const chUrl = typeof channel.avatar_url === 'string' && channel.avatar_url !== ''
-            ? channel.avatar_url
-            : null;
-        const resolved = resolveAvatarImageSrc({
-            avatarUrl: chUrl,
-            seed: chId,
-            collection: syncChannelPlaceholderCollection(channel),
-        });
-        return html`<span class="avatar"><img src=${resolved.src} alt="" @error=${this._onRowAvatarError} /></span>`;
-    }
-
     override render(): TemplateResult {
         if (!this.channel) return html``;
         const support = supportIdentity(this.channel);
@@ -383,9 +266,12 @@ export class SyncChannelRow extends PlatformElement {
         const myUserId = me && typeof me.user_id === 'string' ? me.user_id : '';
         const caption = support && supportCaption(support, myUserId, key => this.t(key));
         const title = managed ? caption?.title ?? this.t('support.unavailable') : resolveChannelTitle(this.channel);
-        const label = caption?.label ?? title;
+        const peer = this.channel.type === 'direct' ? chatPerson(this.channel.peer, this._members.items) : null;
+        const employee = peer?.is_flow_employee;
+        const label = employee ? `${title} · ${this.t('sidebar.employee')}` : caption?.label ?? title;
+        const avatar = renderChannelAvatar(this.avatar, this.channel, peer, this.compact);
         if (this.compact) {
-            return chatShortcut(label, this._renderAvatar(), this._onClick, this.channel.unread_count);
+            return chatShortcut(label, avatar, this._onClick, this.channel);
         }
         const presence = this._presenceSel.value;
         const typingByChannel = presence && presence.typingByChannel ? presence.typingByChannel : null;
@@ -399,15 +285,11 @@ export class SyncChannelRow extends PlatformElement {
         });
         const callUi = this._callUi.value;
         const activeCall = !this.pickMode && callUi && callUi.activeCallChannels && callUi.activeCallChannels[this.channel.channel_id];
-        const unread = typeof this.channel.unread_count === 'number' ? this.channel.unread_count : 0;
-        const mentions = typeof this.channel.mention_unread_count === 'number' ? this.channel.mention_unread_count : 0;
         const previewText = typeof this.channel.last_message_preview === 'string' ? this.channel.last_message_preview : '';
         const lastAtIso = typeof this.channel.last_message_at === 'string' ? this.channel.last_message_at : '';
-        const timeLabel = lastAtIso !== '' ? this._formatTime(lastAtIso) : '';
-        const isDm = this.channel.type === 'direct' && this.channel.peer
-            && typeof this.channel.peer.user_id === 'string' && this.channel.peer.user_id !== '';
-        const showGear = !this.pickMode && (isDm || this.channel.type !== 'direct');
-        const gearTitle = isDm
+        const timeLabel = lastAtIso !== '' ? activityTime(lastAtIso, this.platformLocale, this.t('sidebar.time_yesterday')) : '';
+        const showGear = !this.pickMode && (peer !== null || this.channel.type !== 'direct');
+        const gearTitle = peer
             ? this.t('chat_view.peer_profile_aria')
             : this.t('sidebar.channel_settings_aria');
         const isDirectType = this.channel.type === 'direct';
@@ -420,10 +302,13 @@ export class SyncChannelRow extends PlatformElement {
                 aria-label=${label} @keydown=${(e: KeyboardEvent) => {
                     if (e.target === e.currentTarget && e.key === 'Enter') this._onClick();
                 }}>
-            ${this._renderAvatar()}
+            ${avatar}
             <div class="text">
                 <div class="row-top">
-                    <span class="title">${title}</span>
+                    <span class="identity">
+                        <span class="title">${title}</span>
+                        ${employee ? employeeBadge(key => this.t(key)) : null}
+                    </span>
                     ${timeLabel !== '' ? html`<span class="time">${timeLabel}</span>` : ''}
                 </div>
                 ${caption ? html`<span class="support-address" dir="auto">${caption.detail}</span>` : null}
@@ -433,9 +318,9 @@ export class SyncChannelRow extends PlatformElement {
                         : html`<span class="preview">${support?.requester && this.channel.last_message_id
                             ? this.t('support.hidden_preview') : managed && !previewText ? this.t('support.empty') : previewText}</span>`}
                     <div class="row-bottom-trail">
-                        <span class=${kindIconClass} title=${kindAria} aria-label=${kindAria} role="img">
+                        ${employee ? null : html`<span class=${kindIconClass} title=${kindAria} aria-label=${kindAria} role="img">
                             <platform-icon name=${kindIconName} size="14"></platform-icon>
-                        </span>
+                        </span>`}
                         <div class="badges">
                             ${activeCall ? html`
                                 <button
@@ -448,8 +333,7 @@ export class SyncChannelRow extends PlatformElement {
                                     ${this.t('sidebar.call_join')}
                                 </button>
                             ` : ''}
-                            ${mentions > 0 ? html`<span class="badge mention">@${mentions}</span>` : ''}
-                            ${unread > 0 ? html`<span class="badge">${unread}</span>` : ''}
+                            ${chatBadges(this.channel)}
                             ${showGear ? html`
                                 <button
                                     class="gear"
@@ -468,17 +352,6 @@ export class SyncChannelRow extends PlatformElement {
         `;
     }
 
-    _formatTime(iso: string) {
-        const ms = readInstantMilliseconds(iso);
-        if (ms === null) return '';
-        const zone = browserTimeZone();
-        const days = dateAt(ms, zone).until(calendarToday(zone)).days;
-        if (days === 0) return formatPlatformTime(ms, this.platformLocale, zone);
-        if (days === 1) return this.t('sidebar.time_yesterday');
-        const options: Intl.DateTimeFormatOptions = days > 1 && days < 7
-            ? { weekday: 'short' } : { day: '2-digit', month: '2-digit' };
-        return formatPlatformDate(ms, this.platformLocale, { ...options, timeZone: zone });
-    }
 }
 
 customElements.define('sync-channel-row', SyncChannelRow);

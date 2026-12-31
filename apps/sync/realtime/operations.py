@@ -81,7 +81,7 @@ from apps.sync.models.messages import (
     MessageEdit,
     MessageRead,
 )
-from apps.sync.models.thread_read import SupportPreviewsRead
+from apps.sync.models.thread_read import SupportDeskRead, SupportPreviewsRead
 from apps.sync.models.threads import (
     QuestionResults,
     QuestionScope,
@@ -106,8 +106,6 @@ from core.models.identity_models import SYSTEM_COMPANY_ID, User
 from core.pagination import CursorPage, ListResponse, OffsetPage
 from core.request_scope import require_company
 from core.websocket import raise_forbidden
-from core.worktracker.events import operator_requirement
-from core.worktracker.models import QueueAssignment
 
 logger = get_logger(__name__)
 
@@ -1048,24 +1046,10 @@ class SupportDeskPayload(BaseModel):
     thread_id: str = Field(min_length=1, max_length=64)
 
 
-class SupportDeskRead(BaseModel):
-    thread_id: str
-    work_item_id: str | None = None
-    claimed_by_user_id: str | None = None
-    confirming: bool = False
-
-
 async def op_support_desk(payload: SupportDeskPayload, *, user: User, di: Di) -> SupportDeskRead:
-    if require_company().company_id != SYSTEM_COMPANY_ID:
+    if require_company().company_id != SYSTEM_COMPANY_ID or is_flow_employee(user):
         raise_forbidden(PermissionError("Open the operator desk in System"))
-    item = await di.support_registration.operator_item(payload.thread_id, user.user_id)
-    if not item or not isinstance(item.assignment, QueueAssignment):
-        return SupportDeskRead(thread_id=payload.thread_id)
-    protect_command_reply(operator_requirement(item.assignment.work_queue_id))
-    return SupportDeskRead(
-        thread_id=payload.thread_id, work_item_id=item.work_item_id,
-        claimed_by_user_id=item.assignment.claimed_by_user_id, confirming=item.reply_intent is not None,
-    )
+    return await di.support_registration.operator_desk(payload.thread_id, user.user_id)
 
 
 class SupportPreviewsPayload(BaseModel):

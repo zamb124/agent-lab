@@ -138,6 +138,14 @@ export class MessageViewport {
         }
     }
 
+    /** A targeted jump must win over the pending initial alignment and read frame. */
+    reveal(target: Element) {
+        const el = this.element;
+        if (!el || !el.contains(target)) return;
+        target.scrollIntoView({behavior: 'instant', block: 'center'});
+        this.onScroll();
+    }
+
     private align() {
         const el = this.element;
         if (!el || !this.following) return;

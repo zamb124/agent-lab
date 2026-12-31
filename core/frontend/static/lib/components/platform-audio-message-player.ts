@@ -1,3 +1,5 @@
+import { priceActionStyles } from '../styles/shared/price-action.styles.js';
+import './platform-icon.js';
 import './platform-price-chip.js';
 import { html, css } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
@@ -51,6 +53,7 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
         buttonFeedbackStyles,
         surfaceActionStyles,
         css`
+        ${priceActionStyles}
             :host {
                 display: block;
                 width: min(360px, 100%);
@@ -148,21 +151,19 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                 accent-color: var(--platform-audio-range-accent, var(--accent));
             }
 
-            .actions {
-                display: flex;
-                align-items: center;
-                justify-content: flex-end;
+            .price-action {
+                --price-target: 28px;
                 align-self: flex-start;
-                padding-top: 0;
-                margin-top: 1px;
-            }
-
-            .transcribe-btn {
-                width: 24px;
-                height: 24px;
-                border-radius: 8px;
-                border: 1px solid var(--platform-audio-transcribe-border);
+                color: var(--platform-audio-transcribe-fg);
                 background: var(--platform-audio-transcribe-bg);
+                box-shadow: inset 0 0 0 1px var(--platform-audio-transcribe-border);
+            }
+            .transcribe-btn {
+                width: 28px;
+                height: 28px;
+                border-radius: var(--radius-full);
+                border: none;
+                background: transparent;
                 color: var(--platform-audio-transcribe-fg);
                 cursor: pointer;
                 font-size: 12px;
@@ -454,8 +455,7 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                     </div>
                     ${!this.hideTranscription && !transcribeDone
                         ? html`
-                    <div class="actions">
-                        <platform-price-chip action="stt" compact></platform-price-chip>
+                    <div class="price-action">
                         <button
                             type="button"
                             class="transcribe-btn surface-action"
@@ -463,7 +463,8 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                             aria-label=${this.t('audio_player.transcribe_aria')}
                             ?disabled=${transcribeLoading}
                             @click=${this._requestTranscription}
-                        >A</button>
+                        ><platform-icon name="text-fields" size="16"></platform-icon></button>
+                        <platform-price-chip action="stt" compact></platform-price-chip>
                     </div>
                 `
                         : ''}

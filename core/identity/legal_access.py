@@ -22,11 +22,10 @@ from core.models.identity_models import (
 )
 from core.models.identity_models.legal_record import document_digest
 from core.platform_brand.resolver import require_brand_resolver, resolve_brand, resolve_brand_domain
-from core.types import JsonObject, parse_json_object
+from core.types import parse_json_object
 from core.utils.time import Instant, utcnow
 
 if TYPE_CHECKING:
-    from core.billing.router import RouterAdmission
     from core.models.context_models import Context
 
 
@@ -193,26 +192,3 @@ async def refresh_execution(context: Context, *, initiator: str | None = None) -
         context.active_company.company_id, actor, delegated_at=context.issued_at,
     )
     return context
-
-
-def route_digest(request: RouterAdmission, network_path: JsonObject | None) -> str:
-    """Bind the approval to the actual recipient and route, excluding prompts and request IDs."""
-    route = request.model_dump(mode="json", include={
-        "company_id", "project_id", "connection_revision", "endpoint", "model_id",
-        "model_selection", "cost_origin", "unit_provider", "free_provider",
-    })
-    route["path"] = network_path
-    return document_digest(json.dumps(route, sort_keys=True, ensure_ascii=False, separators=(",", ":")))
-
-
-async def check_model_route(
-    company: Company, request: RouterAdmission, network_path: JsonObject | None,
-) -> None:
-    domain = await check_workspace(company, request.user_id)
-    if company.company_id == SYSTEM_COMPANY_ID:
-        domain = require_brand_resolver().primary_platform_domain
-    if domain is None:
-        return
-    release = await require_release(domain)
-    if release is not None and route_digest(request, network_path) not in release.ai_routes:
-        raise PlatformAccessDeniedError("Unapproved model route", error_code="model_route_not_approved")

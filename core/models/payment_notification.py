@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import ClassVar
+from datetime import datetime, timedelta
+from typing import ClassVar, Self
 from urllib.parse import urlsplit
 
 from oxyde import Field as DbField
+from oxyde import Index, atomic
+from oxyde.exceptions import UniqueViolationError
 
 from core.models.payment_models import (
     FiscalReceiptLink,
     PaymentProviderType,
+    ReceiptCopies,
     TinkoffNotificationPayload,
 )
 from core.models.platform_model import PlatformModel, instant_field
@@ -28,6 +31,7 @@ class PaymentNotification(PlatformModel):
     class Meta:
         is_table: bool = True
         table_name: str = "payment_notifications"
+        indexes: list[Index] = [Index(["next_attempt_at", "notification_id"])]
 
     provider: PaymentProviderType = DbField()
     transaction_id: str | None = DbField(default=None, db_index=True)
@@ -35,6 +39,76 @@ class PaymentNotification(PlatformModel):
     raw_data: TinkoffNotificationPayload = DbField(db_type="JSONB")
     processed: bool = DbField(default=False)
     created_at: datetime = instant_field(default_factory=utcnow)
+    provider_name: str | None = DbField(default=None)
+    next_attempt_at: datetime | None = instant_field(default=None)
+    issue: str | None = DbField(default=None)
+    work_item_id: str | None = DbField(default=None)
+
+    @classmethod
+    async def accept(cls, event: Self) -> Self:
+        """Insert once. Delivery retries must never reset a completed event or its age."""
+        existing = await cls.get(event.notification_id)
+        if existing is not None:
+            return existing
+        try:
+            async with atomic(using="shared"):
+                return await cls.objects.create(instance=event)
+        except UniqueViolationError:
+            return await cls.objects.filter(notification_id=event.notification_id).get()
+
+    @classmethod
+    async def lock_by_notification_id(cls, notification_id: str) -> Self:
+        return await cls.objects.filter(notification_id=notification_id).for_update().get()
+
+    @classmethod
+    async def due_by_next_attempt_at_and_notification_id_asc(cls, now: datetime, limit: int) -> list[Self]:
+        return await cls.objects.filter(next_attempt_at__lte=now).order_by(
+            "next_attempt_at", "notification_id",
+        ).limit(limit).all()
+
+    async def record_result(self, issue: str | None, *, processed: bool) -> None:
+        """Only the locked handler may acknowledge a payment or schedule its recovery."""
+        self.issue = issue
+        self.processed = processed
+        self.next_attempt_at = None
+        if issue and not self.work_item_id:
+            self.next_attempt_at = utcnow() + timedelta(minutes=1)
+        _ = await self.save(update_fields=["issue", "processed", "next_attempt_at"])
+
+    @classmethod
+    async def mark_reported(cls, notification_id: str, issue: str, work_item_id: str) -> bool:
+        updated = await cls.objects.filter(notification_id=notification_id, issue=issue, work_item_id__isnull=True).update(
+            work_item_id=work_item_id, next_attempt_at=None,
+        )
+        return updated == 1
+
+    async def has_replacement_receipt(self) -> bool:
+        """A corrected link for this document can arrive before escalation."""
+        data = self.raw_data
+        matches = await type(self).objects.filter(
+            transaction_id=self.transaction_id, external_payment_id=self.external_payment_id,
+            provider_name=self.provider_name, processed=True, notification_id__startswith="fiscal_",
+        ).all()
+        for other in matches:
+            link = other.receipt_link()
+            if not link or link.refund != self.is_return_receipt() or other.raw_data.Amount != data.Amount:
+                continue
+            if data.FnNumber and str(other.raw_data.FnNumber) != str(data.FnNumber):
+                continue
+            if data.FiscalDocumentNumber and str(other.raw_data.FiscalDocumentNumber) != str(data.FiscalDocumentNumber):
+                continue
+            return True
+        return False
+
+    @classmethod
+    async def defer_failed_attempt(cls, event: Self) -> None:
+        _ = await cls.objects.filter(
+            notification_id=event.notification_id, next_attempt_at=event.next_attempt_at,
+        ).update(next_attempt_at=utcnow() + timedelta(minutes=1))
+
+    def is_return_receipt(self) -> bool:
+        kind = str(self.raw_data.Type).lower().replace("_", "")
+        return "return" in kind or "refund" in kind or kind == "2"
 
     def receipt_link(self) -> FiscalReceiptLink | None:
         data = self.raw_data
@@ -52,11 +126,10 @@ class PaymentNotification(PlatformModel):
                 return None
         except ValueError:
             return None
-        kind = str(data.Type).lower().replace("_", "")
-        return FiscalReceiptLink(url=url, refund="return" in kind or "refund" in kind or kind == "2")
+        return FiscalReceiptLink(url=url, refund=self.is_return_receipt())
 
     @classmethod
-    async def receipts_for_orders_by_created_at_asc(cls, orders: dict[str, str]) -> dict[str, list[FiscalReceiptLink]]:
+    async def receipts_for_orders_by_created_at_asc(cls, orders: dict[str, str]) -> dict[str, ReceiptCopies]:
         """Only signed receipts matching both identifiers of the viewer's own orders."""
         if not orders:
             return {}
@@ -64,17 +137,15 @@ class PaymentNotification(PlatformModel):
             transaction_id__in=list(orders), provider=PaymentProviderType.TINKOFF, processed=True,
             notification_id__startswith="fiscal_",
         ).order_by("created_at", "notification_id").all()
-        result: dict[str, list[FiscalReceiptLink]] = {}
+        result: dict[str, ReceiptCopies] = {}
         for row in rows:
             key = row.transaction_id
             if not key or row.external_payment_id != orders.get(key) or row.raw_data.Status != "RECEIPT":
                 continue
-            links = result.setdefault(key, [])
+            copies = result.setdefault(key, ReceiptCopies())
             link = row.receipt_link()
-            if link and link not in links:
-                links.append(link)
+            if not link:
+                copies.failed.add(row.is_return_receipt())
+            elif link not in copies.links:
+                copies.links.append(link)
         return result
-
-    @classmethod
-    async def delete_for_transaction(cls, transaction_id: str) -> int:
-        return await cls.objects.filter(transaction_id=transaction_id).delete()

@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 
@@ -19,6 +20,7 @@ from core.models.identity_models import Company
 from core.models.sandbox_month import COMPUTE_RESOURCE, SandboxMonth
 from core.tracing.models import Span
 from tests.fixtures.auth import set_test_company_member_roles
+from tests.fixtures.financial import post_test_movement
 from tests.sandbox.publication import SandboxActor, validate_function
 
 
@@ -62,8 +64,8 @@ async def test_one_price_and_atomic_settlement(frontend_di: FrontendDi, unique_i
     assert await settle(1) == 0
     actual = await Company.get(cid)
     assert actual is not None
-    assert actual.balance == pytest.approx(99.95)
-    assert actual.current_month_spent == pytest.approx(0.05)
+    assert actual.balance == Decimal("99.95")
+    assert actual.current_month_spent == Decimal("0.05")
     records = (await UsageRecord.admin_search_by_timestamp_desc(company_id=cid, limit=20)).items
     assert len(records) == 10
     assert all(r.quantity == 500 and r.resource_name == COMPUTE_RESOURCE for r in records)
@@ -109,7 +111,7 @@ async def test_free_slot_and_hard_stop(
     exhausted = await invoke()
     assert exhausted.error and exhausted.error.stage == "billing", exhausted
     assert (await SandboxMonth.allowance(cid)).remaining_ms == 0
-    _ = await Company.add_balance(cid, 1)
+    _ = await post_test_movement(cid, 1)
     completed = await invoke()
     assert completed.status == "completed" and completed.result == 42, completed
     assert (await SandboxMonth.allowance(cid)).remaining_ms == 0

@@ -38,6 +38,7 @@
  * Markdown: edit через `<platform-markdown-editor>`; view — `markdownToHtml` + mention chips.
  */
 
+import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { renderProgress } from '@platform/lib/components/progress.js';
 import { contextProgressStyles } from '@platform/lib/components/llm/context-progress.js';
 import {
@@ -242,6 +243,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         contextProgressStyles,
         analysisNoticeStyles,
         css`
+        ${priceActionStyles}
             :host {
                 container: note / inline-size;
                 display: block;
@@ -454,29 +456,10 @@ export class NetworkleNoteCardView extends PlatformElement {
             }
             .format-tools {
                 float: inline-end;
-                display: grid;
                 align-self: flex-end;
                 margin-inline-start: var(--space-3);
                 margin-block-end: var(--space-2);
-                color: var(--accent);
-                border-radius: var(--radius-full);
-                background: linear-gradient(110deg, var(--accent-subtle), color-mix(in srgb, currentColor 5%, transparent));
-                box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 16%, transparent);
-            }
-            .format-tools platform-price-chip {
-                grid-area: 1 / 2;
-                display: grid;
-                position: relative;
-                margin: 0;
-                min-inline-size: var(--control-height);
-            }
-            .format-tools platform-price-chip::before {
-                content: '';
-                position: absolute;
-                inset-inline-start: 0;
-                inset-block: 28%;
-                pointer-events: none;
-                border-inline-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+                --price-target: var(--control-height);
             }
             .format-tools .note-markdown-format-btn, .format-status {
                 grid-area: 1 / 1;
@@ -487,12 +470,6 @@ export class NetworkleNoteCardView extends PlatformElement {
                 color: inherit;
                 font-weight: var(--font-semibold);
             }
-            .format-tools .note-markdown-format-btn {
-                border-radius: var(--radius-full);
-                border-start-end-radius: 0;
-                border-end-end-radius: 0;
-            }
-            .format-tools .note-markdown-format-btn:focus-visible { outline-offset: -3px; }
             /* Keep the command's intrinsic size while its progress takes the same grid cell. */
             .note-markdown-format-btn:disabled { visibility: hidden; }
             .format-status {
@@ -3155,7 +3132,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         if (!hasText && !this.markdownFormatting) return nothing;
         const action = this.t('note_view.markdown_format_action');
         return html`
-            <div class="format-tools">
+            <div class="format-tools price-action">
                 ${hasText ? html`
                     <button type="button" class="btn sm ghost note-markdown-format-btn"
                         title=${action} aria-label=${action}

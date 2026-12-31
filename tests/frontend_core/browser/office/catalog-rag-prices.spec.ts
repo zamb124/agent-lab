@@ -46,7 +46,8 @@ describe('Office catalog indexing and search prices', function () {
                 .searchOptions=${{rerank: false}}></office-file-toolbar>`);
         const chip = qs(shadow(bar), 'platform-price-chip[action=retrieval]');
         const indexing = qs(shadow(bar), 'platform-price-chip[action=indexing]');
-        expect(indexing.nextElementSibling).to.equal(qs(shadow(bar), '[icon=upload]'));
+        const upload = qs(shadow(bar), '[icon=upload]');
+        expect(upload.nextElementSibling).to.equal(indexing);
         const trigger = qs(shadow(chip), 'button');
         const info = qs(shadow(chip), 'article');
         await waitUntil(() => trigger.dataset.mode === 'free');
@@ -62,7 +63,8 @@ describe('Office catalog indexing and search prices', function () {
             expect(trigger.getBoundingClientRect().width).to.be.greaterThan(15);
             expect(indexing.parentElement?.slot).to.equal('actions');
             expect(indexing.getBoundingClientRect().width).to.be.greaterThan(15);
-            expect(indexing.nextElementSibling!.getBoundingClientRect().right).to.be.at.most(width);
+            expect(upload.getBoundingClientRect().right).to.be.at.most(indexing.getBoundingClientRect().left);
+            expect(indexing.getBoundingClientRect().right).to.be.at.most(width);
             expect(info.getBoundingClientRect().left).to.be.at.least(0);
             expect(info.getBoundingClientRect().right).to.be.at.most(width);
             await executeServerCommand('review-screenshot', {

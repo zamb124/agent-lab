@@ -36,7 +36,7 @@ export interface SyncChatUiSlice extends Record<string, unknown> {
     reactionErrors: Readonly<Record<string, string>>;
     forwardModal: unknown;
     pinnedNavigateIndex: number;
-    sidebarSectionOpen: Readonly<Record<string, boolean>>;
+    supportChatsOpen: boolean;
     inboxPosition: {userId: string; filter: string; offset: number; query: string; index: number; message: string} | null;
     sidebarSearchQuery: string;
     sidebarSearchScope: string;
@@ -132,6 +132,7 @@ export interface SyncCallPrefsSlice extends Record<string, unknown> {
 
 export interface SyncThreadsSlice extends ResourceCollectionSlice {
     selectedThreadId: string | null;
+    selectedReplyId: string | null;
     byChannelId: Readonly<Record<string, readonly SyncItem[]>>;
 }
 

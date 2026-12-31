@@ -17,7 +17,7 @@ import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import type { SupportDeskRead } from '@platform/lib/events/wire/sync.gen.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
-import { isTerminalWorkItemState } from '@platform/lib/utils/work-item-state.js';
+import { isSupportAccessChange, isTerminalWorkItemState } from '@platform/lib/utils/work-item-state.js';
 import '@platform/lib/components/platform-button.js';
 import { messageLane } from '../_helpers/message-actions.js';
 import '@platform/lib/components/platform-user-chip.js';
@@ -25,7 +25,7 @@ import { supportAudience } from './_helpers/sync-channel-display.js';
 import { supportIdentity, supportSide, supportStatusKey } from '../_helpers/sync-id-resolvers.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { isPlainRecord, isPlatformEventType } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/platform-icon.js';
 import { SyncMessageList } from './sync-message-list.js';
 import './sync-message-composer.js';
@@ -33,10 +33,8 @@ import './sync-message-composer.js';
 export class SyncThreadDrawer extends PlatformElement {
     static override properties: PropertyDeclarations = {
         channelId: { type: String },
-        focusReply: { attribute: false },
     };
     declare channelId: string;
-    declare focusReply?: string;
     private focused = '';
 
     static override styles: CSSResultGroup = css`
@@ -123,6 +121,13 @@ export class SyncThreadDrawer extends PlatformElement {
     constructor() {
         super();
         this.channelId = '';
+        this.useEvent('worktracker/work_queue/access_changed', event => {
+            if (!this.deskKey || !isPlatformEventType(event, 'worktracker/work_queue/access_changed')
+                || !isSupportAccessChange(event.payload, this.account.value.user?.user_id)) return;
+            this.assignment = undefined;
+            this.requestUpdate();
+            void this.refreshDesk();
+        });
         this._threadsSel = this.select((s): Record<string, unknown> | undefined => {
             const threads = s.syncThreads;
             if (threads === undefined) {
@@ -152,14 +157,14 @@ export class SyncThreadDrawer extends PlatformElement {
         const feed = this.messages.value.byChannelId[this.channelId];
         const key = id ? JSON.stringify([this.channelId, id, feed?.loadedId]) : '';
         if (key !== this.loaded) {
+            this.focused = '';
             this.confirmation = this.failedConfirmation = '';
             this.loaded = key;
             this.ready = '';
             if (id) void this.loadReplies();
         }
-        if (changed.has('focusReply')) this.focused = '';
-        const target = this.focusReply;
-        if (target && this.focused !== target && key && this.ready === key
+        const target = this._threadsSel.value?.selectedReplyId;
+        if (typeof target === 'string' && target && this.focused !== target && key && this.ready === key
             && feed?.items.some(row => row.thread_id === id && row.message_id === target)) {
             const list = this.renderRoot.querySelector('sync-message-list');
             if (list instanceof SyncMessageList) {
@@ -240,7 +245,11 @@ export class SyncThreadDrawer extends PlatformElement {
             ${this.desk?.error || item?.confirming ? html`
                 ${this.t(item?.confirming ? 'support.desk_busy' : 'support.queue_failed')}
                 <platform-button variant="ghost" @click=${this.refreshDesk}>${this.t('support.refresh')}</platform-button>`
-            : !item ? this.t('support.desk_loading') : !id ? this.t('support.desk_read')
+            : !item ? this.t('support.desk_loading') : !id ? html`
+                <span>${this.t(item.contact_user_id ? 'support.desk_read' : 'support.desk_no_contact')}</span>
+                ${item.contact_user_id ? html`<platform-user-chip user-id=${item.contact_user_id} size="sm"></platform-user-chip>` : null}
+                <platform-button variant="ghost" class="check-access" ?loading=${this.desk?.busy}
+                    @click=${this.refreshDesk}>${this.t('support.check_access')}</platform-button>`
             : !owner ? html`<platform-button class="claim" ?disabled=${this.take?.busy}
                 @click=${() => this.claim(id)}>${this.t('support.claim')}</platform-button>`
             : html`<span>${this.t(mine ? 'support.desk_mine' : 'support.desk_peer')}</span>
@@ -290,7 +299,7 @@ export class SyncThreadDrawer extends PlatformElement {
         return html`
             <div class="header">
                 <span>${this.t(root ? 'support.replies' : 'thread_drawer.title')}</span>
-                ${operator && this.account.value.activeCompanyId === 'system' ? html`
+                ${operator && this.account.value.activeCompanyId === 'system' && (closed || this.assignment?.work_item_id) ? html`
                     <platform-button variant="ghost" class="back-to-inbox" @click=${() => this.navigate('support_inbox')}>
                         ${this.t('support.open_inbox')}</platform-button>` : null}
                 <button class="close" @click=${this._onClose} title=${this.t('thread_drawer.close')}>

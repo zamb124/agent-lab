@@ -110,6 +110,20 @@ describe('sync-message-bubble guest / speech / compact text', () => {
         expect(list.textContent).not.to.contain('guest:');
     });
 
+    it('помечает автора Flow в группе и не дублирует метку под шапкой личного чата', async () => {
+        const sender = {user_id: 'u-agent', display_name: 'Lara', is_flow_employee: true};
+        const message = {...ownShortDmMessage(), sender};
+        const bubble = await fixture<TestEl>(html`
+            <sync-message-bubble .message=${message} my-user-id="user-me"
+                channel-type="group" data-position="single"></sync-message-bubble>`);
+        const root = shadow(bubble);
+        expect(root.querySelector('.avatar[data-employee] img')).not.to.equal(null);
+        expect(qs(root, '.sender .employee-badge').textContent?.trim()).to.match(/AI|ИИ/);
+        bubble.channelType = 'direct';
+        await elementUpdated(bubble);
+        expect(root.querySelector('.sender .employee-badge')).to.equal(null);
+    });
+
     it('гость: иконка user + имя, сырой id не показывается', async () => {
         const el = await fixture<TestEl>(html`
             <sync-message-bubble

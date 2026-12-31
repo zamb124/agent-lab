@@ -2,28 +2,26 @@
 Сервис для обработки платежей и пополнения баланса компаний.
 """
 
-import json
 import re
 import uuid
+from decimal import Decimal
 
 import httpx2
 from oxyde import atomic
 
-from core.clients.payment.base_provider import (
-    PaymentRequest,
-    WebhookVerificationResult,
-)
-from core.clients.payment.tinkoff_provider import TinkoffProvider
+from core.clients.payment.base_provider import PaymentRequest
+from core.clients.payment.tinkoff_provider import TinkoffProvider, tinkoff_status
 from core.clients.payment.tinkoff_token import (
     TINKOFF_ORDER_ID_MAX_LEN,
     TINKOFF_TRANSACTION_SUFFIX_HEX_LEN,
+    kopecks_to_rubles,
     rubles_to_kopecks,
 )
 from core.context import require_context
 from core.errors.boundary import PlatformConflictError
 from core.logging import get_logger
+from core.models.external_payment_claim import PaymentAlreadyClaimed
 from core.models.identity_models import Company, User
-from core.models.identity_models.legal_record import document_digest
 from core.models.payment_models import (
     INVOICE_NUMBER,
     BalanceGrantResult,
@@ -39,6 +37,7 @@ from core.models.payment_notification import PaymentNotification
 from core.models.payment_transaction import PaymentTransaction
 from core.payments.checkout import receipt_email, reserve_checkout
 from core.payments.invoices import invoice_for
+from core.payments.notifications import verified_event
 from core.payments.orders import verified_order
 from core.short_links.service import require_platform_public_base_url
 from core.types import JsonObject
@@ -70,14 +69,6 @@ def generate_payment_transaction_id(company_id: str) -> str:
             + str(TINKOFF_ORDER_ID_MAX_LEN)
         )
     return transaction_id
-
-
-def _payment_provider_type(provider_name: str) -> PaymentProviderType:
-    if provider_name in ("tinkoff", "tinkoff_main"):
-        return PaymentProviderType.TINKOFF
-    if provider_name == "grant":
-        return PaymentProviderType.GRANT
-    raise ValueError(f"Unknown provider: {provider_name}")
 
 
 def payment_browser_return_url(
@@ -125,7 +116,7 @@ class PaymentService:
             return CreatePaymentResponse(
                 payment_purpose=archive.purpose if invoice.status == PaymentStatus.PENDING else None,
                 transaction_id=invoice.transaction_id, payment_url=f"/frontend/api/billing/invoices/{number}",
-                provider=PaymentProviderType.INVOICE.value, status=invoice.status.value, amount=invoice.amount,
+                provider=PaymentProviderType.INVOICE.value, status=invoice.status.value, amount=float(invoice.amount),
             )
         transaction_id = generate_payment_transaction_id(company.company_id)
 
@@ -206,7 +197,7 @@ class PaymentService:
         Начисление баланса без платёжного провайдера (грант из админки system).
         Транзакция сразу success; источник — payment_provider=grant.
         """
-        if amount < 0.01:
+        if rubles_to_kopecks(amount) < 1:
             raise ValueError("amount must be at least 0.01")
         now = utcnow()
         transaction_id = f"{company_id}:grant-{operation_id.hex}"
@@ -219,7 +210,7 @@ class PaymentService:
             transaction_id=transaction_id,
             company_id=company_id,
             user_id=grantor_user_id,
-            amount=amount,
+            amount=Decimal(str(amount)),
             status=PaymentStatus.SUCCESS,
             payment_provider=PaymentProviderType.GRANT,
             external_payment_id=None,
@@ -239,7 +230,7 @@ class PaymentService:
                     raise RuntimeError("Grant was not posted")
                 company = credited
             elif (existing.payment_provider != PaymentProviderType.GRANT or not existing.balance_applied
-                  or existing.user_id != grantor_user_id or existing.amount != amount or existing.metadata != meta):
+                  or existing.user_id != grantor_user_id or existing.amount != transaction.amount or existing.metadata != meta):
                 raise PlatformConflictError("Grant operation mismatch", error_code="idempotency_key_reused")
         logger.info(
             "payments.balance_grant_applied",
@@ -252,169 +243,95 @@ class PaymentService:
             transaction_id=transaction_id,
             company_id=company_id,
             amount=amount,
-            balance=company.balance,
+            balance=float(company.balance),
         )
 
-    async def process_webhook(
-        self,
-        verification_result: WebhookVerificationResult,
-        provider_name: str,
-        raw_data: TinkoffNotificationPayload,
-    ) -> None:
-        logger.info(
-            "payments.webhook_processing",
-            provider=provider_name,
-            transaction_id=verification_result.transaction_id,
-            amount=verification_result.amount,
-            status=verification_result.status,
+    async def process_webhook(self, provider: TinkoffProvider, body: JsonObject) -> bool:
+        """Verify and persist the very same delivery. Never trust a second copy of its fields."""
+        if not provider.verify_webhook(body):
+            return False
+        data = TinkoffNotificationPayload.model_validate(body)
+        if not data.OrderId.strip() or not data.PaymentId.strip() or data.Amount < 0:
+            raise ValueError("Malformed payment notification")
+        event = await PaymentNotification.accept(verified_event(provider.registry_name, data))
+        if not event.processed and not event.issue and not event.work_item_id:
+            _ = await self.handle_notification(event.notification_id)
+        return True
+
+    async def handle_notification(self, notification_id: str) -> PaymentNotification:
+        """Worker and webhook share one lock. No HTTP or cross-database writes inside."""
+        async with atomic(using="shared"):
+            event = await PaymentNotification.lock_by_notification_id(notification_id)
+            if event.work_item_id or not event.provider_name or (event.processed and not event.issue):
+                return event
+            if event.processed and event.issue == "receipt_unavailable":
+                replaced = await event.has_replacement_receipt()
+                await event.record_result(None if replaced else event.issue, processed=True)
+                return event
+            order = await PaymentTransaction.lock_by_transaction_id(event.raw_data.OrderId)
+            if event.processed:
+                # A bank check, not a replay of a contradictory callback, can settle the order.
+                resolved = order and (
+                    order.status == PaymentStatus.REFUNDED
+                    or (event.issue == "confirmation_conflict" and order.balance_applied)
+                )
+                await event.record_result(None if resolved else event.issue, processed=True)
+                return event
+            if order is None:
+                issue = "missing_order"
+            else:
+                issue = await self._match_notification(event, order)
+            processed = issue in (None, "partial_return", "receipt_unavailable", "confirmation_conflict")
+            await event.record_result(issue, processed=processed)
+            if issue:
+                logger.warning("payments.notification_review", reason=issue, notification_id=notification_id)
+            return event
+
+    async def _match_notification(
+        self, event: PaymentNotification, order: PaymentTransaction,
+    ) -> str | None:
+        data = event.raw_data
+        if (order.payment_provider != event.provider
+                or order.metadata.get("provider", event.provider_name) != event.provider_name
+                or order.external_payment_id and order.external_payment_id != data.PaymentId):
+            return "operation_mismatch"
+        amount = rubles_to_kopecks(order.amount)
+        if data.Status == "RECEIPT":
+            if data.Amount > amount:
+                return "amount_mismatch"
+            return None if event.receipt_link() else "receipt_unavailable"
+
+        try:
+            status = PaymentStatus(tinkoff_status(data.Status))
+        except ValueError:
+            return "unknown_status"
+        if data.Amount == 0:
+            return "amount_mismatch"
+        is_return = status in (PaymentStatus.REFUNDED, PaymentStatus.REVIEW)
+        if (is_return or status == PaymentStatus.SUCCESS) and (not data.Success or data.ErrorCode != "0"):
+            return "inconsistent_status"
+        if not is_return and amount != data.Amount:
+            return "amount_mismatch"
+        if status == PaymentStatus.PENDING:
+            return None
+
+        conflict = order.status == PaymentStatus.FAILED and status == PaymentStatus.SUCCESS
+        operation = PaymentSyncOperation(
+            transaction_id=data.OrderId, operation_id=data.PaymentId,
+            amount=kopecks_to_rubles(data.Amount), status=status,
         )
-
-        if not verification_result.is_valid:
-            raise ValueError("Payment notification was not verified")
-        notification_id = f"notif_{uuid.uuid4().hex[:16]}"
-        provider_type = _payment_provider_type(provider_name)
-        notification = PaymentNotification(
-            notification_id=notification_id,
-            provider=provider_type,
-            transaction_id=verification_result.transaction_id,
-            external_payment_id=verification_result.external_payment_id,
-            raw_data=raw_data.model_copy(update={"Token": "[redacted]"}),
-            processed=False,
-        )
-
-        transaction_id = verification_result.transaction_id
-        amount = verification_result.amount
-        status = verification_result.status
-        if transaction_id is None or transaction_id == "":
-            raise ValueError("Payment webhook missing transaction_id")
-        if amount is None:
-            raise ValueError("Payment webhook missing amount")
-        if status is None or status == "":
-            raise ValueError("Payment webhook missing status")
-
-        if status == "receipt":
-            await self._record_receipt(notification, provider_name)
-            return
-
-        _ = await PaymentNotification.set(notification)
-
-        if ":" not in transaction_id:
-            logger.warning(
-                "payments.webhook_unknown_order_id",
-                transaction_id=transaction_id,
-            )
-            notification.processed = True
-            _ = await PaymentNotification.set(notification)
-            return
-
-        transaction = await self.get_transaction(transaction_id)
-
-        if transaction is None:
-            logger.warning(
-                "payments.webhook_unknown_order_id",
-                transaction_id=transaction_id,
-            )
-            notification.processed = True
-            _ = await PaymentNotification.set(notification)
-            return
-
-        if (transaction.payment_provider != provider_type
-                or transaction.metadata.get("provider", provider_name) != provider_name
-                or not verification_result.external_payment_id
-                or transaction.external_payment_id and transaction.external_payment_id != verification_result.external_payment_id):
-            raise ValueError("Payment webhook order mismatch")
-        if status in (PaymentStatus.SUCCESS.value, PaymentStatus.REFUNDED.value, PaymentStatus.REVIEW.value):
-            if not raw_data.Success or raw_data.ErrorCode != "0":
-                raise ValueError("Bank operation was not successful")
-        if status in (PaymentStatus.REFUNDED.value, PaymentStatus.REVIEW.value):
-            transaction.external_payment_id = verification_result.external_payment_id
-            _ = await self._apply_return(transaction, PaymentStatus(status), amount)
-            notification.processed = True
-            _ = await PaymentNotification.set(notification)
-            return
-        if transaction.amount != amount or raw_data.Amount != rubles_to_kopecks(transaction.amount):
-            raise ValueError(
-                "Payment webhook amount mismatch: "
-                + f"transaction={transaction.amount} webhook={amount}"
-            )
-
-        if status == PaymentStatus.PENDING.value:
-            notification.processed = True
-            _ = await PaymentNotification.set(notification)
-            return
-
-        if transaction.status == PaymentStatus.FAILED and status == PaymentStatus.SUCCESS.value:
-            logger.warning("payments.contradictory_confirmation", transaction_id=transaction_id)
-            _ = await PaymentTransaction.finalize_credit(transaction)
-        if transaction.status != PaymentStatus.PENDING:
-            logger.warning(
-                "payments.transaction_already_processed",
-                transaction_id=transaction.transaction_id,
-                status=transaction.status,
-            )
-            notification.processed = True
-            _ = await PaymentNotification.set(notification)
-            return
-
-        transaction.external_payment_id = verification_result.external_payment_id
-        transaction.completed_at = utcnow()
-
-        if status == PaymentStatus.FAILED.value:
-            transaction.status = PaymentStatus.FAILED
-            await self.close_unsuccessful_payment(transaction)
-            notification.processed = True
-            _ = await PaymentNotification.set(notification)
-            return
-
-        if status != PaymentStatus.SUCCESS.value:
-            raise ValueError(f"Unexpected payment webhook status: {status}")
-
-        transaction.status = PaymentStatus.SUCCESS
-        balance_updated = await self.finalize_successful_payment(transaction)
-
-        notification.processed = True
-        _ = await PaymentNotification.set(notification)
-
-        if not balance_updated:
-            return
-
-        logger.info(
-            "payments.payment_processed",
-            transaction_id=transaction.transaction_id,
-            company_id=transaction.company_id,
-            amount=transaction.amount,
-        )
-
-    async def _record_receipt(self, notification: PaymentNotification, provider_name: str) -> None:
-        """A fiscal notification can precede CONFIRMED. It can never post a credit or a refund."""
-        data = notification.raw_data
-        if (data.Status != "RECEIPT" or notification.provider != PaymentProviderType.TINKOFF
-                or data.OrderId != notification.transaction_id or data.PaymentId != notification.external_payment_id):
-            raise ValueError("Invalid receipt notification")
-        if ":" not in data.OrderId:
-            logger.warning("payments.unknown_receipt")
-            return
-        transaction = await self.get_transaction(data.OrderId)
-        if transaction is None:
-            logger.warning("payments.unknown_receipt")
-            return
-        if (transaction.payment_provider != notification.provider
-                or transaction.metadata.get("provider", provider_name) != provider_name
-                or transaction.external_payment_id and transaction.external_payment_id != data.PaymentId
-                or data.Amount < 0 or data.Amount > rubles_to_kopecks(transaction.amount)):
-            raise ValueError("Receipt does not match payment")
-        link = notification.receipt_link()
-        if not link:
-            logger.warning("payments.fiscal_receipt_unavailable", transaction_id=data.OrderId)
-        reference = (
-            (str(data.FnNumber), str(data.FiscalDocumentNumber)) if data.FnNumber and data.FiscalDocumentNumber
-            else (data.Type, data.Url, data.ReceiptDatetime)
-        )
-        identity = (provider_name, data.OrderId, data.PaymentId, reference, bool(link))
-        notification.notification_id = "fiscal_" + document_digest(json.dumps(identity, separators=(",", ":")))
-        notification.processed = True
-        notification.raw_data = data.model_copy(update={"TerminalKey": "[redacted]", "Url": link.url if link else None})
-        _ = await PaymentNotification.set(notification)
+        try:
+            async with atomic(using="shared"):
+                _ = await self._apply_bank_operation(order, operation, bank_reconciled=False)
+        except PaymentAlreadyClaimed:
+            return "duplicate_claim"
+        if conflict:
+            return "confirmation_conflict"
+        if is_return and order.status != PaymentStatus.REFUNDED and (
+            status == PaymentStatus.REVIEW or amount != data.Amount
+        ):
+            return "partial_return"
+        return None
 
     async def get_transaction(self, transaction_id: str) -> PaymentTransaction | None:
         """Получает транзакцию по ID"""
@@ -422,14 +339,9 @@ class PaymentService:
             raise ValueError("Expected a company-prefixed transaction ID or invoice number")
         return await PaymentTransaction.by_transaction_id(transaction_id)
 
-    async def close_unsuccessful_payment(self, transaction: PaymentTransaction) -> None:
-        if transaction.status != PaymentStatus.FAILED:
-            raise ValueError("Expected failed payment")
-        _ = await PaymentTransaction.close_pending(transaction)
-
     @staticmethod
     async def _apply_return(transaction: PaymentTransaction, status: PaymentStatus, amount: float) -> bool:
-        full = status == PaymentStatus.REFUNDED and transaction.amount == amount
+        full = status == PaymentStatus.REFUNDED and transaction.amount == Decimal(str(amount))
         if not full:
             logger.warning("payments.return_requires_review", transaction_id=transaction.transaction_id)
         return await PaymentTransaction.apply_return(
@@ -440,6 +352,11 @@ class PaymentService:
         self,
         transaction: PaymentTransaction,
         operation: PaymentSyncOperation,
+    ) -> bool:
+        return await self._apply_bank_operation(transaction, operation, bank_reconciled=True)
+
+    async def _apply_bank_operation(
+        self, transaction: PaymentTransaction, operation: PaymentSyncOperation, *, bank_reconciled: bool,
     ) -> bool:
         if transaction.payment_provider != PaymentProviderType.TINKOFF:
             raise ValueError("This order does not support acquiring sync")
@@ -453,14 +370,14 @@ class PaymentService:
         transaction.external_payment_id = operation_id
         if operation.status in (PaymentStatus.REFUNDED, PaymentStatus.REVIEW):
             return await self._apply_return(transaction, operation.status, operation.amount)
-        if operation.amount != transaction.amount:
+        if Decimal(str(operation.amount)) != transaction.amount:
             raise ValueError("Bank operation does not match the order")
         if transaction.status not in (PaymentStatus.PENDING, PaymentStatus.FAILED):
             return False
         transaction.completed_at = utcnow()
         if operation.status == PaymentStatus.SUCCESS:
             transaction.status = PaymentStatus.SUCCESS
-            return await self.finalize_successful_payment(transaction, bank_reconciled=True)
+            return await self.finalize_successful_payment(transaction, bank_reconciled=bank_reconciled)
         if operation.status == PaymentStatus.FAILED:
             transaction.status = operation.status
             return await PaymentTransaction.close_pending(transaction)

@@ -67,6 +67,42 @@ async def test_create_with_employee_provisions_user(client, di, unique_id, syste
     assert user_after.status == UserStatus.INACTIVE
 
 
+async def test_employee_avatar_follows_flow_images(client, unique_id, system_user_id):
+    flow_id = f"emp_image_{unique_id}"
+    cover = "https://example.com/cover.jpg"
+    portrait = "https://example.com/portrait.jpg"
+    employee = {"enabled": True, "roles": ["member"], "curator_user_ids": [system_user_id]}
+    body = _create_body(flow_id, employee=employee)
+    path = f"/flows/api/v1/flows/{flow_id}"
+    response = await client.post(
+        "/flows/api/v1/flows/", json={**body, "store_card_image_url": cover}
+    )
+    assert response.status_code == 200, response.text
+    emp_id = flow_employee_user_id(flow_id)
+    try:
+        user = await User.get(emp_id)
+        assert user and user.avatar_url == cover
+        for avatar, image, expected in (
+            (portrait, cover, portrait),
+            (None, cover, cover),
+            (None, None, None),
+        ):
+            response = await client.put(
+                path,
+                json={
+                    **body,
+                    "employee": {**employee, "avatar_url": avatar},
+                    "store_card_image_url": image,
+                    "base_version": response.json()["version"],
+                },
+            )
+            assert response.status_code == 200, response.text
+            user = await User.get(emp_id)
+            assert user and user.avatar_url == expected
+    finally:
+        await client.delete(path)
+
+
 async def test_update_toggles_employee(client, di, unique_id, system_user_id):
     flow_id = f"emp_toggle_{unique_id}"
     emp_id = flow_employee_user_id(flow_id)

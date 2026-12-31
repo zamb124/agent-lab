@@ -123,7 +123,7 @@ async def reconcile_transfer(bank: BankReceipt, actor_id: str) -> bool:
         transaction.external_payment_id = operation
         transaction.completed_at = utcnow()
         try:
-            applied = await PaymentTransaction.finalize_credit(transaction)
+            applied = await PaymentTransaction.finalize_credit(transaction, actor_id=actor_id)
         except ValueError as exc:
             raise PlatformConflictError("Bank operation already claimed", error_code="invoice_claimed") from exc
         if not applied:

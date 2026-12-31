@@ -108,16 +108,20 @@ async def test_question_operator_transfer_and_decision(
             return response.raise_for_status().json()["activity"]
 
         assert await previews(sync_auth_headers) == {root["message_id"]: await activity()}
-        assert not await previews(auth_headers_system_user2)
-        assert (await activity())["unread"]
+        own = (await previews(auth_headers_system_user2))[root["message_id"]]
+        assert own == {
+            "thread_id": tid, "reply_count": 1, "sent_at": first["sent_at"],
+            "unread_count": 0, "mention_count": 0, "unread_message_id": None,
+        }
+        assert await activity() == {**own, "unread_count": 1, "unread_message_id": first["message_id"]}
         assert await mark(first["message_id"], None) == 404
         assert await mark(root["message_id"], tid) == 404
         assert await mark(first["message_id"], "other") == 404
         assert await mark(root["message_id"], None) == 204
-        assert (await activity())["unread"]
+        assert (await activity())["unread_count"] == 1
         assert await mark(first["message_id"], tid) == 204
-        assert not (await activity())["unread"]
-        assert not (await previews(sync_auth_headers))[root["message_id"]]["unread"]
+        assert (await activity())["unread_count"] == 0
+        assert (await previews(sync_auth_headers))[root["message_id"]] == own
         item = await WorkItem.require_in_company("system", work_id)
         assert item.response is not None
         assert item.state == WorkItemState.BLOCKED and item.response.waiting_for_customer
@@ -127,7 +131,8 @@ async def test_question_operator_transfer_and_decision(
         assert current.response is not None
         assert current.state == WorkItemState.IN_PROGRESS and current.response.waiting_since
         assert not current.response.waiting_for_customer
-        assert (await previews(auth_headers_system_user2))[root["message_id"]]["message_id"] == more["message_id"]
+        assert (await previews(auth_headers_system_user2))[root["message_id"]]["unread_message_id"] == more["message_id"]
+        assert await activity() == {**own, "reply_count": 2, "sent_at": more["sent_at"]}
         await service.check_response_alarm("system", work_id, utcnow(), require_sync_di().support_registration.deliver)
         signals = await platform_events_listener(
             "notify/sync/sync_new_message_received", None, 10.0,
@@ -149,12 +154,12 @@ async def test_question_operator_transfer_and_decision(
         results = await asyncio.gather(*(send(auth_headers_system_user2, answer) for _ in range(3)))
         assert len({result.raise_for_status().json()["message_id"] for result in results}) == 1
         last_id = results[0].json()["message_id"]
-        assert (await activity())["unread"]
+        assert (await activity())["unread_count"] == 1
         assert await mark(first["message_id"], tid) == 204
-        assert (await activity())["unread"]
+        assert (await activity())["unread_count"] == 1
         assert await mark(last_id, tid) == 204
         assert await mark(first["message_id"], tid) == 204
-        assert not (await activity())["unread"]
+        assert (await activity())["unread_count"] == 0
         assert await SyncMessage.objects.filter(thread_id=tid).count() == 3
         assert (await WorkItem.require_in_company("system", work_id)).state == WorkItemState.DONE
         assert (await send(sync_auth_headers, {**follow_up, "local_id": uuid4().hex})).status_code == 409
@@ -452,7 +457,19 @@ async def test_mute_hides_mention_and_team_reply_but_preserves_unread(
         assert saved is not None and saved.support_team_reply
         history = (await sync_client.get(f"{path}/messages", headers=sync_auth_headers)).raise_for_status().json()
         row = next(m for m in history["items"] if m["message_id"] == root["message_id"])
-        assert row["thread_activity"]["unread"] and row["thread_activity"]["message_id"] == silent
+        activity = row["thread_activity"]
+        assert activity["reply_count"] == activity["unread_count"] == 2
+        assert activity["mention_count"] == 1 and activity["unread_message_id"] == quiet
+        receipt = await sync_client.post(
+            f"{path}/read", headers=sync_auth_headers, json={"thread_id": tid, "through_message_id": quiet},
+        )
+        assert receipt.status_code == 204
+        previews = await sync_client.post(
+            "/sync/api/v1/support/previews", headers=sync_auth_headers, json={"message_ids": [root["message_id"]]},
+        )
+        assert previews.raise_for_status().json()["activity"][root["message_id"]] == {
+            **activity, "unread_count": 1, "mention_count": 0, "unread_message_id": silent,
+        }
     finally:
         await mute(False)
     audible = await answer([])
@@ -461,6 +478,58 @@ async def test_mute_hides_mention_and_team_reply_but_preserves_unread(
         match=lambda p: p.get("data", {}).get("message_id") in {quiet, silent, audible},
     )
     assert [entry["payload"]["data"]["message_id"] for entry in signals] == [audible]
+
+
+async def test_thread_activity_prioritizes_mentions_and_tracks_edits_and_deletes(
+    sync_client, sync_auth_headers, auth_headers_system_user2, system_user2_id, worktracker_di,
+):
+    queue = await worktracker_di.work_item_service.ensure_support_queue()
+    owner = queue.owner_user_id
+    operator = {"Authorization": f"Bearer {get_token_service().create_token(owner, company_id='system')}"}
+    channel = (await sync_client.post(
+        "/sync/api/v1/support/resolve", headers=sync_auth_headers, json={"private": True},
+    )).raise_for_status().json()["channel_id"]
+    path = f"/sync/api/v1/channels/{channel}/messages"
+
+    async def send(body, thread=None):
+        response = await sync_client.post(path, headers=sync_auth_headers, json={
+            "contents": [text_block(body)], "thread_id": thread, "local_id": uuid4().hex,
+        })
+        return response.raise_for_status().json()
+
+    root = await send("Question")
+    key = root["message_id"]
+    thread = root["support_thread_id"]
+
+    async def preview(headers):
+        response = await sync_client.post(
+            "/sync/api/v1/support/previews", headers=headers, json={"message_ids": [key]},
+        )
+        return response.raise_for_status().json()["activity"].get(key)
+
+    assert await preview(operator) is None
+    first = await send("First", thread)
+    last = await send("Second", thread)
+    assert await preview(sync_auth_headers) == {
+        "thread_id": thread, "sent_at": last["sent_at"], "reply_count": 2,
+        "unread_count": 0, "mention_count": 0, "unread_message_id": None,
+    }
+    initial = await preview(operator)
+    assert initial["unread_count"] == 2 and initial["unread_message_id"] == first["message_id"]
+    assert system_user2_id != owner and await preview(auth_headers_system_user2) is None
+    url = f"{path}/{last['message_id']}"
+    block = text_block(f"@{owner} @{owner}")
+    block["data"]["mentions"] = [owner, owner]
+    edited = (await sync_client.patch(url, headers=sync_auth_headers, json={"contents": [block]})).raise_for_status().json()
+    assert edited["mentioned_user_ids"] == [owner]
+    assert await preview(operator) == {**initial, "mention_count": 1, "unread_message_id": last["message_id"]}
+    assert (await preview(sync_auth_headers))["mention_count"] == 0
+    cleared = await sync_client.patch(url, headers=sync_auth_headers, json={"contents": [text_block("Revised")]})
+    assert cleared.status_code == 200 and await preview(operator) == initial
+    assert (await sync_client.delete(url, headers=sync_auth_headers)).status_code == 200
+    assert await preview(operator) == {**initial, "sent_at": first["sent_at"], "unread_count": 1, "reply_count": 1}
+    assert (await sync_client.delete(f"{path}/{first['message_id']}", headers=sync_auth_headers)).status_code == 200
+    assert await preview(operator) is None and await preview(sync_auth_headers) is None
 
 
 async def test_removing_operator_invalidates_only_their_sessions_and_blocks_existing_private_link(

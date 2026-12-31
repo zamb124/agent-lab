@@ -5,12 +5,11 @@ from fastapi import APIRouter
 from apps.sync.di import Di
 from apps.sync.events import SupportChangedPayload
 from apps.sync.models.channels import ChannelRead
-from apps.sync.models.thread_read import SupportPreviewsRead
+from apps.sync.models.thread_read import SupportDeskRead, SupportPreviewsRead
 from apps.sync.models.threads import QuestionResults
 from apps.sync.realtime.operations import (
     SupportConfirmPayload,
     SupportDeskPayload,
-    SupportDeskRead,
     SupportPreviewsPayload,
     SupportResolvePayload,
     SupportSearchPayload,

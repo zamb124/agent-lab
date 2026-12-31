@@ -62,9 +62,13 @@ async def pending_card(
     *,
     hours: int = 0,
     bank_id: str | None = None,
+    receipt_terms: bool = False,
 ) -> PaymentTransaction:
     bank = require_configured_provider()
     assert company.owner_user_id
+    metadata: JsonObject = {"provider": bank.registry_name}
+    if receipt_terms:
+        metadata["order_id"] = f"order:{uuid4().hex}"
     return await PaymentTransaction.reserve(
         PaymentTransaction(
             transaction_id=generate_payment_transaction_id(company.company_id),
@@ -74,7 +78,7 @@ async def pending_card(
             payment_provider=PaymentProviderType.TINKOFF,
             external_payment_id=bank_id or str(uuid4().int % 10**14),
             created_at=utcnow() - timedelta(hours=hours),
-            metadata={"provider": bank.registry_name},
+            metadata=metadata,
         )
     )
 
@@ -83,11 +87,11 @@ class AcquiringTerminal:
     """Loopback bank verifies the actual provider client's signed wire requests."""
 
     def __init__(self, provider: TinkoffProvider) -> None:
-        self.provider = provider
+        self.provider: TinkoffProvider = provider
         self.calls: list[str] = []
         self.errors: list[Exception] = []
         self.reply: Callable[[TinkoffProvider, str, JsonObject], Awaitable[JsonObject]] | None = None
-        self.app = FastAPI()
+        self.app: FastAPI = FastAPI()
         self.app.add_api_route("/{method}", self.receive, methods=["POST"])
 
     async def receive(self, method: str, request: Request) -> HttpResponse:
