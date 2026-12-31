@@ -89,10 +89,10 @@ def build_company_access_error_html(
   }}
   h1 {{ font-size: clamp(1.5rem, 5vw, 2rem); letter-spacing: -.03em; line-height: 1.15; margin: 0 0 1rem; text-wrap: balance; }}
   h2 {{ font-size: 1.05rem; line-height: 1.3; margin: 0 0 .5rem; }}
-  section {{ margin: 1.5rem 0 .75rem; border-radius: 1rem; background: color-mix(in srgb, currentColor 6%, transparent); padding: 1rem; }}
+  section {{ margin: 1.5rem 0 .75rem; border-radius: var(--radius-lg, 16px); background: color-mix(in srgb, currentColor 6%, transparent); padding: 1rem; }}
   section p {{ font-size: .925rem; color: var(--page-muted); }}
   a {{ color: inherit; display: block; padding: .8rem .5rem; text-align: center; font-weight: 600; font-size: .95rem; text-underline-offset: .22em; }}
-  .download {{ background: var(--page-text); color: var(--page-bg); border-radius: .65rem; margin-top: 1rem; text-decoration: none; }}
+  .download {{ background: var(--page-text); color: var(--page-bg); border-radius: var(--control-radius, 10px); margin-top: 1rem; text-decoration: none; }}
   a:focus-visible {{ outline: 3px solid #8277ef; outline-offset: 3px; }}
   .code {{
     font-size: 0.75rem;

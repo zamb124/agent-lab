@@ -191,7 +191,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                 padding: var(--space-3);
                 background: var(--glass-tint-subtle);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
+                border-radius: var(--radius-md);
                 color: var(--text-primary);
                 font: inherit;
                 font-size: var(--text-sm);
@@ -228,7 +228,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                 padding: var(--space-3);
                 background: var(--glass-tint-subtle);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
+                border-radius: var(--radius-full);
                 color: var(--text-primary);
                 font: inherit;
                 font-size: var(--text-sm);
@@ -256,7 +256,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                 padding: var(--space-3);
                 background: var(--error-bg);
                 border: 1px solid var(--error-border);
-                border-radius: var(--radius-lg);
+                border-radius: var(--control-radius);
                 color: var(--error);
                 font: inherit;
                 font-size: var(--text-sm);

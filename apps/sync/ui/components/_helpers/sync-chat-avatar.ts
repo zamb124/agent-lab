@@ -107,7 +107,7 @@ export const chatAvatarStyles = css`
         border-radius: inherit;
     }
     .avatar[data-employee] {
-        border-radius: 30%;
+        border-radius: var(--radius-brand);
         background: var(--accent-tertiary-subtle);
         box-shadow: var(--glass-shadow-subtle);
     }
@@ -140,7 +140,7 @@ export const chatAvatarStyles = css`
         gap: 2px;
         padding: 0 var(--space-1);
         border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-        border-radius: var(--radius-sm);
+        border-radius: var(--radius-full);
         background: linear-gradient(110deg, var(--accent-tertiary-subtle), color-mix(in srgb, var(--accent) 6%, transparent));
         color: color-mix(in srgb, var(--accent) 80%, var(--text-primary));
         font-size: var(--text-xs);

@@ -141,6 +141,10 @@ export class PlatformButton extends PlatformElement {
             --platform-button-icon-size: 28px;
         }
         
+        :host([toolbar]) { border-radius: var(--radius-full); }
+        :host([toolbar]) button.btn { border-radius: inherit; }
+        :host([toolbar][icon-only]) { --platform-button-icon-size: var(--button-height); }
+
         /* The header moves the same command between the row and its action list. */
         :host(:is([slot="more"], [slot="overflow"])) button.btn {
             ${menuItem}
@@ -174,6 +178,7 @@ export class PlatformButton extends PlatformElement {
         }
 
         @media (max-width: 767px) {
+            :host([toolbar][density="compact"]) { --button-height: var(--control-height); }
             :host([icon-only][density="default"]) {
                 --platform-button-icon-size: var(--control-height);
             }

@@ -1,17 +1,200 @@
-name: Deploy
-
-# Прод выкатывается командой make prod на машине с Docker в РФ.
-# GitHub-hosted и облачный раннер GitVerse образ не собирают.
-
+name: Production Helm
 on:
   workflow_dispatch:
+    inputs:
+      commit:
+        description: Full SHA prepared by make prod
+        required: true
+      namespace_uid:
+        description: Target namespace UID
+        required: true
+      expires:
+        description: Latest allowed start time in Unix seconds
+        required: true
+      expected:
+        description: Runtime secret names visible to the caller
+        required: true
+      writers:
+        description: Services to drain during migration
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linnex-production
+  cancel-in-progress: false
 
 jobs:
-  prod:
-    name: Use make prod
-    runs-on: ubuntu-latest
+  helm:
+    if: ${{ github.server_url == 'https://gitverse.ru' && github.repository == 'zambas/agent-lab' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
+    runs-on: linnex-mac
+    timeout-minutes: 175
     steps:
-      - name: Refuse hosted prod build
+      - name: Checkout the prepared commit
+        env:
+          REQUESTED: ${{ github.event.inputs.commit }}
         run: |
-          echo "продакшен выкатывается командой make prod из репозитория" >&2
-          exit 1
+          set -eu
+          test "$REQUESTED" = "$GITHUB_SHA"
+          docker run --rm --platform linux/arm64 \
+            -v "$HOST_SSH:/root/.ssh:ro" -v "$PWD:/src" -w /src alpine:3.22 \
+            sh -ec 'apk add --no-cache git openssh-client ca-certificates >/dev/null
+            GIT_SSH_COMMAND="ssh -o BatchMode=yes" git clone --depth 1 --branch main git@gitverse.ru:zambas/agent-lab.git .'
+          test "$(git rev-parse HEAD)" = "$REQUESTED"
+          python3 -m deploy.scripts.gitverse_helm --check
+
+      - name: Render configuration with the immutable application image
+        env:
+          CLOUD_RU_KEY_ID: ${{ secrets.CLOUD_RU_KEY_ID }}
+          CLOUD_RU_KEY_SECRET: ${{ secrets.CLOUD_RU_KEY_SECRET }}
+        run: |
+          set -eu
+          DOCKER_CONFIG="$(mktemp -d /dev/shm/registry.XXXXXX)"
+          export DOCKER_CONFIG
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          bash deploy/scripts/cloudru_docker_config.sh
+          unset CLOUD_RU_KEY_ID CLOUD_RU_KEY_SECRET
+          image="linnex.cr.cloud.ru/agent-lab:$(git rev-parse HEAD | cut -c1-7)"
+          mkdir -p "$PWD/deploy/helm/agent-lab/files"
+          touch "$PWD/deploy/helm/agent-lab/files/app-conf.json"
+          docker run --rm --pull always --network none --platform linux/amd64 \
+            -v "$PWD/deploy:/app/deploy:ro" -v "$PWD/conf.json:/app/conf.json:ro" \
+            -v "$PWD/deploy/helm/agent-lab/files/app-conf.json:/app/deploy/helm/agent-lab/files/app-conf.json" \
+            --entrypoint /opt/venv/bin/python "$image" -B -m deploy.scripts.render_helm_app_conf
+
+      - name: Merge runtime secrets and roll out
+        env:
+          DEPLOY_COMMIT: ${{ github.event.inputs.commit }}
+          DEPLOY_NAMESPACE_UID: ${{ github.event.inputs.namespace_uid }}
+          DEPLOY_EXPECTED: ${{ github.event.inputs.expected }}
+          DEPLOY_EXPIRES: ${{ github.event.inputs.expires }}
+          ROLLOUT_DRAIN_WRITERS: ${{ github.event.inputs.writers }}
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
+          # BEGIN platform-secrets
+          DEPLOY_VALUE_AUTH_AMOCRM_CLIENT_ID: ${{ secrets.AUTH_AMOCRM_CLIENT_ID }}
+          DEPLOY_VALUE_AUTH_AMOCRM_CLIENT_SECRET: ${{ secrets.AUTH_AMOCRM_CLIENT_SECRET }}
+          DEPLOY_VALUE_AUTH_APPLE_PRIVATE_KEY: ${{ secrets.AUTH_APPLE_PRIVATE_KEY }}
+          DEPLOY_VALUE_AUTH_DEMO_PASSWORD: ${{ secrets.AUTH_DEMO_PASSWORD }}
+          DEPLOY_VALUE_AUTH_GITHUB_CLIENT_ID: ${{ secrets.AUTH_GITHUB_CLIENT_ID }}
+          DEPLOY_VALUE_AUTH_GITHUB_CLIENT_SECRET: ${{ secrets.AUTH_GITHUB_CLIENT_SECRET }}
+          DEPLOY_VALUE_AUTH_GOOGLE_CLIENT_ID: ${{ secrets.AUTH_GOOGLE_CLIENT_ID }}
+          DEPLOY_VALUE_AUTH_GOOGLE_CLIENT_SECRET: ${{ secrets.AUTH_GOOGLE_CLIENT_SECRET }}
+          DEPLOY_VALUE_AUTH_JWT_SECRET: ${{ secrets.AUTH_JWT_SECRET }}
+          DEPLOY_VALUE_AUTH_SBER_CLIENT_ID: ${{ secrets.AUTH_SBER_CLIENT_ID }}
+          DEPLOY_VALUE_AUTH_SBER_CLIENT_SECRET: ${{ secrets.AUTH_SBER_CLIENT_SECRET }}
+          DEPLOY_VALUE_AUTH_SBER_P12_BASE64: ${{ secrets.AUTH_SBER_P12_BASE64 }}
+          DEPLOY_VALUE_AUTH_SBER_P12_PASSWORD: ${{ secrets.AUTH_SBER_P12_PASSWORD }}
+          DEPLOY_VALUE_AUTH_VK_CLIENT_ID: ${{ secrets.AUTH_VK_CLIENT_ID }}
+          DEPLOY_VALUE_AUTH_YANDEX_CLIENT_ID: ${{ secrets.AUTH_YANDEX_CLIENT_ID }}
+          DEPLOY_VALUE_AUTH_YANDEX_CLIENT_SECRET: ${{ secrets.AUTH_YANDEX_CLIENT_SECRET }}
+          DEPLOY_VALUE_CENTRIFUGO_API_KEY: ${{ secrets.CENTRIFUGO_API_KEY }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_MAX_ACCESS_TOKEN: ${{ secrets.CUSTOMER_AUTH_MAX_ACCESS_TOKEN }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_MAX_BOT_NAME: ${{ secrets.CUSTOMER_AUTH_MAX_BOT_NAME }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_MAX_WEBHOOK_SECRET: ${{ secrets.CUSTOMER_AUTH_MAX_WEBHOOK_SECRET }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_SBER_CLIENT_ID: ${{ secrets.CUSTOMER_AUTH_SBER_CLIENT_ID }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_SBER_CLIENT_SECRET: ${{ secrets.CUSTOMER_AUTH_SBER_CLIENT_SECRET }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_SMSRU_API_ID: ${{ secrets.CUSTOMER_AUTH_SMSRU_API_ID }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_SMSRU_SENDER: ${{ secrets.CUSTOMER_AUTH_SMSRU_SENDER }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_TG_BOT_TOKEN: ${{ secrets.CUSTOMER_AUTH_TG_BOT_TOKEN }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_TG_BOT_USERNAME: ${{ secrets.CUSTOMER_AUTH_TG_BOT_USERNAME }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_TG_WEBHOOK_SECRET: ${{ secrets.CUSTOMER_AUTH_TG_WEBHOOK_SECRET }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_VK_CLIENT_ID: ${{ secrets.CUSTOMER_AUTH_VK_CLIENT_ID }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_VK_CLIENT_SECRET: ${{ secrets.CUSTOMER_AUTH_VK_CLIENT_SECRET }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_YANDEX_CLIENT_ID: ${{ secrets.CUSTOMER_AUTH_YANDEX_CLIENT_ID }}
+          DEPLOY_VALUE_CUSTOMER_AUTH_YANDEX_CLIENT_SECRET: ${{ secrets.CUSTOMER_AUTH_YANDEX_CLIENT_SECRET }}
+          DEPLOY_VALUE_EXECUTION_TOKEN_PRIVATE_KEY: ${{ secrets.EXECUTION_TOKEN_PRIVATE_KEY }}
+          DEPLOY_VALUE_GRAFANA_ADMIN_PASSWORD: ${{ secrets.GRAFANA_ADMIN_PASSWORD }}
+          DEPLOY_VALUE_HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          DEPLOY_VALUE_LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          DEPLOY_VALUE_LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+          DEPLOY_VALUE_LLM_BOTHUB_API_KEY: ${{ secrets.LLM_BOTHUB_API_KEY }}
+          DEPLOY_VALUE_LLM_OPENROUTER_API_KEY: ${{ secrets.LLM_OPENROUTER_API_KEY }}
+          DEPLOY_VALUE_LLM__AITUNNEL__API_KEY: ${{ secrets.LLM__AITUNNEL__API_KEY }}
+          DEPLOY_VALUE_LLM__AITUNNEL__API_KEYS: ${{ secrets.LLM__AITUNNEL__API_KEYS }}
+          DEPLOY_VALUE_LLM__BOTHUB__API_KEY: ${{ secrets.LLM__BOTHUB__API_KEY }}
+          DEPLOY_VALUE_LLM__BOTHUB__API_KEYS: ${{ secrets.LLM__BOTHUB__API_KEYS }}
+          DEPLOY_VALUE_LLM__CAILA__API_KEY: ${{ secrets.LLM__CAILA__API_KEY }}
+          DEPLOY_VALUE_LLM__CAILA__API_KEYS: ${{ secrets.LLM__CAILA__API_KEYS }}
+          DEPLOY_VALUE_LLM__CAILA__BILLING_ACCOUNT_ID: ${{ secrets.LLM__CAILA__BILLING_ACCOUNT_ID }}
+          DEPLOY_VALUE_LLM__CEREBRAS__API_KEY: ${{ secrets.LLM__CEREBRAS__API_KEY }}
+          DEPLOY_VALUE_LLM__CEREBRAS__API_KEYS: ${{ secrets.LLM__CEREBRAS__API_KEYS }}
+          DEPLOY_VALUE_LLM__CLOUD_RU__API_KEY: ${{ secrets.LLM__CLOUD_RU__API_KEY }}
+          DEPLOY_VALUE_LLM__CLOUD_RU__API_KEYS: ${{ secrets.LLM__CLOUD_RU__API_KEYS }}
+          DEPLOY_VALUE_LLM__DEEPINFRA__API_KEY: ${{ secrets.LLM__DEEPINFRA__API_KEY }}
+          DEPLOY_VALUE_LLM__DEEPINFRA__API_KEYS: ${{ secrets.LLM__DEEPINFRA__API_KEYS }}
+          DEPLOY_VALUE_LLM__DEEPINFRA__BILLING_API_KEY: ${{ secrets.LLM__DEEPINFRA__BILLING_API_KEY }}
+          DEPLOY_VALUE_LLM__GOOGLE__API_KEY: ${{ secrets.LLM__GOOGLE__API_KEY }}
+          DEPLOY_VALUE_LLM__GOOGLE__API_KEYS: ${{ secrets.LLM__GOOGLE__API_KEYS }}
+          DEPLOY_VALUE_LLM__GROQ__API_KEY: ${{ secrets.LLM__GROQ__API_KEY }}
+          DEPLOY_VALUE_LLM__GROQ__API_KEYS: ${{ secrets.LLM__GROQ__API_KEYS }}
+          DEPLOY_VALUE_LLM__HUGGINGFACE__API_KEY: ${{ secrets.LLM__HUGGINGFACE__API_KEY }}
+          DEPLOY_VALUE_LLM__HUGGINGFACE__API_KEYS: ${{ secrets.LLM__HUGGINGFACE__API_KEYS }}
+          DEPLOY_VALUE_LLM__HUGGINGFACE__BILLING_API_KEY: ${{ secrets.LLM__HUGGINGFACE__BILLING_API_KEY }}
+          DEPLOY_VALUE_LLM__MISTRAL__API_KEY: ${{ secrets.LLM__MISTRAL__API_KEY }}
+          DEPLOY_VALUE_LLM__MISTRAL__API_KEYS: ${{ secrets.LLM__MISTRAL__API_KEYS }}
+          DEPLOY_VALUE_LLM__NVIDIA__API_KEY: ${{ secrets.LLM__NVIDIA__API_KEY }}
+          DEPLOY_VALUE_LLM__NVIDIA__API_KEYS: ${{ secrets.LLM__NVIDIA__API_KEYS }}
+          DEPLOY_VALUE_LLM__OPENAI__API_KEY: ${{ secrets.LLM__OPENAI__API_KEY }}
+          DEPLOY_VALUE_LLM__OPENAI__API_KEYS: ${{ secrets.LLM__OPENAI__API_KEYS }}
+          DEPLOY_VALUE_LLM__OPENROUTER__API_KEY: ${{ secrets.LLM__OPENROUTER__API_KEY }}
+          DEPLOY_VALUE_LLM__OPENROUTER__API_KEYS: ${{ secrets.LLM__OPENROUTER__API_KEYS }}
+          DEPLOY_VALUE_LLM__OPENROUTER__BILLING_API_KEY: ${{ secrets.LLM__OPENROUTER__BILLING_API_KEY }}
+          DEPLOY_VALUE_LLM__REQUESTY__API_KEY: ${{ secrets.LLM__REQUESTY__API_KEY }}
+          DEPLOY_VALUE_LLM__REQUESTY__API_KEYS: ${{ secrets.LLM__REQUESTY__API_KEYS }}
+          DEPLOY_VALUE_LLM__REQUESTY__BILLING_API_KEY: ${{ secrets.LLM__REQUESTY__BILLING_API_KEY }}
+          DEPLOY_VALUE_LLM__SAMBANOVA__API_KEY: ${{ secrets.LLM__SAMBANOVA__API_KEY }}
+          DEPLOY_VALUE_LLM__SAMBANOVA__API_KEYS: ${{ secrets.LLM__SAMBANOVA__API_KEYS }}
+          DEPLOY_VALUE_LLM__YANDEX__API_KEY: ${{ secrets.LLM__YANDEX__API_KEY }}
+          DEPLOY_VALUE_LLM__YANDEX__API_KEYS: ${{ secrets.LLM__YANDEX__API_KEYS }}
+          DEPLOY_VALUE_LLM__YANDEX__BILLING_ACCOUNT_ID: ${{ secrets.LLM__YANDEX__BILLING_ACCOUNT_ID }}
+          DEPLOY_VALUE_LLM__YANDEX__BILLING_IAM_TOKEN: ${{ secrets.LLM__YANDEX__BILLING_IAM_TOKEN }}
+          DEPLOY_VALUE_LLM__YANDEX__FOLDER_ID: ${{ secrets.LLM__YANDEX__FOLDER_ID }}
+          DEPLOY_VALUE_LLM__ZAI__API_KEY: ${{ secrets.LLM__ZAI__API_KEY }}
+          DEPLOY_VALUE_LLM__ZAI__API_KEYS: ${{ secrets.LLM__ZAI__API_KEYS }}
+          DEPLOY_VALUE_MAIL__SYSTEM__ISPMANAGER__AUTHINFO_PASSWORD: ${{ secrets.MAIL__SYSTEM__ISPMANAGER__AUTHINFO_PASSWORD }}
+          DEPLOY_VALUE_ONLYOFFICE_JWT_SECRET: ${{ secrets.ONLYOFFICE_JWT_SECRET }}
+          DEPLOY_VALUE_OPENFGA_API_TOKEN: ${{ secrets.OPENFGA_API_TOKEN }}
+          DEPLOY_VALUE_POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          DEPLOY_VALUE_PROXY_ENABLED: ${{ secrets.PROXY_ENABLED }}
+          DEPLOY_VALUE_PROXY_PROXIES: ${{ secrets.PROXY_PROXIES }}
+          DEPLOY_VALUE_PROXY__ENABLED: ${{ secrets.PROXY__ENABLED }}
+          DEPLOY_VALUE_PROXY__PROXIES: ${{ secrets.PROXY__PROXIES }}
+          DEPLOY_VALUE_PUSH_APNS_KEY_ID: ${{ secrets.PUSH_APNS_KEY_ID }}
+          DEPLOY_VALUE_PUSH_APNS_PRIVATE_KEY: ${{ secrets.PUSH_APNS_PRIVATE_KEY }}
+          DEPLOY_VALUE_PUSH_APNS_TEAM_ID: ${{ secrets.PUSH_APNS_TEAM_ID }}
+          DEPLOY_VALUE_PUSH_FCM_CREDENTIALS_JSON: ${{ secrets.PUSH_FCM_CREDENTIALS_JSON }}
+          DEPLOY_VALUE_PUSH_FCM_PROJECT_ID: ${{ secrets.PUSH_FCM_PROJECT_ID }}
+          DEPLOY_VALUE_PUSH_NATIVE_PROVIDERS: ${{ secrets.PUSH_NATIVE_PROVIDERS }}
+          DEPLOY_VALUE_PUSH_VAPID_PRIVATE_KEY: ${{ secrets.PUSH_VAPID_PRIVATE_KEY }}
+          DEPLOY_VALUE_PUSH_VAPID_PUBLIC_KEY: ${{ secrets.PUSH_VAPID_PUBLIC_KEY }}
+          DEPLOY_VALUE_PUSH__APNS_KEY_ID: ${{ secrets.PUSH__APNS_KEY_ID }}
+          DEPLOY_VALUE_PUSH__APNS_PRIVATE_KEY: ${{ secrets.PUSH__APNS_PRIVATE_KEY }}
+          DEPLOY_VALUE_PUSH__APNS_TEAM_ID: ${{ secrets.PUSH__APNS_TEAM_ID }}
+          DEPLOY_VALUE_PUSH__FCM_CREDENTIALS_JSON: ${{ secrets.PUSH__FCM_CREDENTIALS_JSON }}
+          DEPLOY_VALUE_PUSH__FCM_PROJECT_ID: ${{ secrets.PUSH__FCM_PROJECT_ID }}
+          DEPLOY_VALUE_PUSH__NATIVE_PROVIDERS: ${{ secrets.PUSH__NATIVE_PROVIDERS }}
+          DEPLOY_VALUE_PUSH__VAPID_PRIVATE_KEY: ${{ secrets.PUSH__VAPID_PRIVATE_KEY }}
+          DEPLOY_VALUE_PUSH__VAPID_PUBLIC_KEY: ${{ secrets.PUSH__VAPID_PUBLIC_KEY }}
+          DEPLOY_VALUE_RAG_EMBEDDING_API_KEY: ${{ secrets.RAG_EMBEDDING_API_KEY }}
+          DEPLOY_VALUE_ROUTER_CONTROL_TOKEN: ${{ secrets.ROUTER_CONTROL_TOKEN }}
+          DEPLOY_VALUE_ROUTER_INFERENCE_TOKEN: ${{ secrets.ROUTER_INFERENCE_TOKEN }}
+          DEPLOY_VALUE_S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
+          DEPLOY_VALUE_S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+          DEPLOY_VALUE_SEARCH__LINKUP__API_KEY: ${{ secrets.SEARCH__LINKUP__API_KEY }}
+          DEPLOY_VALUE_SEARCH__SERPER__API_KEY: ${{ secrets.SEARCH__SERPER__API_KEY }}
+          DEPLOY_VALUE_SEARCH__TAVILY__API_KEY: ${{ secrets.SEARCH__TAVILY__API_KEY }}
+          DEPLOY_VALUE_SEARCH__TINYFISH__API_KEY: ${{ secrets.SEARCH__TINYFISH__API_KEY }}
+          DEPLOY_VALUE_SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
+          DEPLOY_VALUE_STT_CLOUD_RU_API_KEY: ${{ secrets.STT_CLOUD_RU_API_KEY }}
+          DEPLOY_VALUE_STT__CLOUD_RU__API_KEY: ${{ secrets.STT__CLOUD_RU__API_KEY }}
+          DEPLOY_VALUE_TELEGRAM_ALERTS_BOT_TOKEN: ${{ secrets.TELEGRAM_ALERTS_BOT_TOKEN }}
+          DEPLOY_VALUE_TELEGRAM_ALERTS_CHAT_ID: ${{ secrets.TELEGRAM_ALERTS_CHAT_ID }}
+          DEPLOY_VALUE_TINKOFF_TERMINAL_KEY: ${{ secrets.TINKOFF_TERMINAL_KEY }}
+          DEPLOY_VALUE_TINKOFF_TERMINAL_PASSWORD: ${{ secrets.TINKOFF_TERMINAL_PASSWORD }}
+          DEPLOY_VALUE_TTS_CLOUD_RU_API_KEY: ${{ secrets.TTS_CLOUD_RU_API_KEY }}
+          DEPLOY_VALUE_TTS__CLOUD_RU__API_KEY: ${{ secrets.TTS__CLOUD_RU__API_KEY }}
+          DEPLOY_VALUE_TURN_SECRET: ${{ secrets.TURN_SECRET }}
+          # END platform-secrets
+        run: python3 -m deploy.scripts.gitverse_helm --apply

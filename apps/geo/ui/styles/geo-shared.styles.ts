@@ -4,7 +4,7 @@ import { responsiveTableStyles } from '@platform/lib/styles/shared/records.style
 export const mapBadge = css`
     display: inline-block;
     padding: 1px var(--space-2);
-    border-radius: var(--radius-full, 999px);
+    border-radius: var(--radius-full);
     font-size: var(--text-xs);
     background: var(--accent-subtle);
     color: var(--accent);

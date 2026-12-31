@@ -46,6 +46,7 @@ from apps.flows.realtime.code_agent_operations import (
 )
 from apps.flows.realtime.code_operations import (
     op_flows_code_allowance,
+    op_flows_code_analyze,
     op_flows_code_debug,
     op_flows_code_documentation,
     op_flows_code_editor_state,
@@ -448,6 +449,7 @@ from core.clients.flows_models import (
     AssistantRevisionRequest,
     AssistantTrialRequest,
 )
+from core.code_contract import CodeContractAnalyzeRequest
 from core.data_tables.models import DataTableCreateRequest
 from core.datasources.models import (
     DatasourceConnectionCreate,
@@ -630,6 +632,9 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     ),
     "flows/code/tool_source_requested": Operation(
         payload_model=CodeToolSourcePayload, fn=op_flows_code_tool_source
+    ),
+    "flows/code/analyze_requested": Operation(
+        payload_model=CodeContractAnalyzeRequest, fn=op_flows_code_analyze
     ),
     "flows/code/parse_signature_requested": Operation(
         payload_model=ParseSignatureRequest, fn=op_flows_code_parse_signature

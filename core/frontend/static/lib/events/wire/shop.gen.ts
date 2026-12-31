@@ -44,7 +44,7 @@ export interface CatalogProductEventPayload {
 
 /**
  * Payload ``catalog/product_facet/changed`` — мутация сервисного фасета.
- * 
+ *
  * ``instance_id`` — конкретный экземпляр фасета (витрина ``shop_id``);
  * ``None`` — сервисный фасет без привязки к экземпляру (``stock``).
  */
@@ -57,7 +57,7 @@ export interface CatalogProductFacetEventPayload {
 
 /**
  * Payload ``catalog/product_overlay/changed``.
- * 
+ *
  * ``overlay=None`` — override снят (полное наследование базы).
  */
 export interface CatalogProductOverlayEventPayload {
@@ -308,7 +308,7 @@ export interface ShopAiSuggestOptionsPayload {
 
 /**
  * Метка из собственного набора магазина.
- * 
+ *
  * ``key`` можно не передавать — сервер сгенерирует уникальный;
  * ``icon`` — имя иконки из серверного каталога ``BADGE_ICONS``.
  */
@@ -529,7 +529,7 @@ export interface ShopCreateRequest {
 
 /**
  * Способ получения заказа.
- * 
+ *
  * ``onsite`` — гость заказывает из заведения (QR на столе): заказ
  * помечается меткой столика и не требует адреса и телефона.
  */
@@ -537,7 +537,7 @@ export type ShopDeliveryType = "delivery" | "pickup" | "onsite";
 
 /**
  * Собственный домен магазина вида ``menu.restaurant.ru``.
- * 
+ *
  * Жизненный цикл: ``pending_dns`` → DNS-resolve указывает на платформу →
  * ``provisioning`` (создан Ingress + Certificate) → ``active``. Имя хранится
  * в punycode-нормализации, lowercase.
@@ -598,7 +598,7 @@ export interface ShopFavoriteSetPayload {
 
 /**
  * Функциональные флаги витрины: «включил → получил функционал».
- * 
+ *
  * Каждый флаг выключаем без следа в UI и данных: ``nutrition`` —
  * полоса КБЖУ в карточке и поля в редакторе товара; ``back_in_stock`` —
  * кнопка «Сообщить о появлении» и подписки на возврат позиций;
@@ -981,7 +981,7 @@ export interface ShopNotifyBackResponse {
 
 /**
  * Пищевая ценность позиции на порцию.
- * 
+ *
  * Все поля опциональны: владелец заполняет то, что знает (вручную
  * или AI-оценкой). Отсутствие всего блока — полоса КБЖУ на витрине
  * не рисуется. ``nutrition_delta`` опции прибавляется к этим значениям
@@ -1054,7 +1054,7 @@ export interface ShopOrderEventPayload {
 
 /**
  * Отзыв покупателя на заказ — его карточка в кабинете.
- * 
+ *
  * ``chip_labels`` — подписи тегов в полярности его оценки (4–5 —
  * позитивные, 1–3 — негативные), локальные словари в JS запрещены.
  */
@@ -1326,7 +1326,7 @@ export interface ShopProductModifierDetachPayload {
 
 /**
  * Листинг витрины: фасет + эффективный контент каталога.
- * 
+ *
  * ``product_id`` — канонический id ``catalog_products``; имя/описание/
  * галерея уже resolved по цепочке ``shop:<shop_id> → shop → base``,
  * ``sources[field]`` — кто дал значение (``base`` | ``shop`` |
@@ -1688,7 +1688,7 @@ export interface ShopTelegramConnectPayload {
 
 /**
  * Визуальная тема витрины: акцентный цвет, пресет раскладки и режим.
- * 
+ *
  * ``hero_style`` — подача шапки: ``card`` — карточка поверх обложки,
  * ``cover`` — иммерсивный full-bleed с затемнением, ``minimal`` —
  * компактный заголовок без обложки. ``backdrop`` — фон страницы:
@@ -1708,7 +1708,7 @@ export interface ShopTheme {
 
 /**
  * Мерчант-кастомизация витрины — код владельца магазина.
- * 
+ *
  * Слоты — именованные точки монтажа в shell (аналог Shopify Custom
  * Liquid): `head_html` — в `</head>` (метрики, шрифты), `css` — в конец
  * `<style>` (переопределения), `js` — в конец `<script>` (обработчики),

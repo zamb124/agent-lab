@@ -35,7 +35,7 @@ export const accessGrantStyles = css`
     .revoke-btn {
         background: transparent;
         border: 1px solid transparent;
-        border-radius: var(--radius-md);
+        border-radius: var(--control-radius-dense);
         color: var(--text-secondary);
         padding: var(--space-1) var(--space-2);
         font-size: var(--text-xs);

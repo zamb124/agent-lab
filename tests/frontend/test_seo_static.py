@@ -11,7 +11,7 @@ import pytest
 
 from apps.frontend.seo.ld_json import build_ld_graph, render_ld_script
 from apps.frontend.seo.llms import build_llms_txt
-from apps.frontend.seo.meta import render_index_html
+from apps.frontend.seo.meta import render_index_html, webmaster_html
 from apps.frontend.seo.pages import (
     PUBLIC_PAGES,
     PUBLIC_PRODUCT_KEYS,
@@ -35,6 +35,16 @@ from core.types import JsonObject, parse_json_object
 from scripts.docs.prepare import build_mcp_catalog
 from scripts.seo.index_now import changed_urls
 from scripts.seo.seo_smoke import Check, check_documentation
+
+
+def test_webmaster_verification_is_scoped_to_the_brand_home() -> None:
+    brands = {"example.org": _brand().model_copy(update={"yandex_verification": "0123456789abcdef"})}
+    html = "<html><head></head><body></body></html>"
+    result = webmaster_html(html, host="example.org", path="/", brands=brands)
+    assert '<meta name="yandex-verification" content="0123456789abcdef" /></head>' in result
+    assert webmaster_html(result, host="example.org", path="/", brands=brands) == result
+    for host, path in (("tenant.example.org", "/"), ("mirror.org", "/"), ("example.org", "/en")):
+        assert webmaster_html(html, host=host, path=path, brands=brands) == html
 
 
 def _seo_base() -> str:
@@ -267,7 +277,7 @@ def test_solutions_have_localized_meta_without_creating_products() -> None:
             path = localized_marketing_path(page.path, locale)
             assert f'<link rel="canonical" href="{_seo_base()}/{path}">' in html
             expected = {
-                "restaurant": "Ресторан в цифре" if locale == "ru" else "A digital restaurant",
+                "restaurant": "Shop для ресторана" if locale == "ru" else "Shop for restaurants",
                 "lawyer": "Нейроюрист" if locale == "ru" else "Legal Assistant",
             }
             assert f"<title>{expected.get(slug, 'Shop')} " in html
@@ -468,9 +478,10 @@ def test_indexnow_delta_includes_removed_pages_and_is_stable() -> None:
     assert changed_urls(current, current) == []
 
 
-def test_router_seo_leads_with_free_byok_in_both_languages() -> None:
+def test_router_seo_explains_own_key_and_free_routing_in_both_languages() -> None:
     for language in SEO_LOCALES:
-        headline = "бесплатный BYOK-прокси" if language == "ru" else "Free BYOK proxy"
+        headline = "доступ к моделям ИИ со своим ключом API" if language == "ru" else "use AI models with your own API key"
+        fee = "берёт 0 ₽" if language == "ru" else "charges no routing fee"
         html = render_index_html(
             _INDEX_TEMPLATE,
             brand=_brand(),
@@ -480,7 +491,7 @@ def test_router_seo_leads_with_free_byok_in_both_languages() -> None:
             path="products/ai-router",
         )
         assert f"<title>AI Router — {headline}" in html
-        assert "BYOK" in html.split('name="description" content="', 1)[1].split('"', 1)[0]
+        assert fee in html.split('name="description" content="', 1)[1].split('"', 1)[0]
         assert f'hreflang="en" href="{_seo_base()}/en/products/ai-router"' in html
 
 

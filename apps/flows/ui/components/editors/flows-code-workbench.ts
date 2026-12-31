@@ -7,7 +7,8 @@
 
 import '@platform/lib/components/platform-price-chip.js';
 import { codeValidationStyles } from '@platform/lib/components/code-validation-status.js';
-import { CodeValidation, entrypointField, validationStatus } from '../common/code-validation.js';
+import { CodeEntrypoint } from '../common/code-entrypoint.js';
+import { CodeValidation, validationStatus } from '../common/code-validation.js';
 import { watchCodeAllowance } from '../../_helpers/code-allowance.js';
 import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
@@ -32,6 +33,7 @@ import {
     mapStarterCodeForLanguage,
     starterCodeForLanguage,
 } from '../../_helpers/flows-code-languages.js';
+import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
@@ -92,6 +94,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
         sandboxTimeStyles,
         codeValidationStyles,
         panelShellStyles,
+        priceActionStyles,
         css`
             :host {
                 display: block;
@@ -106,19 +109,40 @@ export class FlowsCodeWorkbench extends PlatformElement {
             @container node-panel (max-width: 820px) {
                 .settings-wrap > .sandbox-time { order: 1; }
             }
-            .entrypoint { flex: 1 1 16rem; min-width: 0; }
-            .toolbar-start-wrap {
-                display: contents;
-            }
-            @container code-toolbar (max-width: 450px) {
-                .toolbar-start-wrap > platform-segmented-control { order: -2; }
-            }
+            .toolbar-start-wrap, .toolbar-function { display: contents; }
+            .entrypoint { flex: 1 1 9rem; min-width: 0; }
+            .entrypoint platform-icon { color: var(--accent); }
             .toolbar-start-actions {
                 display: inline-flex;
-                flex-wrap: nowrap;
                 align-items: center;
                 gap: var(--space-1);
-                flex-shrink: 0;
+                flex: none;
+            }
+            .code-validation-status[data-state='invalid'] { order: 2; flex-basis: 100%; max-width: 100%; }
+            .verify-code .code-validation-status {
+                border: 0;
+                background: transparent;
+                padding: 0;
+                height: auto;
+                font-size: inherit;
+            }
+            @container code-toolbar (max-width: 820px) {
+                .examples-button span { display: none; }
+            }
+            @container code-toolbar (min-width: 451px) and (max-width: 760px) {
+                .toolbar-function {
+                    display: flex;
+                    align-items: center;
+                    flex: 1 0 100%;
+                    gap: var(--space-1);
+                    order: 1;
+                }
+            }
+            @container code-toolbar (max-width: 450px) {
+                .toolbar-start-wrap > platform-segmented-control, .toolbar-start-actions { order: -2; }
+                .toolbar-start-actions { margin-inline-start: auto; }
+                flows-code-language-segment { flex: 1 0 100%; justify-content: center; }
+                .entrypoint { flex-basis: 7rem; }
             }
             .schema-editor-wrap {
                 display: flex;
@@ -161,6 +185,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
     ];
     private _allowanceOp: OpController;
     private _codeEditorStateOp: OpController;
+    private readonly _entrypointPicker = new CodeEntrypoint(this);
     private readonly _validation: CodeValidation;
     private _editorStateFetchSeq: number;
     private _completionContextCache: { language: string; parameters_schema: Record<string, unknown> } | null;
@@ -501,7 +526,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
         ];
         return html`
             <div class="toolbar-start-wrap">
-                <platform-segmented-control
+                <platform-segmented-control toolbar
                     density="compact"
                     .value=${this._mainTab}
                     .items=${mainTabItems}
@@ -512,35 +537,48 @@ export class FlowsCodeWorkbench extends PlatformElement {
                     }}
                 ></platform-segmented-control>
                 ${this._renderLanguageSegment()}
-                ${entrypointField(this, this.entrypoint, value => this._emitWorkbench({ type: 'entrypoint', value: value || null }))}
-                <platform-price-chip action="sandbox"></platform-price-chip>
-                <platform-button class="verify-code" variant="ghost" density="compact"
-                    .loading=${this._validation.status === 'pending'} ?disabled=${!this.code.trim()}
-                    @click=${this._runCodeValidation}>${this.t('code_workbench.verify')}</platform-button>
-                ${validationStatus(this, this._validation.status, this._validation.message)}
-                <div class="toolbar-start-actions">
-                    <platform-button
-                        variant="ghost"
-                        density="compact"
-                        class="examples-button"
-                        title=${this.t('code_workbench.examples_aria')}
-                        aria-label=${this.t('code_workbench.examples_aria')}
-                        @click=${this._openExamples}
-                    >
-                        <platform-icon name="sparkle" size="15"></platform-icon>
-                        <span>${this.t('code_workbench.examples')}</span>
-                    </platform-button>
-                    <platform-button
-                        variant="ghost"
-                        icon-only
-                        density="compact"
-                        title=${this.t('code_node_editor.docs')}
-                        aria-label=${this.t('code_node_editor.docs')}
-                        @click=${this._openDocs}
-                    >
-                        <platform-icon name="book-open" size="16"></platform-icon>
-                    </platform-button>
+                <div class="toolbar-function">
+                    ${this._entrypointPicker.render(
+                        this._normalizedLanguage(), this.code, this.entrypoint,
+                        value => this._emitWorkbench({ type: 'entrypoint', value: value || null }), true,
+                    )}
+                    <span class="price-action">
+                        <platform-button toolbar class="verify-code" variant="ghost" density="compact"
+                            .loading=${this._validation.status === 'pending'} ?disabled=${!this.code.trim()}
+                            aria-label=${this.t('code_workbench.verify')}
+                            @click=${this._runCodeValidation}
+                        >${this._validation.status === 'valid'
+                            ? validationStatus(this, 'valid', '')
+                            : this.t('code_workbench.verify')}</platform-button>
+                        <platform-price-chip action="sandbox" compact></platform-price-chip>
+                    </span>
+                    <div class="toolbar-start-actions">
+                        <platform-button toolbar
+                            variant="ghost"
+                            density="compact"
+                            class="examples-button"
+                            title=${this.t('code_workbench.examples_aria')}
+                            aria-label=${this.t('code_workbench.examples_aria')}
+                            @click=${this._openExamples}
+                        >
+                            <platform-icon name="sparkle" size="15"></platform-icon>
+                            <span>${this.t('code_workbench.examples')}</span>
+                        </platform-button>
+                        <platform-button toolbar
+                            variant="ghost"
+                            icon-only
+                            density="compact"
+                            title=${this.t('code_node_editor.docs')}
+                            aria-label=${this.t('code_node_editor.docs')}
+                            @click=${this._openDocs}
+                        >
+                            <platform-icon name="book-open" size="16"></platform-icon>
+                        </platform-button>
+                    </div>
                 </div>
+                ${this._validation.status === 'invalid'
+                    ? validationStatus(this, 'invalid', this._validation.message)
+                    : nothing}
             </div>
         `;
     }

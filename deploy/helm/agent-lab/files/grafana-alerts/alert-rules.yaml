@@ -288,8 +288,12 @@ groups:
       model:
         queryType: instant
         expr: >-
-          sum by (message) (count_over_time({namespace="platform"} | json | message=~"payments[.](inbox_retry|bank_conflict|sync_provider_missing|ledger_error|ledger_conflict)" [15m]))
+          sum by (message) (count_over_time({namespace="platform"} | json | message=~"payments[.](inbox_retry|inbox_stalled|bank_conflict|bank_confirmation_overdue|sync_provider_missing|ledger_error|ledger_conflict|register_error|register_conflict|register_incomplete)" [15m]))
           or absent_over_time({namespace="platform"} | json | message="idle.payment_inbox" [5m])
+          or (absent_over_time({namespace="platform"} |= "idle.payment_sync_tick" | json | message="idle.payment_sync_tick" [75m])
+              and on() (sum(count_over_time({namespace="platform"} |= "idle.payment_inbox" | json | message="idle.payment_inbox" | sync_enabled="true" [5m])) > 0))
+          or absent_over_time({namespace="platform"} |= "idle.ledger_audit" | json | message="idle.ledger_audit" [26h])
+          or (sum(count_over_time({namespace="platform"} |= "payments.bank_check_retry" | json | message="payments.bank_check_retry" [1h])) >= 3)
         refId: A
     - refId: B
       relativeTimeRange:
@@ -316,7 +320,7 @@ groups:
     keepFiringFor: 30m
     annotations:
       summary: 'Check payment recovery worker'
-      description: 'No completed payment inbox run for 5 minutes or a failed payment, bank reconciliation or receipt check in the last 15 minutes. Check the idle worker, scheduler and System payment queue.'
+      description: 'Check the System payment queue, bank registers and idle worker. Inbox stalled or missing for 5m, no enabled bank sync for 75m, no full ledger audit for 26h, repeated bank errors or a reconciliation conflict.'
     labels:
       severity: critical
       service: idle

@@ -5,16 +5,18 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from base64 import b64decode, b64encode
+from collections import Counter
 from dataclasses import dataclass
+from datetime import date
 
 from oxyde import atomic
-from pydantic import Field, StrictBool
+from pydantic import Field, StrictBool, StrictInt, field_validator
 
 from core.clients.payment.tinkoff_token import rubles_to_kopecks
 from core.errors.boundary import PlatformAccessDeniedError, PlatformConflictError
 from core.models import StrictBaseModel
 from core.models.external_payment_claim import ExternalPaymentClaim
-from core.models.identity_models import LegalRecord
+from core.models.identity_models.legal_record import LegalRecord, document_digest
 from core.models.payment_models import (
     BANK_OPERATION,
     INVOICE_NUMBER,
@@ -78,6 +80,37 @@ class BankReceipt(StrictBaseModel):
     reference: str = Field(min_length=35, max_length=512)
     confirmed: StrictBool
 
+    @field_validator("amount")
+    @classmethod
+    def exact_amount(cls, amount: float) -> float:
+        _ = rubles_to_kopecks(amount)
+        return amount
+
+
+class StatementTransfer(StrictBaseModel):
+    """Normalized incoming invoice credit. It cannot authorize settlement."""
+
+    day: date
+    operation: str = Field(pattern=BANK_OPERATION)
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    amount_kopecks: StrictInt = Field(gt=0)
+    payer_inn: str = Field(max_length=32)
+    reference: str = Field(max_length=512)
+
+
+class TransferCheck(StrictBaseModel):
+    row: int
+    number: str | None
+    outcome: str
+
+
+def _transfer_problem(invoice: ArchivedInvoice, payer_inn: str, amount: int) -> str | None:
+    if invoice.inn != payer_inn:
+        return "payer_mismatch"
+    if invoice.amount_kopecks != amount:
+        return "short_payment" if amount < invoice.amount_kopecks else "overpayment"
+    return None
+
 
 async def settlement_for(transaction: PaymentTransaction, invoice: ArchivedInvoice) -> LegalRecord:
     """Never acknowledge a replay or issue a confirmation without both accounting records."""
@@ -98,6 +131,50 @@ async def settlement_for(transaction: PaymentTransaction, invoice: ArchivedInvoi
     return receipt
 
 
+async def _check_transfer(row: StatementTransfer, number: str) -> str:
+    transaction = await PaymentTransaction.by_transaction_id(number)
+    if not transaction or transaction.payment_provider != PaymentProviderType.INVOICE:
+        return "unknown_invoice"
+    invoice = await invoice_for(transaction)
+    problem = _transfer_problem(invoice, row.payer_inn, row.amount_kopecks)
+    if problem:
+        return problem
+    operation = row.operation.upper()
+    if transaction.balance_applied:
+        if transaction.external_payment_id != operation:
+            return "other_operation"
+        receipt = await settlement_for(transaction, invoice)
+        digest = document_digest(row.reference.strip())
+        return "matched" if receipt.verified_data()["reference_sha256"] == digest else "purpose_changed"
+    if await ExternalPaymentClaim.get(f"invoice:{operation}"):
+        return "operation_claimed"
+    return "awaiting_system" if transaction.status == PaymentStatus.PENDING else "invoice_closed"
+
+
+async def check_transfers(rows: list[StatementTransfer]) -> list[TransferCheck]:
+    """One result per statement line. Never choose between duplicate payments or split a transfer."""
+    operations = Counter(row.operation.upper() for row in rows)
+    numbers = [invoice_reference(row.reference) for row in rows]
+    uses = Counter(numbers)
+    checks: list[TransferCheck] = []
+    for index, (row, number) in enumerate(zip(rows, numbers, strict=True), 1):
+        if row.currency != "RUB":
+            outcome = "wrong_currency"
+        elif operations[row.operation.upper()] > 1:
+            outcome = "duplicate_operation"
+        elif not number:
+            outcome = "missing_or_ambiguous_invoice"
+        elif uses[number] > 1:
+            outcome = "multiple_transfers"
+        else:
+            try:
+                outcome = await _check_transfer(row, number)
+            except (PlatformConflictError, PlatformAccessDeniedError, KeyError, ValueError):
+                outcome = "invalid_invoice_evidence"
+        checks.append(TransferCheck(row=index, number=number, outcome=outcome))
+    return checks
+
+
 async def reconcile_transfer(bank: BankReceipt, actor_id: str) -> bool:
     """One bank entry, one order, one posting. Fail closed on partial and third-party transfers."""
     async with atomic(using="shared"):
@@ -106,12 +183,14 @@ async def reconcile_transfer(bank: BankReceipt, actor_id: str) -> bool:
             raise PlatformConflictError("Unknown invoice", error_code="invoice_mismatch")
         invoice = await invoice_for(transaction)
         if (not bank.confirmed or invoice_reference(bank.reference) != bank.number
-                or invoice.inn != bank.payer_inn
-                or invoice.amount_kopecks != rubles_to_kopecks(bank.amount)):
+                or _transfer_problem(invoice, bank.payer_inn, rubles_to_kopecks(bank.amount))):
             raise PlatformConflictError("Transfer mismatch", error_code="invoice_mismatch")
         operation = bank.operation.upper()
+        purpose = document_digest(bank.reference.strip())
         if transaction.balance_applied and transaction.external_payment_id == operation:
-            _ = await settlement_for(transaction, invoice)
+            receipt = await settlement_for(transaction, invoice)
+            if receipt.verified_data()["reference_sha256"] != purpose:
+                raise PlatformConflictError("Settlement purpose changed", error_code="invoice_mismatch")
             return False
         if transaction.balance_applied or transaction.status != PaymentStatus.PENDING:
             raise PlatformConflictError("Invoice already closed", error_code="invoice_closed")
@@ -133,7 +212,7 @@ async def reconcile_transfer(bank: BankReceipt, actor_id: str) -> bool:
             host=order.host, purpose="bank_receipt",
             data={"order_sha256": order.digest, "operation": operation, "amount_kopecks": invoice.amount_kopecks,
                   "payer_inn": invoice.inn, "number": bank.number, "channel": "statement",
-                  "reference_sha256": hashlib.sha256(bank.reference.strip().encode()).hexdigest()},
+                  "reference_sha256": purpose},
         )
         _ = settlement.verify_settlement(order)
         return True

@@ -321,7 +321,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                     + var(--field-pill-gap)
                     + (var(--field-pill-input-size) * var(--field-pill-input-line))
                 );
-                --platform-button-icon-radius: var(--field-pill-radius);
+                --platform-button-icon-radius: var(--radius-full);
             }
             .grid {
                 display: grid;
@@ -649,7 +649,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                 </aside>
                 <div class="main">
                     <div class="toolbar">
-                        <platform-field
+                        <platform-field toolbar
                             type="string"
                             mode="edit"
                             input-type="search"
@@ -658,7 +658,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                             .value=${this._searchQuery}
                             @change=${(event: CustomEvent<{ value: string }>) => void this.search(event.detail.value)}
                         ></platform-field>
-                        <platform-button
+                        <platform-button toolbar
                             class="upload-btn"
                             variant="secondary"
                             icon-only

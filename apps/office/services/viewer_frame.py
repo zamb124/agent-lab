@@ -45,7 +45,7 @@ def render_viewer_frame_html(
               html, body {{ margin: 0; height: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }}
               #toolbar {{ padding: 8px 12px; border-bottom: 1px solid #334155; background: #1e293b; display: flex; gap: 8px; }}
               #editor {{ width: 100%; height: calc(100% - 49px); border: 0; padding: 12px; box-sizing: border-box; resize: none; }}
-              button {{ background: #6284e8; color: #fff; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; }}
+              button {{ background: #6284e8; color: #fff; border: 0; border-radius: var(--control-radius, 10px); padding: 6px 12px; cursor: pointer; }}
             </style>
             <div id="toolbar"><button type="button" id="save">Save</button><span id="status"></span></div>
             <textarea id="editor"></textarea>
@@ -79,7 +79,7 @@ def render_viewer_frame_html(
         <style>
           html, body {{ margin: 0; height: 100%; font-family: system-ui, sans-serif; background: #f8fafc; color: #0f172a; }}
           .wrap {{ display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 16px; padding: 24px; box-sizing: border-box; text-align: center; }}
-          a {{ background: #6284e8; color: #fff; text-decoration: none; border-radius: 8px; padding: 10px 16px; }}
+          a {{ background: #6284e8; color: #fff; text-decoration: none; border-radius: var(--control-radius, 10px); padding: 10px 16px; }}
         </style>
         <div class="wrap">
           <h1>{safe_title}</h1>

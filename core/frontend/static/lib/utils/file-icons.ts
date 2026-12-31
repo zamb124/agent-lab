@@ -225,7 +225,7 @@ export const UI_ICON_MAP = Object.freeze({
     'badge-check': 'check-square',
     'file-pen': 'edit',
     'search-check': 'search',
-    braces: 'code',
+    braces: 'code', function: 'function',
     table: 'table',
     flag: 'flag',
     history: 'history',

@@ -52,7 +52,7 @@ http://demo.lvh.me:8002/api-keys
 
 В production используйте консоль вашей компании и раздел `API keys`.
 
-![Раздел API Keys в консоли платформы](../../assets/images/a2a-api-token-console.png)
+![Ключи API в консоли Linnex](../../scenarios/frontend/api-keys-create--01-api-keys-page.png)
 
 На странице видно список уже созданных ключей. В таблице показывается только prefix ключа, например `hum_abc123...`. Полный secret после создания повторно не показывается.
 
@@ -71,7 +71,7 @@ http://demo.lvh.me:8002/api-keys
 
 Не выбирайте лишние scopes "на всякий случай". Если ключ утечет, лишние scopes увеличат ущерб.
 
-![Создание API key для A2A интеграции](../../assets/images/a2a-api-token-create-modal.png)
+[Посмотреть форму создания ключа](../../scenarios/frontend/api-keys-create.md) можно в пошаговой инструкции. В ней показан пример для Networkle. Для A2A выберите права агента, перечисленные выше.
 
 ### 3. Скопируйте secret сразу после создания
 
@@ -82,8 +82,6 @@ hum_•••••••••••••••••••••••••�
 ```
 
 Скопируйте его сразу и сохраните в надежном месте: secret manager, vault, переменные окружения backend-сервиса или защищенные настройки CI/CD.
-
-![Одноразовый secret API key после создания](../../assets/images/a2a-api-token-created.png)
 
 Важно:
 
@@ -1620,7 +1618,7 @@ http://demo.lvh.me:8002/embed-configs
 
 В production используйте домен консоли вашей компании.
 
-![Список embed widgets в консоли](../../assets/images/embed-widget-console-list.png)
+![Встраиваемые виджеты в консоли Linnex](../../scenarios/frontend/embed-widget--01-embed-widgets-page.png)
 
 На странице видна таблица виджетов:
 
@@ -1636,7 +1634,7 @@ http://demo.lvh.me:8002/embed-configs
 
 Нажмите `Создать виджет`. Если виджет уже создан, кнопка `Редактировать` открывает те же настройки, только с заполненными значениями.
 
-![Основные настройки embed widget](../../assets/images/embed-widget-edit-basic.png)
+![Выбор агента и параметры виджета](../../scenarios/frontend/embed-widget--03-embed-widget-form.png)
 
 Заполняйте поля сверху вниз.
 
@@ -1653,8 +1651,6 @@ http://demo.lvh.me:8002/embed-configs
 | `Язык интерфейса` | Язык кнопок, подсказок и системных элементов виджета. | `Русский`, `English` или `Авто`. Если сайт русский, выбирайте `Русский`, чтобы не зависеть от браузера пользователя. |
 
 Ниже находятся настройки безопасности и поведения.
-
-![Дополнительные настройки embed widget](../../assets/images/embed-widget-edit-advanced.png)
 
 | Поле | Что означает | Как использовать |
 | --- | --- | --- |
@@ -1679,7 +1675,7 @@ http://demo.lvh.me:8002/embed-configs
 
 В таблице нажмите `Получить код`.
 
-![Код embed widget для вставки на сайт](../../assets/images/embed-widget-code-modal.png)
+![Код виджета для вставки на сайт](../../scenarios/frontend/embed-widget--04-embed-widget-code.png)
 
 Консоль покажет:
 
@@ -1690,8 +1686,6 @@ http://demo.lvh.me:8002/embed-configs
 - пример browser-to-backend запроса.
 
 Ниже в модалке есть пример server-to-server запроса и список origins.
-
-![Backend пример для short-lived embed-session token](../../assets/images/embed-widget-code-backend.png)
 
 Код вставки выглядит примерно так:
 

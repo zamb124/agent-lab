@@ -75,7 +75,7 @@ export interface ResolvedVariable {
 
 /**
  * Условие применения scope override.
- * 
+ *
  * ``field=var`` сравнивает значение другой переменной (``ref_key``) — это создаёт
  * зависимость между переменными, учитываемую движком при топосорте.
  */
@@ -141,7 +141,7 @@ export interface SecretsVariablesListPayload {
 
 /**
  * Фильтры контекста резолва (scoped overrides).
- * 
+ *
  * Executor-идентичность в wire НЕ выражается: executor — всегда effective user
  * запроса (session JWT или platform-vouched internal context для service-to-service).
  * Клиентская подмена user_id — privilege escalation на user-scope секреты,
@@ -189,7 +189,7 @@ export type VariableValueKind = "static" | "expression";
 
 /**
  * Полное значение переменной: база + упорядоченные scoped overrides.
- * 
+ *
  * Для секретной переменной этот payload целиком шифруется в хранилище.
  */
 export interface VariableValuePayload {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
+from core.capabilities.models import CapabilityLanguage
 from core.models import StrictBaseModel
 
 
@@ -28,8 +29,8 @@ class CodeContract(StrictBaseModel):
 class CodeContractAnalyzeRequest(StrictBaseModel):
     """Запрос статического анализа кода в sandbox."""
 
-    language: str
-    code: str
+    language: CapabilityLanguage
+    code: str = Field(max_length=1 << 20)
 
 
 class CodeContractAnalyzeResponse(StrictBaseModel):
@@ -37,6 +38,7 @@ class CodeContractAnalyzeResponse(StrictBaseModel):
 
     language: str
     contract: CodeContract
+    entrypoints: list[str] | None
 
 
 __all__ = [

@@ -138,7 +138,7 @@ export class WikiPagePanel extends PlatformElement {
                 width: 28px;
                 height: 28px;
                 border: none;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-tertiary);
                 cursor: pointer;
@@ -234,7 +234,7 @@ export class WikiPagePanel extends PlatformElement {
                 min-height: 64px;
                 padding: var(--space-2);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
+                border-radius: var(--control-radius);
                 background: var(--wiki-surface-muted);
                 color: var(--text-primary);
                 font-family: inherit;

@@ -8,7 +8,7 @@ export const menuItem = css`
     min-height: var(--control-height-compact);
     padding: var(--space-2) var(--space-3);
     border: none;
-    border-radius: var(--control-radius-dense);
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-primary);
     font-size: var(--text-sm);
@@ -23,7 +23,7 @@ export const menuTrigger = css`
     width: var(--control-height-dense);
     height: var(--control-height-dense);
     border: none;
-    border-radius: var(--control-radius-dense);
+    border-radius: var(--radius-full);
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;

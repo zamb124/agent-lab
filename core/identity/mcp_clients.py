@@ -92,7 +92,8 @@ AI_CATALOG_PATH = "/.well-known/ai-catalog.json"
 AI_CATALOG_TYPE = "application/ai-catalog+json"
 SERVER_CARD_PATH = RESOURCE_PATH + "/server-card"
 SERVER_CARD_TYPE = "application/mcp-server-card+json"
-SERVER_DOCUMENTS = (AI_CATALOG_PATH, SERVER_CARD_PATH)
+WELL_KNOWN_MCP_PATH = "/.well-known/mcp.json"
+SERVER_DOCUMENTS = (AI_CATALOG_PATH, SERVER_CARD_PATH, WELL_KNOWN_MCP_PATH)
 REGISTRY_URL = f"https://registry.modelcontextprotocol.io/v0.1/servers/{quote(REGISTRY_NAME, safe='')}/versions/latest"
 EDITORS = _REGISTRY.editors
 SETTINGS = _REGISTRY.settings

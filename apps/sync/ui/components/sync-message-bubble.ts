@@ -199,7 +199,7 @@ export class SyncMessageBubble extends PlatformElement {
         .bubble {
             background: var(--glass-solid-subtle);
             border: 1px solid var(--glass-border-subtle);
-            border-radius: var(--radius-2xl);
+            border-radius: var(--sync-bubble-radius);
             padding: 6px var(--space-3) 4px;
             display: flex;
             flex-direction: column;
@@ -222,16 +222,8 @@ export class SyncMessageBubble extends PlatformElement {
             border-color: transparent;
             box-shadow: 0 2px 8px var(--accent-subtle);
         }
-        :host(:not([data-own])) .bubble { border-bottom-left-radius: 6px; }
-        :host([data-own]) .bubble { border-bottom-right-radius: 6px; }
-        :host(:not([data-own])[data-position="middle"]) .bubble,
-        :host(:not([data-own])[data-position="first"]) .bubble {
-            border-bottom-left-radius: 6px;
-        }
-        :host([data-own][data-position="middle"]) .bubble,
-        :host([data-own][data-position="first"]) .bubble {
-            border-bottom-right-radius: 6px;
-        }
+        :host(:not([data-own])) .bubble { border-bottom-left-radius: var(--sync-bubble-radius-grouped); }
+        :host([data-own]) .bubble { border-bottom-right-radius: var(--sync-bubble-radius-grouped); }
         :host([data-flash]) .bubble {
             box-shadow: 0 0 0 3px var(--accent), 0 0 22px var(--accent);
             animation: flash-ring 1.4s ease-out;
@@ -355,7 +347,7 @@ export class SyncMessageBubble extends PlatformElement {
             background: color-mix(in srgb, var(--accent) 18%, transparent);
             color: var(--accent);
             padding: 0 2px;
-            border-radius: 3px;
+            border-radius: var(--radius-xs);
             cursor: pointer;
         }
         :host([data-own]) .mention {
@@ -426,6 +418,7 @@ export class SyncMessageBubble extends PlatformElement {
             background: currentColor;
         }
         .question-replies {
+            border-radius: var(--radius-sm);
             display: grid;
             grid-template-columns: auto minmax(0, 1fr) auto;
             align-items: center;
@@ -451,7 +444,6 @@ export class SyncMessageBubble extends PlatformElement {
         .question-replies:focus-visible {
             outline: 2px solid currentColor;
             outline-offset: 2px;
-            border-radius: var(--radius-sm);
         }
         .question-replies platform-icon { flex: none; }
         .reply-details {
@@ -547,7 +539,7 @@ export class SyncMessageBubble extends PlatformElement {
             display: inline-flex;
             align-items: center;
             padding: 2px 6px;
-            border-radius: 12px;
+            border-radius: var(--radius-md);
             border: 1px dashed var(--accent);
             color: var(--text-primary);
         }
@@ -568,7 +560,7 @@ export class SyncMessageBubble extends PlatformElement {
             align-items: center;
             gap: 2px;
             padding: 2px 6px;
-            border-radius: 12px;
+            border-radius: var(--radius-full);
             background: var(--glass-tint-medium);
             color: var(--text-primary);
             cursor: pointer;
@@ -609,7 +601,7 @@ export class SyncMessageBubble extends PlatformElement {
             color: var(--text-secondary);
             padding: var(--space-1) var(--space-3);
             background: var(--glass-tint-medium);
-            border-radius: 999px;
+            border-radius: var(--radius-full);
             max-width: 100%;
         }
         .call-join-btn {
@@ -617,7 +609,7 @@ export class SyncMessageBubble extends PlatformElement {
             background: var(--accent);
             color: var(--text-on-accent);
             border: none;
-            border-radius: 999px;
+            border-radius: var(--radius-full);
             cursor: pointer;
             font-size: var(--text-xs);
         }
@@ -673,7 +665,7 @@ export class SyncMessageBubble extends PlatformElement {
             align-items: center;
             background: var(--glass-solid-strong);
             border: 1px solid var(--glass-border-medium);
-            border-radius: 999px;
+            border-radius: var(--radius-full);
             padding: 2px 6px;
             gap: 2px;
             box-shadow: var(--glass-shadow-medium);

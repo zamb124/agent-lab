@@ -93,7 +93,7 @@ export class PlatformPaletteColorPicker extends PlatformElement {
                 flex-shrink: 0;
                 font-size: var(--text-xs);
                 padding: 4px var(--space-2);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius-dense);
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);

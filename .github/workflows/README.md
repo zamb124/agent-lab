@@ -2,7 +2,7 @@
 
 | Workflow | Триггер | Описание |
 |---|---|---|
-| [`deploy.yml`](deploy.yml) | manual | Намеренно отказывает hosted deploy: продакшен выкатывается командой `make prod` с машины с Docker, kubectl, helm и ключами Cloud.ru |
+| [`deploy.yml`](deploy.yml) | Только `workflow_dispatch` из `make prod` | Раннер GitVerse `linnex-mac` сверяет SHA и кластер, объединяет секреты и выполняет Helm |
 | [`build-base.yml`](build-base.yml) | push в main по deps/base paths / manual | Сборка `linnex.cr.cloud.ru/agent-lab-base` для `linux/amd64` |
 | [`build-base-gpu.yml`](build-base-gpu.yml) | push в main по deps/base GPU paths / manual | Сборка `linnex.cr.cloud.ru/agent-lab-base-gpu` для `linux/amd64` |
 | [`build-test-images.yml`](build-test-images.yml) | push в main по a2a paths / manual | GitVerse runner `linnex-mac`: предсборка `linnex.cr.cloud.ru/agent-lab-test-a2a:<hash>` для `make test-up` |
@@ -16,13 +16,13 @@
 
 ## Продакшен
 
-Канон — не workflow, а локальная идемпотентная команда:
+Продакшен запускает оператор из корня репозитория.
 
 ```bash
 make prod
 ```
 
-`deploy/scripts/prod.sh` пушит в `linnex.cr.cloud.ru` только отсутствующие immutable tags первых 7 символов `HEAD`, делает pre-pull на ноде и затем вызывает `make k8s-deploy IMAGE_TAG=<sha>` + `cluster-health.sh`. Нужные ключи — `CLOUD_RU_KEY_ID` / `CLOUD_RU_KEY_SECRET` или macOS keychain `cloudru-linnex`.
+Локальный `make prod` сверяет HEAD с GitVerse main, проверяет доступность `linnex-mac`, публикует недостающие образы и ждёт результата отдельного задания Helm. После успеха выполняет проверки кластера и каталогов. [Порядок доставки секретов](../../deploy/github-actions-secrets-checklist.md).
 
 ## Test-compose image
 

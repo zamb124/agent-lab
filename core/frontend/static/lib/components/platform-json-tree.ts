@@ -136,7 +136,7 @@ export class PlatformJsonTree extends PlatformElement {
                 color: var(--text-secondary);
                 background: transparent;
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 cursor: pointer;
                 padding: 0;
             }

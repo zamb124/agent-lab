@@ -310,7 +310,7 @@ def _doc(description: str | None, title: str | None, indent: str) -> str:
         return ""
     lines = [indent + "/**"]
     for line in str(text).splitlines():
-        lines.append(f"{indent} * {line.rstrip()}")
+        lines.append(f"{indent} * {line}".rstrip())
     lines.append(indent + " */")
     return "\n".join(lines) + "\n"
 

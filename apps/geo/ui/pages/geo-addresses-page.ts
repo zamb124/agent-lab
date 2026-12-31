@@ -138,7 +138,7 @@ export class GeoAddressesPage extends PlatformPage {
         return html`
             <div class="toolbar">
                 <div class="search-box">
-                    <platform-field
+                    <platform-field toolbar
                         type="string"
                         mode="edit"
                         label=${this.t('addresses.search_label')}
@@ -185,7 +185,7 @@ export class GeoAddressesPage extends PlatformPage {
                                       <td data-label=${this.t('addresses.col_source')}><span class="pill ${a.osm_type === 'manual' ? 'manual' : ''}">${a.osm_type}</span></td>
                                       <td class="muted" data-label=${this.t('addresses.col_coords')}>${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}</td>
                                       <td class="record-controls actions">
-                                          <platform-button
+                                          <platform-button icon-only
                                               density="compact"
                                               variant="ghost"
                                               title=${this.t('addresses.edit')}
@@ -193,7 +193,7 @@ export class GeoAddressesPage extends PlatformPage {
                                           >
                                               <platform-icon name="edit" size="14"></platform-icon>
                                           </platform-button>
-                                          <platform-button
+                                          <platform-button icon-only
                                               density="compact"
                                               variant="ghost"
                                               title=${this.t('addresses.hide')}
@@ -241,7 +241,7 @@ export class GeoAddressesPage extends PlatformPage {
                                       <td class="muted" data-label=${this.t('audit.col_actor')}>${o.updated_by}</td>
                                       <td class="muted" data-label=${this.t('audit.col_when')}>${o.updated_at.slice(0, 16).replace('T', ' ')}</td>
                                       <td class="record-controls actions">
-                                          <platform-button
+                                          <platform-button icon-only
                                               density="compact"
                                               variant="ghost"
                                               title=${this.t('audit.revert')}
@@ -296,7 +296,7 @@ export class GeoAddressesPage extends PlatformPage {
             .tab {
                 min-height: var(--platform-bottom-nav-tap-target);
                 padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 border: 1px solid var(--glass-border-subtle);
                 background: transparent;
                 color: var(--text-secondary);

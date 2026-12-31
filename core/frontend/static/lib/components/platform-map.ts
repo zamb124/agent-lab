@@ -2886,7 +2886,7 @@ export class PlatformMapEl extends PlatformElement {
             backdrop-filter: blur(var(--glass-blur-subtle));
             -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
             border: 1px solid var(--border-default);
-            border-radius: var(--radius-md);
+            border-radius: var(--radius-lg);
             box-shadow: var(--glass-shadow-subtle);
             overflow: hidden;
         }
@@ -2917,6 +2917,7 @@ export class PlatformMapEl extends PlatformElement {
             border-top: 1px solid var(--border-default);
         }
         .pm-icon-btn {
+            border-radius: var(--radius-full);
             width: var(--platform-button-icon-size, 36px);
             height: var(--platform-button-icon-size, 36px);
             font-size: var(--icon-size-sm);
@@ -2935,7 +2936,6 @@ export class PlatformMapEl extends PlatformElement {
             background: transparent;
             backdrop-filter: none;
             -webkit-backdrop-filter: none;
-            border-radius: var(--radius-sm);
         }
         .pm-icon-btn:hover {
             background: var(--bg-secondary);
@@ -2967,7 +2967,7 @@ export class PlatformMapEl extends PlatformElement {
             gap: 7px;
             padding: 6px 9px;
             border: 0;
-            border-radius: 7px;
+            border-radius: var(--radius-sm);
             background: transparent;
             font-size: var(--text-xs);
             cursor: pointer;
@@ -3002,7 +3002,7 @@ export class PlatformMapEl extends PlatformElement {
             padding: 8px 12px;
             background: var(--bg-surface);
             border: 1px solid var(--border-default);
-            border-radius: 10px;
+            border-radius: var(--radius-md);
             font-size: var(--text-xs);
             color: var(--text-secondary);
             z-index: 5;
@@ -3058,7 +3058,7 @@ export class PlatformMapEl extends PlatformElement {
             padding: 0;
         }
         :host .pm-hint .maplibregl-popup-content {
-            border-radius: 10px;
+            border-radius: var(--radius-md);
             box-shadow: 0 4px 18px rgba(15, 23, 42, 0.16);
             padding: 7px 11px;
         }
@@ -3138,7 +3138,7 @@ export class PlatformMapEl extends PlatformElement {
             justify-content: center;
             min-width: 24px;
             height: 22px;
-            border-radius: 7px;
+            border-radius: var(--radius-full);
             background: color-mix(in srgb, var(--error) 10%, transparent);
             font-size: var(--text-sm);
             line-height: 1;
@@ -3198,7 +3198,7 @@ export class PlatformMapEl extends PlatformElement {
             justify-content: center;
             height: 30px;
             padding: 0 14px;
-            border-radius: 9px;
+            border-radius: var(--radius-full);
             border: none;
             background: color-mix(in srgb, var(--accent) 10%, transparent);
             color: var(--accent);
@@ -3339,7 +3339,7 @@ export class PlatformMapEl extends PlatformElement {
             box-sizing: border-box;
             padding: 10px 34px 10px 14px;
             border: 1px solid var(--border-default);
-            border-radius: var(--radius-md);
+            border-radius: var(--radius-full);
             background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
             backdrop-filter: blur(var(--glass-blur-subtle));
             -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
@@ -3376,7 +3376,7 @@ export class PlatformMapEl extends PlatformElement {
         .pm-suggest {
             margin-top: 6px;
             border: 1px solid var(--border-default);
-            border-radius: var(--radius-md);
+            border-radius: var(--radius-lg);
             background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
             backdrop-filter: blur(var(--glass-blur-subtle));
             -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
@@ -3418,7 +3418,7 @@ export class PlatformMapEl extends PlatformElement {
             gap: 10px;
             align-items: center;
             padding: 5px 10px;
-            border-radius: var(--radius-sm);
+            border-radius: var(--radius-full);
             background: color-mix(in srgb, var(--bg-surface) 85%, transparent);
             backdrop-filter: blur(var(--glass-blur-subtle));
             -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
@@ -3457,7 +3457,7 @@ export class PlatformMapEl extends PlatformElement {
         .pm-menu {
             position: absolute;
             min-width: 180px;
-            border-radius: var(--radius-md);
+            border-radius: var(--radius-lg);
             border: 1px solid var(--border-default);
             background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
             backdrop-filter: blur(var(--glass-blur-subtle));
@@ -3493,7 +3493,7 @@ export class PlatformMapEl extends PlatformElement {
             align-items: center;
             gap: 10px;
             padding: 7px 8px 7px 12px;
-            border-radius: 14px;
+            border-radius: var(--radius-full);
             border: 1px solid var(--border-default);
             background: color-mix(in srgb, var(--bg-surface) 90%, transparent);
             backdrop-filter: blur(var(--glass-blur-subtle));
@@ -3507,7 +3507,7 @@ export class PlatformMapEl extends PlatformElement {
         .pm-route-modes {
             display: flex;
             flex: none;
-            border-radius: 9px;
+            border-radius: var(--radius-full);
             background: var(--bg-secondary);
             overflow: hidden;
         }
@@ -3549,7 +3549,7 @@ export class PlatformMapEl extends PlatformElement {
             color: var(--text-secondary);
             cursor: pointer;
             padding: 3px 6px;
-            border-radius: 7px;
+            border-radius: var(--radius-full);
         }
         .pm-route-clear:hover {
             background: var(--bg-secondary);
@@ -3580,7 +3580,7 @@ export class PlatformMapEl extends PlatformElement {
             justify-content: space-between;
             gap: 14px;
             padding: 3px 4px;
-            border-radius: 6px;
+            border-radius: var(--radius-inset);
         }
         .pm-route-leg-pts {
             font-weight: var(--font-semibold);
@@ -3594,7 +3594,7 @@ export class PlatformMapEl extends PlatformElement {
             bottom: 56px;
             transform: translateX(-50%);
             padding: 8px 16px;
-            border-radius: 10px;
+            border-radius: var(--radius-full);
             background: rgba(15, 23, 42, 0.88);
             color: #f8fafc;
             font-size: 12.5px;
@@ -3631,7 +3631,7 @@ export class PlatformMapEl extends PlatformElement {
             font-family: inherit;
             color: var(--text-primary);
             cursor: pointer;
-            border-radius: 7px;
+            border-radius: var(--radius-sm);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -3683,7 +3683,7 @@ export class PlatformMapEl extends PlatformElement {
         .pm-retry {
             padding: 8px 18px;
             border: 0;
-            border-radius: 10px;
+            border-radius: var(--radius-full);
             background: var(--accent);
             color: var(--text-on-accent);
             font-family: inherit;

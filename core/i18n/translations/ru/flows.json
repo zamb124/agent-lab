@@ -846,7 +846,11 @@
     "language": "Язык"
   },
   "code_workbench": {
-    "entrypoint": "Какую функцию вызвать (если их несколько)",
+    "entrypoint": "Функция запуска",
+    "entrypoint_auto": "Авто",
+    "entrypoint_search": "Имя функции",
+    "entrypoint_manual": "Вручную",
+    "entrypoint_hint": "Авто запускает единственную функцию. Если их несколько, выберите одну.",
     "example_inserted": "Пример вставлен в позицию курсора",
     "example_inserted_with_schema": "Пример вставлен, входы добавлены в схему ноды",
     "examples": "Примеры",

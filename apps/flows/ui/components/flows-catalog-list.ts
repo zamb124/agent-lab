@@ -423,7 +423,7 @@ export class FlowsCatalogList extends PlatformElement {
                                 .docLabel=${this.t('help_hints.open_scenario')}
                             ></platform-help-hint>
                         </platform-modal-search-field>
-                        <platform-button
+                        <platform-button toolbar
                             variant="primary"
                             icon-only
                             density="dense"

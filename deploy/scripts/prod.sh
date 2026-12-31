@@ -19,6 +19,7 @@ require_command git || exit 1
 require_command docker || exit 1
 require_command python3 || exit 1
 if [[ $# -eq 0 ]]; then
+  python3 -m deploy.scripts.gitverse_deploy check
   make render-helm-app-conf
   require_command helm || exit 1
   require_command kubectl || exit 1
@@ -228,7 +229,7 @@ for image in "$ROUTER_IMAGE" "$GPU_IMAGE"; do
 done
 
 log_do "helm ${TAG}"
-make k8s-deploy IMAGE_TAG="${TAG}"
+python3 -m deploy.scripts.gitverse_deploy deploy "$SHA"
 
 log_do "проверка кластера"
 bash deploy/scripts/cluster-health.sh

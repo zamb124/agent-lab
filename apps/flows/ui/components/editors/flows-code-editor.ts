@@ -1004,15 +1004,15 @@ export class FlowsCodeEditor extends PlatformElement {
                 ${this._debugId ? html`
                     <span role="status">${pause ? this.t('code_editor.line') + ' ' + pause.line : this.t('code_editor.running')}</span>
                     ${steps.map(action => html`
-                        <platform-button density="compact" variant="ghost" ?disabled=${!pause}
+                        <platform-button toolbar density="compact" variant="ghost" ?disabled=${!pause}
                             data-debug=${action} @click=${() => this._debugCommand(action)}>
                             ${this.t('code_editor.' + action)}
                         </platform-button>`)}
-                    <platform-button density="compact" variant="danger" data-debug="stop" @click=${this._endDebug}>
+                    <platform-button toolbar density="compact" variant="danger" data-debug="stop" @click=${this._endDebug}>
                         ${this.t('code_editor.stop')}
                     </platform-button>
                 ` : html`
-                    <platform-button density="compact" variant="secondary" data-debug="start" @click=${this._startDebug}>
+                    <platform-button toolbar density="compact" variant="secondary" data-debug="start" @click=${this._startDebug}>
                         ${this.t('code_editor.debug')}
                     </platform-button>
                     <span>${this.t('code_editor.breakpoints')} · ${this._points.length}</span>
@@ -1041,7 +1041,7 @@ export class FlowsCodeEditor extends PlatformElement {
                 ${this._lspUnavailable ? html`
                     <div class="lsp-status" role="status">
                         <span>${this.t('code_editor.lsp_failed')}</span>
-                        <platform-button density="compact" variant="secondary" @click=${this._restartLsp}>
+                        <platform-button toolbar density="compact" variant="secondary" @click=${this._restartLsp}>
                             ${this.t('code_editor.reconnect')}
                         </platform-button>
                     </div>` : ''}

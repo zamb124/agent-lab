@@ -85,7 +85,7 @@ export class FlowsBuiltinToolEditor extends PlatformElement {
                 font-weight: var(--font-medium);
                 letter-spacing: 0.02em;
                 padding: 2px 6px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: var(--accent-subtle);
                 color: var(--accent);
             }

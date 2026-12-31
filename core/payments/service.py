@@ -233,7 +233,7 @@ class PaymentService:
                   or existing.user_id != grantor_user_id or existing.amount != transaction.amount or existing.metadata != meta):
                 raise PlatformConflictError("Grant operation mismatch", error_code="idempotency_key_reused")
         logger.info(
-            "payments.balance_grant_applied",
+            "payments.balance_grant_applied" if existing is None else "payments.balance_grant_replayed",
             company_id=company_id,
             amount=round(amount, 2),
             grantor_user_id=grantor_user_id,
@@ -264,11 +264,11 @@ class PaymentService:
             event = await PaymentNotification.lock_by_notification_id(notification_id)
             if event.work_item_id or not event.provider_name or (event.processed and not event.issue):
                 return event
-            if event.processed and event.issue == "receipt_unavailable":
-                replaced = await event.has_replacement_receipt()
+            order = await PaymentTransaction.lock_by_transaction_id(event.raw_data.OrderId)
+            if event.processed and event.raw_data.Status == "RECEIPT":
+                replaced = order is not None and await event.has_replacement_receipt(order)
                 await event.record_result(None if replaced else event.issue, processed=True)
                 return event
-            order = await PaymentTransaction.lock_by_transaction_id(event.raw_data.OrderId)
             if event.processed:
                 # A bank check, not a replay of a contradictory callback, can settle the order.
                 resolved = order and (
@@ -282,6 +282,8 @@ class PaymentService:
             else:
                 issue = await self._match_notification(event, order)
             processed = issue in (None, "partial_return", "receipt_unavailable", "confirmation_conflict")
+            if event.raw_data.Status == "RECEIPT" and issue in ("amount_mismatch", "unknown_receipt_type"):
+                processed = True
             await event.record_result(issue, processed=processed)
             if issue:
                 logger.warning("payments.notification_review", reason=issue, notification_id=notification_id)
@@ -297,15 +299,14 @@ class PaymentService:
             return "operation_mismatch"
         amount = rubles_to_kopecks(order.amount)
         if data.Status == "RECEIPT":
-            if data.Amount > amount:
-                return "amount_mismatch"
-            return None if event.receipt_link() else "receipt_unavailable"
+            _, issue = event.checked_receipt(order)
+            return issue
 
         try:
             status = PaymentStatus(tinkoff_status(data.Status))
         except ValueError:
             return "unknown_status"
-        if data.Amount == 0:
+        if data.Amount <= 0:
             return "amount_mismatch"
         is_return = status in (PaymentStatus.REFUNDED, PaymentStatus.REVIEW)
         if (is_return or status == PaymentStatus.SUCCESS) and (not data.Success or data.ErrorCode != "0"):
@@ -340,8 +341,8 @@ class PaymentService:
         return await PaymentTransaction.by_transaction_id(transaction_id)
 
     @staticmethod
-    async def _apply_return(transaction: PaymentTransaction, status: PaymentStatus, amount: float) -> bool:
-        full = status == PaymentStatus.REFUNDED and transaction.amount == Decimal(str(amount))
+    async def _apply_return(transaction: PaymentTransaction, status: PaymentStatus, amount: Decimal) -> bool:
+        full = status == PaymentStatus.REFUNDED and transaction.amount == amount
         if not full:
             logger.warning("payments.return_requires_review", transaction_id=transaction.transaction_id)
         return await PaymentTransaction.apply_return(
@@ -370,7 +371,7 @@ class PaymentService:
         transaction.external_payment_id = operation_id
         if operation.status in (PaymentStatus.REFUNDED, PaymentStatus.REVIEW):
             return await self._apply_return(transaction, operation.status, operation.amount)
-        if Decimal(str(operation.amount)) != transaction.amount:
+        if operation.amount != transaction.amount:
             raise ValueError("Bank operation does not match the order")
         if transaction.status not in (PaymentStatus.PENDING, PaymentStatus.FAILED):
             return False

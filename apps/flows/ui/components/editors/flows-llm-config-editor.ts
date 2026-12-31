@@ -153,7 +153,7 @@ export class FlowsLlmConfigEditor extends PlatformElement {
             }
             .fallback-item {
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: 8px;
+                border-radius: var(--radius-sm);
                 background: var(--glass-bg-subtle);
                 min-width: 0;
                 overflow: clip;

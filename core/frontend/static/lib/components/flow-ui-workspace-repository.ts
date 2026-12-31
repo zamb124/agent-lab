@@ -16,7 +16,7 @@ const repositoryStyles = css`
     }
     .repo-heading, .repo-tools, .repo-file summary { display: flex; align-items: center; gap: var(--space-2); }
     .repo-tools { gap: var(--space-1); }
-    .repository button { flex: none; inline-size: 34px; block-size: 34px; padding: 0; justify-content: center; }
+    .repository button { flex: none; inline-size: 34px; block-size: 34px; padding: 0; justify-content: center; border-radius: var(--radius-full); }
     .repo-path { color: var(--text-secondary); flex: 1; min-width: 0; }
     .repository [data-action=repo-confirm], .repository [data-action=repo-change] {
         background: var(--accent-subtle); color: var(--accent);
@@ -37,7 +37,7 @@ const repositoryStyles = css`
     }
     .repo-file { position: relative; border-block-start: 1px solid var(--border-subtle); }
     .repo-file .file-tools { position: absolute; inset-inline-end: 0; top: 2px; }
-    .repo-file summary { min-height: 38px; padding-block: 0; color: var(--text-primary); font-weight: var(--font-medium); }
+    .repo-file summary { border-radius: var(--radius-md); min-height: 38px; padding-block: 0; color: var(--text-primary); font-weight: var(--font-medium); }
     .repo-file:has(.file-tools) summary { margin-inline-end: 40px; }
     .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: 80px; }
     @media (pointer: coarse), (max-width: 560px) {
@@ -47,7 +47,7 @@ const repositoryStyles = css`
         .repo-file:has(.file-tools) summary { margin-inline-end: 48px; }
         .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: 96px; }
     }
-    .repo-file summary:hover { background: var(--bg-secondary); border-radius: var(--radius-md); }
+    .repo-file summary:hover { background: var(--bg-secondary); }
     .repo-file summary span:first-child { flex: 1; min-width: 0; }
     .repo-file summary span:not(:first-child) { font: var(--text-sm) var(--font-mono); }
     .repository .added, .repo-done { color: var(--success); }

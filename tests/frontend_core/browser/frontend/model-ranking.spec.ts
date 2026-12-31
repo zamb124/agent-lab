@@ -131,7 +131,7 @@ describe('System model ranking', () => {
                 expect(inner.scrollWidth).to.be.at.most(inner.clientWidth);
                 expect(inner.getBoundingClientRect().top).to.equal(realButton.getBoundingClientRect().top);
             }
-            expect(getComputedStyle(realButton).borderRadius).to.equal('10px');
+            expect(getComputedStyle(realButton).borderRadius).to.equal(getComputedStyle(board).getPropertyValue('--radius-full').trim());
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/router-ranking-${width}.png`, x: 0, y: 0, width, height: 844,
             });
@@ -151,11 +151,14 @@ describe('System model ranking', () => {
                 return control.getBoundingClientRect().height;
             };
             expect(measure('[data-action=save-score]')).to.equal(realInput.getBoundingClientRect().height);
+            const save = qs(shadow(qs(root, '[data-action=save-score]')), 'button');
+            const formRadius = getComputedStyle(board).getPropertyValue('--control-radius').trim();
+            expect(getComputedStyle(save).borderRadius).to.equal(formRadius);
             for (const name of ['editorial_prior', 'note']) {
                 const input = qs(root, `[data-field=${name}]`);
                 const shell = qs(shadow(qs(shadow(input), 'platform-field-shell')), '.field-pill');
                 expect(shell.getBoundingClientRect().height).to.equal(realButton.getBoundingClientRect().height);
-                expect(getComputedStyle(shell).borderRadius).to.equal(getComputedStyle(realButton).borderRadius);
+                expect(getComputedStyle(shell).borderRadius).to.equal(formRadius);
             }
             expect(editor.getBoundingClientRect().height).to.be.greaterThan(0);
             qs<HTMLElement>(editor, 'summary').click();

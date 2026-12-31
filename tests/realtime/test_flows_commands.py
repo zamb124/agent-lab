@@ -557,6 +557,10 @@ async def _setup_code_tool_source(_ctx: LiveCtx) -> JsonObject:
     return {"tool_path": "missing.tool.path", "language": "python"}
 
 
+async def _setup_code_analyze(_ctx: LiveCtx) -> JsonObject:
+    return {"language": "typescript", "code": "export const run = () => 1"}
+
+
 async def _setup_code_parse(_ctx: LiveCtx) -> JsonObject:
     return {
         "code": "async def run(args, state):\n    return state\n",
@@ -1670,6 +1674,9 @@ _CASES: dict[str, OpCase[LiveCtx]] = {
     ),
     "flows/code/tool_source_requested": _op(
         "GET", f"{_API}/code/tool-source", "query", _setup_code_tool_source, same=True, expect="failed",
+    ),
+    "flows/code/analyze_requested": _op(
+        "POST", f"{_API}/code/analyze", "body", _setup_code_analyze, same=True,
     ),
     "flows/code/parse_signature_requested": _op(
         "POST", f"{_API}/code/parse-signature", "body", _setup_code_parse, same=True,

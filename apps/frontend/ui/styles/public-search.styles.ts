@@ -109,7 +109,7 @@ export const publicSearchPageStyles = css`
         place-items: center;
         width: var(--control-height);
         height: var(--control-height);
-        border-radius: var(--radius-lg);
+        border-radius: var(--radius-full);
     }
     .send-button, .answer-error-action {
         background: var(--accent);
@@ -126,14 +126,14 @@ export const publicSearchPageStyles = css`
     .search-shell .mode-group {
         flex: 1;
         padding: var(--space-1);
-        border-radius: var(--radius-lg);
+        border-radius: var(--radius-full);
         background: var(--glass-tint-medium);
     }
     .search-shell .mode-chip {
         flex: auto;
         justify-content: center;
         min-height: var(--control-height);
-        border-radius: var(--radius-md);
+        border-radius: var(--radius-full);
         font-size: var(--text-sm);
         font-weight: 500;
         padding: var(--space-1);
@@ -165,7 +165,7 @@ export const publicSearchPageStyles = css`
     }
     .file-chip {
         padding-left: var(--space-3);
-        border-radius: var(--radius-md);
+        border-radius: var(--radius-full);
         background: var(--bg-surface);
     }
     .file-name { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -251,6 +251,7 @@ export const publicSearchPageStyles = css`
     }
     .sources-panel { scroll-margin-top: 10rem; }
     .sources-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--space-1); }
+    .question nav button, .answer-actions button { border-radius: var(--radius-full); }
     .copy-answer { margin-left: auto; justify-content: center; min-width: var(--control-height); }
     .question nav button, .examples button, .answer-actions button {
         min-height: var(--control-height);
@@ -302,7 +303,7 @@ export const publicSearchPageStyles = css`
         width: 100%;
         gap: var(--space-3);
         padding: var(--space-3) var(--space-4);
-        border-radius: var(--radius-lg);
+        border-radius: var(--radius-full);
         background: var(--glass-tint-subtle);
         border: 1px solid var(--border-subtle);
         font-size: var(--text-base);
@@ -427,7 +428,7 @@ export const publicSearchPageStyles = css`
     .answer-text pre, .source-ai-markdown pre { white-space: pre-wrap; }
     .answer-error-action {
         min-height: var(--control-height);
-        border-radius: var(--radius-md);
+        border-radius: var(--control-radius);
         padding-inline: var(--space-4);
         width: fit-content;
     }
@@ -483,7 +484,7 @@ export const publicSearchPageStyles = css`
         position: absolute;
         width: var(--space-4);
         height: var(--space-4);
-        border-radius: var(--space-1);
+        border-radius: var(--radius-xs);
         background: var(--bg-elevated);
     }
     .source-site-name, .source-display-url {
@@ -504,7 +505,7 @@ export const publicSearchPageStyles = css`
         margin: calc(-1 * var(--space-2)) 0 calc(-1 * var(--space-2)) auto;
         padding-inline: var(--space-2);
         color: var(--accent);
-        border-radius: var(--radius-md);
+        border-radius: var(--control-radius);
         font-weight: 500;
     }
     .source-ai-button:hover { background: var(--accent-subtle); }
@@ -745,7 +746,7 @@ export const publicSearchPageStyles = css`
 
     .answer-text code,
     .source-ai-markdown code {
-        border-radius: var(--radius-sm);
+        border-radius: var(--radius-inset);
         padding: 2px 6px;
         background: var(--glass-tint-strong);
         font-family: var(--font-mono);

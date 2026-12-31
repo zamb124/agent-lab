@@ -149,7 +149,7 @@ export class NetworkleShareModal extends PlatformModal {
                 display: grid;
                 gap: 2px;
                 padding: var(--space-3);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 border: 1px solid var(--networkle-stroke);
                 background: var(--networkle-surface);
                 cursor: pointer;
@@ -184,7 +184,7 @@ export class NetworkleShareModal extends PlatformModal {
             .role-chip {
                 flex: 1 1 auto;
                 padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 border: 1px solid var(--networkle-stroke);
                 background: var(--networkle-surface);
                 color: var(--text-primary);

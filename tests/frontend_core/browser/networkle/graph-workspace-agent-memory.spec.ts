@@ -17,7 +17,7 @@ import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
 import networkleRu from '../../../../core/i18n/translations/ru/networkle.json' with { type: 'json' };
 import networkleEn from '../../../../core/i18n/translations/en/networkle.json' with { type: 'json' };
 import { entityTypesResource } from '../../../../apps/networkle/ui/events/resources/entity-types.resource.js';
@@ -164,6 +164,92 @@ describe('networkle graph workspace — agent memory space', function () {
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    it('держит поиск и статистику в одном ряду и переносит фильтры в меню без потери значений', async () => {
+        const stage = await fixture<TestEl>(html`<networkle-graph-workspace style="height:760px"></networkle-graph-workspace>`);
+        seedNetworkle();
+        const root = shadow(stage);
+        await waitUntil(() => !!root.querySelector('networkle-graph-timeline'));
+        const row = qs(root, '.top-row');
+        const meta = qs(row, '.overlay-meta');
+        const search = shadow(qs(row, 'networkle-graph-search-pill'));
+        const field = qs(search, 'platform-modal-search-field');
+        const actions = qs(search, 'networkle-graph-actions');
+        const menu = shadow(actions);
+        const more = qs(menu, '.more');
+        const filters = Array.from(actions.children);
+        const [viewGroup, searchGroup, scoreGroup] = filters;
+        if (!viewGroup || !searchGroup || !scoreGroup) throw new Error('graph filters required');
+        const checkRow = () => {
+            const box = row.getBoundingClientRect();
+            const check = (node: Element) => {
+                const rect = node.getBoundingClientRect();
+                expect(rect.top + rect.height / 2).to.be.closeTo(box.top + box.height / 2, 1);
+                expect(rect.right).to.be.at.most(meta.getBoundingClientRect().left);
+            };
+            check(field);
+            for (const filter of filters) if (filter.slot === 'actions') check(filter);
+            if (!more.hidden) check(more);
+            expect(meta.getBoundingClientRect().height).to.equal(box.height);
+            expect(row.scrollWidth).to.be.at.most(row.clientWidth);
+        };
+
+        await waitUntil(() => more.hidden && filters.every(el => el.slot === 'actions'));
+        checkRow();
+        // Меняем только ширину самого графа. Вьюпорт остаётся широким.
+        stage.style.width = '920px';
+        await waitUntil(() => !more.hidden && searchGroup.slot === 'overflow');
+        checkRow();
+        more.focus();
+        await sendKeys({ press: 'Enter' });
+        await waitUntil(() => more.getAttribute('aria-expanded') === 'true');
+        const searchMode = qs(searchGroup, 'platform-segmented-control');
+        const text = qs(shadow(searchMode), 'button');
+        expect(scoreGroup.slot).to.equal('overflow');
+        const slider = qs<HTMLInputElement>(scoreGroup, 'input');
+        expect(text.getBoundingClientRect().width).to.be.greaterThan(0);
+        await executeServerCommand('activate-button', { name: 'Text', touch: navigator.maxTouchPoints > 0 });
+        slider.focus();
+        await sendKeys({ press: 'ArrowRight' });
+        await waitUntil(() => text.getAttribute('aria-pressed') === 'true' && slider.value === '0.05');
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => more.getAttribute('aria-expanded') === 'false');
+        expect(menu.activeElement).to.equal(more);
+
+        const collapse = qs(meta, '.meta-collapse-btn');
+        collapse.click();
+        await waitUntil(() => collapse.getAttribute('aria-expanded') === 'false' && viewGroup.slot === 'actions');
+        checkRow();
+        collapse.click();
+        await waitUntil(() => searchGroup.slot === 'overflow');
+        more.click();
+        await waitUntil(() => more.getAttribute('aria-expanded') === 'true');
+        stage.style.width = '100%';
+        await waitUntil(() => more.hidden && more.getAttribute('aria-expanded') === 'false');
+        expect(filters.every(el => el.slot === 'actions')).to.equal(true);
+        expect(qs(actions, 'input')).to.equal(slider);
+        expect(slider.value).to.equal('0.05');
+        expect(text.getAttribute('aria-pressed')).to.equal('true');
+        checkRow();
+    });
+
+    it('показывает все команды узла у нижнего края окна', async () => {
+        const stage = await fixture<TestEl>(html`<networkle-graph-workspace style="height:100vh"></networkle-graph-workspace>`);
+        seedNetworkle();
+        const root = shadow(stage);
+        await waitUntil(() => !!root.querySelector('networkle-mindmap-canvas')?.shadowRoot?.querySelector('.node-hit'));
+        const canvas = shadow(qs(root, 'networkle-mindmap-canvas'));
+        qs(canvas, '.node-hit').dispatchEvent(new MouseEvent('contextmenu', {
+            clientX: innerWidth - 4, clientY: innerHeight - 4, bubbles: true, cancelable: true,
+        }));
+        await waitUntil(() => !!root.querySelector('networkle-graph-context-menu')?.clientHeight);
+        const menu = shadow(qs(root, 'networkle-graph-context-menu'));
+        const last = qs(menu, 'button:last-of-type').getBoundingClientRect();
+        expect(last.bottom).to.be.at.most(innerHeight);
+        expect(last.right).to.be.at.most(innerWidth);
+        await sendKeys({ press: 'Escape' });
+        await waitUntil(() => !root.querySelector('networkle-graph-context-menu'));
     });
 
     it('opens a note from the phone graph without fetching an entity form', async () => {

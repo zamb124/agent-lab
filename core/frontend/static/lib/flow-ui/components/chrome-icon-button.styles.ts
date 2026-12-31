@@ -4,7 +4,7 @@ import { css } from 'lit';
 
 export const chromeIconButtonStyles = css`
         .chrome-icon-btn {
-            width: 36px; height: 36px; flex: none; vertical-align: middle; padding: 0; border-radius: 50%;
+            width: 36px; height: 36px; flex: none; vertical-align: middle; padding: 0; border-radius: var(--flow-ui-radius-full);
             display: inline-grid; place-items: center; cursor: pointer; box-sizing: border-box;
             border: 1px solid var(--tool-border, var(--flow-ui-border));
             background: var(--tool-surface, color-mix(in srgb, var(--flow-ui-panel-strong, var(--flow-ui-panel)) 92%, transparent));

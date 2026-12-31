@@ -88,7 +88,7 @@ export interface CatalogProductEventPayload {
 
 /**
  * Payload ``catalog/product_facet/changed`` — мутация сервисного фасета.
- * 
+ *
  * ``instance_id`` — конкретный экземпляр фасета (витрина ``shop_id``);
  * ``None`` — сервисный фасет без привязки к экземпляру (``stock``).
  */
@@ -109,7 +109,7 @@ export interface CatalogProductIdPayload {
 
 /**
  * Payload ``catalog/product_overlay/changed``.
- * 
+ *
  * ``overlay=None`` — override снят (полное наследование базы).
  */
 export interface CatalogProductOverlayEventPayload {
@@ -139,7 +139,7 @@ export interface CatalogProductOverride {
 
 /**
  * Правка базовых полей; отсутствующее поле не трогается.
- * 
+ *
  * ``is_archived=True`` — архив «выключает везде»: витрины прячут
  * позицию, склад отказывает новым документам, история читается.
  */
@@ -292,7 +292,7 @@ export type ReflexMode = "rule" | "inline" | "shadow";
 
 /**
  * Точка, где движок спрашивает внешнее решение (reflex).
- * 
+ *
  * Пока одна — ``putaway``: «куда положить принятое». Новые точки
  * добавляются только вместе с исполнителем, который их вызывает.
  */
@@ -305,7 +305,7 @@ export type ReservationPolicy = "at_confirm" | "manual";
 
 /**
  * Состояние скан-сессии оператора — иммутабельно.
- * 
+ *
  * Поля — «заполненные слоты» текущего потока: источник, товар,
  * приёмник, количество, тара. ``lines`` — уже набранные строки
  * исполнения (многостроковые потоки: приняли паллету из трёх SKU).
@@ -341,7 +341,7 @@ export type ScanFlow = "receive" | "move" | "putaway" | "pick" | "pack" | "ship"
 
 /**
  * Набранная оператором строка исполнения — будущая move_line-правка.
- * 
+ *
  * ``quantity`` — фактическое количество, подтверждённое сканом.
  */
 export interface ScanLineDraft {
@@ -361,7 +361,7 @@ export interface ScanLineDraft {
 
 /**
  * Результат распознавания одного штрихкода.
- * 
+ *
  * ``entity_id`` — id сущности (product/location/...), ``entity_kind`` —
  * её тип; GS1-поля (`lot_id`, `quantity`, `packaging_id`) подмешиваются,
  * когда штрихкод нёс их в себе (SSCC-паллета, GTIN+партия+вес).
@@ -499,7 +499,7 @@ export type StockContainerPolicy = "loose_only" | "any" | "container_only";
 
 /**
  * Вид тары (паллета/короб/тоут...). Таблица ``stock_container_types``.
- * 
+ *
  * * ``kind`` — паллета/короб/мешок/тоут/тележка/другое.
  * * ``max_weight``/``max_volume``/``length``/``width``/``height`` —
  *   грузоподъёмность и габариты тары: при размещении ячейка может
@@ -586,7 +586,7 @@ export interface StockContainersListPayload {
 
 /**
  * Запись рефлекса: запрос/ответ точки принятия решения. Таблица ``stock_decisions``.
- * 
+ *
  * Когда накладная доходит до точки выбора (putaway-рефлекс на
  * приёмке), сюда пишется: кто просил (``transfer_id``), что предложили
  * (``candidate_location_ids``), что выбрали
@@ -753,9 +753,9 @@ export type StockLayoutPreset = "simple" | "standard" | "distribution_center";
 
 /**
  * Одно место на карте склада. Таблица ``stock_locations``.
- * 
+ *
  * Поля навигации и правил:
- * 
+ *
  * * ``parent_id``/``parent_path`` — дерево; ``parent_path`` вида
  *   ``/root_id/parent_id/self_id/`` даёт «всё поддерево одним
  *   запросом» (префиксный LIKE) — для «что лежит в зоне A» и для
@@ -841,7 +841,7 @@ export interface StockLocationUpdatePayload {
 
 /**
  * Таксономия локаций целевой топологии.
- * 
+ *
  * `view` — склад/зона/ряд/стеллаж (остаток не хранит); `bin` — ячейка;
  * `container` — паллета/короб/пакет/тоут/тележка (хранит и перемещается);
  * `partner` — поставщик/клиент (`partner_role` уточняет); `transit` —
@@ -871,13 +871,13 @@ export interface StockLocationsListPayload {
 
 /**
  * Партия/серийный номер продукта. Таблица ``stock_lots``.
- * 
+ *
  * ``name`` — номер партии поставщика или сам серийный номер
  * (для ``tracking=serial``). Поля ``expiration_date``/``removal_date``
  * — сроки годности: FEFO-стратегия отбора берёт раньше те партии, у
  * которых раньше ``removal_date``, а просроченный товар по
  * ``expiration_date`` запрещён к отгрузке.
- * 
+ *
  * Для серийных номеров при проводке строка блокируется
  * (``by_id_locked``) и инвариант «суммарный остаток серийника ≤ 1»
  * проверяется под блокировкой — одна и та же единица не может
@@ -917,9 +917,9 @@ export interface StockLotsListPayload {
 
 /**
  * Складской ордер «переместить N единиц товара из A в B». Таблица ``stock_moves``.
- * 
+ *
  * Поля, как их читает бизнес:
- * 
+ *
  * * ``product_qty`` / ``product_uom_qty`` / ``uom_id`` — потребность
  *   документа: сколько заказали (в единицах документа — например
  *   коробки) и сколько это в базовых единицах товара (штуках).
@@ -937,7 +937,7 @@ export interface StockLotsListPayload {
  *   и заданий (Фаза 4).
  * * ``warehouse_id`` — склад исполнения (денормализация; определяет
  *   полосу сериализации и выдачу заданий операторам).
- * 
+ *
  * Шаги движка (``confirm_step``/``reserve_step``/``post_step``/
  * ``release_step``/``cancel_step``) не открывают ``atomic`` — они
  * исполняются внутри транзакции полосы склада (``run_in_lanes`` в
@@ -1011,7 +1011,7 @@ export interface StockMoveDonePayload {
 
 /**
  * Поручение кладовщику внутри строки накладной. Таблица ``stock_move_lines``.
- * 
+ *
  * Виды заданий (``kind``):
  *   * ``quantity`` — взять/положить N единиц товара: обычная строка
  *     резерва и исполнения;
@@ -1019,7 +1019,7 @@ export interface StockMoveDonePayload {
  *     без количества): «перевези паллету PLT-012 в зону B»;
  *   * ``count`` — задание пересчёта ячейки (циклическая
  *     инвентаризация, Фаза 6).
- * 
+ *
  * Поля исполнения:
  *   * ``quantity`` — сколько зарезервировано под строку;
  *   * ``done_quantity`` — сколько реально отсканировал оператор;
@@ -1203,7 +1203,7 @@ export interface StockMoveLinesReleasePayload {
 
 /**
  * Строка движения в create-transfer — вход тела ``create_in_lane``.
- * 
+ *
  * `product_qty` — в `uom_id` документа; при создании move конвертируется
  * в базовую ЕИ товара (`product_qty`), doc-количество — `product_uom_qty`.
  */
@@ -1227,7 +1227,7 @@ export type StockMoveState = "draft" | "confirmed" | "partially_available" | "as
 
 /**
  * Журнал движений — keyset-страница ORDER BY created_at DESC.
- * 
+ *
  * ``location_id`` фильтрует движения, где локация — источник ИЛИ
  * приёмник; ``subtree`` расширяет её до всего поддерева.
  */
@@ -1249,9 +1249,9 @@ export type StockOperationCode = "incoming" | "outgoing" | "internal";
 
 /**
  * «Вид накладной» — шаблон бизнес-операции склада. Таблица ``stock_operation_types``.
- * 
+ *
  * Что задаёт тип операции:
- * 
+ *
  * * ``code`` — класс операции (``receipt``/``delivery``/``internal``/
  *   ``adjustment``/``return``) — главный бизнес-смысл;
  * * ``prefix`` — префикс номеров накладных этого типа (``WH/IN``,
@@ -1392,7 +1392,7 @@ export type StockPartnerRole = "vendor" | "customer";
 
 /**
  * Создать складскую позицию: новая карточка каталога + фасет.
- * 
+ *
  * ``product_id`` — подключение существующего товара каталога (выбор
  * из дедуп-подсказки); тогда ``name``/``uom_id``/``sku``/``weight``/
  * ``volume``/``barcodes`` игнорируются — база уже создана.
@@ -1434,7 +1434,7 @@ export type StockProductMixing = "mixed" | "same_product" | "empty_only";
 
 /**
  * Правка складской политики и overlay'а scope ``stock``.
- * 
+ *
  * Базовые поля (имя/SKU/габариты) — только через мастер-карту
  * ``stock/catalog_products/update``; ``overlay`` — PUT-форма
  * складских переопределений контента.
@@ -1471,7 +1471,7 @@ export interface StockProductValueResponse {
 
 /**
  * Складская карточка товара: эффективные поля каталога + фасет.
- * 
+ *
  * ``name``/``description``/``image_file_ids`` — резолв цепочки
  * ``stock`` scope (``sources[поле]`` — ``base`` либо ``stock``);
  * остальные ``catalog_*``-поля — прямые значения мастер-карты.
@@ -1552,7 +1552,7 @@ export interface StockPutawayRule {
 
 /**
  * Правило «из зоны приёмки location_in товар X кладём в location_out».
- * 
+ *
  * Фильтры: product/category/owner — чем конкретнее, тем выше приоритет
  * при равном sequence. destination не может быть партнёрской/
  * корректировочной локацией.
@@ -1604,7 +1604,7 @@ export interface StockPutawayRulesListPayload {
 
 /**
  * Шаг цепочки стратегий размещения типа хранения (SAP-стиль).
- * 
+ *
  * ``manual`` — «оператор выбирает сам»: подсказки нет, но цепочка
  * явно объявлена (тип хранения всегда знает свою стратегию).
  */
@@ -1643,13 +1643,13 @@ export interface StockPutawaySuggestionItem {
 
 /**
  * Строка остатка «товар × ячейка × партия × владелец». Таблица ``stock_quants``.
- * 
+ *
  * Уникальный ключ — (company_id, product_id, location_id, lot_id,
  * owner_entity_id) с ``NULLS NOT DISTINCT``: «без партии» и «без владельца»
  * — тоже значения ключа, дублей строки на одну ячейку быть не может.
- * 
+ *
  * Роль полей для читателя-непрограммиста:
- * 
+ *
  * * ``location_id`` — ячейка или контейнер (контейнер — это локация
  *   ``usage=container``, т.е. «паллета» сама может нести остаток).
  * * ``lot_id`` — партия/серийник; без неё — обычный товар без трекинга.
@@ -1662,7 +1662,7 @@ export interface StockPutawaySuggestionItem {
  *   (раньше пришло — раньше уйдёт).
  * * ``inventory_*`` — черновик инвентаризации, ничего не двигает до
  *   приказа ``inventory_apply``.
- * 
+ *
  * Писатель один — движок леджера внутри полосы склада:
  * ``reserved_quantity`` крутится шагами reserve/release, ``quantity`` —
  * только шагом done-постинга. См. модульный docstring сверху за
@@ -1796,7 +1796,7 @@ export interface StockReorderRulesListPayload {
 
 /**
  * Конкретная единица техники/ресурса склада. Таблица ``stock_resources``.
- * 
+ *
  * ``code`` — инвентарный номер («Погрузчик-3»); метка входа сканом
  * привязана в ``stock_barcodes`` (``entity_type=resource``);
  * ``current_user_id`` — кто сейчас на нём работает.
@@ -1858,7 +1858,7 @@ export interface StockResourceLogoutResult {
 
 /**
  * Возможности класса ресурса. Таблица ``stock_resource_types``.
- * 
+ *
  * * ``allowed_container_type_ids`` — какую тару возит (пусто — любую);
  *   «рохля берёт паллету, короб — нет».
  * * ``handles_loose`` — работает ли с россыпью без тары
@@ -1942,11 +1942,11 @@ export interface StockResourcesListPayload {
 
 /**
  * Именованный маршрут: заголовок и плечи цепочки. ``stock_routes``.
- * 
+ *
  * ``warehouse_id=None`` — межскладской маршрут (шаги могут вести в
  * другой склад через транзитную локацию); иначе маршрут локальный
  * для одного склада.
- * 
+ *
  * ``steps`` — упорядоченные плечи (JSONB): одна строка маршрута
  * целиком описывает цепочку — чтение маршрута это одна запись,
  * а не join по таблице шагов.
@@ -1985,7 +1985,7 @@ export interface StockRouteIdPayload {
 
 /**
  * Одно плечо маршрута: тип операции + границы плеча.
- * 
+ *
  * ``operation_type_id`` задаёт детали плеча (дефолтные локации,
  * политику резерва, печать документов); явные
  * ``source_location_id``/``dest_location_id`` перекрывают дефолты
@@ -2033,7 +2033,7 @@ export interface StockScanCommitPayload {
 
 /**
  * Проведённое движение + подсказка «что дальше по этому документу».
- * 
+ *
  * ``expected`` — первая исполнимая строка того же потока после
  * коммита: оператор продолжает документ без возврата в очередь.
  * Документ закрыт или остаток у других операторов — ``None``,
@@ -2067,7 +2067,7 @@ export interface StockScanCountCommitResponse {
 
 /**
  * Что экран должен подсветить оператору на текущем шаге.
- * 
+ *
  * Берётся из первой открытой строки документа: «отсканируй ячейку
  * A-01, возьми SKU-77, осталось 3 шт, положи в DOCK-2». Без привязки
  * к документу (``move_id`` не задан) — ``None``, экран строится
@@ -2084,7 +2084,7 @@ export interface StockScanExpected {
 
 /**
  * Ручной ввод партии/серийника/срока с бумажной этикетки.
- * 
+ *
  * Поля не из штрихкода: поставщик привёз короб без GS1 — оператор
  * переписывает номер партии и «годен до» вручную. ``serial`` —
  * серийный номер для ``tracking=serial`` товара.
@@ -2157,9 +2157,9 @@ export interface StockScanStepResponse {
 
 /**
  * Характер ячейки: правила размещения и отбора. Таблица ``stock_storage_types``.
- * 
+ *
  * Поля — правила для кладовщика/системы:
- * 
+ *
  * * ``container_policy`` — ``any``/``loose_only``/``container_only»:
  *   «сюда только паллеты» или «сюда только штуки, без тары».
  * * ``allowed_container_type_ids`` — какие типы тары допустимы
@@ -2254,7 +2254,7 @@ export type StockTracking = "none" | "lot" | "serial";
 
 /**
  * Шапка складской накладной. Таблица ``stock_transfers``.
- * 
+ *
  * * ``name`` — человекочитаемый номер ``WH/IN/00001``: префикс от
  *   операции (``name_prefix`` на типе операции) + сквозной номер без
  *   пропусков — как нумерация ордеров в учёте.
@@ -2525,9 +2525,9 @@ export interface StockValuationRevaluePayload {
 
 /**
  * Одна бухгалтерская запись о стоимости запаса. Таблица ``stock_value_layers``.
- * 
+ *
  * Поля, как их читает бухгалтер:
- * 
+ *
  * * ``entry_kind`` — характер операции: ``inbound`` (приход закупки),
  *   ``outbound`` (расход продажи/возврата поставщику), ``return``
  *   (возврат от клиента), ``inventory_gain``/``inventory_loss``
@@ -2545,7 +2545,7 @@ export interface StockValuationRevaluePayload {
  * * ``valuation_method`` — снимок метода карточки на момент записи:
  *   если завтра метод сменят, старые строки останутся объяснимыми.
  * * ``origin_layer_id`` — у коррекций: какую запись исправляем.
- * 
+ *
  * Никаких UPDATE по содержимому записи (кроме ``remaining_*`` — это
  * не исправление проводки, а «закрытие» приходной партии при FIFO) и
  * никаких DELETE. Ошибка исправляется новой записью со ссылкой
@@ -2582,9 +2582,9 @@ export interface StockValueLayer {
 
 /**
  * Площадка склада компании. Таблица ``stock_warehouses``.
- * 
+ *
  * Ключевые бизнес-поля:
- * 
+ *
  * * ``code`` — короткий префикс склада в номерах накладных
  *   (``WH/IN``, ``WH/OUT``);
  * * ``removal_strategy`` — стратегия отбора по умолчанию
@@ -2652,7 +2652,7 @@ export interface StockWarehouseUpdatePayload {
 
 /**
  * Пачка заданий склада, выпускаемая в работу одним актом.
- * 
+ *
  * Поля:
  *   * ``name`` — человекочитаемый номер («WAVE-2026-001»);
  *   * ``priority`` — базовый приоритет строк волны (поднимает их

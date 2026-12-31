@@ -6,13 +6,15 @@ import theme from '../shell/tokens.css?standalone';
 export const platformFlowUIStyles = css`
         ${unsafeCSS(theme)}
         ${skeletonStyles}
-        :host {
+        :host, .viewport {
             display: flex;
             flex-direction: column;
-            min-width: 0;
             min-height: 0;
-            height: 100%;
             overflow: hidden;
+        }
+        :host {
+            min-width: 0;
+            height: 100%;
             color: var(--flow-ui-text);
             font-family: var(--font-sans);
             font-feature-settings: var(--font-feature-sans);
@@ -41,8 +43,11 @@ export const platformFlowUIStyles = css`
         /* Anchor the absolute response overlay to the content row, above the connection status. */
         .shell[data-chrome="full"] > flow-ui-turn-toasts { grid-row: 2 / 3; }
         :host([data-chrome="none"]) .shell { grid-template-rows: minmax(0, 1fr); }
-        :host([data-chrome="minimal"]) .shell { grid-template-rows: auto minmax(0, 1fr); }
-        :host([data-chrome="minimal"]) .viewport { grid-row: 2; }
+        :host([data-chrome="minimal"]) .shell {
+            grid-area: 1 / 1 / -1 / -1;
+            grid-template: var(--flow-ui-tools-grid, auto minmax(0, 1fr) / minmax(0, 1fr));
+        }
+        :host([data-chrome="minimal"]) .viewport { grid-area: -2 / 1 / -1 / -1; }
         .topbar {
             min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: var(--flow-ui-space-3);
             padding: 0 var(--flow-ui-space-4); border-bottom: 1px solid var(--flow-ui-border);
@@ -50,10 +55,10 @@ export const platformFlowUIStyles = css`
             position: sticky; top: 0; z-index: 4; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
         }
         :host([data-chrome="minimal"]) .topbar {
-            position: relative; box-sizing: border-box; min-height: var(--flow-ui-tools-height, 0px);
-            padding: var(--flow-ui-space-1) var(--flow-ui-space-3);
-            padding-inline-start: var(--flow-ui-tools-inset, var(--flow-ui-space-3));
-            justify-content: flex-end; border-bottom: 0; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
+            grid-area: 1 / -2 / 2 / -1;
+            position: relative; box-sizing: border-box; min-height: 0;
+            padding: var(--flow-ui-tools-padding, var(--flow-ui-space-1) var(--flow-ui-space-3));
+            justify-content: flex-end; border-bottom: var(--flow-ui-tools-border, 0); background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
         }
         :host([display='drawer']) .topbar {
             cursor: grab;
@@ -98,13 +103,7 @@ export const platformFlowUIStyles = css`
             }
         }
         .readonly-pill { padding: 4px 10px; border: 1px solid var(--flow-ui-border); border-radius: var(--flow-ui-radius-full); color: var(--flow-ui-muted); font-size: 11.5px; font-weight: 550; white-space: nowrap; }
-        .viewport {
-            min-height: 0;
-            overflow: hidden;
-            container-type: inline-size;
-            display: flex;
-            flex-direction: column;
-        }
+        .viewport { container-type: inline-size; }
         flow-ui-page { flex: 1 1 0; min-height: 0; }
         .input-required-banner {
             flex: 0 0 auto;

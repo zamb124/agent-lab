@@ -186,7 +186,7 @@ export class CompanionShell extends PlatformElement {
         .bar .agent-switch span, .account span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .fu-glyph { filter: var(--flow-ui-glyph-filter); }
         :is(.bar, .account) button.chip {
-            background: transparent; border: none; border-radius: var(--radius-md);
+            background: transparent; border: none; border-radius: var(--radius-full);
             padding: var(--space-2); width: auto; height: auto;
         }
         :is(.bar, .account) button.chip:hover { background: var(--bg-tertiary); }
@@ -250,7 +250,7 @@ export class CompanionShell extends PlatformElement {
         h1 { margin: 0; font-size: var(--text-2xl); font-weight: var(--font-semibold); }
         .sub { margin: 0; max-width: 340px; color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; }
         .cta {
-            border: none; border-radius: var(--radius-md); padding: var(--space-3) var(--space-6);
+            border: none; border-radius: var(--radius-full); padding: var(--space-3) var(--space-6);
             min-height: var(--control-min-tap-target); min-width: min(100%, 220px); transition: var(--motion-transition-interactive);
             background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-semibold); cursor: pointer;
         }
@@ -267,7 +267,7 @@ export class CompanionShell extends PlatformElement {
         .picker .back, .agent { display: flex; align-items: center; cursor: pointer; }
         .picker .back {
             gap: var(--space-1); padding: var(--space-2); background: transparent; border: 0;
-            color: var(--text-secondary); font-size: var(--text-sm); border-radius: var(--radius-md);
+            color: var(--text-secondary); font-size: var(--text-sm); border-radius: var(--radius-full);
         }
         .picker .back:hover { color: var(--text-primary); background: var(--bg-tertiary); }
         @media (pointer: coarse), (max-width: 560px) { .picker .back { min-height: var(--control-min-tap-target); } }

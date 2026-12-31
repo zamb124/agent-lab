@@ -11,7 +11,7 @@ export const tsdQuantityStyles = css`
     }
     .qty-step .qty-btn {
         min-height: var(--tsd-touch-min);
-        border-radius: var(--radius-xl);
+        border-radius: var(--radius-full);
         padding: 0;
         font-size: var(--tsd-text-title);
     }

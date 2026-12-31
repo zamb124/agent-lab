@@ -181,7 +181,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                 margin: 0;
                 padding: 4px;
                 border: none;
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-secondary);
                 cursor: pointer;
@@ -220,7 +220,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                 align-items: center;
                 gap: 4px;
                 padding: 2px 8px;
-                border-radius: 10px;
+                border-radius: var(--radius-full);
                 font-size: 11px;
                 border: 1px solid var(--glass-border-subtle);
                 color: var(--text-secondary);

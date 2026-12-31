@@ -239,7 +239,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             label { font-size: var(--text-sm); color: var(--text-secondary); }
             select, input {
                 padding: var(--space-2);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius);
                 border: 1px solid var(--border-subtle);
                 background: var(--bg-elevated);
                 color: var(--text-primary); font: inherit;
@@ -279,7 +279,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 background: var(--bg-elevated);
                 color: var(--text-secondary);
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 font-size: var(--text-sm);
                 cursor: pointer;
                 transition: background var(--motion-duration-micro), color var(--motion-duration-micro), border-color var(--motion-duration-micro);

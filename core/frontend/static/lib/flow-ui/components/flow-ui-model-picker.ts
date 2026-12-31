@@ -55,7 +55,7 @@ export class FlowUiModelPicker extends LitElement {
         :host { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
         .trigger {
             min-width: 0; max-width: min(100%, 230px); height: 36px; padding: 0 8px 0 11px;
-            border-radius: var(--flow-ui-radius-md); border: 0;
+            border-radius: var(--flow-ui-radius-full); border: 0;
             background: transparent; color: var(--flow-ui-text-secondary);
             font: inherit; font-size: var(--flow-ui-font-size-sm);
             display: inline-flex; align-items: center; gap: 5px;
@@ -77,7 +77,7 @@ export class FlowUiModelPicker extends LitElement {
             position: absolute; bottom: calc(100% + 8px); z-index: 50; box-sizing: border-box;
             margin: 0; padding: 0;
             display: flex; flex-direction: column; overflow: hidden;
-            border-radius: var(--flow-ui-radius-lg, 16px);
+            border-radius: var(--flow-ui-radius-lg, var(--radius-lg));
             border: 1px solid var(--flow-ui-border);
             background: var(--flow-ui-panel-strong);
             color: var(--flow-ui-text);
@@ -95,7 +95,7 @@ export class FlowUiModelPicker extends LitElement {
         .search-row { flex: none; position: relative; padding: 8px; border-bottom: 1px solid var(--flow-ui-border); }
         .search {
             width: 100%; box-sizing: border-box; height: var(--control-size); padding: 0 var(--control-size) 0 36px;
-            border-radius: var(--flow-ui-radius-md, 12px);
+            border-radius: var(--flow-ui-radius-full, var(--radius-full));
             border: 1px solid var(--flow-ui-border);
             background: var(--flow-ui-input); color: var(--flow-ui-text);
             font: inherit; font-size: var(--flow-ui-font-size-sm, 13px); outline: none;
@@ -103,14 +103,14 @@ export class FlowUiModelPicker extends LitElement {
         .clear-query {
             position: absolute; inset-inline-end: 8px; top: 8px; display: grid; place-items: center;
             width: var(--control-size); height: var(--control-size); padding: 0; border: 0;
-            border-radius: var(--flow-ui-radius-md, 12px); background: transparent; cursor: pointer;
+            border-radius: var(--flow-ui-radius-full, var(--radius-full)); background: transparent; cursor: pointer;
         }
         .clear-query .fu-glyph { filter: var(--flow-ui-glyph-filter); }
         .clear-query:hover { background: var(--flow-ui-accent-muted); }
         .clear-query:focus-visible, .reveal:focus-visible { outline: 2px solid var(--flow-ui-focus-border); }
         .reveal {
             display: block; margin: 8px auto 0; padding: 0 14px; min-height: var(--control-size);
-            border: 0; border-radius: var(--flow-ui-radius-md, 12px); cursor: pointer;
+            border: 0; border-radius: var(--flow-ui-radius-md, var(--radius-md)); cursor: pointer;
             background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent); font: inherit; font-weight: 600;
         }
         .search:focus { border-color: var(--flow-ui-focus-border); box-shadow: var(--flow-ui-field-ring); }
@@ -122,7 +122,7 @@ export class FlowUiModelPicker extends LitElement {
             margin-bottom: 5px; padding: 9px 9px 4px;
             display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: center;
             border: 1px solid var(--flow-ui-border);
-            border-radius: var(--flow-ui-radius-md, 12px); background: var(--flow-ui-input);
+            border-radius: var(--flow-ui-radius-md, var(--radius-md)); background: var(--flow-ui-input);
         }
         .selection-issue .reason { color: var(--flow-ui-text-secondary); }
         .selection-issue provider-settings-link { grid-column: 2; margin-inline-start: -4px; }
@@ -131,7 +131,7 @@ export class FlowUiModelPicker extends LitElement {
             scrollbar-width: thin; overscroll-behavior: contain;
         }
         .option {
-            width: 100%; border: 0; border-radius: var(--flow-ui-radius-md, 12px);
+            width: 100%; border: 0; border-radius: var(--flow-ui-radius-md, var(--radius-md));
             background: transparent; color: var(--flow-ui-text);
             font: inherit; text-align: left; cursor: pointer;
             display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px;
@@ -141,7 +141,7 @@ export class FlowUiModelPicker extends LitElement {
             display: flex; gap: 4px; padding: 5px 9px 0; flex: none;
         }
         .filters button {
-            min-height: 34px; padding: 4px 10px; border: none; border-radius: var(--flow-ui-radius-full, 9999px);
+            min-height: 34px; padding: 4px 10px; border: none; border-radius: var(--flow-ui-radius-full, var(--radius-full));
             font: inherit; font-size: var(--flow-ui-font-size-xs, 12px); font-weight: 560;
             color: var(--flow-ui-text-secondary); background: transparent; cursor: pointer;
         }
@@ -161,7 +161,7 @@ export class FlowUiModelPicker extends LitElement {
         }
         .symbol {
             display: grid; place-items: center; width: 30px; height: 30px;
-            border-radius: var(--flow-ui-radius-md, 12px);
+            border-radius: var(--flow-ui-radius-md, var(--radius-md));
             background: var(--flow-ui-accent-muted); color: var(--flow-ui-text);
         }
         .symbol .fu-glyph { filter: var(--flow-ui-glyph-filter); }

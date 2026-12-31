@@ -26,7 +26,7 @@ CSS: str = """.bnrs{display:flex;gap:10px;overflow-x:auto;padding:14px 2px 4px;s
 .shcard{flex:0 0 auto;width:152px;scroll-snap-align:start;cursor:pointer;
   background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
   padding:8px;box-shadow:var(--shadow-sm)}
-.shcard .ph{position:relative;width:100%;aspect-ratio:1/1;border-radius:calc(var(--radius) - 8px);overflow:hidden;background:var(--card2)}
+.shcard .ph{position:relative;width:100%;aspect-ratio:1/1;border-radius:var(--radius-sm);overflow:hidden;background:var(--card2)}
 .shcard .ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .shcard h3{font-size:14px;font-weight:600;margin-top:9px;line-height:1.32;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.64em}
 .shcard .row{display:flex;justify-content:space-between;align-items:center;margin-top:7px;gap:8px}
@@ -44,7 +44,7 @@ CSS: str = """.bnrs{display:flex;gap:10px;overflow-x:auto;padding:14px 2px 4px;s
 .railcta i{font-style:normal;width:34px;height:34px;border-radius:50%;background:var(--accent);
   color:var(--on-accent);display:grid;place-items:center;font-size:17px;font-weight:800}
 .railcta:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
-.cta-all{margin-top:10px;font:600 14px/1 inherit;padding:12px 20px;border-radius:99px;
+.cta-all{margin-top:10px;font:600 14px/1 inherit;padding:12px 20px;border-radius:var(--radius-full);
   border:1px solid var(--line);background:var(--card);color:var(--afg);cursor:pointer}
 .cta-all:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
 /* Полка hero — рельс широких карточек: без accent-панели (пустое цветное
@@ -54,7 +54,7 @@ CSS: str = """.bnrs{display:flex;gap:10px;overflow-x:auto;padding:14px 2px 4px;s
 .sh[data-layout=hero] .shcard .ph{aspect-ratio:16/10;border-radius:0}
 .sh[data-layout=hero] .shcard h3{font-size:15.5px;padding:0 12px;margin-top:11px}
 .sh[data-layout=hero] .shcard .row{padding:0 12px 12px}
-.soon{display:inline-block;font-size:12px;font-weight:650;color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent);padding:6px 12px;border-radius:99px;white-space:nowrap}
+.soon{display:inline-block;font-size:12px;font-weight:650;color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent);padding:6px 12px;border-radius:var(--radius-full);white-space:nowrap}
 .na img{filter:saturate(.35) brightness(.82)}
 .na h3,.na p{opacity:.55}
 .fav{position:absolute;top:9px;right:9px;width:36px;height:36px;border-radius:50%;border:0;display:grid;place-items:center;background:rgba(16,15,18,.5);backdrop-filter:blur(10px);color:rgba(255,255,255,.92);cursor:pointer;transition:transform .12s ease,color .15s ease,background .15s;z-index:2}

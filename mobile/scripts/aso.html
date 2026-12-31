@@ -11,13 +11,13 @@ header,article>div{justify-content:space-between}
 header{border-bottom:1px solid #d9dceb;padding-bottom:20px}
 header strong{letter-spacing:.12em;font-size:14px}
 small{color:#525872;font-size:13px}
-button,select{background:white;border:1px solid #d9dceb;border-radius:10px;padding:9px 13px;color:inherit;font:inherit;cursor:pointer}
+button,select{background:white;border:1px solid #d9dceb;border-radius:var(--control-radius, 10px);padding:9px 13px;color:inherit;font:inherit;cursor:pointer}
 button{color:#4335ae;padding:4px 10px;font-size:13px}
 button:hover,select:hover{border-color:#7463dc}
 section{margin:32px 0 24px;gap:18px}
 h1{font-size:clamp(22px,3vw,32px);line-height:1.2;letter-spacing:-.04em;margin:0 0 6px;overflow-wrap:anywhere}
 main{display:grid;grid-template-columns:1.1fr 1fr;gap:24px}
-article,aside{background:white;border-radius:18px;padding:22px;min-width:0}
+article,aside{background:white;border-radius:var(--radius-lg, 16px);padding:22px;min-width:0}
 article>div+div{border-top:1px solid #edf0f6;padding-top:16px}
 p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 20px}
 article>p:last-child{margin-bottom:0}
@@ -25,7 +25,7 @@ aside{align-self:start;background:#24253d;color:white}
 aside small{color:#cccee3}
 figure{display:flex;gap:9px;margin:16px 0}
 figure a{flex:1;min-width:0}
-figure img{display:block;border:1px solid #45455c;border-radius:9px;width:100%}
+figure img{display:block;border:1px solid #45455c;border-radius:var(--radius-sm, 8px);width:100%}
 figure a:hover img{outline:2px solid #ad9cff}
 aside p{font-size:16px;margin-bottom:26px}
 @media(max-width:800px){main{grid-template-columns:1fr}nav{gap:6px}section{margin:20px 0}select{max-width:100%}}

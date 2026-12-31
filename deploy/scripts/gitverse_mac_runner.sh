@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Поднимает локальный раннер GitVerse linnex-mac на этом ноутбуке.
-# Runner нужен только для предсборки test-compose image в linnex.cr.cloud.ru.
-# Production deploy остаётся make prod и от этого ноутбука не зависит; offline
-# runner не блокирует разработчика, потому что make test-up умеет local build.
+# Сборки тестовых образов и ручная Helm-фаза make prod.
 # Job сборки идёт на хосте Docker Desktop и пушит linux/amd64.
 # Повторный запуск не регистрирует раннер заново.
 
@@ -48,7 +46,7 @@ fi
 
 cat > "${DATA}/src/Dockerfile" <<'EOF'
 FROM gitverse.ru/gitverse/act-runner:4.1.0
-RUN apk add --no-cache python3 curl ca-certificates nodejs \
+RUN apk add --no-cache python3 curl ca-certificates nodejs bash make jq helm kubectl py3-yaml py3-cryptography coreutils \
  && git config --system http.version HTTP/1.1 \
  && git config --system http.postBuffer 524288000
 COPY docker /usr/local/bin/docker
@@ -84,13 +82,14 @@ if [ ! -s "${DATA}/.runner" ]; then
     log_error "пустой токен gitverse-api"
     exit 1
   fi
-  python3 - "${DATA}/registration-token" "${API_TOKEN}" <<'PY'
+  API_TOKEN="$API_TOKEN" python3 - "${DATA}/registration-token" <<'PY'
 import json
+import os
 import sys
 import urllib.request
 from pathlib import Path
 
-dest, api_token = sys.argv[1], sys.argv[2]
+dest, api_token = sys.argv[1], os.environ.pop("API_TOKEN")
 request = urllib.request.Request(
     "https://api.gitverse.ru/repos/zambas/agent-lab/actions/runners/registration-token",
     method="POST",

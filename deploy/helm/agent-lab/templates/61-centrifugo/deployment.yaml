@@ -30,6 +30,7 @@ spec:
   template:
     metadata:
       annotations:
+        {{- include "agentlab.secretRevision" (list $ "centrifugo") | nindent 8 }}
         checksum/centrifugo-config: {{ include (print $.Template.BasePath "/61-centrifugo/configmap.yaml") . | sha256sum }}
       labels:
         app: centrifugo

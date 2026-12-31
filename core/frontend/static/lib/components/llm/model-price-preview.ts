@@ -83,7 +83,7 @@ export const modelPriceStyles = css`
     .payment {
         flex: none; display: inline-flex; align-items: center; max-width: 100%; box-sizing: border-box;
         font-size: var(--flow-ui-font-size-xs, 12px); line-height: 1.45; font-weight: 580;
-        border-radius: var(--flow-ui-radius-full, 9999px); padding: 2px 8px;
+        border-radius: var(--flow-ui-radius-full, var(--radius-full)); padding: 2px 8px;
         color: var(--flow-ui-accent); background: var(--flow-ui-accent-muted);
     }
     .payment[data-payment=free] {

@@ -160,7 +160,7 @@ async def test_flows_manage_mcp_servers(
             "Find the server in the catalog and click Install. After sync, tools appear "
             "in the connected servers list."
         ),
-        focus=modal.get_by_text(server_id, exact=True),
+        focus=modal.locator(".mcp-card").filter(has_text=server_id).first,
     )
 
     await expect(modal.get_by_text(server_id, exact=True)).to_be_visible(timeout=30_000)

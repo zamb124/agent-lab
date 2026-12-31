@@ -474,6 +474,10 @@ export class FlowUIConversation extends LitElement {
         </article>`;
     }
 
+    override focus(options?: FocusOptions) {
+        this.renderRoot.querySelector<HTMLTextAreaElement>('textarea:read-write')?.focus(options);
+    }
+
     private _usePrompt(text: string, immediate: boolean) {
         const field = this.renderRoot.querySelector('textarea');
         if (!field || field.readOnly || field.value || this._text || this._sending || this.editing) return;
@@ -582,7 +586,7 @@ export class FlowUIConversation extends LitElement {
                     { count: String(this._missingFiles) })}</span>
                 <button type="button" @click=${() => {
                     this._missingFiles = 0;
-                    this.renderRoot.querySelector('textarea')?.focus({ preventScroll: true });
+                    this.focus({ preventScroll: true });
                 }}>${flowUIText(locale, 'composer_skip_missing')}</button>
             </div>` : nothing}
             ${delivery || (host.store.offline && hasDraft && !remind && !this._sending && !this._sendFailed && !waitingOperator && !editing)

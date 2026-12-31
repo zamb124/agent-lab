@@ -61,6 +61,7 @@ export const tagStyles = css`
     }
     .tag-label:only-child { padding-inline-end: var(--space-3); }
     .tag-remove {
+        border-radius: var(--radius-full);
         display: grid;
         place-items: center;
         flex: none;

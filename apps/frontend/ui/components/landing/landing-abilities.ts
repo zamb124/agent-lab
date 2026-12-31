@@ -53,7 +53,7 @@ export class LandingAbilities extends PlatformElement {
                 aspect-ratio: 16 / 9;
                 background: var(--glass-bg-medium);
                 border: 1px solid var(--glass-border-medium);
-                border-radius: 20px;
+                border-radius: var(--radius-xl);
                 overflow: hidden;
                 order: -1;
                 box-shadow: var(--glass-shadow-strong);

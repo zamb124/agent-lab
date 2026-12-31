@@ -34,7 +34,7 @@ import { providersListOp } from '../../../../apps/flows/ui/events/resources/prov
 import {
     codeAllowanceOp, codeDebugOp, codeLspSessionOp, codeDocumentationOp, codeTemplatesOp,
     codeEditorStateOp, codeSourceOp, codeFlowFunctionsOp,
-    codeToolSourceOp, codeParseSignatureOp, codeValidateOp, codeExecuteOp,
+    codeToolSourceOp, codeParseSignatureOp, codeAnalyzeOp, codeValidateOp, codeExecuteOp,
 } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import { mcpServersResource, mcpServerSyncOp, mcpServerTestOp } from '../../../../apps/flows/ui/events/resources/mcp.resource.js';
 import { promptRenderOp } from '../../../../apps/flows/ui/events/resources/prompts.resource.js';
@@ -77,7 +77,7 @@ const FACTORIES = [
     providersListOp,
     codeAllowanceOp, codeDebugOp, codeLspSessionOp, codeDocumentationOp, codeTemplatesOp, codeEditorStateOp,
     codeSourceOp, codeFlowFunctionsOp, codeToolSourceOp, codeParseSignatureOp,
-    codeValidateOp, codeExecuteOp,
+    codeAnalyzeOp, codeValidateOp, codeExecuteOp,
     mcpServersResource, mcpServerSyncOp, mcpServerTestOp,
     promptRenderOp,
     secretsVariablesResource,
@@ -98,7 +98,8 @@ function bootstrap() {
     for (const f of FACTORIES) registerFactory(f);
     const collected = collectFactories(FACTORIES);
     const effects = collected.effects.filter((effect) => (
-        (effect as unknown as { __factoryName?: string }).__factoryName === 'flows/code_validate'
+        (effect as unknown as { __factoryName?: string }).__factoryName === 'flows/code_analyze'
+        || (effect as unknown as { __factoryName?: string }).__factoryName === 'flows/code_validate'
         || (effect as unknown as { __factoryName?: string }).__factoryName === 'flows/code_editor_state'
         || (effect as unknown as { __factoryName?: string }).__factoryName === 'worktracker/work_queues'
         || (effect as unknown as { __factoryName?: string }).__factoryName === 'flows/datasources'
@@ -233,6 +234,12 @@ describe('node editors — top-level NodeConfig contract', () => {
         platformWs.request = async (opts) => {
             if (opts.type === 'flows/code/allowance_requested') {
                 return { included_ms: 60000, remaining_ms: 45000, price_per_second: 1, renews_at: '2027-01-01T00:00:00Z' };
+            }
+            if (opts.type === 'flows/code/analyze_requested') {
+                wsCalls.push(opts);
+                const language = isPlainRecord(opts.payload) ? opts.payload.language : null;
+                const entrypoints = language === 'typescript' ? ['run', 'helper'] : language === 'go' ? null : ['run'];
+                return { language, entrypoints, contract: {} };
             }
             if (opts.type === 'flows/code/validate_requested') {
                 wsCalls.push(opts);
@@ -537,6 +544,97 @@ describe('node editors — top-level NodeConfig contract', () => {
         const turn = el._activeTurn();
         expect(el._buildInput(turn)).to.deep.equal(input);
         expect(el._buildCheck(turn)).to.deep.equal(check);
+    });
+
+    it('вкладки, языки, функция и проверка кода сохраняют одну высоту и радиус', async () => {
+        await ensureTokensLoaded();
+        const previous = { width: window.innerWidth, height: window.innerHeight };
+        try {
+            const workbench = await fixture<TestEl>(html`
+                <flows-code-workbench code="def run(): pass" entrypoint="run"></flows-code-workbench>
+            `);
+            const root = shadow(workbench);
+            const tabs = qs(root, 'platform-segmented-control');
+            const languages = qs(shadow(qs(root, 'flows-code-language-segment')), 'platform-segmented-control');
+            const field = qs(shadow(qs(root, 'platform-field.entrypoint')), 'platform-field-shell');
+            const controls = [
+                qs(shadow(tabs), '[part=group]'),
+                qs(shadow(languages), '[part=group]'),
+                qs(shadow(field), 'fieldset'),
+                qs(root, '.price-action'),
+            ];
+            const header = qs(shadow(qs(root, 'flows-code-editor')), '.editor-header');
+            for (const width of [874, 705, 380]) {
+                await setViewport({ width, height: 660 });
+                await new Promise(requestAnimationFrame);
+                const heights = controls.map(control => control.getBoundingClientRect().height);
+                expect(new Set(heights).size, `${width}px, высоты ${heights}`).to.equal(1);
+                const radii = controls.map(control => getComputedStyle(control).borderTopLeftRadius);
+                expect(new Set(radii).size, `${width}px, радиусы ${radii}`).to.equal(1);
+                expect(parseFloat(radii[0] ?? '')).to.be.at.least(tabs.clientHeight / 2);
+                expect(header.scrollWidth).to.be.at.most(header.clientWidth + 1);
+            }
+        } finally {
+            await setViewport(previous);
+        }
+    });
+
+    it('выбор функции — поиск в исходнике без запуска и запросов на каждую букву', async () => {
+        const code = 'export const run = () => 1; function helper() {}';
+        const workbench = await fixture<TestEl>(html`
+            <flows-code-workbench language="typescript" .code=${code} entrypoint="run"></flows-code-workbench>
+        `);
+        const field = qs(shadow(workbench), 'platform-field.entrypoint');
+        const picker = qs(shadow(field), 'platform-field-enum');
+        const input = qs<HTMLInputElement>(shadow(picker), 'input[role=combobox]');
+        const requests = () => wsCalls.filter(call => call.type === 'flows/code/analyze_requested');
+        expect(input.value).to.equal('run');
+        expect(requests()).to.have.length(0);
+        qs(field, '[slot=prefix]').click();
+        await waitUntil(() => !!q(shadow(picker), '[data-enum-value="helper"]'), 'functions loaded');
+        expect(requests()[0]?.payload).to.deep.equal({ language: 'typescript', code });
+        expect(q(shadow(picker), '[data-enum-value=""]')).to.equal(null);
+        expect(qs(shadow(picker), 'platform-popover').anchor).to.equal(field);
+        input.value = 'hel';
+        input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+        await elementUpdated(picker);
+        const changed = oneEvent(workbench, 'code-workbench-change');
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect((await changed).detail).to.deep.equal({ type: 'entrypoint', value: 'helper' });
+        workbench.entrypoint = 'helper';
+        await elementUpdated(workbench);
+        input.click();
+        await elementUpdated(picker);
+        expect(requests()).to.have.length(1);
+        expect(wsCalls.some(call => call.type === 'flows/code/validate_requested')).to.equal(false);
+    });
+
+    it('выбор функции — новый исходник, ручное имя в черновике и сброс в авто', async () => {
+        const workbench = await fixture<TestEl>(html`
+            <flows-code-workbench language="python" code="def run(): pass" entrypoint="run"></flows-code-workbench>
+        `);
+        const field = qs(shadow(workbench), 'platform-field.entrypoint');
+        const picker = qs(shadow(field), 'platform-field-enum');
+        const input = qs<HTMLInputElement>(shadow(picker), 'input[role=combobox]');
+        input.click();
+        await waitUntil(() => !!q(shadow(picker), '[data-enum-value="run"]'), 'single function');
+        const reset = oneEvent(workbench, 'code-workbench-change');
+        qs(shadow(picker), '[data-enum-value=""]').click();
+        expect((await reset).detail).to.deep.equal({ type: 'entrypoint', value: null });
+        workbench.language = 'go';
+        workbench.entrypoint = '';
+        workbench.code = 'package main\nfunc Start(';
+        await elementUpdated(workbench);
+        input.click();
+        input.value = 'Start';
+        input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+        await waitUntil(() => !!q(shadow(picker), '[data-enum-value="Start"]'), 'manual entry');
+        expect(q(shadow(picker), '[data-enum-value="run"]')).to.equal(null);
+        const changed = oneEvent(workbench, 'code-workbench-change');
+        qs(shadow(picker), '[data-enum-value="Start"]').click();
+        expect((await changed).detail).to.deep.equal({ type: 'entrypoint', value: 'Start' });
+        expect(wsCalls.filter(call => call.type === 'flows/code/analyze_requested').map(call => call.payload))
+            .to.deep.equal([{ language: 'python', code: 'def run(): pass' }, { language: 'go', code: workbench.code }]);
     });
 
     it('flows-code-node-editor — имя функции одинаково при проверке и сохранении', async () => {

@@ -534,7 +534,7 @@ export class NetworkleNoteCardView extends PlatformElement {
             .markdown code {
                 background: var(--networkle-note-input-bg);
                 padding: 2px 6px;
-                border-radius: 6px;
+                border-radius: var(--radius-inset);
                 font-family: var(--font-mono);
                 font-size: 0.9em;
             }

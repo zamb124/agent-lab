@@ -7,7 +7,7 @@
 
 /**
  * Характер рассуждения банка памяти: structured traits для reflect.
- * 
+ *
  * У Hindsight disposition — свободный текст; structured traits дают UI-контролы
  * и предсказуемое влияние на промпт.
  */
@@ -1168,7 +1168,7 @@ export interface MessageCreate {
 
 /**
  * Payload `sync/message/created`: сообщение + контекст канала.
- * 
+ *
  * `channel_type` и `recipient_user_ids` нужны durable-потребителям шины
  * (триггеры flows, routing flow-сотрудников: DM или @mention).
  */
@@ -1589,7 +1589,7 @@ export interface MockImageContent {
 
 /**
  * Пространство компании. Таблица ``namespaces`` в ``platform_shared``.
- * 
+ *
  * Внутри компании пространство адресуется ``name``. Первичный ключ строки —
  * ``namespace_id`` = ``company_id:name``, чтобы ``default`` мог быть у каждой компании.
  */
@@ -1872,7 +1872,7 @@ export interface ReplyDecision {
 
 /**
  * Элемент дерева бокового меню пространства (NetWorkle).
- * 
+ *
  * Лист: задан ``route_key``. Группа: непустой ``children``.
  */
 export interface SidebarNavEntry {

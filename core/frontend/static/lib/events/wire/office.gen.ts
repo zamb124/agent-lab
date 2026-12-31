@@ -7,7 +7,7 @@
 
 /**
  * Характер рассуждения банка памяти: structured traits для reflect.
- * 
+ *
  * У Hindsight disposition — свободный текст; structured traits дают UI-контролы
  * и предсказуемое влияние на промпт.
  */
@@ -271,7 +271,7 @@ export interface FileDocumentCapability {
 
 /**
  * Файл. Глобальная таблица ``files`` в ``platform_shared``.
- * 
+ *
  * Доступ к байтам проверяет ``FileGate`` по принципалу, не менеджер.
  * ``s3_key`` и ``storage_id`` пишутся в таблицу и не попадают в JSON ответа.
  */
@@ -509,7 +509,7 @@ export interface MediaOpenPayload {
 
 /**
  * Пространство компании. Таблица ``namespaces`` в ``platform_shared``.
- * 
+ *
  * Внутри компании пространство адресуется ``name``. Первичный ключ строки —
  * ``namespace_id`` = ``company_id:name``, чтобы ``default`` мог быть у каждой компании.
  */
@@ -1574,7 +1574,7 @@ export interface SearchChannelsDefaults {
 
 /**
  * Элемент дерева бокового меню пространства (NetWorkle).
- * 
+ *
  * Лист: задан ``route_key``. Группа: непустой ``children``.
  */
 export interface SidebarNavEntry {

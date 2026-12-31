@@ -394,7 +394,7 @@ export class FlowsMcpServersModal extends PlatformModal {
                 width: 100%;
                 box-sizing: border-box;
                 padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius);
                 border: 1px solid var(--border-subtle);
                 background: var(--bg-elevated);
                 color: var(--text-primary);

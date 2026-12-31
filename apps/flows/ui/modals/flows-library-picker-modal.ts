@@ -266,7 +266,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 font-size: 0.92em;
                 background: var(--glass-tint-medium);
                 padding: 0.1em 0.25em;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-inset);
             }
             .lib-md ul,
             .lib-md ol {
@@ -282,7 +282,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             .lib-chip {
                 font-size: 10px;
                 padding: 2px 6px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: var(--glass-tint-medium);
                 color: var(--text-tertiary);
                 word-break: break-all;
@@ -566,7 +566,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 font-weight: var(--font-medium);
                 letter-spacing: 0.02em;
                 padding: 2px 6px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: var(--glass-tint-medium);
                 color: var(--text-tertiary);
                 max-width: 100%;
@@ -2074,7 +2074,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                     <div class="tag-group-actions">
                         ${batchEnabled
                             ? html`
-                                <platform-button
+                                <platform-button icon-only
                                     variant=${allSelected ? 'secondary' : 'ghost'}
                                     density="dense"
                                     title=${this.t('tool_picker_modal.tag_group_select_all_aria')}

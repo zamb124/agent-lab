@@ -149,7 +149,7 @@ export class LandingHeader extends PlatformElement {
                 max-width: calc(100vw - 48px);
                 background: var(--bg-surface);
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 padding: var(--space-3);
                 display: grid;
                 visibility: hidden;
@@ -296,8 +296,7 @@ export class LandingHeader extends PlatformElement {
                 min-height: var(--control-height);
                 padding: 0 var(--space-5);
                 border: 1px solid transparent;
-                border-radius: 0;
-                clip-path: var(--marketing-cosmic-btn-clip);
+                border-radius: var(--radius-full);
                 font-family: var(--font-sans);
                 font-size: 14px;
                 font-weight: 500;
@@ -328,6 +327,7 @@ export class LandingHeader extends PlatformElement {
             }
             
             .burger {
+                border-radius: var(--radius-full);
                 display: flex;
                 flex-direction: column;
                 align-items: center;

@@ -131,7 +131,7 @@ export class LandingHero extends PlatformElement {
                 place-items: center;
                 color: var(--marketing-cosmic-bg);
                 background: var(--marketing-cosmic-cyan);
-                clip-path: var(--marketing-cosmic-btn-clip);
+                border-radius: var(--radius-full);
                 cursor: pointer;
                 transition: transform 180ms ease, background 180ms ease, opacity 180ms ease;
             }
@@ -263,7 +263,7 @@ export class LandingHero extends PlatformElement {
                 width: 24px;
                 height: 24px;
                 border: 0;
-                border-radius: 50%;
+                border-radius: var(--radius-full);
                 display: grid;
                 place-items: center;
                 color: var(--marketing-cosmic-muted);
@@ -289,8 +289,7 @@ export class LandingHero extends PlatformElement {
             .hero-cta {
                 padding: 14px 28px;
                 border: 1px solid var(--marketing-cosmic-cyan);
-                border-radius: 0;
-                clip-path: var(--marketing-cosmic-btn-clip);
+                border-radius: var(--radius-full);
                 font-family: var(--font-sans);
                 font-weight: 600;
                 font-size: 17px;

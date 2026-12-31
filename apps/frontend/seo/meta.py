@@ -26,6 +26,17 @@ _META_NAME_RE_TEMPLATE = r'(<meta name="{name}" content=")[^"]*(")'
 _HEAD_CLOSE_RE = re.compile(r"</head>", re.IGNORECASE)
 
 
+def webmaster_html(html: str, *, host: str, path: str, brands: dict[str, PlatformBrandConfig]) -> str:
+    """Добавляем подтверждение только для точного домена после чтения общего кэша."""
+    if path != "/":
+        return html
+    brand = brands.get(host)
+    if brand is None or not brand.yandex_verification or 'name="yandex-verification"' in html:
+        return html
+    tag = f'<meta name="yandex-verification" content="{brand.yandex_verification}" />'
+    return _HEAD_CLOSE_RE.sub(tag + "</head>", html, count=1)
+
+
 def _set(pattern: str | re.Pattern[str], html: str, value: str) -> str:
     return re.sub(pattern, lambda m: m.group(1) + value + m.group(2), html, count=1)
 

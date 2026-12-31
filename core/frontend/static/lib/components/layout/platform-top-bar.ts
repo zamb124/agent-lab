@@ -122,7 +122,7 @@ export class PlatformTopBar extends PlatformElement {
                 justify-content: center;
                 background: var(--glass-tint-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
+                border-radius: var(--radius-full);
                 color: var(--text-primary);
                 cursor: pointer;
                 transition: var(--motion-transition-colors);

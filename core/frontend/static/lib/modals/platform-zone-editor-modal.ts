@@ -362,7 +362,7 @@ export class PlatformZoneEditorModal extends PlatformModal {
         .zmap {
             flex: 1;
             min-height: 320px;
-            border-radius: 12px;
+            border-radius: var(--radius-md);
             overflow: hidden;
         }
         .zmap platform-map {
@@ -382,7 +382,7 @@ export class PlatformZoneEditorModal extends PlatformModal {
             gap: 7px;
             padding: 8px 14px;
             border: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
-            border-radius: 11px;
+            border-radius: var(--radius-full);
             background: var(--glass-tint-medium);
             backdrop-filter: blur(10px);
             -webkit-backdrop-filter: blur(10px);

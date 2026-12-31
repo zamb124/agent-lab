@@ -566,7 +566,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                 border: none;
                 color: var(--text-tertiary);
                 cursor: pointer;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
             }
             .icon-btn:hover { background: var(--networkle-surface-muted); color: var(--text-primary); }
 
@@ -675,7 +675,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                 box-sizing: border-box;
                 padding: var(--space-1) var(--space-2);
                 border: none;
-                border-radius: var(--radius-sm);
+                border-radius: var(--control-radius-dense);
                 background: transparent;
                 color: var(--text-primary);
                 font-size: var(--text-sm);

@@ -136,6 +136,7 @@ export class PlatformTraceViewer extends PlatformElement {
                 color: var(--error);
             }
             .toggle {
+                border-radius: var(--radius-full);
                 width: 22px;
                 height: 22px;
                 padding: 0;
@@ -170,7 +171,7 @@ export class PlatformTraceViewer extends PlatformElement {
             .badge {
                 font-size: var(--text-xs);
                 padding: 1px 6px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
                 text-transform: uppercase;
@@ -190,12 +191,12 @@ export class PlatformTraceViewer extends PlatformElement {
             .bar-track {
                 height: 5px;
                 background: var(--glass-border-subtle);
-                border-radius: 2px;
+                border-radius: var(--radius-full);
                 overflow: hidden;
             }
             .bar-fill {
                 height: 100%;
-                border-radius: 2px;
+                border-radius: var(--radius-full);
                 min-width: 2px;
             }
             .bar-fill--running {
@@ -247,13 +248,13 @@ export class PlatformTraceViewer extends PlatformElement {
                 position: relative;
                 height: 18px;
                 background: var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
             }
             .tl-bar {
                 position: absolute;
                 top: 4px;
                 height: 10px;
-                border-radius: 2px;
+                border-radius: var(--radius-full);
                 min-width: 3px;
             }
         `,
@@ -422,7 +423,7 @@ export class PlatformTraceViewer extends PlatformElement {
             return html`
                 <div class="toolbar">
                     <div class="search-wrap">
-                        <platform-field
+                        <platform-field toolbar
                             type="string"
                             input-type="search"
                             mode="edit"
@@ -471,7 +472,7 @@ export class PlatformTraceViewer extends PlatformElement {
                     </button>
                 </div>
                 <div class="search-wrap">
-                    <platform-field
+                    <platform-field toolbar
                         type="string"
                         input-type="search"
                         mode="edit"

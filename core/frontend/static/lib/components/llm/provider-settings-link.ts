@@ -44,13 +44,13 @@ export class ProviderSettingsLink extends PlatformElement {
         :host { display: block; min-width: 0; }
         a {
             display: inline-flex; align-items: center; gap: 7px; padding: 4px;
-            min-height: 32px; box-sizing: border-box; border-radius: 8px;
+            min-height: 32px; box-sizing: border-box; border-radius: var(--radius-sm);
             color: var(--flow-ui-accent, var(--accent)); font-size: var(--flow-ui-font-size-sm, 13px);
             font-weight: 550; text-decoration: none;
         }
         a.compact {
             width: 44px; min-height: 44px; justify-content: center;
-            background: var(--flow-ui-accent-muted); border-radius: var(--flow-ui-radius-md, 12px);
+            background: var(--flow-ui-accent-muted); border-radius: var(--flow-ui-radius-md, var(--radius-md));
         }
         @media (pointer: coarse), (max-width: 600px) { a { min-height: 44px; } }
         a:hover { text-decoration: underline; text-underline-offset: 3px; }

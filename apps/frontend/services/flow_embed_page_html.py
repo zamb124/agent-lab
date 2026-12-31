@@ -34,7 +34,7 @@ def build_flow_embed_page_html(*, embed_id: str) -> str:
     .state {{ min-height: 100dvh; display: grid; place-items: center; padding: 24px; text-align: center; }}
     .state > div {{
       max-width: 520px; padding: 24px;
-      border: 1px solid rgba(160,177,210,.18); border-radius: 22px;
+      border: 1px solid rgba(160,177,210,.18); border-radius: var(--radius-2xl);
       background: rgba(19,28,48,.8);
     }}
     .state p {{ color: #9cabc4; line-height: 1.6; }}

@@ -1,9 +1,11 @@
 """Production-shaped guest discovery on the same ASGI stack as connected reads."""
 
 import json
+from pathlib import Path
 
 import httpx2
 import pytest
+from starlette.types import ASGIApp
 
 from core.capabilities.catalog import read_definitions, read_kit_tools, read_kits
 from core.identity.mcp_access import PROTECTED_METADATA, PROTECTED_ROOT
@@ -25,7 +27,9 @@ from scripts.docs.prepare import build_mcp_catalog
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("host", ["localhost", "system.localhost"])
-async def test_guest_discovery(app, frontend_client, auth_token_system, host, tmp_path):
+async def test_guest_discovery(
+    app: ASGIApp, frontend_client: httpx2.AsyncClient, auth_token_system: str, host: str, tmp_path: Path,
+) -> None:
     origin = "https://" + host
     assert RESOURCE_PATH == "/mcp"
     metadata = await frontend_client.get(origin + PROTECTED_METADATA)
@@ -49,7 +53,10 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
         headers = {"Accept": SERVER_CARD_TYPE, "Origin": "https://viewer.example"}
         card = await frontend_client.get(entry["url"], headers=headers)
         assert card.status_code == 200 and card.headers["content-type"] == SERVER_CARD_TYPE
-        for document in (index, card):
+        well_known = await frontend_client.get(origin + "/.well-known/mcp.json", headers=headers)
+        assert well_known.status_code == 200 and well_known.headers["content-type"] == SERVER_CARD_TYPE
+        assert well_known.content == card.content and well_known.headers["etag"] == card.headers["etag"]
+        for document in (index, card, well_known):
             assert "access-control-allow-credentials" not in document.headers
             assert document.headers["access-control-allow-origin"] == "*"
             assert "set-cookie" not in document.headers and auth_token_system not in document.text
@@ -144,10 +151,11 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
         assert all(tool["annotations"]["readOnlyHint"] and tool["inputSchema"]["type"] == "object" for tool in tools)
         assert not any(key in result.text for key in ["wiki_create_page", "sync_send_message", "networkle_memory_retain", "action_status", auth_token_system])
         version = "2026-07-28"
-        request = {**listing, "params": {"_meta": {
+        params: dict[str, object] = {"_meta": {
             "io.modelcontextprotocol/protocolVersion": version,
             "io.modelcontextprotocol/clientCapabilities": {},
-        }}}
+        }}
+        request = {**listing, "params": params}
         modern = []
         for method in ("server/discover", "tools/list", "prompts/list"):
             response = await guest.post(RESOURCE_PATH, json={**request, "method": method},
@@ -163,7 +171,7 @@ async def test_guest_discovery(app, frontend_client, auth_token_system, host, tm
             check_stateless(response_init, {**discover, "ttlMs": 60}, modern_tools, modern_prompts, baseline)
         for method, name in (("tools/call", "linnex_help"), ("prompts/get", "contract_compare")):
             guarded = await guest.post(RESOURCE_PATH, json={
-                **request, "method": method, "params": {**request["params"], "name": name, "arguments": {}},
+                **request, "method": method, "params": {**params, "name": name, "arguments": {}},
             }, headers={"MCP-Protocol-Version": version, "Mcp-Method": method, "Mcp-Name": name})
             assert guarded.status_code == 401 and origin + PROTECTED_METADATA in guarded.headers["www-authenticate"]
         for name in ("linnex_help", "unknown", "networkle_memory_recall", "rag_search", "sync_send_message"):

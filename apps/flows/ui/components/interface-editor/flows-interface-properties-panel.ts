@@ -78,7 +78,7 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
         .fields { display: grid; gap: 10px; }
         .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: end; }
         .row platform-button { margin-bottom: 2px; }
-        .sub { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--glass-solid-subtle); }
+        .sub { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border-subtle); border-radius: var(--control-radius); background: var(--glass-solid-subtle); }
         .sub-title { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 650; color: var(--text-secondary); }
         .problem { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--error); }
         .problem[data-severity='warning'] { color: var(--warning); }
@@ -95,7 +95,7 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
         .empty { padding: 32px 8px; text-align: center; color: var(--text-tertiary); font-size: 12.5px; }
         .html-open {
             display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box;
-            margin: 0 0 12px; padding: 12px 14px 12px 12px; border: 0; border-radius: 16px;
+            margin: 0 0 12px; padding: 12px 14px 12px 12px; border: 0; border-radius: var(--radius-lg);
             background: var(--accent);
             color: var(--text-on-accent); text-align: left; cursor: pointer; font: inherit;
             box-shadow: var(--accent-glow);
@@ -104,7 +104,7 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
         .html-open:focus-visible { outline: var(--focus-outline); }
         .html-open-mark {
             width: 36px; height: 36px; flex: none; display: grid; place-items: center;
-            border-radius: 11px; background: var(--glass-tint-strong);
+            border-radius: var(--radius-md); background: var(--glass-tint-strong);
         }
         .html-open-copy { display: grid; gap: 1px; min-width: 0; flex: 1; }
         .html-open-copy strong { font-size: 13.5px; font-weight: 750; letter-spacing: -.02em; }
@@ -112,12 +112,12 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
         .html-source { display: grid; gap: 6px; }
         .html-source .html-preview {
             margin: 0; max-height: 8.5em; overflow: hidden; padding: 8px 10px;
-            border: 1px solid var(--border-subtle); border-radius: 10px;
+            border: 1px solid var(--border-subtle); border-radius: var(--control-radius);
             font-size: 11.5px; font-family: var(--font-mono); color: var(--text-secondary);
             white-space: pre-wrap; background: var(--glass-solid-subtle);
         }
         .hint { font-size: 11px; color: var(--text-tertiary); }
-        .image-field { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--glass-solid-subtle); }
+        .image-field { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border-subtle); border-radius: var(--control-radius); background: var(--glass-solid-subtle); }
         .image-row { display: flex; align-items: center; gap: 10px; }
         .image-preview {
             width: 56px; height: 56px; flex: 0 0 auto; padding: 0; border-radius: 50%;
@@ -131,15 +131,15 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
         .align-label { font-size: 12px; font-weight: 550; color: var(--text-secondary); }
         .align-picker {
             display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2px; padding: 3px;
-            border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--glass-solid-subtle);
+            border-radius: var(--radius-full); border: 1px solid var(--border-subtle); background: var(--glass-solid-subtle);
         }
         .align-picker platform-button { width: 100%; min-width: 0; color: var(--text-secondary); }
         .align-picker platform-button[aria-pressed='true'] {
-            background: var(--accent-subtle); color: var(--accent); border-radius: 999px;
+            background: var(--accent-subtle); color: var(--accent); border-radius: var(--radius-full);
             box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
         }
         .align-glyph { width: 16px; height: 14px; display: grid; gap: 2px; pointer-events: none; }
-        .align-glyph i { display: block; background: currentColor; border-radius: 1px; }
+        .align-glyph i { display: block; background: currentColor; border-radius: var(--radius-full); }
         .align-glyph[data-axis='align'] { align-content: center; }
         .align-glyph[data-axis='align'] i { height: 2px; }
         .align-glyph[data-axis='align'] i:nth-child(1) { width: 100%; }

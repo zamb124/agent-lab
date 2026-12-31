@@ -552,7 +552,7 @@ export interface WorkItemEventPayload {
 
 /**
  * Binding жизненного цикла для durable-потребителей шины.
- * 
+ *
  * `service`/`path` — метаданные потребителя (flows: path=`platform:events`);
  * `binding` — непрозрачные данные (например HITL resume snapshot). HTTP
  * dispatch удалён: обработка только через consumer group на `platform:events`.
@@ -596,7 +596,7 @@ export interface WorkItemInteractionPolicy {
 
 /**
  * First-class контракт взаимодействия: задаётся создателем задачи (flows HITL).
- * 
+ *
  * Определяет, показывать ли встроенный чат сессии и какие кнопки в композере.
  * Хранится на задаче, не в непрозрачном `hook.binding`.
  */

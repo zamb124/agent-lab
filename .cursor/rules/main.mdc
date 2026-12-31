@@ -302,4 +302,5 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | `ui_factories.mdc` | шесть фабрик |
 | `ui_components.mdc` | UI Kit |
 | `ui_fields.mdc` | поле формы — `<platform-field>` |
+| `ui_radii.mdc` | радиусы UI |
 | `seo.mdc` | публичный HTML: `PUBLIC_PAGES` |

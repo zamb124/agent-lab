@@ -402,7 +402,7 @@ export type AudioTranscriptionStatus = "idle" | "processing" | "done" | "failed"
 
 /**
  * Конфигурация ветки графа (варианта flow) внутри одного flow_id.
- * 
+ *
  * Ветка имеет ту же структуру, что и базовый граф: entry, nodes, edges, variables.
  * Для каждого поля можно указать режим применения через *_mode.
  * Если branches не указаны в FlowConfig, автоматически создаётся default-ветка.
@@ -758,7 +758,7 @@ export interface ChangeChatProjectPayload {
 
 /**
  * Типы каналов для отправки сообщений.
- * 
+ *
  * Используется в ChannelNode и output_actions триггеров.
  */
 export type ChannelType = "telegram" | "email" | "sms" | "webhook";
@@ -989,7 +989,7 @@ export interface ClientToolResultItem {
 
 /**
  * Пауза до исполнения локальных инструментов клиентским мостом (desktop companion).
- * 
+ *
  * Вся параллельная волна ``local_*`` вызовов паркуется одним батчем: клиент
  * исполняет каждый ``calls`` элемент на своей машине и возвращает результаты
  * одним сообщением ``application/vnd.platform.client-tool-results+json``.
@@ -1122,6 +1122,44 @@ export interface CodeAgentSourceFile {
     "file_id": string;
     "relative_path": string;
     "file_size": number;
+    [key: string]: unknown;
+}
+
+/**
+ * Статически выведенный контракт кода.
+ *
+ * - ``reads`` — обязательные чтения `state` (subscript, attribute, helper с literal key).
+ * - ``optional_reads`` — опциональные чтения через `state.get("key")`.
+ * - ``writes`` — поля `state`, которые код присваивает.
+ * - ``variable_writes`` — ключи локального dict `variables`, присваиваемые перед
+ *   ``return {"variables": variables}`` (prompt-переменные LLM).
+ * - ``return_keys`` — ключи словаря/объекта, возвращаемого кодом.
+ */
+export interface CodeContract {
+    "reads": string[];
+    "optional_reads"?: string[] | undefined;
+    "writes": string[];
+    "variable_writes"?: string[] | undefined;
+    "return_keys": string[];
+    [key: string]: unknown;
+}
+
+/**
+ * Запрос статического анализа кода в sandbox.
+ */
+export interface CodeContractAnalyzeRequest {
+    "language": "python" | "javascript" | "typescript" | "go" | "csharp";
+    "code": string;
+    [key: string]: unknown;
+}
+
+/**
+ * Ответ статического анализа кода sandbox.
+ */
+export interface CodeContractAnalyzeResponse {
+    "language": string;
+    "contract": CodeContract;
+    "entrypoints": string[] | null;
     [key: string]: unknown;
 }
 
@@ -1377,7 +1415,7 @@ export interface ControlSessionStatusResponse {
 
 /**
  * Внешний turn (оператор/пользователь), дописанный в лог сессии HITL.
- * 
+ *
  * `message_id` детерминирован для идемпотентности повторной доставки.
  */
 export interface ConversationMessageAppendedPayload {
@@ -1420,7 +1458,7 @@ export interface ConversationTurn {
 
 /**
  * Push-событие нового turn для встроенного чата карточки задачи.
- * 
+ *
  * Доставляется через `platform:events` -> WS; UI-slice дописывает turn по
  * `cursor` (монотонный), дедуп по `message_id`.
  */
@@ -1746,7 +1784,7 @@ export interface DatasourceConnectionPatchPayload {
 
 /**
  * Коннектор компании. Таблица ``datasource_connectors``.
- * 
+ *
  * Каталог платформы — тот же класс без ``company_id`` и без сохранения.
  * ``__global_model__``: чтение идёт по явной компании.
  */
@@ -2058,14 +2096,14 @@ export interface DurableStateAtPayload {
 
 /**
  * Связь между нодами.
- * 
+ *
  * condition - типизированный объект для проверки (опционально).
  * Если condition не указан - безусловный переход.
- * 
+ *
  * Допустимые форматы condition:
  *   - `{"type": "simple", "variable": str, "operator": str, "value": Any}`;
  *   - `{"type": "code", "language": "python|javascript|typescript|go|csharp", "code": str}`.
- * 
+ *
  * from_port — именованный out-порт исходной ноды (UI + валидация).
  * Для reflection порт совпадает с validation.exit_id, condition проверяется дополнительно.
  */
@@ -3844,7 +3882,7 @@ export interface FileDocumentCapability {
 
 /**
  * Файл. Глобальная таблица ``files`` в ``platform_shared``.
- * 
+ *
  * Доступ к байтам проверяет ``FileGate`` по принципалу, не менеджер.
  * ``s3_key`` и ``storage_id`` пишутся в таблицу и не попадают в JSON ответа.
  */
@@ -4069,7 +4107,7 @@ export interface FlowDeletedResponse {
 
 /**
  * Конфигурация flow как сотрудника платформы (runtime-identity).
- * 
+ *
  * Включённый режим делает flow полноценным ``User`` компании: он действует от
  * собственного имени во всех сервисах (RBAC, ACL, sync, worktracker, биллинг),
  * и платформа диспатчит ему работу так же, как человеку. У каждого сотрудника
@@ -4223,7 +4261,7 @@ export interface FlowPreviewShareResponse {
 
 /**
  * Установка или перезапись flow из каталожного bundle.
- * 
+ *
  * ``flow_id`` — целевой id в БД (path REST / поле команды).
  * ``bundle_id`` — каталог ``apps/flows/bundles/<bundle_id>/``; пустой —
  * совпадает с ``flow_id`` (перезагрузка того же id).
@@ -4874,7 +4912,7 @@ export interface FlowUIHeading {
 
 /**
  * Пользовательский HTML/CSS/JS в sandbox-iframe с opaque origin.
- * 
+ *
  * Код получает проекцию state по ``fields`` и путям ``data-bind``/``data-show``
  * из ``source``; пишет значение в ``field`` через ``flowUi.setValue``.
  */
@@ -5470,7 +5508,7 @@ export interface FlowValidateResponse {
 
 /**
  * Конфигурация переменной flow с метаданными.
- * 
+ *
  * Контракт значения {value, secret} симметричен company-уровню
  * (`core.variables.models.PlatformVariable`). При выполнении flow
  * переменная по тому же ключу перекрывает company-переменную.
@@ -5619,7 +5657,7 @@ export interface GoogleWorkspaceCompanyCredentialPut {
 
 /**
  * Конфигурация экземпляра ноды внутри flow-графа.
- * 
+ *
  * `NodeConfig` описывает библиотечную ноду/шаблон. В graph nodes ключ
  * словаря является ID экземпляра на графе, а поле `node_id`, если задано,
  * используется как ссылка на библиотечный шаблон при сборке bundle.
@@ -6011,7 +6049,7 @@ export type JsonValue = unknown;
 
 /**
  * Config for one concrete LLM attempt.
- * 
+ *
  * The same typed payload is used for the primary and ordered secondary attempts.
  * Authoring-time configs may omit provider/model only where the resolver fills
  * them before execution.
@@ -6639,7 +6677,7 @@ export type MCPTransportType = "http" | "sse";
 
 /**
  * Режимы применения skill к базовой конфигурации агента.
- * 
+ *
  * Zero-Guess: явно указываем как мержить - merge или replace.
  */
 export type MergeMode = "merge" | "replace";
@@ -7119,7 +7157,7 @@ export type NodeToolCallType = "call" | "handoff";
 
 /**
  * Типы нод - синхронизировано с реализацией.
- * 
+ *
  * Каждый тип ноды имеет соответствующий класс в apps.flows.src.runtime.nodes
  * Zero-Guess: нет magic strings, только Enum значения.
  */
@@ -7407,10 +7445,10 @@ export interface OperatorTaskInterrupt {
 
 /**
  * Действие отправки сообщения в канал.
- * 
+ *
  * Используется в trigger.output_actions для автоматической отправки
  * после выполнения агента.
- * 
+ *
  * Пример (ответ в тот же чат, chat_id из триггера):
  * {
  *     "channel": "telegram",
@@ -7662,7 +7700,7 @@ export type ReactLoopMode = "auto" | "explicit";
 
 /**
  * Роль инструмента в ReAct-цикле llm_node.
- * 
+ *
  * Не пересекается с NodeType и с полем type у inline-tool (тип исполнения: code, flow, …).
  */
 export type ReactToolRole = "standard" | "reason" | "exit";
@@ -7869,12 +7907,12 @@ export interface ResourceListPayload {
 
 /**
  * Ссылка на ресурс в FlowConfig/NodeConfig.
- * 
+ *
  * Может быть:
  * 1. Inline - resource_type + config (полное определение)
  * 2. Reference - resource_id (ссылка на shared ресурс из БД)
  * 3. Reference с override - resource_id + config (ссылка + переопределение)
- * 
+ *
  * Примеры:
  * - Inline: {"resource_type": "llm", "config": {"provider": "openrouter", "model": "..."}}
  * - Reference: {"resource_id": "company_llm"}
@@ -8546,10 +8584,10 @@ export interface TraceSpanEvent {
 
 /**
  * Конфигурация триггера агента.
- * 
+ *
  * Payload автоматически записывается в state.triggers.{trigger_id}.
  * output_mapping определяет какие данные куда положить в state.
- * 
+ *
  * Пример:
  * {
  *     "trigger_id": "tg_support",
@@ -8564,7 +8602,7 @@ export interface TraceSpanEvent {
  *         "context.chat_id": "message.chat.id"
  *     }
  * }
- * 
+ *
  * Формат output_mapping: слева только content и/или context.*; variables.* запрещены.
  */
 export interface TriggerConfig {
@@ -8753,7 +8791,7 @@ export interface TriggerTestResponse {
 
 /**
  * Типы триггеров для запуска агента.
- * 
+ *
  * Push-based: telegram, webhook - внешний источник делает POST
  * Pull-based: cron, email - polling по расписанию
  */
@@ -8881,7 +8919,7 @@ export interface ValidationErrorResponse {
 
 /**
  * Материализация переменных компании/flow на старте.
- * 
+ *
  * Значения попадают в `ExecutionState.variables` через `state_delta` (как все
  * переменные), здесь — только аудит ключей; секреты в payload не дублируются.
  */
@@ -9065,6 +9103,7 @@ export interface FlowsCommandMap {
     "flows/client_tools/refresh_requested": { payload: ClientToolLeasePayload; result: ClientToolRefreshResponse },
     "flows/client_tools/release_requested": { payload: ClientToolLeasePayload; result: ClientToolReleaseResponse },
     "flows/code/allowance_requested": { payload: EmptyPayload; result: SandboxAllowance },
+    "flows/code/analyze_requested": { payload: CodeContractAnalyzeRequest; result: CodeContractAnalyzeResponse },
     "flows/code/debug_requested": { payload: DebugCommand; result: DebugStatus },
     "flows/code/documentation_requested": { payload: CodeDocumentationPayload; result: CodeDocumentationResponse },
     "flows/code/editor_state_requested": { payload: CodeEditorStatePayload; result: Record<string, JsonValue> },
@@ -9343,6 +9382,9 @@ export interface FlowsEventMap {
     "flows/code/allowance_failed": PlatformCommandEventPayload,
     "flows/code/allowance_requested": PlatformCommandEventPayload,
     "flows/code/allowance_succeeded": PlatformCommandEventPayload,
+    "flows/code/analyze_failed": PlatformCommandEventPayload,
+    "flows/code/analyze_requested": PlatformCommandEventPayload,
+    "flows/code/analyze_succeeded": PlatformCommandEventPayload,
     "flows/code/debug_failed": PlatformCommandEventPayload,
     "flows/code/debug_requested": PlatformCommandEventPayload,
     "flows/code/debug_succeeded": PlatformCommandEventPayload,

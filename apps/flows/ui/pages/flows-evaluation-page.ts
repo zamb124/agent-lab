@@ -222,7 +222,7 @@ export class FlowsEvaluationPage extends PlatformPage {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                border-radius: 12px;
+                border-radius: var(--radius-md);
                 border: 1px solid color-mix(in srgb, var(--accent), transparent 58%);
                 background: var(--accent-subtle);
                 color: var(--accent);

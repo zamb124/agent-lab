@@ -66,6 +66,7 @@ from core.capabilities import (
     match_capability_language,
 )
 from core.capabilities.debug import DebugChannel, DebugCommand, DebugStatus
+from core.code_contract import CodeContractAnalyzeRequest, CodeContractAnalyzeResponse
 from core.context import get_context
 from core.context.scope import require_active_company_id
 from core.docs.models import CodeTemplate
@@ -549,6 +550,14 @@ def parse_function_signature(code: str, func_name: str | None = None) -> ParsedF
         "parameters": params,
         "is_async": isinstance(node, ast.AsyncFunctionDef),
     }
+
+
+async def op_flows_code_analyze(
+    payload: CodeContractAnalyzeRequest, *, user: User, di: Di
+) -> CodeContractAnalyzeResponse:
+    _ = user
+    _ = await require_company_member(di)
+    return await di.sandbox_client.analyze(payload)
 
 
 async def op_flows_code_parse_signature(

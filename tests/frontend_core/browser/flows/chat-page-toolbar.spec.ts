@@ -2,12 +2,13 @@
  * flows-chat-page mounts production `<platform-flow-ui>` for SPA profile
  * and builds breadcrumbs from flow/branch names (not routes.flow_chat="Flow").
  */
-import { fixture, fixtureCleanup, html, expect, nextFrame, elementUpdated } from '../helpers/render.js';
+import { fixture, fixtureCleanup, html, expect, nextFrame, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { flowsResource } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
 import '../../../../apps/flows/ui/pages/chat-page.js';
-import { setViewport } from '@web/test-runner-commands';
+import type { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
+import { sendMouse, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 const FLOWS_CHAT_ROUTES = [
@@ -55,19 +56,18 @@ describe('flows-chat-page Flow UI mount', () => {
             <flows-chat-page flow-id="demo-flow" branch-id="base"></flows-chat-page>
         `);
         await elementUpdated(el);
-        const surface = q(shadow(el), 'platform-flow-ui');
-        expect(surface).to.not.equal(null);
-        expect(surface!.getAttribute('display')).to.equal('page');
-        expect(surface!.getAttribute('profile')).to.equal('spa');
-        expect(surface!.getAttribute('flow-id')).to.equal('demo-flow');
-        expect(surface!.getAttribute('company-id')).to.equal('cmp-chat');
+        const surface = qs(shadow(el), 'platform-flow-ui');
+        expect(surface.getAttribute('display')).to.equal('page');
+        expect(surface.getAttribute('profile')).to.equal('spa');
+        expect(surface.getAttribute('flow-id')).to.equal('demo-flow');
+        expect(surface.getAttribute('company-id')).to.equal('cmp-chat');
         // The outgoing document must never load this session under the next company's ID.
         getPlatformBus().dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: 'cmp-next' });
         await elementUpdated(el);
         await nextFrame();
         expect(getPlatformBus().getState().auth.activeCompanyId).to.equal('cmp-next');
         expect(q(shadow(el), 'platform-flow-ui')).to.equal(surface);
-        expect(surface!.getAttribute('company-id')).to.equal('cmp-chat');
+        expect(surface.getAttribute('company-id')).to.equal('cmp-chat');
     });
 
     for (const event of [CoreEvents.AUTH_LOGGED_OUT, CoreEvents.AUTH_UNAUTHORIZED]) {
@@ -92,6 +92,80 @@ describe('flows-chat-page Flow UI mount', () => {
             }
         });
     }
+
+    it('keeps new chat and tools aligned and focuses the new composer with history open or closed', async () => {
+        await ensureTokensLoaded();
+        const initial = { width: window.innerWidth, height: window.innerHeight };
+        const fetchPage = window.fetch;
+        window.fetch = async (input, init) => {
+            const url = new URL(input instanceof Request ? input.url : input, location.origin);
+            if (url.pathname.endsWith('/sessions/workspace')) return Response.json({
+                projects: [], active_project_id: null, sessions: { items: [], offset: 0, limit: 30, total: 0 },
+            });
+            if (url.pathname.endsWith('/interface')) return Response.json({
+                flow_id: 'demo', branch_id: 'default', flow_identity: { title: 'NETWORKLE AI Flow', image_url: null },
+                viewer: { can_interact: true, can_share: true, auth_mode: 'platform' },
+                capabilities: { cancel: false, voice: false, files: true }, look: null,
+                document: { start_page_id: 'p', pages: [{ page_id: 'p', title: 'Chat', blocks: [
+                    { type: 'conversation', block_id: 'chat', settings: {} },
+                ] }] },
+            });
+            return fetchPage(input, init);
+        };
+        try {
+            await setViewport({ width: 1370, height: 700 });
+            seedRouter('flow_chat', { flowId: 'demo' });
+            const page = await fixture<TestEl>(html`
+                <flows-chat-page flow-id="demo" style="height:600px"></flows-chat-page>
+            `);
+            const root = shadow(page);
+            const panel = shadow(qs(root, 'flow-ui-workspace'));
+            const renderer = qs<PlatformFlowUI>(root, 'platform-flow-ui');
+            const create = () => qs(panel, 'header [data-action=reset-context]');
+            const click = async (el: Element) => {
+                const { x, y, width, height } = el.getBoundingClientRect();
+                await sendMouse({ type: 'click', position: [Math.floor(x + width / 2), Math.floor(y + height / 2)] });
+            };
+            await waitUntil(() => !!panel.querySelector('aside') && !create().hasAttribute('disabled'), 'workspace ready');
+            await document.fonts.ready;
+            const conversation = () => shadow(qs(shadow(qs(shadow(renderer), 'flow-ui-page')), 'flow-ui-conversation'));
+            const startChat = async () => {
+                expect(panel.querySelectorAll('[data-action=reset-context]')).to.have.length(1);
+                const actions = [create(), ...qsa(root, '[slot=actions]'),
+                    qs(shadow(qs(shadow(renderer), 'flow-ui-skills')), '.trigger'),
+                    qs(shadow(qs(shadow(renderer), 'flow-ui-share-menu')), 'summary')];
+                expect(actions).to.have.length(5);
+                const first = create().getBoundingClientRect();
+                let previous = first;
+                for (const el of actions.slice(1)) {
+                    const box = el.getBoundingClientRect();
+                    expect(box.top + box.height / 2).to.be.closeTo(first.top + first.height / 2, 1);
+                    expect(box.left - previous.right).to.be.within(0, 16);
+                    previous = box;
+                }
+                const contextId = renderer.contextId;
+                await click(create());
+                await waitUntil(() => renderer.contextId !== contextId && !create().hasAttribute('disabled'), 'new context');
+                expect(conversation().querySelector('.task')).to.equal(null);
+                expect(conversation().activeElement).to.equal(qs(conversation(), 'textarea'));
+            };
+            await startChat();
+            await click(qs(panel, 'aside .toggle'));
+            await waitUntil(() => !panel.querySelector('aside'), 'collapse history');
+            renderer.store.applyFrame({ result: { task: {
+                id: 'previous', contextId: renderer.contextId, status: { state: 'TASK_STATE_COMPLETED' },
+                history: [{ messageId: 'u1', role: 'ROLE_USER', parts: [{ text: 'Previous message' }] }],
+            } } });
+            await waitUntil(() => !!conversation().querySelector('.task'), 'message in previous chat');
+            await startChat();
+            await setViewport({ width: 790, height: 700 });
+            await waitUntil(() => create().hasAttribute('icon-only'), 'compact action');
+            await startChat();
+        } finally {
+            window.fetch = fetchPage;
+            await setViewport(initial);
+        }
+    });
 
     it('shows the full support title without growing the phone toolbar', async () => {
         await ensureTokensLoaded();

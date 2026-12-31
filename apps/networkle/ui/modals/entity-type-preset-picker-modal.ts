@@ -237,7 +237,7 @@ export class NetworkleEntityTypePresetPickerModal extends PlatformModal {
                 align-items: center;
                 gap: var(--space-2);
                 padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 border: 1px solid transparent;
                 background: transparent;
                 color: var(--text-secondary);
@@ -280,6 +280,7 @@ export class NetworkleEntityTypePresetPickerModal extends PlatformModal {
                     border: 0;
                 }
                 .cat-btn {
+                    border-radius: var(--radius-full);
                     flex: none;
                     width: auto;
                     min-height: var(--platform-bottom-nav-tap-target);

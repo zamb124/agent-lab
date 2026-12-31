@@ -11,7 +11,7 @@ import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-json-editor.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '../editors/flows-code-editor.js';
-import { entrypointField } from '../common/code-validation.js';
+import { CodeEntrypoint } from '../common/code-entrypoint.js';
 import { evaluationCatalogNameKey } from '../../_helpers/evaluation-catalog-labels.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import {
@@ -341,7 +341,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                border-radius: 14px;
+                border-radius: var(--radius-lg);
                 border: 1px solid color-mix(in srgb, var(--accent), transparent 66%);
                 color: var(--text-primary);
                 background: color-mix(in srgb, var(--accent), transparent 86%);
@@ -358,6 +358,8 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
             }
         `,
     ];
+    private readonly _inputEntrypoint = new CodeEntrypoint(this);
+    private readonly _checkEntrypoint = new CodeEntrypoint(this);
     private _flows: ResourceController;
     private _flowUpdate: OpController;
     private _rubricsList: OpController;
@@ -1232,7 +1234,10 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                     aria-label=${this.t('evaluation.case_editor.code_language_aria')}
                     @change=${(event: CustomEvent) => this._patchActiveTurn({ inputCodeLanguage: event.detail.value })}
                 ></platform-segmented-control>
-                ${entrypointField(this, turn.inputCodeEntrypoint, value => this._patchActiveTurn({ inputCodeEntrypoint: value }))}
+                ${this._inputEntrypoint.render(
+                    turn.inputCodeLanguage, turn.inputCodeSource, turn.inputCodeEntrypoint,
+                    value => this._patchActiveTurn({ inputCodeEntrypoint: value }),
+                )}
                 <flows-code-editor
                     class="code"
                     .value=${turn.inputCodeSource}
@@ -1478,7 +1483,10 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                     aria-label=${this.t('evaluation.case_editor.code_language_aria')}
                     @change=${(event: CustomEvent) => this._patchActiveTurn({ checkCodeLanguage: event.detail.value })}
                 ></platform-segmented-control>
-                ${entrypointField(this, turn.checkCodeEntrypoint, value => this._patchActiveTurn({ checkCodeEntrypoint: value }))}
+                ${this._checkEntrypoint.render(
+                    turn.checkCodeLanguage, turn.checkCodeSource, turn.checkCodeEntrypoint,
+                    value => this._patchActiveTurn({ checkCodeEntrypoint: value }),
+                )}
                 <flows-code-editor
                     class="code"
                     .value=${turn.checkCodeSource}

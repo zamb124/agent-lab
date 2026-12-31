@@ -441,7 +441,7 @@ export class ShopPromosPage extends PlatformPage {
                                     const bundle = d.bundle.map((x, i) => i === idx ? { ...x, qty } : x);
                                     this._patchDraft({ bundle });
                                 }}></platform-field>
-                            <platform-button density="compact" variant="secondary"
+                            <platform-button icon-only aria-label=${this.t('promos.remove')} density="compact" variant="secondary"
                                 @click=${() => this._patchDraft({ bundle: d.bundle.filter((_, i) => i !== idx) })}>
                                 <platform-icon name="close" size="14"></platform-icon></platform-button>
                         </div>`)}

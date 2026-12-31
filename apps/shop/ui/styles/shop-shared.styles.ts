@@ -3,7 +3,7 @@ import { css } from 'lit';
 export const shopBadge = css`
     font-size: var(--text-xs);
     padding: 2px 8px;
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     background: color-mix(in srgb, var(--text-primary) 8%, transparent);
     color: var(--text-secondary);
     white-space: nowrap;
@@ -11,7 +11,7 @@ export const shopBadge = css`
 
 export const filterChip = css`
     border: 1px solid var(--glass-border-subtle);
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     padding: 4px 12px;
     font-size: var(--text-xs);
     cursor: pointer;

@@ -146,7 +146,7 @@ export class StockTsdRun extends PlatformElement {
                 width: var(--tsd-touch-min);
                 height: var(--tsd-touch-min);
                 padding: 0;
-                border-radius: 50%;
+                border-radius: var(--radius-full);
             }
             .run-close.problem {
                 border-color: var(--tsd-warn);
@@ -411,7 +411,6 @@ export class StockTsdRun extends PlatformElement {
                 color: var(--text-primary);
                 font-variant-numeric: tabular-nums;
             }
-            .line-del { border-radius: var(--radius-lg); }
             @media (max-width: 480px) {
                 .line-row {
                     display: grid;

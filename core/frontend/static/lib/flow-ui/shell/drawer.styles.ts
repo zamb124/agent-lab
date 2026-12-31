@@ -80,7 +80,7 @@ export const flowUIDrawerStyles = css`
             position: absolute;
             left: 50%; top: 50%;
             width: 18px; height: 2.5px;
-            border-radius: 2px;
+            border-radius: var(--flow-ui-radius-2xs);
             background: var(--flow-ui-logo-disc-fg, #ffffff);
             transform: translate(-50%, -50%) rotate(45deg);
         }
@@ -117,7 +117,7 @@ export const flowUIDrawerStyles = css`
             flex-direction: column;
             min-height: 0;
             overflow: visible;
-            border-radius: var(--flow-ui-radius-2xl, 24px);
+            border-radius: var(--flow-ui-radius-2xl, var(--radius-2xl));
             pointer-events: auto;
         }
         :host([data-drawer-gestures='on']) .panel {
@@ -168,7 +168,7 @@ export const flowUIDrawerStyles = css`
             min-height: 0;
             height: 100%;
             border: 1px solid var(--flow-ui-border, rgba(149, 163, 194, 0.2));
-            border-radius: var(--flow-ui-radius-2xl, 24px);
+            border-radius: var(--flow-ui-radius-2xl, var(--radius-2xl));
         }
         .resize-handle {
             position: absolute;
@@ -193,7 +193,7 @@ export const flowUIDrawerStyles = css`
             height: 14px;
             border: solid var(--flow-ui-muted, rgba(149, 163, 194, 0.7));
             border-width: 0 2px 2px 0;
-            border-bottom-right-radius: 100%;
+            border-bottom-right-radius: var(--flow-ui-radius-full);
         }
         :host(:not([open])) .resize-handle,
         :host(:not([data-drawer-gestures='on'])) .resize-handle {

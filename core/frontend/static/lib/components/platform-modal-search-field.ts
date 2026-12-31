@@ -51,11 +51,11 @@ export class PlatformModalSearchField extends PlatformElement {
             @media (max-width: 767px) {
                 :host([layout='fill']) {
                     --control-height-compact: var(--platform-bottom-nav-tap-target);
-                    --control-radius-compact: var(--radius-xl);
                 }
             }
 
             platform-field {
+                --field-pill-compact-radius: var(--radius-full);
                 display: block;
                 width: 100%;
             }

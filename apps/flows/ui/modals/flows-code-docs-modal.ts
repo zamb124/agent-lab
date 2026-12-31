@@ -186,7 +186,7 @@ export class FlowsCodeDocsModal extends PlatformModal {
                 font-size: 0.9em;
                 background: var(--glass-tint-medium);
                 padding: 0.1em 0.35em;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-inset);
             }
             .docs-md pre {
                 background: var(--glass-solid-medium);

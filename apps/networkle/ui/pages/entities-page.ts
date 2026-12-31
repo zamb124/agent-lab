@@ -477,7 +477,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 height: 16px;
                 position: relative;
                 background: var(--glass-bg-subtle);
-                border-radius: 8px;
+                border-radius: var(--radius-full);
                 overflow: hidden;
                 flex-shrink: 0;
                 min-width: 0;
@@ -535,7 +535,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 padding: 0;
                 background: transparent;
                 border: 1px solid transparent;
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 color: var(--text-secondary);
                 cursor: pointer;
                 transition: var(--motion-transition-colors);
@@ -645,7 +645,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 min-height: 22px;
                 min-width: 0;
                 font-size: 11px;
-                border-radius: 12px;
+                border-radius: var(--radius-full);
                 font-weight: 500;
                 border: none;
                 white-space: nowrap;
@@ -774,7 +774,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 .cards-scroll { padding: var(--space-1) 0 var(--space-2); }
                 .cards-grid { grid-template-columns: 1fr; gap: var(--space-2); }
                 .entities-table { min-width: 760px; }
-                .entity-card-item { padding: 14px; min-height: 0; gap: 8px; border-radius: 12px; }
+                .entity-card-item { padding: 14px; min-height: 0; gap: 8px; border-radius: var(--radius-md); }
             }
         `,
     ];

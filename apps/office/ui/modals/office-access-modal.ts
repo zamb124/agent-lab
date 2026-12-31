@@ -156,7 +156,7 @@ export class OfficeAccessModal extends PlatformFormModal {
                 margin-left: auto;
                 background: transparent;
                 border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius-dense);
                 padding: 4px var(--space-2);
                 font-size: var(--text-xs);
                 color: var(--text-secondary);

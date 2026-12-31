@@ -7,7 +7,7 @@
 CSS: str = """.cl{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;font-size:15px;border-bottom:1px solid var(--line)}
 .cl .n{flex:1;min-width:0}
 .cl .mods{display:block;font-size:12.5px;color:var(--muted);margin-top:3px;line-height:1.45}
-.cl img.climg{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--card2);flex-shrink:0}
+.cl img.climg{width:44px;height:44px;border-radius:var(--radius-md);object-fit:cover;background:var(--card2);flex-shrink:0}
 .cl .s{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .mg{margin:16px 0}
 .mg.nest{margin:12px 0 4px 14px;padding-left:12px;border-left:2px solid var(--line)}
@@ -19,16 +19,16 @@ CSS: str = """.cl{display:flex;justify-content:space-between;align-items:center;
 .mg-r{font-size:12px;color:var(--warn);white-space:nowrap}
 .mg-r.ok{color:var(--muted)}
 .opts{display:flex;flex-wrap:wrap;gap:8px}
-.opt{font:inherit;font-size:14px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card2);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:all .12s}
+.opt{font:inherit;font-size:14px;padding:10px 14px;border-radius:var(--radius-md);border:1px solid var(--line);background:var(--card2);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:all .12s}
 .opt:hover{border-color:color-mix(in srgb,var(--text) 28%,var(--line))}
 .opt.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 .opt.dis{opacity:.45;filter:saturate(.4);cursor:default}
 .opt i{font-style:normal;font-size:12.5px;opacity:.85}
 .opt .stepper{padding:2px}
 .opt .stepper button{width:24px;height:24px;font-size:15px}
-.opt .oimg{width:32px;height:32px;border-radius:9px;object-fit:cover;background:var(--card);flex-shrink:0}
+.opt .oimg{width:32px;height:32px;border-radius:var(--radius-sm);object-fit:cover;background:var(--card);flex-shrink:0}
 .opt.hasimg{padding:5px 14px 5px 5px}
-.nutri{display:flex;flex-wrap:wrap;gap:6px 16px;margin:14px 0 2px;padding:13px 16px;border-radius:14px;background:var(--card2);font-size:13px;color:var(--muted)}
+.nutri{display:flex;flex-wrap:wrap;gap:6px 16px;margin:14px 0 2px;padding:13px 16px;border-radius:var(--radius-lg);background:var(--card2);font-size:13px;color:var(--muted)}
 .nutri b{color:var(--text);font-weight:650;margin-right:5px;font-variant-numeric:tabular-nums}
 button.big svg{width:18px;height:18px;vertical-align:-4px;margin-right:6px;fill:currentColor}
 .crow{display:flex;justify-content:flex-end;margin-top:18px}

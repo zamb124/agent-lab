@@ -429,7 +429,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
             }
             .rule-card {
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-md);
                 background: var(--glass-solid-medium);
                 padding: var(--space-2);
             }
@@ -492,7 +492,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 justify-content: center;
                 padding: 0;
                 border: 1px solid transparent;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-tertiary);
                 cursor: pointer;

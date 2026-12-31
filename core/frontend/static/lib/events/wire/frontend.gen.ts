@@ -113,7 +113,7 @@ export interface AccountDeletionRequest {
 
 /**
  * Характер рассуждения банка памяти: structured traits для reflect.
- * 
+ *
  * У Hindsight disposition — свободный текст; structured traits дают UI-контролы
  * и предсказуемое влияние на промпт.
  */
@@ -698,7 +698,7 @@ export interface CompanySettingsResponse {
 
 /**
  * Обновление базовых настроек компании.
- * 
+ *
  * AI-провайдеры конфигурируются отдельным CRUD-роутером ``/ai-providers``
  * (см. core.ai.company_settings).
  */
@@ -1111,7 +1111,7 @@ export interface DeletionRequestsListPayload {
 
 /**
  * Подтверждение входа: state и PKCE challenge клиента, его loopback-порт и имя устройства.
- * 
+ *
  * ``callback_port`` — порт, который клиент слушает на ``127.0.0.1`` (RFC 8252);
  * ``device_name`` становится именем ключа устройства в консоли компании.
  */
@@ -1144,7 +1144,7 @@ export interface DesktopAuthExchangePayload {
 
 /**
  * Секрет ``api_key`` возвращается один раз; в БД остаётся только sha256.
- * 
+ *
  * ``user_name`` и ``company_subdomain`` — значения ``User.name`` и ``Company.subdomain``
  * как есть: имя пользователя бывает пустым, поддомена у компании может не быть.
  */
@@ -1188,7 +1188,7 @@ export interface EmbedCodeResponse {
 
 /**
  * Виджет. Глобальная таблица ``embed_configs`` в ``platform_shared``.
- * 
+ *
  * Публичный адрес и первичный ключ — ``embed_id``. ``company_id`` — колонка владельца.
  * Список консоли фильтрует ``company_id``.
  */
@@ -1457,7 +1457,7 @@ export type JsonValue = unknown;
 
 /**
  * Config for one concrete LLM attempt.
- * 
+ *
  * The same typed payload is used for the primary and ordered secondary attempts.
  * Authoring-time configs may omit provider/model only where the resolver fills
  * them before execution.
@@ -1800,7 +1800,7 @@ export type Money = number | string;
 
 /**
  * Пространство компании. Таблица ``namespaces`` в ``platform_shared``.
- * 
+ *
  * Внутри компании пространство адресуется ``name``. Первичный ключ строки —
  * ``namespace_id`` = ``company_id:name``, чтобы ``default`` мог быть у каждой компании.
  */
@@ -2806,7 +2806,7 @@ export interface SettlementRulesDocument {
 
 /**
  * Элемент дерева бокового меню пространства (NetWorkle).
- * 
+ *
  * Лист: задан ``route_key``. Группа: непустой ``children``.
  */
 export interface SidebarNavEntry {

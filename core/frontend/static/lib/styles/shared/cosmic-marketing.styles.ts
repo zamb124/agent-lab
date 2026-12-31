@@ -79,8 +79,7 @@ export const cosmicUiStyles = css`
         min-height: 3rem;
         padding: 0 var(--space-6);
         border: 1px solid var(--marketing-cosmic-panel-border-strong);
-        border-radius: 0;
-        clip-path: var(--marketing-cosmic-btn-clip);
+        border-radius: var(--radius-full);
         background: var(--marketing-cosmic-glass);
         color: var(--marketing-cosmic-text);
         font-family: var(--font-sans);

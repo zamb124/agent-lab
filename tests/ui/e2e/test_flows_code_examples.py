@@ -304,9 +304,8 @@ async def test_flows_code_examples_library_scenario(
     await expect(modal.locator(".examples-detail-title").first).to_have_text(
         _STARTER_CARD_TITLE, timeout=15_000
     )
-    await expect(modal.locator(".examples-code-preview flows-code-editor").first).to_be_visible(
-        timeout=15_000
-    )
+    preview = modal.locator(".examples-code-preview").first
+    await expect(preview.locator(".cm-line").first).to_be_visible(timeout=15_000)
     await scenario.step(
         "Изучите пример в подробном предпросмотре",
         page,
@@ -326,7 +325,7 @@ async def test_flows_code_examples_library_scenario(
             "inserting it. For instance, «HTTP GET and JSON parsing» queries an external "
             "API through the platform http namespace with SSRF protection."
         ),
-        focus=modal.locator(".examples-code-preview flows-code-editor").first,
+        focus=preview,
     )
 
     insert_button = modal.locator(".examples-detail-actions platform-button").first

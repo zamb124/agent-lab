@@ -19,7 +19,7 @@ const scannerAction = css`
     width: var(--tsd-touch-min);
     min-height: var(--tsd-touch-min);
     border: none;
-    border-radius: var(--radius-xl);
+    border-radius: var(--radius-full);
     background: var(--accent);
     color: var(--text-on-accent);
     cursor: pointer;

@@ -53,9 +53,9 @@ Router доступен приложениям по `http://router:8030`. При
 1. берёт immutable тег из первых 7 символов `HEAD`;
 2. собирает и пушит в `linnex.cr.cloud.ru` только отсутствующие образы `agent-lab:<sha>`, `agent-lab-router:<sha>`, `agent-lab-gpu:<sha>` и `agent-lab-postgres` по ревизии `deploy/postgres`;
 3. делает pre-pull на ноде через Secret `linnex-cr-pull`;
-4. запускает `make k8s-deploy IMAGE_TAG=<sha>` и затем `cluster-health.sh`.
+4. Запрашивает ручной запуск Helm в GitVerse. После успешного завершения проверяет кластер через `cluster-health.sh` и выпускает каталоги агентов.
 
-[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) намеренно не собирает прод: hosted job падает с подсказкой использовать `make prod`. SSH, SCP и `docker compose` в контуре продакшена запрещены.
+[`deploy.yml`](../.github/workflows/deploy.yml) выполняет только этап Helm на доверенном раннере `linnex-mac`. Нужны HEAD текущей main в GitVerse, доступ к списку имён секретов, раннеров и запуску Actions через `GITVERSE_API_TOKEN` или связку ключей macOS `gitverse-api` для `zambas`. Сборка образов остаётся на машине оператора. Пуш кода и добавление ключа сами по себе релиз не запускают.
 
 Базовые образы `agent-lab-base` и `agent-lab-base-gpu` собираются workflows `build-base.yml` / `build-base-gpu.yml` и тоже пушатся в `linnex.cr.cloud.ru`. Test-compose image `agent-lab-test-a2a:<hash>` предсобирает workflow `build-test-images.yml` на GitVerse runner `linnex-mac`; при offline runner'е `make test-up` собирает отсутствующий exact image локально. `inference` в test-up запускается host-local вместе с остальными сервисами.
 
@@ -95,15 +95,7 @@ Router доступен приложениям по `http://router:8030`. При
 
 ### Первый `helm install`: «invalid ownership metadata» у Secret `platform-secrets`
 
-Если в **`platform`** уже есть **`platform-secrets`** без меток Helm (ручной `kubectl` / импорт при переезде), `helm upgrade --install` с **`platformSecrets.create: true`** падает: нет **`app.kubernetes.io/managed-by: Helm`** и **`meta.helm.sh/release-*`**. Релиз уже стоит — precheck делает adopt. Релиза нет — удалить Secret или галочка **`replace_orphan_platform_secret`**.
-
-Удалите сиротский секрет и повторите деплой (значения возьмутся из GitHub Secrets):
-
-```bash
-kubectl delete secret platform-secrets -n platform
-```
-
-Перед установкой тот же случай отлавливает **`deploy/scripts/helm_precheck_install_secret_conflict.sh`** (CI и **`make k8s-deploy`** при заданном **`POSTGRES_PASSWORD`**). В **Deploy** workflow есть вход **`replace_orphan_platform_secret`**: при включении скрипт один раз удалит сиротский Secret перед install (значения подставятся из GitHub Secrets при создании Helm).
+При существующем релизе [проверка](scripts/helm_precheck_install_secret_conflict.sh) связывает осиротевший Secret с ним через Helm. При первой установке поверх чужого Secret команда останавливается. Уточните владельца и согласуйте перенос, сохранив значения.
 
 ## Идемпотентные скрипты (`deploy/scripts/`)
 
@@ -120,7 +112,7 @@ kubectl delete secret platform-secrets -n platform
 | [`cluster-health.sh`](scripts/cluster-health.sh) | локально / master / CI | Полная проверка: ноды, GPU, поды, PVC, Ingress, Certificate, Postgres, Redis, Loki/Tempo, public health |
 | [`node-disk.sh`](scripts/node-disk.sh) | локально через SSH | План, установка, запуск и проверка обслуживания диска узла |
 | [`render_helm_app_conf.py`](scripts/render_helm_app_conf.py) | локально / CI | `conf.json` + `files/app-conf.k8s-overlay.json` → `files/app-conf.json` для Helm ConfigMap |
-| [`helm_precheck_install_secret_conflict.sh`](scripts/helm_precheck_install_secret_conflict.sh) | CI / `make k8s-deploy` с секретами | Перед первым install: коллизия с `platform-secrets` без Helm → ошибка или удаление при `HELM_DELETE_ORPHAN_PLATFORM_SECRET=1` (в CI — галочка `replace_orphan_platform_secret`) |
+| [`helm_precheck_install_secret_conflict.sh`](scripts/helm_precheck_install_secret_conflict.sh) | CI / `make k8s-deploy` | При первой установке поверх существующего Secret останавливает установку и сохраняет значения |
 | [`helm_clear_pending_release.sh`](scripts/helm_clear_pending_release.sh) | локально / CI / master при наличии `kubectl` | Удалить Helm Secret с `status=pending-*` (разблокировать **`another operation is in progress`** без **`helm rollback`**) |
 | [`decommission-compose.sh`](scripts/decommission-compose.sh) | локально (SSH на хост) | Полный снос legacy docker compose стека; dry-run по default, `CONFIRM=1` — реально |
 | [`cluster-reset.sh`](scripts/cluster-reset.sh) | локально (SSH master) | Полный reset MicroK8s; `CONFIRM=1` — реально. Не запускать на `84.38.184.105` (ytai). |
@@ -141,12 +133,12 @@ kubectl delete secret platform-secrets -n platform
 1. В [кабинете Сбер ID](https://id.sber.ru/profile/b2b/wizard/application) проверьте приложение Linnex, адрес возврата `https://linnex.io/auth/callback/sber` и единственную группу данных `openid`. Для выдачи реквизитов банк должен принять подписанное через ЭДО заявление.
 2. В закрытом `conf.local.json` (права `0600`) заполните `auth.providers.sber` из одного приложения. Нужны `client_id`, `client_secret`, зашифрованный PKCS#12 в Base64 без переводов строк в `sber_p12_base64` и пароль в `sber_p12_password`. Не используйте ключи интеграций Customer.
 3. Из корня репозитория выполните `bash deploy/scripts/gitverse_sync_ci_secrets.sh --sber`. Скрипт проверяет комплект и срок сертификата перед записью четырёх [секретов GitVerse](github-actions-secrets-checklist.md). Синхронизация не запускает выпуск.
-4. Для первого выпуска и ротации запустите `AUTH_SBER_FROM_LOCAL=1 make prod` на проверенной ревизии с миграцией `0063_sber_login`. Альтернативно передайте все четыре переменные `AUTH_SBER_CLIENT_ID`, `AUTH_SBER_CLIENT_SECRET`, `AUTH_SBER_P12_BASE64`, `AUTH_SBER_P12_PASSWORD` из хранилища секретов. При обычном выпуске с сохранением Secret значения берутся из кластера. В приложениях доступ к комплекту получает только frontend.
+4. При следующем разрешённом `make prod` GitVerse передаст все четыре поля Сбер ID. Для ручной синхронизации из защищённого локального файла есть `AUTH_SBER_FROM_LOCAL=1 make k8s-secrets-sync`. Комплект получает только frontend.
 5. Проверьте `GET https://linnex.io/frontend/api/auth/providers`, вход и повторный вход из браузера, возврат на страницу приглашения. Клиенту Desktop нужна версия с разрешённым адресом Сбера. Если комплект отсутствует или сертификат просрочен, Сбер ID скрыт. Для планового отключения задайте `auth.providers.sber.enabled=false` и выпустите конфигурацию без изменения Secret.
 
-## GitHub Secrets
+## GitVerse Secrets
 
-Деплой читает **`secrets.*` из репозитория** (Settings → Secrets and variables → Actions). Организационные секреты тоже доступны, если repo им наследует. Раньше использовался GitHub Environment `production` — он отключён, чтобы не затенять `KUBECONFIG_B64`. Если у вас секреты платформы заведены **только** в Environment `production`, перенесите их в Repository или верните `environment: production` в job `deploy` и заполните там все имена (включая непустой `KUBECONFIG_B64`).
+Обычный релиз получает значения через GitVerse Actions. [Справочник имён](helm/agent-lab/files/platform-secrets.json) содержит только привязки полей. Для первого развёртывания используйте `make k8s-deploy` с заполненным окружением.
 
 ### Доступ к кластеру
 
@@ -199,7 +191,7 @@ kubectl delete secret platform-secrets -n platform
 | `CUSTOMER_AUTH_SBER_CLIENT_ID` / `CUSTOMER_AUTH_SBER_CLIENT_SECRET` | (опционально) Sber ID для customer-auth (token/userinfo требуют mTLS партнёра) |
 | `CUSTOMER_AUTH_SMSRU_API_ID` / `CUSTOMER_AUTH_SMSRU_SENDER` | (опционально) SMS.RU SMS-фолбек customer-auth, расходы платформы |
 
-Для полной синхронизации `deploy/scripts/helm_platform_secrets_json.sh` собирает значения из окружения. Helm получает JSON через стандартный ввод. [Как обновить отдельный ключ Router в GitVerse и Kubernetes](github-actions-secrets-checklist.md#ключи-router-в-gitverse-и-kubernetes).
+[`platform_secrets.py`](scripts/platform_secrets.py) объединяет явно переданные значения и текущий Secret. Helm получает данные через stdin. [Как обновить отдельный ключ Router](github-actions-secrets-checklist.md#router-gitverse).
 
 ### OpenFGA pin (Helm `--set`, не platform-secrets)
 
@@ -208,7 +200,7 @@ kubectl delete secret platform-secrets -n platform
 | `OPENFGA_STORE_ID` | опциональный override Helm `openfga.storeId` |
 | `OPENFGA_AUTHORIZATION_MODEL_ID` | опциональный override `openfga.authorizationModelId` |
 
-Pin store/model **автоматический** после helm: `openfga_bootstrap_cluster.sh` → Secret `openfga-ids` + `--set`. GitHub Secrets для ids не обязательны. Ручной повтор pin: `make k8s-openfga-bootstrap`. Tuples после wipe store или смены object key: `make k8s-openfga-backfill`.
+Pin store/model **автоматический** после helm: `openfga_bootstrap_cluster.sh` → Secret `openfga-ids` + `--set`. GitVerse Secrets для ids не обязательны. Ручной повтор pin: `make k8s-openfga-bootstrap`. Tuples после wipe store или смены object key: `make k8s-openfga-backfill`.
 
 ## Ручной деплой (без CI)
 
@@ -230,7 +222,7 @@ export LIVEKIT_API_SECRET=...
 export TURN_SECRET=...
 export ONLYOFFICE_JWT_SECRET=...
 export GRAFANA_ADMIN_PASSWORD=...
-# Опционально: исходящий прокси (в GitHub те же значения под именами PROXY__ENABLED / PROXY__PROXIES):
+# Опционально: исходящий прокси (в GitVerse те же значения под именами PROXY__ENABLED / PROXY__PROXIES):
 # export PROXY_ENABLED=true
 # export PROXY_PROXIES='["http://user:pass@proxy.example:3128"]'
 make k8s-deploy IMAGE_TAG=<sha>

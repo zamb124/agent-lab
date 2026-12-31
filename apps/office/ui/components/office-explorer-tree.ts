@@ -84,7 +84,7 @@ export class OfficeExplorerTree extends PlatformElement {
                 width: var(--space-8);
                 height: var(--space-8);
                 border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: var(--glass-solid-subtle);
                 color: var(--text-secondary);
                 cursor: pointer;

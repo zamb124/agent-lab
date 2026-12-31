@@ -120,7 +120,7 @@ export class GeoRouteLabPage extends PlatformPage {
                 border: 1px solid transparent;
                 background: transparent;
                 color: var(--text-secondary);
-                border-radius: var(--radius-full, 999px);
+                border-radius: var(--radius-full);
                 padding: var(--space-1) var(--space-2);
                 font: inherit;
                 font-size: var(--text-sm);
@@ -154,7 +154,7 @@ export class GeoRouteLabPage extends PlatformPage {
                 padding: var(--space-2) var(--space-3);
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md, 10px);
+                border-radius: var(--radius-md);
                 backdrop-filter: blur(12px);
                 -webkit-backdrop-filter: blur(12px);
                 font-size: var(--text-sm);
@@ -182,7 +182,7 @@ export class GeoRouteLabPage extends PlatformPage {
                 padding: var(--space-3) var(--space-4);
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md, 10px);
+                border-radius: var(--radius-md);
                 backdrop-filter: blur(12px);
                 -webkit-backdrop-filter: blur(12px);
                 font-size: var(--text-sm);
@@ -196,7 +196,7 @@ export class GeoRouteLabPage extends PlatformPage {
             .seq { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: var(--space-2); }
             .seq .pill {
                 padding: 2px 8px;
-                border-radius: var(--radius-full, 999px);
+                border-radius: var(--radius-full);
                 background: var(--accent-subtle);
                 color: var(--accent);
                 font-size: var(--text-xs);

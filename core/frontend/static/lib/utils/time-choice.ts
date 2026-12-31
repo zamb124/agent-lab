@@ -79,7 +79,7 @@ export const timeChoiceStyles = css`
         min-height: 44px;
         gap: 8px;
         border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
-        border-radius: 12px;
+        border-radius: var(--radius-md);
         padding: 7px 10px;
         cursor: pointer;
         font: inherit;

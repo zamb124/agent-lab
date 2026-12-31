@@ -112,7 +112,7 @@ export const networklePageHeaderStyles = css`
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        border-radius: var(--radius-md);
+        border-radius: var(--radius-full);
         border: 1px solid var(--glass-border-medium);
         background: var(--glass-solid-strong);
         color: var(--text-primary);

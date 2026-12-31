@@ -65,7 +65,7 @@ export const conversationStyles = css`
             .fu-prompts { display: grid; grid-template-columns: minmax(0, 1fr); width: min(100%, 360px); margin-top: var(--flow-ui-space-3); }
             button {
                 min-height: 52px; padding: var(--flow-ui-space-3) var(--flow-ui-space-4); gap: var(--flow-ui-space-3);
-                font-size: 15px; font-weight: 500; border-radius: var(--flow-ui-radius-lg); justify-content: flex-start;
+                font-size: 15px; font-weight: 500; justify-content: flex-start;
             }
             button::after {
                 content: ''; width: 6px; height: 6px; flex: none; margin-inline-start: auto;
@@ -90,7 +90,7 @@ export const conversationStyles = css`
         align-self: flex-end; max-width: 86%; box-sizing: border-box; white-space: pre-wrap;
         padding: var(--flow-ui-space-3) var(--flow-ui-space-4);
         background: var(--flow-ui-user-bubble); color: var(--flow-ui-user-bubble-text);
-        border-radius: 20px 20px 6px 20px;
+        border-radius: var(--flow-ui-radius-2xl) var(--flow-ui-radius-2xl) var(--flow-ui-radius-inset) var(--flow-ui-radius-2xl);
     }
     @container (max-width: 520px) {
         .task { --flow-ui-font-size-body: 15px; font-size: var(--flow-ui-font-size-body); gap: var(--flow-ui-space-2); }
@@ -103,13 +103,13 @@ export const conversationStyles = css`
     }
     .bubble.operator {
         align-self: flex-start; max-width: min(78%, 620px);
-        padding: 10px 16px; border-radius: 20px 20px 20px 6px;
+        padding: 10px 16px; border-radius: var(--flow-ui-radius-2xl) var(--flow-ui-radius-2xl) var(--flow-ui-radius-2xl) var(--flow-ui-radius-inset);
         background: var(--flow-ui-card); color: var(--flow-ui-text);
         border: 1px solid color-mix(in srgb, var(--flow-ui-accent) 35%, var(--flow-ui-border));
     }
     .bubble.error {
         align-self: flex-start; max-width: min(78%, 620px);
-        padding: 10px 14px; border-radius: var(--flow-ui-radius-lg, 16px);
+        padding: 10px 14px; border-radius: var(--flow-ui-radius-lg, var(--radius-lg));
         background: color-mix(in srgb, var(--flow-ui-danger) 10%, transparent);
         color: var(--flow-ui-danger);
         border: 1px solid color-mix(in srgb, var(--flow-ui-danger) 32%, transparent);
@@ -117,7 +117,7 @@ export const conversationStyles = css`
     .interrupt-card {
         align-self: flex-start; max-width: min(78%, 620px);
         display: grid; gap: 10px; padding: 14px 16px;
-        border-radius: var(--flow-ui-radius-lg, 16px);
+        border-radius: var(--flow-ui-radius-lg, var(--radius-lg));
         border: 1px solid color-mix(in srgb, var(--flow-ui-accent) 35%, var(--flow-ui-border));
         background: var(--flow-ui-interrupt-bg);
         color: var(--flow-ui-text); font-size: var(--flow-ui-font-size-body, 15px);
@@ -132,7 +132,7 @@ export const conversationStyles = css`
     .composer-file-chip {
         max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere;
         display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
-        border-radius: var(--flow-ui-radius-full, 9999px); font-size: var(--flow-ui-font-size-xs, 12px);
+        border-radius: var(--flow-ui-radius-full, var(--radius-full)); font-size: var(--flow-ui-font-size-xs, 12px);
         background: var(--flow-ui-card); color: var(--flow-ui-text); border: 1px solid var(--flow-ui-border);
     }
     button.composer-file-chip { cursor: pointer; min-height: var(--flow-ui-tap); font-family: inherit; }
@@ -172,7 +172,7 @@ export const conversationStyles = css`
     }
     .msg-action {
         width: 32px; height: 32px; padding: 0; margin: 0; border: 0; flex: none;
-        border-radius: 8px; background: transparent; color: var(--flow-ui-muted);
+        border-radius: var(--flow-ui-radius-full); background: transparent; color: var(--flow-ui-muted);
         display: inline-grid; place-items: center; cursor: pointer;
         transition: opacity 160ms ease, background-color 120ms ease, color 120ms ease;
     }
@@ -190,7 +190,7 @@ export const conversationStyles = css`
         flex: 0 0 auto; width: min(100% - 2 * var(--feed-inset), var(--flow-ui-feed-width));
         box-sizing: border-box; margin: var(--flow-ui-space-1) auto var(--flow-ui-space-3); padding: 10px 12px 10px 16px;
         display: flex; flex-direction: column; gap: 6px;
-        border-radius: var(--flow-ui-radius-xl);
+        border-radius: var(--flow-ui-radius-2xl);
         border: 1px solid var(--flow-ui-border);
         background: var(--flow-ui-composer-bg);
         box-shadow: var(--flow-ui-composer-shadow);
@@ -233,7 +233,7 @@ export const conversationStyles = css`
         .composer .icon-btn, .composer flow-ui-task-controls::part(control), .task .msg-action { width: var(--flow-ui-tap); height: var(--flow-ui-tap); }
         .task-feed { padding-block: var(--flow-ui-space-2); scrollbar-gutter: auto; }
         .composer .composer-file-chip { padding: 0 0 0 12px; gap: 0; }
-        .composer-file-chip button { width: var(--flow-ui-tap); height: var(--flow-ui-tap); border-radius: 50%; }
+        .composer-file-chip button { width: var(--flow-ui-tap); height: var(--flow-ui-tap); border-radius: var(--flow-ui-radius-full); }
         .composer { padding: 8px 10px 8px 14px; margin-bottom: 10px; }
         .greeting { padding: 12px 4px 20px; gap: 12px; }
     }
@@ -264,7 +264,7 @@ export const conversationStyles = css`
         .composer {
             order: -1; flex-direction: row; flex-wrap: wrap; align-items: center;
             width: calc(100% - 180px); margin: 0 auto 0 8px; padding: 0 4px 0 12px; gap: 4px;
-            border-radius: 18px; transition: none;
+            border-radius: var(--flow-ui-radius-xl); transition: none;
         }
         .composer textarea { flex: 1; min-width: 80px; min-height: 24px; max-height: 38px; padding: 0; }
         .composer .actions { flex: none; }
@@ -276,7 +276,7 @@ export const conversationStyles = css`
     .composer .actions .spacer { flex: 1 1 auto; min-width: 8px; }
     .composer flow-ui-model-picker { max-width: 230px; min-width: 0; margin-left: 4px; }
     .icon-btn {
-        width: 34px; height: 34px; border-radius: 50%; border: 0; flex: none;
+        width: 34px; height: 34px; border-radius: var(--flow-ui-radius-full); border: 0; flex: none;
         display: inline-grid; place-items: center; cursor: pointer;
         background: transparent; color: var(--flow-ui-text); transition: var(--flow-ui-transition);
     }

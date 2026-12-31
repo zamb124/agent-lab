@@ -177,6 +177,10 @@ async def worktracker_open_task_page(
     work_item_id: str,
 ) -> Locator:
     await worktracker_open(page, worktracker_ui, f"/worktracker/tasks/{work_item_id}")
+    return await worktracker_wait_for_task_editor(page, work_item_id)
+
+
+async def worktracker_wait_for_task_editor(page: Page, work_item_id: str) -> Locator:
     detail = page.locator("worktracker-work-item-detail-page")
     editor = detail.locator(f"work-item-detail-editor[work-item-id='{work_item_id}']").first
     await expect(editor).to_be_visible(timeout=30_000)

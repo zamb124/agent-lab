@@ -4,7 +4,7 @@
 в shell как есть — без экранирования скобок.
 """
 
-CSS: str = """.cart{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));width:min(688px,92vw);background:var(--accent);color:var(--on-accent);border:0;font:inherit;font-size:16px;font-weight:650;padding:17px;border-radius:99px;cursor:pointer;display:none;box-shadow:var(--shadow-lg);z-index:10;letter-spacing:.01em}
+CSS: str = """.cart{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom));width:min(688px,92vw);background:var(--accent);color:var(--on-accent);border:0;font:inherit;font-size:16px;font-weight:650;padding:17px;border-radius:var(--radius-full);cursor:pointer;display:none;box-shadow:var(--shadow-lg);z-index:10;letter-spacing:.01em}
 .cart.show{display:block;animation:pop .25s ease}
 @keyframes pop{from{transform:translateX(-50%) translateY(16px);opacity:0}}
 .no-order .cart{display:none!important}"""

@@ -153,7 +153,7 @@ export class FlowsNodeRunResultModal extends PlatformModal {
                 justify-content: center;
                 width: 16px;
                 height: 16px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 font-family: var(--font-mono);
                 font-weight: var(--font-bold);
                 font-size: 11px;

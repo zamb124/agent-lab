@@ -604,7 +604,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                border-radius: 10px;
+                border-radius: var(--control-radius);
                 border: 1px solid color-mix(in oklab, var(--node-accent) 24%, var(--glass-border-subtle));
                 background: color-mix(in oklab, var(--node-accent) 13%, var(--glass-solid-medium));
                 color: var(--node-accent);
@@ -766,7 +766,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 justify-content: center;
                 width: 16px;
                 height: 16px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 font-size: 11px;
                 font-weight: var(--font-bold);
                 font-family: var(--font-mono);
@@ -951,7 +951,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 align-items: center;
                 gap: 4px;
                 padding: 0 7px;
-                border-radius: 7px;
+                border-radius: var(--radius-full);
                 border: 1px solid color-mix(in oklab, var(--node-accent) 22%, var(--glass-border-subtle));
                 background: color-mix(in oklab, var(--glass-solid-strong) 88%, var(--node-accent) 12%);
                 color: color-mix(in oklab, var(--node-accent) 42%, var(--text-secondary));

@@ -570,7 +570,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 align-items: center;
                 min-height: 22px;
                 padding: 0 var(--space-2);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 border: 1px solid var(--border-subtle);
                 background: var(--glass-solid-subtle);
                 color: var(--text-secondary);
@@ -1249,7 +1249,7 @@ ${jsRequest}${asyncJsSuffix}`,
                 <platform-icon name="book-open" size="16"></platform-icon>
                 <span>${this.t('api_console.instruction')}</span>
             </a>
-            <platform-button
+            <platform-button icon-only
                 variant="ghost"
                 density="compact"
                 aria-label=${this.t('api_console.copy_body')}

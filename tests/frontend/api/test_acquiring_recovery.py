@@ -82,7 +82,7 @@ async def test_rollback_replay_and_same_bank_id(account: Company, frontend_di: F
     op = PaymentSyncOperation(
         transaction_id=t.transaction_id,
         operation_id=t.external_payment_id,
-        amount=100,
+        amount=Decimal(100),
         status=PaymentStatus.SUCCESS,
     )
     with pytest.raises(ConnectionResetError):
@@ -330,7 +330,7 @@ async def test_receipt_recovery_after_error(
     path = "/frontend/api/billing/history"
     card = await pending_card(workspace.company)
     assert (await signed_event(frontend_client, card, "CONFIRMED")).text == "OK"
-    bad: JsonObject = {"ErrorCode": "72", "Success": False, "Url": "https://receipts.example.test/broken"}
+    bad: JsonObject = {"Type": "Income", "ErrorCode": "72", "Success": False, "Url": "https://receipts.example.test/broken"}
     assert (await signed_event(frontend_client, card, "RECEIPT", extra=bad)).text == "OK"
     row = (await frontend_client.get(path, headers=headers)).json()["items"][0]
     assert row["receipt_status"] == "error" and not row["receipts"]
@@ -420,8 +420,8 @@ async def test_stale_company_set_preserves_ledger(account: Company) -> None:
 async def test_profile_cannot_write_financial_fields(account: Company, field: str) -> None:
     metadata = Company.model_fields[field].json_schema_extra
     assert isinstance(metadata, dict) and metadata.get("readonly") is True
-    account.balance = 9999
-    account.current_month_spent = 100
+    account.balance = Decimal(9999)
+    account.current_month_spent = Decimal(100)
     account.billing_period_start += timedelta(days=31)
     account.name = "Untrusted"
     with pytest.raises(ValueError, match="Financial fields"):
@@ -503,9 +503,9 @@ async def test_receipt_private_even_from_company_admin(
 async def test_unsafe_receipt_is_not_exposed(account: Company, frontend_client: AsyncClient, url: str) -> None:
     card = await pending_card(account)
     assert card.external_payment_id
-    event = await signed_event(frontend_client, card, "RECEIPT", extra={"Url": url})
+    event = await signed_event(frontend_client, card, "RECEIPT", extra={"Url": url, "Type": "Income"})
     assert event.status_code == 200 and event.text == "OK"
-    orders = {card.transaction_id: card.external_payment_id}
+    orders = {card.transaction_id: card}
     copies = await PaymentNotification.receipts_for_orders_by_created_at_asc(orders)
     assert not copies[card.transaction_id].links and copies[card.transaction_id].failed == {False}
     assert await balance(account) == 50
@@ -532,10 +532,10 @@ async def test_tampered_receipt_and_wrong_terminal_cannot_replace_link(
     assert (await signed_event(frontend_client, card, "RECEIPT", extra={
         "Url": other, "TerminalKey": "another",
     })).text == "OK"
-    orders = {card.transaction_id: card.external_payment_id}
+    orders = {card.transaction_id: card}
     receipts = await PaymentNotification.receipts_for_orders_by_created_at_asc(orders)
     assert [item.url for item in receipts[card.transaction_id].links] == [url]
-    assert not await PaymentNotification.receipts_for_orders_by_created_at_asc({card.transaction_id: "another"})
+    assert not await PaymentNotification.receipts_for_orders_by_created_at_asc({card.transaction_id: card.model_copy(update={"external_payment_id": "another"})})
     assert await balance(account) == 50
 
 
@@ -551,6 +551,7 @@ _SETTLEMENT_WORKER = """
 import asyncio
 import os
 import sys
+from decimal import Decimal
 from urllib.parse import urlparse
 from tests.fixtures.test_database_env import TEST_POSTGRES_PORT, configure_test_process
 configure_test_process()
@@ -573,7 +574,7 @@ async def run():
         txn = await PaymentTransaction.by_transaction_id(order)
         assert txn and txn.company_id.startswith("pay_") and txn.status == PaymentStatus.PENDING
         op = PaymentSyncOperation(
-            transaction_id=order, operation_id=txn.external_payment_id, amount=100, status=PaymentStatus.SUCCESS,
+            transaction_id=order, operation_id=txn.external_payment_id, amount=Decimal(100), status=PaymentStatus.SUCCESS,
         )
         async with atomic(using="shared"):
             assert await PaymentService().apply_sync_operation(txn, op)

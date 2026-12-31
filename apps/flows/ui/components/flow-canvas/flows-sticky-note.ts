@@ -251,7 +251,7 @@ export class FlowsStickyNote extends PlatformElement {
                 </div>
                 <div class="title">${this.text ? this.text.split('\n')[0] : this.t('canvas.sticky_note.placeholder')}</div>
                 <div class="header-actions" @pointerdown=${(e: Event) => e.stopPropagation()}>
-                    <platform-button
+                    <platform-button toolbar
                         variant="ghost"
                         icon-only
                         density="dense"
@@ -261,7 +261,7 @@ export class FlowsStickyNote extends PlatformElement {
                     >
                         <platform-icon name="link" size="14"></platform-icon>
                     </platform-button>
-                    <platform-button
+                    <platform-button toolbar
                         variant="ghost"
                         icon-only
                         density="dense"
@@ -270,7 +270,7 @@ export class FlowsStickyNote extends PlatformElement {
                     >
                         <platform-icon name=${this.collapsed ? 'chevron-down' : 'chevron-up'} size="14"></platform-icon>
                     </platform-button>
-                    <platform-button
+                    <platform-button toolbar
                         class="sticky-delete"
                         variant="ghost"
                         icon-only

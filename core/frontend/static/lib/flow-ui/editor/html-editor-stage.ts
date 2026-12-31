@@ -39,6 +39,8 @@ export const htmlEditorStageStyles = css`
     .stage-toolbar .collapse { margin-left: auto; }
     .stage {
         --flow-ui-html-min-height: 180px;
+        --flow-ui-radius: var(--radius-2xl);
+        --flow-ui-radius-md: var(--radius-md);
         display: grid; justify-items: center; align-content: start;
         grid-template-rows: minmax(0, 1fr);
         overflow: hidden; isolation: isolate; contain: paint;
@@ -53,7 +55,7 @@ export const htmlEditorStageStyles = css`
         --flow-ui-panel: rgba(35, 35, 55, 0.85); --flow-ui-surface: rgba(35, 35, 55, 0.85);
         --flow-ui-input: rgba(0, 0, 0, 0.22); --flow-ui-accent: #99A6F9; --flow-ui-accent-hover: #8794F0;
         --flow-ui-on-accent: #0f0f1a; --flow-ui-accent-muted: rgba(153, 166, 249, 0.15);
-        --flow-ui-radius: 24px; --flow-ui-radius-md: 12px; --flow-ui-page-background: #16213e;
+        --flow-ui-page-background: #16213e;
         background: var(--flow-ui-page-background); color: var(--flow-ui-text);
     }
     .stage[data-theme='light'] {
@@ -61,7 +63,7 @@ export const htmlEditorStageStyles = css`
         --flow-ui-border: rgba(28, 31, 46, 0.1); --flow-ui-panel: rgba(255, 255, 255, 0.98);
         --flow-ui-surface: rgba(28, 31, 46, 0.05); --flow-ui-input: rgba(255, 255, 255, 0.92);
         --flow-ui-accent: #6d62e8; --flow-ui-accent-hover: #5a50d4; --flow-ui-on-accent: #ffffff;
-        --flow-ui-accent-muted: rgba(109, 98, 232, 0.2); --flow-ui-radius: 24px; --flow-ui-radius-md: 12px;
+        --flow-ui-accent-muted: rgba(109, 98, 232, 0.2);
         --flow-ui-page-background: #f8fafc;
         background: var(--flow-ui-page-background); color: var(--flow-ui-text);
     }
@@ -77,7 +79,7 @@ export const htmlEditorStageStyles = css`
     .stage .overlay[data-kind='error'] p { color: var(--error); font-family: var(--font-mono); font-size: 11.5px; }
     .stage .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
     .stage .cards button {
-        margin: 0; padding: 10px 8px; border: 1px solid var(--border-subtle); border-radius: 10px;
+        margin: 0; padding: 10px 8px; border: 1px solid var(--border-subtle); border-radius: var(--control-radius);
         background: var(--glass-solid-subtle); color: var(--text-primary); font: inherit; font-size: 12px;
         text-align: left; cursor: pointer;
     }
@@ -97,10 +99,10 @@ function renderStageToolbar({ viewport, theme, t, onViewport, onTheme, onReload,
         <platform-segmented-control class="theme-control" density="compact" .value=${theme}
             .items=${[{ value: 'dark', label: t('interface_editor.html_theme_dark') }, { value: 'light', label: t('interface_editor.html_theme_light') }]}
             @change=${(event: CustomEvent<{ value: unknown }>) => onTheme(event.detail.value)}></platform-segmented-control>
-        <platform-button ghost density="compact" class="reload-preview" data-reload @click=${onReload}>
+        <platform-button toolbar ghost density="compact" class="reload-preview" data-reload @click=${onReload}>
             <platform-icon name="refresh" size="13"></platform-icon>${t('interface_editor.html_reload')}
         </platform-button>
-        <platform-button ghost density="compact" class="collapse" data-collapse="preview"
+        <platform-button icon-only toolbar ghost density="compact" class="collapse" data-collapse="preview"
             ?disabled=${collapseDisabled === true}
             title=${t('interface_editor.html_panel_hide', { name: t('interface_editor.html_panel_preview') })}
             @click=${onCollapse}>

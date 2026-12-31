@@ -93,17 +93,17 @@ export class FlowUIRunTrace extends LitElement {
         .empty.fill { height: 100%; display: grid; place-items: center; }
         ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
         .compact ol { gap: 3px; }
-        li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--flow-ui-border, var(--border-default)); background: var(--flow-ui-surface-subtle, transparent); cursor: pointer; }
+        li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; padding: 8px 10px; border-radius: var(--flow-ui-control-radius); border: 1px solid var(--flow-ui-border, var(--border-default)); background: var(--flow-ui-surface-subtle, transparent); cursor: pointer; }
         .compact li { padding: 5px 8px; }
         li[data-tone='error'] { border-color: color-mix(in srgb, var(--error) 45%, transparent); }
         li[data-tone='ok'] .glyph { opacity: .8; }
-        .glyph { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: var(--flow-ui-chip, var(--accent-subtle)); color: var(--flow-ui-text, var(--text-primary)); }
+        .glyph { width: 22px; height: 22px; display: grid; place-items: center; border-radius: var(--flow-ui-radius-inset); background: var(--flow-ui-chip, var(--accent-subtle)); color: var(--flow-ui-text, var(--text-primary)); }
         .glyph img { width: 12px; height: 12px; filter: var(--flow-ui-glyph-filter, brightness(0) saturate(100%) invert(88%) opacity(.92)); }
         .glyph svg.fu-glyph { width: 12px; height: 12px; }
         .title { display: flex; justify-content: space-between; gap: 8px; font-weight: 500; }
         .kind { font-family: var(--font-mono); font-size: 11px; color: var(--flow-ui-muted, var(--text-tertiary)); }
         .meta { font-size: 11.5px; color: var(--flow-ui-muted, var(--text-tertiary)); margin-top: 2px; }
-        pre { margin: 6px 0 0; padding: 8px; border-radius: 8px; background: var(--flow-ui-input, rgba(0,0,0,.2)); font: 11.5px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+        pre { margin: 6px 0 0; padding: 8px; border-radius: var(--flow-ui-radius-sm); background: var(--flow-ui-input, rgba(0,0,0,.2)); font: 11.5px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
     `;
 
     constructor() {

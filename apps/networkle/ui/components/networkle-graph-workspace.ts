@@ -10,7 +10,7 @@
  *   - graph-toolbar (top-right): действия + переключатели панелей;
  *   - graph-legend (bottom-left): палитра entity_type + контекст;
  *   - graph-context-menu: открытие карточки, фокус, маршрут / граф от узла;
- *   - meta-pills: режим/глубина/узлы/связи.
+ *   - overlay-meta: режим/глубина/узлы/связи.
  *
  * Все доменные данные — через фабрики платформы:
  *
@@ -40,7 +40,7 @@ import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { readInstantMilliseconds, utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { html, css, nothing } from 'lit';
 import { GRAPH_COMPACT_WIDTH } from '../styles/networkle-shared.styles.js';
-import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { graphControls, graphSurface, graphControlSizes } from '../styles/graph-controls.styles.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { selectNetworkleApiNamespace, networkleNamespaceForOptionalQuery } from '../_helpers/networkle-namespace-select.js';
 import { clampTimelinePercents } from '../_helpers/networkle-timeline-range.js';
@@ -54,6 +54,7 @@ import {
     buildEntityTypeIconMapFromItems,
 } from '../_helpers/networkle-entity-type-visuals.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
+import '@platform/lib/components/platform-popover.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -235,7 +236,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
-        buttonStyles,
+        graphControls,
         css`
             :host {
                 container: networkle-graph / inline-size;
@@ -254,6 +255,8 @@ export class NetworkleGraphWorkspace extends PlatformElement {
             }
 
             .canvas-stage {
+                ${graphControlSizes}
+                --graph-tools-top: calc(var(--space-4) + var(--graph-bar-height) + var(--space-3));
                 --graph-rail-inset: calc(var(--space-4) + var(--graph-rail-width));
                 position: relative;
                 flex: 1;
@@ -275,11 +278,8 @@ export class NetworkleGraphWorkspace extends PlatformElement {
 
             .mindmap-overlay-title {
                 max-width: min(420px, 100%);
-                padding: 12px 14px;
-                border-radius: 14px;
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                backdrop-filter: blur(8px);
+                ${graphSurface}
+                padding: var(--space-3);
                 pointer-events: none;
                 color: var(--text-primary);
             }
@@ -311,35 +311,6 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                 min-width: 0;
             }
 
-            .mindmap-back-btn {
-                flex-shrink: 0;
-                width: 32px;
-                height: 32px;
-                margin: 0;
-                padding: 0;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-strong);
-                color: var(--text-primary);
-                box-shadow: var(--glass-shadow-subtle);
-                cursor: pointer;
-                pointer-events: auto;
-            }
-
-            .mindmap-back-btn:hover {
-                border-color: var(--accent);
-                background: var(--glass-solid-strong);
-                color: var(--accent);
-                box-shadow: var(--glass-shadow-medium);
-            }
-
-            .mindmap-back-btn:focus-visible {
-                outline: var(--focus-outline);
-            }
-
             .state-overlay {
                 position: absolute;
                 inset: 0;
@@ -356,14 +327,6 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                 pointer-events: none;
             }
 
-            .overlay-card {
-                position: absolute;
-                z-index: 12;
-                color: var(--text-primary);
-                pointer-events: auto;
-                transition: opacity 0.18s ease;
-            }
-
             .panel-hidden {
                 display: none !important;
             }
@@ -371,9 +334,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
             .top-cluster {
                 position: absolute;
                 z-index: 12;
-                top: 20px;
-                left: 20px;
-                right: var(--graph-rail-inset);
+                inset: var(--space-4) var(--space-4) auto;
                 display: flex;
                 flex-direction: column;
                 align-items: flex-start;
@@ -382,9 +343,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                 pointer-events: none;
             }
 
-            networkle-graph-search-pill {
-                max-width: 100%;
-            }
+            networkle-graph-search-pill { flex: 1; }
 
             networkle-graph-timeline {
                 position: absolute;
@@ -397,10 +356,10 @@ export class NetworkleGraphWorkspace extends PlatformElement {
 
             networkle-graph-toolbar {
                 position: absolute;
-                top: 72px;
+                top: var(--graph-tools-top);
                 right: var(--space-4);
                 z-index: 14;
-                --graph-toolbar-max-height-slop: 88px;
+                --graph-toolbar-max-height-slop: calc(var(--graph-tools-top) + var(--space-4));
             }
 
             networkle-graph-legend {
@@ -411,141 +370,55 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                 max-width: 460px;
             }
 
-            networkle-graph-context-menu {
-                position: absolute;
-                z-index: 20;
-            }
-
-            /* Первая строка кластера: пилюля поиска слева, статистика графа —
-               прижата к правому краю на уровне режимов «Влияние/Связи/Путь»;
-               при нехватке ширины переносится ниже, оставаясь у правого края. */
             .top-row {
                 display: flex;
-                align-items: flex-start;
-                gap: 10px;
+                align-items: center;
+                gap: var(--space-2);
                 width: 100%;
-                flex-wrap: wrap;
             }
 
             .overlay-meta {
-                margin-left: auto;
+                ${graphSurface}
+                margin-inline-start: auto;
                 display: flex;
                 align-items: center;
-                gap: 6px;
-                flex-wrap: wrap;
-                justify-content: flex-end;
-                padding: 5px 6px 5px 10px;
-                font-size: 11px;
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: 14px;
-                backdrop-filter: blur(6px);
+                gap: 10px;
+                height: var(--graph-bar-height);
+                padding-inline: var(--space-3) var(--space-1);
+                color: var(--text-secondary);
+                font-size: var(--text-xs);
+                font-variant-numeric: tabular-nums;
+                white-space: nowrap;
                 pointer-events: auto;
             }
-
-            .meta-collapse-btn {
+            .meta-stat {
                 display: inline-flex;
                 align-items: center;
-                justify-content: center;
-                width: 20px;
-                height: 20px;
-                padding: 0;
-                border: none;
-                border-radius: 999px;
-                background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
+                gap: var(--space-1);
             }
-
-            .meta-collapse-btn:hover {
+            .meta-stat strong {
                 color: var(--text-primary);
-                background: var(--glass-solid-subtle);
+                font-weight: var(--font-semibold);
             }
-
-            .overlay-meta.overlay-meta-compact {
-                padding: 5px 6px 5px 10px;
-                flex-wrap: nowrap;
+            .meta-canvas {
+                padding-inline-end: var(--space-3);
+                border-inline-end: 1px solid var(--glass-border-medium);
             }
-
-            .meta-pill {
-                display: inline-flex;
-                align-items: center;
-                padding: 4px 8px;
-                border-radius: 999px;
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-                color: var(--text-secondary);
-            }
-
-            .empty-search-state,
-            .empty-data-state {
-                position: absolute;
-                z-index: 11;
-                left: 50%;
-                top: 50%;
-                transform: translate(-50%, -50%);
-                padding: 12px 16px;
-                border-radius: 12px;
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
-                font-size: 13px;
-                backdrop-filter: blur(8px);
-                text-align: center;
-                max-width: 80%;
-            }
-
-            .empty-data-state h3 {
-                margin: 0 0 4px;
-                color: var(--text-primary);
-            }
-
-            .empty-data-state p {
-                margin: 0 0 12px;
-                color: var(--text-secondary);
-            }
-
-            .graph-empty-import-cta {
-                position: absolute;
-                z-index: 10;
-                left: 50%;
-                bottom: 72px;
-                transform: translateX(-50%);
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: 8px;
-                padding: 12px 16px;
-                border-radius: 12px;
-                border: 1px solid var(--networkle-stroke);
-                background: var(--networkle-surface-muted);
-                color: var(--text-secondary);
-                font-size: 13px;
-                max-width: min(360px, 90vw);
-                text-align: center;
-                backdrop-filter: blur(8px);
-            }
-
-            .graph-empty-import-cta button {
-                border: 1px solid var(--accent);
-                background: var(--accent);
-                color: var(--text-on-accent);
-                border-radius: 22px;
-                padding: 8px 24px;
-                font-size: 14px;
-                cursor: pointer;
-            }
+            .meta-canvas platform-icon { color: var(--accent); }
+            .meta-collapse-btn { margin-inline-start: calc(-1 * var(--space-2)); }
 
             .loading-overlay {
                 position: absolute;
                 z-index: 13;
-                top: 12px;
+                pointer-events: none;
+                top: var(--graph-tools-top);
                 left: 50%;
                 transform: translateX(-50%);
                 display: flex;
                 align-items: center;
                 gap: 8px;
                 padding: 6px 14px;
-                border-radius: 999px;
+                border-radius: var(--radius-full);
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
                 color: var(--text-secondary);
@@ -571,17 +444,10 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                     gap: var(--space-1);
                     margin: var(--space-1) var(--island-page-inset);
                     padding: var(--space-1);
-                    background: var(--bg-surface);
-                    border: 1px solid var(--glass-border-subtle);
-                    border-radius: var(--radius-xl);
+                    ${graphSurface}
                     z-index: 14;
                 }
-                .mobile-controls .btn {
-                    min-width: var(--platform-bottom-nav-tap-target);
-                    min-height: var(--platform-bottom-nav-tap-target);
-                    padding: 0;
-                    border-radius: var(--radius-lg);
-                    color: var(--text-secondary);
+                .mobile-controls .graph-action {
                     font-size: var(--text-sm);
                     position: relative;
                 }
@@ -590,11 +456,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                     min-width: 0;
                     justify-content: start;
                     padding-inline: var(--space-2);
-                    background: var(--bg-elevated);
-                }
-                .mobile-controls .btn[aria-expanded="true"], .mobile-controls .btn[aria-pressed="true"] {
-                    background: var(--accent-subtle);
-                    color: var(--accent);
+                    &:not([aria-expanded="true"]) { background: var(--glass-tint-medium); }
                 }
                 .mobile-controls .filtered::after {
                     content: '';
@@ -611,7 +473,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                     text-overflow: ellipsis;
                 }
                 .mobile-controls platform-icon { flex-shrink: 0; }
-                .loading-overlay { top: auto; bottom: var(--space-2); pointer-events: none; }
+                .loading-overlay { top: auto; bottom: var(--space-2); }
                 @container networkle-graph (max-width: 374px) {
                     .mobile-controls:has(> :nth-child(6)) { gap: 0; padding-inline: 0; }
                     .mobile-controls:has(> :nth-child(6)) [data-panel="search"] { justify-content: center; }
@@ -635,12 +497,14 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                     max-height: none;
                 }
                 .top-cluster { align-items: stretch; gap: var(--space-2); }
-                .overlay-meta { justify-content: start; margin: 0; width: 100%; }
-                .meta-collapse-btn { display: none; }
+                .overlay-meta {
+                    width: 100%;
+                    height: auto;
+                    flex-wrap: wrap;
+                    padding: var(--space-3);
+                }
                 .mindmap-overlay-title { order: -1; max-width: 100%; }
                 .mindmap-overlay-title h2 { display: none; }
-                networkle-graph-search-pill { width: 100%; }
-                .graph-empty-import-cta { bottom: var(--space-2); }
             }
         `,
     ];
@@ -1636,25 +1500,14 @@ export class NetworkleGraphWorkspace extends PlatformElement {
         this._selectedEdgeId = link && link.id ? link.id : '';
     }
 
-    _onCanvasContextMenu(event: CustomEvent) {
-        const node = event.detail.node;
-        const rawNodeId = node === undefined || node === null ? undefined : node.id;
-        const nodeId = rawNodeId === undefined || rawNodeId === null || rawNodeId === '' ? '' : String(rawNodeId);
-        this._showContextMenu(event.detail.screenX, event.detail.screenY, nodeId, '');
+    _onCanvasContextMenu(event: CustomEvent<{ node: { id: string }; screenX: number; screenY: number }>) {
+        const { node, screenX, screenY } = event.detail;
+        this._contextMenu = { x: screenX, y: screenY, nodeId: node.id, edgeId: '' };
     }
 
     _onCanvasClick(event: Event) {
         if (event.type === 'canvas-click' || event.target === event.currentTarget) this._closeMobilePanel();
         this._hideContextMenu();
-    }
-
-    _showContextMenu(screenX: number, screenY: number, nodeId: string, edgeId: string): void {
-        const stage = this.renderRoot?.querySelector('.canvas-stage');
-        if (!stage) return;
-        const rect = stage.getBoundingClientRect();
-        const x = Math.min(screenX - rect.left, rect.width - 180);
-        const y = Math.min(screenY - rect.top, rect.height - 120);
-        this._contextMenu = { x, y, nodeId, edgeId };
     }
 
     _hideContextMenu() {
@@ -1784,15 +1637,6 @@ export class NetworkleGraphWorkspace extends PlatformElement {
         if (mm && typeof mm.flyToNode === 'function') {
             mm.flyToNode(node.id);
         }
-    }
-
-    _onMindmapNodeContextMenu(event: CustomEvent) {
-        const d = event.detail;
-        const node = d && d.node;
-        const id = node && typeof node.id === 'string' ? node.id : '';
-        const sx = typeof d.screenX === 'number' ? d.screenX : 0;
-        const sy = typeof d.screenY === 'number' ? d.screenY : 0;
-        this._showContextMenu(sx, sy, id, '');
     }
 
     _onCanvasViewFromToolbar(event: CustomEvent) {
@@ -1947,44 +1791,36 @@ export class NetworkleGraphWorkspace extends PlatformElement {
         this._graphUi.setPanels({ panels: next });
     }
 
-    _renderOverlayMeta(): TemplateResult | typeof nothing {
+    _renderOverlayMeta(): TemplateResult {
         const collapsed = !this._compact && this._graphUiValue.panels.metaCollapsed === true;
-        if (collapsed) {
-            return html`
-                <div class="overlay-meta overlay-meta-compact">
-                    <span class="meta-pill">
-                        ${this.t(`graph.view_mode_${this._canvasView}`)}
-                        ·
-                        ${this._graphNodes.length}/${this._graphEdges.length}
-                    </span>
-                    <button
-                        type="button"
-                        class="meta-collapse-btn"
-                        title=${this.t('graph_page.meta_expand')}
-                        aria-label=${this.t('graph_page.meta_expand')}
-                        @click=${this._onMetaCollapseToggle}
-                    >
-                        <platform-icon name="chevron-down" size="12"></platform-icon>
-                    </button>
-                </div>
-            `;
-        }
+        const toggleLabel = this.t(collapsed ? 'graph_page.meta_expand' : 'graph_page.meta_collapse');
+        const canvas = this.t(`graph.view_mode_${this._canvasView}`);
+        const mode = this.t(`graph.view_mode_${this._graphDataMode}`);
+        const stat = (label: string, value: number, icon: string) => html`
+            <span class="meta-stat" title=${`${label} ${value}`}>
+                ${collapsed ? html`<platform-icon name=${icon} size="14" aria-label=${label}></platform-icon>` : label}
+                <strong>${value}</strong>
+            </span>
+        `;
         return html`
             <div class="overlay-meta">
-                <span class="meta-pill">${this.t('graph_page.meta_canvas')} ${this.t(`graph.view_mode_${this._canvasView}`)}</span>
-                <span class="meta-pill">${this.t('graph_page.meta_mode')} ${this.t(`graph.view_mode_${this._graphDataMode}`)}</span>
-                <span class="meta-pill">${this.t('graph_page.meta_depth')} ${this._maxDepth}</span>
-                <span class="meta-pill">${this.t('graph_page.meta_nodes')} ${this._graphNodes.length}</span>
-                <span class="meta-pill">${this.t('graph_page.meta_edges')} ${this._graphEdges.length}</span>
-                <button
-                    type="button"
-                    class="meta-collapse-btn"
-                    title=${this.t('graph_page.meta_collapse')}
-                    aria-label=${this.t('graph_page.meta_collapse')}
-                    @click=${this._onMetaCollapseToggle}
-                >
-                    <platform-icon name="chevron-up" size="12"></platform-icon>
-                </button>
+                <span class="meta-stat meta-canvas" title=${`${this.t('graph_page.meta_canvas')} ${canvas}`}>
+                    <platform-icon name=${this._canvasView === 'mindmap' ? 'git-branch' : 'share'} size="16"></platform-icon>
+                    <strong>${canvas}</strong>
+                </span>
+                ${collapsed ? nothing : html`
+                    <span title=${`${this.t('graph_page.meta_mode')} ${mode}`}>${mode}</span>
+                    ${stat(this.t('graph_page.meta_depth'), this._maxDepth, 'layers')}
+                `}
+                ${stat(this.t('graph_page.meta_nodes'), this._graphNodes.length, 'circle')}
+                ${stat(this.t('graph_page.meta_edges'), this._graphEdges.length, 'link')}
+                ${this._compact ? nothing : html`
+                    <button type="button" class="btn ghost graph-action meta-collapse-btn"
+                        title=${toggleLabel} aria-label=${toggleLabel} aria-expanded=${String(!collapsed)}
+                        @click=${this._onMetaCollapseToggle}>
+                        <platform-icon name=${collapsed ? 'chevron-down' : 'chevron-up'} size="16"></platform-icon>
+                    </button>
+                `}
             </div>
         `;
     }
@@ -2007,7 +1843,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
     private _renderMobileControls(): TemplateResult {
         const current = this._graphUiValue.mobilePanel;
         const toggle = (panel: GraphMobilePanel, icon: string, label: string, filtered = false) => html`
-            <button type="button" class="btn ghost ${filtered ? 'filtered' : ''}" data-panel=${panel}
+            <button type="button" class="btn ghost graph-action ${filtered ? 'filtered' : ''}" data-panel=${panel}
                 aria-label=${label} aria-expanded=${String(current === panel)} aria-controls="graph-panels"
                 @click=${() => this._graphUi.setMobilePanel({ panel: current === panel ? null : panel })}>
                 <platform-icon name=${icon} size="20"></platform-icon>
@@ -2017,14 +1853,14 @@ export class NetworkleGraphWorkspace extends PlatformElement {
         return html`
             <div class="mobile-controls" role="group" aria-label=${this.t('graph_page.mobile_tools')}>
                 ${this._mindmapRootStack.length > 0 ? html`
-                    <button type="button" class="btn ghost" aria-label=${this.t('mindmap.back_aria')} @click=${this._onGraphRootBackClick}>
+                    <button type="button" class="btn ghost graph-action" aria-label=${this.t('mindmap.back_aria')} @click=${this._onGraphRootBackClick}>
                         <platform-icon name="chevron-left" size="20"></platform-icon>
                     </button>
                 ` : nothing}
                 ${toggle('search', 'search', this.t('graph_page.mobile_search'), this._minScore > 0)}
                 ${toggle('timeline', 'calendar', this.t('graph.timeline_title'), this._timelineStartPercent > 0 || this._timelineEndPercent < 100)}
                 ${toggle('info', 'info', this.t('graph_page.mobile_info'))}
-                <button type="button" class="btn ghost" aria-label=${this.t('graph_page.toolbar_fit')}
+                <button type="button" class="btn ghost graph-action" aria-label=${this.t('graph_page.toolbar_fit')}
                     aria-pressed=${this._canvasView === 'mindmap' ? String(this._graphUiValue.mobileFit) : nothing}
                     @click=${this._fitGraph}>
                     <platform-icon name="fullscreen" size="20"></platform-icon>
@@ -2062,7 +1898,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
             { id: 'swap_path', label: this.t('graph_page.toolbar_swap') },
             { id: 'reset_path', label: this.t('graph_page.toolbar_reset_path') },
         ];
-        const labelsAction = { id: 'labels_mode', label: this.t('graph_page.toolbar_labels_mode') };
+        const labelsAction = { id: 'labels_mode', label: this.t('graph_page.toolbar_labels_mode'), active: this._labelMode === 'adaptive' };
         const toolbarActions = [
             ...(mobile ? [] : [{ id: 'fit', label: this.t('graph_page.toolbar_fit') }]),
             ...(this._canvasView === '3d' ? pathActions : []),
@@ -2134,7 +1970,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                               @ctx-action=${this._onContextAction}
                               @node-click=${this._onMindmapNodeClick}
                               @node-dblclick=${this._onMindmapNodeDblClick}
-                              @node-contextmenu=${this._onMindmapNodeContextMenu}
+                              @node-contextmenu=${this._onCanvasContextMenu}
                               @link-click=${this._onCanvasLinkClick}
                               @canvas-click=${this._onCanvasClick}
                           ></networkle-mindmap-canvas>
@@ -2145,8 +1981,8 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                 <div id="graph-panels" class="panel-deck ${mobile && panel === null ? 'panel-hidden' : ''}">
                     ${!mobile || panels.search || panels.meta ? html`<div class="top-cluster">
                         <div class="top-row">
-                            <networkle-graph-search-pill
-                                class=${panels.search ? '' : 'panel-hidden'}
+                            ${panels.search ? html`<networkle-graph-search-pill
+                                .compact=${mobile}
                                 .query=${this._entitySearchQuery}
                                 .viewMode=${this._graphDataMode}
                                 .modes=${VIEW_MODES}
@@ -2159,7 +1995,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                                 @min-score-change=${this._onMinScoreChange}
                                 @mode-change=${this._onModeChange}
                                 @refresh=${this._onSearchRefresh}
-                            ></networkle-graph-search-pill>
+                            ></networkle-graph-search-pill>` : nothing}
 
                             ${panels.meta ? this._renderOverlayMeta() : nothing}
                         </div>
@@ -2172,7 +2008,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                                               ? html`
                                                     <button
                                                         type="button"
-                                                        class="mindmap-back-btn"
+                                                        class="btn ghost graph-action"
                                                         title=${this.t('mindmap.back')}
                                                         aria-label=${this.t('mindmap.back_aria')}
                                                         @click=${this._onGraphRootBackClick}
@@ -2209,7 +2045,6 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                     ${!mobile || panel === 'tools' ? html`<networkle-graph-toolbar
                         .actions=${toolbarActions}
                         .toggles=${toolbarToggles}
-                        .labelMode=${this._labelMode}
                         .canvasView=${this._canvasView}
                         @view-mode-change=${this._onCanvasViewFromToolbar}
                         @toolbar-action=${this._onToolbarAction}
@@ -2248,20 +2083,22 @@ export class NetworkleGraphWorkspace extends PlatformElement {
 
                 ${isEmpty && !isFiltered && !this._loading && this._canvasView === '3d' ? html`
                     <platform-empty-state icon="import" title=${this.t('graph_page.empty_import_hint')}>
-                        <button type="button" @click=${this._onGoToImport}>
+                        <button type="button" class="btn accent sm" @click=${this._onGoToImport}>
                             ${this.t('graph_page.empty_import_cta')}
                         </button>
                     </platform-empty-state>
                 ` : nothing}
 
-                <networkle-graph-context-menu
-                    .x=${this._contextMenu ? this._contextMenu.x : 0}
-                    .y=${this._contextMenu ? this._contextMenu.y : 0}
-                    .nodeId=${this._contextMenu ? this._contextMenu.nodeId : ''}
-                    .edgeId=${this._contextMenu ? this._contextMenu.edgeId : ''}
-                    .visible=${this._contextMenu !== null}
-                    @ctx-action=${this._onContextAction}
-                ></networkle-graph-context-menu>
+                <platform-popover placement="bottom-start" .anchor=${this._contextMenu}
+                    .open=${this._contextMenu !== null} @popover-dismiss=${this._hideContextMenu}>
+                    ${this._contextMenu ? html`
+                        <networkle-graph-context-menu
+                            .nodeId=${this._contextMenu.nodeId}
+                            .edgeId=${this._contextMenu.edgeId}
+                            @ctx-action=${this._onContextAction}
+                        ></networkle-graph-context-menu>
+                    ` : nothing}
+                </platform-popover>
             </div>
         `;
     }

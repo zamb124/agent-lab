@@ -36,6 +36,8 @@ from core.models.payment_models import (
 )
 from core.models.payment_transaction import PaymentTransaction
 from core.models.router_operation import RouterOperation
+from core.payments.invoices import StatementTransfer, check_transfers
+from core.payments.reimbursement import RegisterControl, reconcile_registers
 from core.platform_brand.resolver import require_brand_resolver, resolve_brand
 from core.types import JsonObject, parse_json_array, parse_json_object, require_json_object
 from core.utils.time import format_instant, utcnow
@@ -479,6 +481,22 @@ async def test_contract_ticket_and_invoice_reconciliation(
         assert rows.status_code == 200 and rows.json()["total"] == count, rows.text
     match = {"reference": f"Оплата {number.lower()} по договору", "amount": 527.14, "operation": "bank-" + unique_id, "number": number,
              "payer_inn": "1234567890", "confirmed": True}
+    incoming = StatementTransfer(
+        day=utcnow().date(), currency="RUB", amount_kopecks=52714, payer_inn="1234567890",
+        reference=str(match["reference"]), operation=str(match["operation"]),
+    )
+    for change, expected in (
+        ({}, "awaiting_system"), ({"amount_kopecks": 52713}, "short_payment"),
+        ({"amount_kopecks": 52715}, "overpayment"), ({"payer_inn": ""}, "payer_mismatch"),
+        ({"currency": "USD"}, "wrong_currency"), ({"reference": ""}, "missing_or_ambiguous_invoice"),
+        ({"reference": f"{number} {other}"}, "missing_or_ambiguous_invoice"),
+    ):
+        result_row, = await check_transfers([incoming.model_copy(update=change)])
+        assert result_row.outcome == expected
+    for extra, expected in ((incoming, "duplicate_operation"),
+                            (incoming.model_copy(update={"operation": "other"}), "multiple_transfers")):
+        checks = await check_transfers([incoming, extra])
+        assert [c.outcome for c in checks] == [expected, expected]
     settle = ledger + "/reconcile"
     proof = f"{ledger}/{number}/confirmation"
     assert (await frontend_client.get(proof, headers=admin)).status_code == 409
@@ -499,6 +517,29 @@ async def test_contract_ticket_and_invoice_reconciliation(
     updated = await Company.get(company.company_id)
     assert updated and updated.balance == company.balance + Decimal("527.14")
     assert duplicate.json()["error_code"] == "invoice_claimed"
+    claimed, = await check_transfers([incoming.model_copy(update={"reference": other})])
+    assert claimed.outcome == "operation_claimed"
+    purpose_changed, = await check_transfers([incoming.model_copy(update={"reference": number})])
+    assert purpose_changed.outcome == "purpose_changed"
+    changed = await frontend_client.post(settle, headers=admin, json={**match, "reference": number})
+    assert changed.status_code == 409 and changed.json()["error_code"] == "invoice_mismatch", changed.text
+    repeated = await frontend_client.post(settle, headers=admin, json={**match, "reference": f"  {incoming.reference}  "})
+    assert repeated.status_code == 200 and repeated.json()["applied"] is False
+    unchanged = await Company.get(company.company_id)
+    assert unchanged and unchanged.balance == updated.balance and unchanged.balance_version == updated.balance_version
+    control = RegisterControl(
+        provider=unique_id, terminal="T1", first=incoming.day, last=incoming.day, zero_days=frozenset({incoming.day}),
+        rows=0, gross=0, net=0, statement={}, incoming_rows=1, incoming_gross=52714,
+    )
+    assert (await reconcile_registers(control, [])).control_errors == ["missing_incoming_statement"]
+    statement_path = tmp_path / "incoming.json"
+    _ = statement_path.write_text(f"[{incoming.model_dump_json()}]")
+    report = await reconcile_registers(control, [], incoming=statement_path)
+    assert not report.control_errors and report.incoming_sha256
+    assert len(report.incoming) == 1 and report.incoming[0].outcome == "matched"
+    assert incoming.payer_inn not in report.model_dump_json() and incoming.reference not in report.model_dump_json()
+    invalid = control.model_copy(update={"incoming_gross": 52713})
+    assert (await reconcile_registers(invalid, [], incoming=statement_path)).control_errors == ["incoming_totals"]
     replay = await frontend_client.post(path, headers=owner, json=original_request)
     assert replay.status_code == 200, replay.text
     assert replay.json()["transaction_id"] == number and replay.json()["status"] == "success"
@@ -637,7 +678,7 @@ async def test_invoice_rollback_and_acquiring_isolation(
     # Cause the final INSERT to fail after the file and order have been written.
     conflict = await PaymentTransaction.reserve(PaymentTransaction(
         transaction_id=number, company_id=company.company_id, user_id=company.owner_user_id,
-        amount=180, payment_provider=PaymentProviderType.INVOICE,
+        amount=Decimal(180), payment_provider=PaymentProviderType.INVOICE,
     ))
     response = await frontend_client.post("/frontend/api/billing/topup", json=body, headers=owner)
     assert response.status_code == 409, response.text

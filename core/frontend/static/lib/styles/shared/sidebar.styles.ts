@@ -60,6 +60,7 @@ export const sidebarHostStyles = css`
     }
 
     :host([collapsed]) .sidebar-logo-hit {
+        border-radius: var(--radius-brand);
         flex: 0 1 auto;
     }
 
@@ -201,7 +202,7 @@ export const sidebarStyles = css`
         display: flex;
         align-items: center;
         justify-content: center;
-        border-radius: var(--radius-lg);
+        border-radius: var(--radius-brand);
     }
 
     .sidebar-logo-icon img {
@@ -284,7 +285,7 @@ export const sidebarStyles = css`
         display: flex;
         align-items: center;
         justify-content: center;
-        border-radius: var(--radius-lg);
+        border-radius: var(--radius-full);
         color: var(--text-secondary);
         background: transparent;
         border: 1px solid transparent;
@@ -476,7 +477,7 @@ export const sidebarSectionStyles = css`
         display: flex;
         align-items: center;
         justify-content: center;
-        border-radius: var(--radius-sm);
+        border-radius: var(--radius-full);
         color: var(--text-tertiary);
         background: var(--glass-solid-subtle);
         border: none;

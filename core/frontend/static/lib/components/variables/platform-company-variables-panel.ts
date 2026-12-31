@@ -234,7 +234,7 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
         .badge {
             font-size: var(--text-xs);
             padding: 2px 6px;
-            border-radius: var(--radius-sm);
+            border-radius: var(--radius-full);
             border: 1px solid var(--glass-border-subtle);
             color: var(--text-tertiary);
         }

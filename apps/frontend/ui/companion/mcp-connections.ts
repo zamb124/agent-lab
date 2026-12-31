@@ -39,14 +39,14 @@ export const connectionStyles = css`
         color: var(--text-primary);
         background: var(--bg-surface);
         border: 1px solid var(--border-default);
-        border-radius: var(--radius-md);
+        border-radius: var(--radius-full);
         box-shadow: var(--glass-shadow-subtle);
         cursor: pointer;
         transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
     }
     .connections img { display: block; flex: none; }
     .connections :is([data-mcp-client="Cursor"], [data-mcp-client="GitHub Copilot"], [data-mcp-client="LM Studio"]) img { filter: var(--flow-ui-glyph-filter); }
-    .connections [data-mcp-client="OpenCode"] img { border-radius: var(--space-1); }
+    .connections [data-mcp-client="OpenCode"] img { border-radius: var(--radius-xs); }
     .connections .access {
         color: var(--text-secondary);
         background: transparent;

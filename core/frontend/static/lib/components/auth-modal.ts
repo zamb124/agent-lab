@@ -75,7 +75,7 @@ export class AuthModal extends PlatformModal {
                 min-height: var(--button-height);
                 background: var(--glass-bg-subtle);
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius);
                 font-size: var(--text-base); color: var(--text-primary);
                 cursor: pointer; transition: var(--motion-transition-interactive);
             }

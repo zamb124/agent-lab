@@ -174,7 +174,7 @@ const datePickerPopupStyles = css`
         }
         .dp-portal-popup .nav-buttons { display: flex; align-items: center; gap: 4px; }
         .dp-portal-popup .icon-btn {
-            width: var(--control-height-dense); height: var(--control-height-dense); border-radius: var(--radius-md);
+            width: var(--control-height-dense); height: var(--control-height-dense); border-radius: var(--radius-full);
             border: 1px solid var(--border-default); background: var(--glass-solid-medium);
             color: var(--text-secondary); display: inline-flex; align-items: center; justify-content: center;
             cursor: pointer; font-size: 16px; line-height: 1;
@@ -214,7 +214,7 @@ const datePickerPopupStyles = css`
         }
         .dp-portal-popup .text-btn {
             border: 1px solid var(--border-default); background: var(--glass-solid-medium);
-            color: var(--text-secondary); border-radius: var(--radius-md);
+            color: var(--text-secondary); border-radius: var(--control-radius-dense);
             min-height: var(--control-height-dense);
             padding: 0 var(--space-2); font-size: var(--text-xs); cursor: pointer;
         }
@@ -240,7 +240,7 @@ const datePickerPopupStyles = css`
         .dp-portal-popup .time-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
         .dp-portal-popup .time-field {
             display: flex; align-items: center; gap: 4px;
-            border: 1px solid var(--border-default); border-radius: var(--radius-md);
+            border: 1px solid var(--border-default); border-radius: var(--control-radius-dense);
             background: var(--glass-solid-medium); padding: 4px 8px;
         }
         .dp-portal-popup .time-input {

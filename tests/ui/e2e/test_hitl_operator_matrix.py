@@ -34,6 +34,7 @@ from tests.ui.e2e.worktracker_e2e_helpers import (
     worktracker_hitl_embedded_chat,
     worktracker_inbox_open_panel,
     worktracker_open_task_page,
+    worktracker_wait_for_task_editor,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -355,7 +356,6 @@ async def test_hitl_composer_readonly_after_done(
 async def test_hitl_networkle_open_in_tasks(
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
-    worktracker_ui: AppUI,
     networkle_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
@@ -403,13 +403,14 @@ async def test_hitl_networkle_open_in_tasks(
             focus=cta,
         )
         await cta.click()
+        editor = await worktracker_wait_for_task_editor(networkle_page, work_item_id)
         await scenario.step(
             "Нажмите «Открыть в задачах»",
             networkle_page,
             screenshot_name="networkle-open-in-tasks-click",
             label_en="Click Open in Tasks",
             details=(
-                "Кнопка ведёт в раздел задач, где живёт диалог с покупателем. В NetWorkle поле ответаа HITL нет — "
+                "Кнопка ведёт в раздел задач, где живёт диалог с покупателем. В NetWorkle нет поля ответа покупателю — "
                 "отвечать нужно там."
             ),
             details_en=(
@@ -418,15 +419,10 @@ async def test_hitl_networkle_open_in_tasks(
             ),
             focus=None,
         )
-    finally:
-        await networkle_page.close()
-    wt_page = await ui_page_system.context.new_page()
-    try:
-        editor = await worktracker_open_task_page(wt_page, worktracker_ui, work_item_id)
-        await worktracker_hitl_embedded_chat(editor)
+        chat = await worktracker_hitl_embedded_chat(editor)
         await scenario.step(
             "Проверьте чат в разделе задач",
-            wt_page,
+            networkle_page,
             screenshot_name="worktracker-hitl-from-networkle",
             label_en="Check the chat in Tasks",
             details=(
@@ -437,13 +433,13 @@ async def test_hitl_networkle_open_in_tasks(
                 "The Tasks card shows the embedded customer dialog — this is where "
                 "the operator replies."
             ),
-            focus=None,
+            focus=chat,
         )
-        await worktracker_claim_task(wt_page, editor)
+        await worktracker_claim_task(networkle_page, editor)
         await expect(editor.locator("section.wt-hitl platform-flow-ui").first).to_be_visible()
         await scenario.step(
             "Убедитесь, что поле ответа только здесь",
-            wt_page,
+            networkle_page,
             screenshot_name="hitl-composer-in-tasks",
             label_en="Confirm the composer lives here",
             details=(
@@ -461,4 +457,4 @@ async def test_hitl_networkle_open_in_tasks(
             focus=None,
         )
     finally:
-        await wt_page.close()
+        await networkle_page.close()

@@ -31,7 +31,7 @@ export class PlatformIconPicker extends PlatformElement {
                 width: 100%;
                 min-height: 44px;
                 border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-xl);
+                border-radius: var(--control-radius);
                 background: var(--networkle-surface-elevated);
                 color: var(--text-primary);
                 padding: var(--space-2) var(--space-3);

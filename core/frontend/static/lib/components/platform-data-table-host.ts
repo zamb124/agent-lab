@@ -236,12 +236,10 @@ export class PlatformDataTableHost extends PlatformElement {
             .toolbar-end {
                 margin-left: auto;
             }
-            .table-tab {
-                border-bottom: 2px solid transparent;
-                border-radius: var(--radius-sm);
-            }
             .table-tab.is-active {
-                border-bottom-color: var(--accent);
+                color: var(--accent);
+                background: var(--accent-subtle);
+                box-shadow: inset 0 0 0 1px var(--border-subtle);
             }
             .toolbar-sep {
                 width: 1px;
@@ -335,7 +333,7 @@ export class PlatformDataTableHost extends PlatformElement {
                 min-width: 0;
                 padding: 0.2rem 0.45rem;
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-sm);
+                border-radius: var(--control-radius-dense);
                 background: var(--bg-primary);
                 color: var(--text-primary);
                 font: inherit;
@@ -1238,7 +1236,7 @@ export class PlatformDataTableHost extends PlatformElement {
             <div class="toolbar">
                 <div class="toolbar-start">
                     ${tables.map((table) => html`
-                        <platform-button
+                        <platform-button toolbar
                             class="table-tab ${this.tableName === table.name ? 'is-active' : ''}"
                             density="dense"
                             variant="ghost"
@@ -1249,7 +1247,7 @@ export class PlatformDataTableHost extends PlatformElement {
                     `)}
                     ${editable ? html`
                         <span class="toolbar-sep" aria-hidden="true"></span>
-                        <platform-button
+                        <platform-button toolbar
                             icon-only
                             density="dense"
                             variant="ghost"
@@ -1260,7 +1258,7 @@ export class PlatformDataTableHost extends PlatformElement {
                         >
                             <platform-icon name="list" size="16"></platform-icon>
                         </platform-button>
-                        <platform-button
+                        <platform-button toolbar
                             icon-only
                             density="dense"
                             variant="ghost"
@@ -1271,14 +1269,14 @@ export class PlatformDataTableHost extends PlatformElement {
                         >
                             <platform-icon name="adjustment" size="16"></platform-icon>
                         </platform-button>
-                        <platform-button
+                        <platform-button toolbar
                             density="dense"
                             variant="ghost"
                             class=${this.pageSize === 50 ? 'table-tab is-active' : 'table-tab'}
                             aria-label=${this._text('data_table_page_size')}
                             @click=${() => this._setPageSize(50)}
                         >50</platform-button>
-                        <platform-button
+                        <platform-button toolbar
                             density="dense"
                             variant="ghost"
                             class=${this.pageSize === 100 ? 'table-tab is-active' : 'table-tab'}
@@ -1289,7 +1287,7 @@ export class PlatformDataTableHost extends PlatformElement {
                 </div>
                 <div class="toolbar-end">
                     ${editable ? html`
-                        <platform-button
+                        <platform-button toolbar
                             icon-only
                             density="dense"
                             variant="ghost"
@@ -1299,7 +1297,7 @@ export class PlatformDataTableHost extends PlatformElement {
                         >
                             <platform-icon name="table" size="16"></platform-icon>
                         </platform-button>
-                        <platform-button
+                        <platform-button toolbar
                             icon-only
                             density="dense"
                             variant="ghost"
@@ -1310,7 +1308,7 @@ export class PlatformDataTableHost extends PlatformElement {
                         >
                             <platform-icon name="layers" size="16"></platform-icon>
                         </platform-button>
-                        <platform-button
+                        <platform-button toolbar
                             icon-only
                             density="dense"
                             variant="ghost"
@@ -1323,7 +1321,7 @@ export class PlatformDataTableHost extends PlatformElement {
                         </platform-button>
                         <span class="toolbar-sep" aria-hidden="true"></span>
                     ` : nothing}
-                    <platform-button
+                    <platform-button toolbar
                         icon-only
                         density="dense"
                         variant="ghost"
@@ -1334,7 +1332,7 @@ export class PlatformDataTableHost extends PlatformElement {
                     >
                         <platform-icon file-icon name="csv" size="16"></platform-icon>
                     </platform-button>
-                    <platform-button
+                    <platform-button toolbar
                         icon-only
                         density="dense"
                         variant="ghost"

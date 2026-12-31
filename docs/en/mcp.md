@@ -133,6 +133,8 @@ Before sign-in, clients can inspect read schemas. After sign-in, only granted ac
 
 `initialize` and `tools/list` return JSON-RPC responses. If a tool call returns 401, start OAuth sign-in. For permission errors, check the company address, source access and collection. Reconnect after changing permissions.
 
+If your client cannot list tools, check [the public Linnex server on Glama](https://glama.ai/mcp/connectors/io.linnex/linnex) for the latest connection test and tool list. For a company workspace, check its server address and your permissions separately.
+
 In [Your agents](/frontend/api/mcp-oauth/connections), select the client and revoke access. Verify revocation by repeating a previously allowed read. Public schemas can remain visible.
 
 Clients that support the experimental Server Cards extension can discover the server via the [AI Catalog]({{AI_CATALOG}}) and read the [MCP Server Card]({{SERVER_CARD}}). For a company, use both paths on its subdomain. The card lists the server address and protocol versions. Data access requires sign-in.

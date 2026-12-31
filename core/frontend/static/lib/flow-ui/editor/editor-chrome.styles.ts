@@ -14,12 +14,12 @@ export const flowUIEditorChromeTokens = css`
     }
     .selection .align { display: inline-flex; align-items: center; gap: 2px; pointer-events: auto; }
     .selection .align button {
-        width: 18px; height: 16px; padding: 2px; border: 0; border-radius: 3px; background: transparent;
+        width: 18px; height: 16px; padding: 2px; border: 0; border-radius: var(--radius-full); background: transparent;
         color: inherit; cursor: pointer; display: grid; gap: 2px; align-content: center;
     }
     .selection .align button[aria-pressed='true'] { background: color-mix(in srgb, #fff 28%, transparent); }
     .selection .align button::before, .selection .align button::after {
-        content: ''; height: 2px; background: currentColor; border-radius: 1px;
+        content: ''; height: 2px; background: currentColor; border-radius: var(--radius-full);
     }
     .selection .align button[data-align='start']::before,
     .selection .align button[data-align='start']::after { width: 10px; justify-self: start; }
@@ -33,7 +33,7 @@ export const flowUIEditorChromeTokens = css`
     }
     .selection .resize-e::after {
         content: ''; position: absolute; top: 18%; bottom: 18%; left: 2px; width: 4px;
-        border-radius: 2px; background: var(--flow-ui-editor-select);
+        border-radius: var(--radius-2xs); background: var(--flow-ui-editor-select);
         box-shadow: 0 0 0 1px var(--flow-ui-editor-label-fg);
     }
 `;

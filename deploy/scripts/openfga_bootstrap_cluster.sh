@@ -57,7 +57,7 @@ wait_for \
 
 TOKEN="$($K get secret platform-secrets -n "${NS}" -o jsonpath='{.data.openfga-api-token}' 2>/dev/null | base64 -d || true)"
 if [ -z "${TOKEN}" ]; then
-  log_error "platform-secrets.openfga-api-token пуст. Задайте GitHub Secret OPENFGA_API_TOKEN и сделайте helm upgrade / make k8s-secrets-sync."
+  log_error "platform-secrets.openfga-api-token пуст. Проверьте OPENFGA_API_TOKEN в секретах GitVerse."
   print_summary
   exit 1
 fi
@@ -90,12 +90,14 @@ wait_for \
   60
 
 API="http://127.0.0.1:${LOCAL_PORT}"
-AUTH_HDR=(-H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json")
+openfga_post() {
+  printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -q -sf -H @- -H "Content-Type: application/json" "$@"
+}
 
 STORE_ID="${EXISTING_STORE}"
 if [ -z "${STORE_ID}" ]; then
   log_do "POST ${API}/stores"
-  CREATE_OUT="$(curl -sf "${AUTH_HDR[@]}" -d '{"name":"platform"}' "${API}/stores")"
+  CREATE_OUT="$(openfga_post -d '{"name":"platform"}' "${API}/stores")"
   STORE_ID="$(printf '%s' "${CREATE_OUT}" | jq -r '.id')"
   if [ -z "${STORE_ID}" ] || [ "${STORE_ID}" = "null" ]; then
     log_error "create_store без id: ${CREATE_OUT}"
@@ -112,7 +114,7 @@ fi
 # ненадёжно. Pin по sha256 model.json в секрете: модель не менялась →
 # переиспользуем сохранённый ID и не катим поды новым env.
 MODEL_BODY="$(jq '{schema_version, type_definitions}' "${MODEL_JSON}")"
-MODEL_SHA="$(shasum -a 256 "${MODEL_JSON}" | cut -d' ' -f1)"
+MODEL_SHA="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' < "${MODEL_JSON}")"
 LIVE_MODEL_SHA=""
 LIVE_MODEL_ID=""
 if $K get secret "${IDS_SECRET}" -n "${NS}" >/dev/null 2>&1; then
@@ -125,7 +127,7 @@ if [ -n "${LIVE_MODEL_ID}" ] && [ "${LIVE_MODEL_SHA}" = "${MODEL_SHA}" ]; then
 else
   log_do "POST authorization-models (model.json изменён)"
   WRITE_OUT="$(
-    curl -sf "${AUTH_HDR[@]}" \
+    openfga_post \
       -d "${MODEL_BODY}" \
       "${API}/stores/${STORE_ID}/authorization-models"
   )"

@@ -29,6 +29,9 @@
     --flow-ui-line-height: 1.6;
     --flow-ui-line-height-tight: 1.3;
 
+    --flow-ui-radius-2xs: var(--radius-2xs);
+    --flow-ui-radius-xs: var(--radius-xs);
+    --flow-ui-radius-inset: var(--radius-inset);
     --flow-ui-radius-sm: var(--radius-sm);
     --flow-ui-radius-md: var(--radius-md);
     --flow-ui-radius-lg: var(--radius-lg);
@@ -45,6 +48,10 @@
     --flow-ui-muted: var(--text-tertiary);
     --flow-ui-border: var(--border-default);
     --flow-ui-border-strong: var(--border-subtle);
+    --flow-ui-scrim: var(--modal-scrim);
+    --flow-ui-elevated: var(--bg-elevated);
+    --flow-ui-recall: var(--text-blue);
+    --flow-ui-memory-write: var(--text-purple);
     --flow-ui-panel: var(--glass-solid-medium);
     --flow-ui-panel-strong: var(--glass-solid-strong);
     --flow-ui-surface: var(--glass-solid-medium);

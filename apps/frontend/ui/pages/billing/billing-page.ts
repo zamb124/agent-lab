@@ -153,6 +153,16 @@ export class FrontendBillingPage extends PlatformPage {
             .history-bar { justify-content:space-between;margin-block-end:var(--space-3); }
             .history-bar h3 { margin:0; }
             .history-controls { margin-inline-start:auto; }
+            .receipt-hint {
+                display:flex;
+                align-items:center;
+                flex-wrap:wrap;
+                column-gap:var(--space-3);
+                margin:0 0 var(--space-2);
+                color:var(--text-secondary);
+                font-size:var(--text-sm);
+                text-wrap:pretty;
+            }
             .history-bar .btn { min-height:48px;min-width:48px; }
             .history-refresh { order:1; }
             @media (max-width:640px) {
@@ -166,7 +176,7 @@ export class FrontendBillingPage extends PlatformPage {
             .records-table .receipt-documents {display:flex;flex-direction:column;align-items:flex-start;min-width:0}
             .records-table .receipt-message {max-width:28ch;color:var(--text-secondary);font-size:var(--text-sm)}
             .records-table .receipt-links {display:flex;flex-wrap:wrap;gap:var(--space-2)}
-            .records-table a[download], .records-table .receipt-link {
+            .records-table a[download], .history .receipt-link {
                 display:inline-flex;align-items:center;gap:var(--space-1);min-height:48px;min-width:48px;
                 color:var(--accent);text-decoration:underline;text-underline-offset:3px}
             @media (min-width: 768px) {
@@ -449,6 +459,12 @@ export class FrontendBillingPage extends PlatformPage {
         return n;
     }
 
+    private _receiptSupport() {
+        return renderSupportLink(this.t('history_table.receipt_support'), {
+            className: 'receipt-link', topic: 'topup', personal: true,
+        });
+    }
+
     private _receiptCell(row: Record<string, unknown>, note: string) {
         if (row.payment_provider === 'invoice') return html`<code class="invoice-id">${row.transaction_id}</code>`;
         if (!row.receipt_status) return note || '—';
@@ -460,15 +476,13 @@ export class FrontendBillingPage extends PlatformPage {
             : (failed ? this.t('history_table.receipt_error') : this.t('history_table.receipt_waiting'));
         const notice = row.receipt_status === 'ready' ? nothing : html`
             <span class="receipt-message" role="status">${message}</span>
-            ${failed ? renderSupportLink(this.t('history_table.receipt_support'), {
-                className: 'receipt-link', topic: 'topup', personal: true,
-            }) : nothing}`;
+            ${failed ? this._receiptSupport() : nothing}`;
         const documents = links.length === 0 ? nothing : html`<div class="receipt-links">${links.map(link => {
             if (typeof link.url !== 'string' || !link.url.startsWith('https://')) return nothing;
             const sameKind = links.filter(other => other.refund === link.refund);
             const label = link.refund ? this.t('history_table.refund_receipt') : this.t('history_table.open_receipt');
             return html`<a class="receipt-link" href=${link.url} target="_blank" rel="noopener noreferrer"
-                title=${this.t('history_table.print_hint')}>
+                aria-describedby="receipt-hint">
                 ${label}${sameKind.length > 1 ? ` · ${sameKind.indexOf(link) + 1}` : nothing}
                 <platform-icon name="external-link" size="16" aria-hidden="true"></platform-icon>
             </a>`;
@@ -518,6 +532,12 @@ export class FrontendBillingPage extends PlatformPage {
                         </div>` : nothing}
                 </div>
                 ${this._history.error ? html`<p role="alert">${this.t('payment_history.error')}</p>` : nothing}
+                ${history.some(p => Array.isArray(p.receipts) && p.receipts.length) ? html`
+                    <div class="receipt-hint">
+                        <span id="receipt-hint">${this.t('history_table.print_hint')}</span>
+                        ${history.some(p => p.receipt_status === 'error') ? nothing : this._receiptSupport()}
+                    </div>
+                ` : nothing}
                 ${history.length ? this._historyTable(history) : this._history.error ? nothing
                     : busy ? html`<p role="status">${this.t('payment_history.loading')}</p>`
                     : html`<platform-empty-state

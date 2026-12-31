@@ -34,7 +34,7 @@ body.acct #acct{display:block}
 .ahead .brand{font:700 16px/1.2 inherit}
 .ahead nav{margin-left:auto;display:flex;gap:4px}
 .ahead nav button{background:none;border:0;color:var(--muted);font:600 13px/1 inherit;
-  padding:8px 14px;border-radius:10px;cursor:pointer}
+  padding:8px 14px;border-radius:var(--radius-full);cursor:pointer}
 .ahead nav button.on{color:var(--afg,var(--accent));background:color-mix(in srgb,var(--accent) 14%,transparent)}
 .pbtn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);flex-shrink:0;
   background:var(--card);color:var(--muted);display:grid;place-items:center;
@@ -55,7 +55,7 @@ body.acct #acct{display:block}
 .acard .items{font:400 13px/1.5 inherit;color:var(--muted);margin-top:8px}
 .acard .sum{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
 .acard .sum b{font:700 15px/1 inherit}
-.stchip{display:inline-block;font:600 11px/1 inherit;padding:5px 10px;border-radius:999px;
+.stchip{display:inline-block;font:600 11px/1 inherit;padding:5px 10px;border-radius:var(--radius-full);
   background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--afg,var(--accent))}
 .stchip.done{background:color-mix(in srgb,var(--success) 16%,transparent);color:var(--success)}
 .stchip.cancelled{background:rgba(255,255,255,.08);color:var(--muted)}
@@ -76,7 +76,7 @@ body.acct #acct{display:block}
 .ditems .di{display:flex;align-items:center;gap:10px;padding:7px 0;font:400 13px/1.4 inherit;
   border-bottom:1px dashed var(--line)}
 .ditems .di:last-child{border-bottom:0}
-.diph{width:44px;height:44px;border-radius:10px;object-fit:cover;flex-shrink:0}
+.diph{width:44px;height:44px;border-radius:var(--radius-md);object-fit:cover;flex-shrink:0}
 .diph-empty{display:flex;align-items:center;justify-content:center;background:var(--card2);color:var(--muted)}
 .diph-empty svg{width:20px;height:20px;fill:currentColor}
 .din{flex:1;min-width:0}
@@ -84,9 +84,9 @@ body.acct #acct{display:block}
 .ditems .mods{font-size:12px;color:var(--muted)}
 .trow{display:flex;justify-content:space-between;padding:6px 0;font:500 13px/1.4 inherit}
 .trow.total{font-weight:700;font-size:15px;border-top:1px solid var(--line);margin-top:6px;padding-top:10px}
-.amap{height:220px;border-radius:14px;overflow:hidden;margin-top:12px;border:1px solid var(--line)}
+.amap{height:220px;border-radius:var(--radius-lg);overflow:hidden;margin-top:12px;border:1px solid var(--line)}
 .amap platform-map{display:block;width:100%;height:100%}
-.abtn{display:block;width:100%;margin-top:12px;padding:14px;border:0;border-radius:99px;cursor:pointer;
+.abtn{display:block;width:100%;margin-top:12px;padding:14px;border:0;border-radius:var(--radius-full);cursor:pointer;
   background:var(--accent);color:var(--on-accent,#fff);font:700 14px/1 inherit}
 .abtn.ghost{background:transparent;color:var(--afg,var(--accent));border:1px solid var(--line)}
 .abtn.danger{background:transparent;color:#f87171;border:1px solid color-mix(in srgb,#f87171 45%,var(--line))}
@@ -110,10 +110,10 @@ body.acct #acct{display:block}
 .fstar:active{transform:scale(.85)}
 .fbchips{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 12px}
 .fchip{border:1px solid var(--line);background:var(--card2,#2a241f);color:var(--muted);
-  font:600 12.5px/1 inherit;padding:9px 14px;border-radius:999px;cursor:pointer;transition:all .15s}
+  font:600 12.5px/1 inherit;padding:9px 14px;border-radius:var(--radius-full);cursor:pointer;transition:all .15s}
 .fchip.on{background:color-mix(in srgb,var(--accent) 16%,transparent);
   border-color:color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--afg,var(--accent))}
-.fbtext{width:100%;border:1px solid var(--line);border-radius:14px;background:var(--card2,#2a241f);
+.fbtext{width:100%;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--card2,#2a241f);
   color:var(--text);font:400 13.5px/1.5 inherit;padding:12px 14px;resize:none;box-sizing:border-box}
 .fbtext:focus{outline:none;border-color:var(--accent)}
 .fbedit{background:none;border:0;color:var(--afg,var(--accent));font:600 13px/1 inherit;padding:10px 0 0;cursor:pointer}
@@ -136,13 +136,13 @@ body.acct #acct{display:block}
 .loycard{background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 13%,var(--card)),var(--card) 70%);
  border-color:color-mix(in srgb,var(--accent) 26%,var(--line))}
 .loyhead{display:flex;align-items:center;gap:9px}
-.loyic{width:30px;height:30px;border-radius:9px;background:var(--accent);display:grid;place-items:center;flex-shrink:0}
+.loyic{width:30px;height:30px;border-radius:var(--radius-sm);background:var(--accent);display:grid;place-items:center;flex-shrink:0}
 .loyic svg{width:17px;height:17px;fill:var(--on-accent)}
 .loyhead b{font:700 14px/1.2 inherit;flex:1;min-width:0}
-.loybadge{font:700 11.5px/1 inherit;color:var(--on-accent);background:var(--accent);padding:5px 10px;border-radius:99px;white-space:nowrap}
+.loybadge{font:700 11.5px/1 inherit;color:var(--on-accent);background:var(--accent);padding:5px 10px;border-radius:var(--radius-full);white-space:nowrap}
 .loytxt{margin-top:9px;font:400 12.5px/1.45 inherit;color:var(--muted)}
-.loybar{height:6px;border-radius:3px;background:color-mix(in srgb,var(--text) 10%,transparent);margin-top:10px;overflow:hidden}
-.loybar i{display:block;height:100%;border-radius:3px;background:var(--accent);transition:width .4s ease}
+.loybar{height:6px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--text) 10%,transparent);margin-top:10px;overflow:hidden}
+.loybar i{display:block;height:100%;border-radius:var(--radius-full);background:var(--accent);transition:width .4s ease}
 .loyscale{margin-top:5px;font:500 11px/1 inherit;color:var(--muted);text-align:right}
 </style>
 """

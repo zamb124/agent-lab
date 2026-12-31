@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from apps.flows.di import Di
 from apps.flows.realtime.code_operations import (
     op_flows_code_allowance,
+    op_flows_code_analyze,
     op_flows_code_debug,
     op_flows_code_documentation,
     op_flows_code_editor_state,
@@ -36,6 +37,7 @@ from apps.flows.src.models.code_api import (
     ValidateResponse,
 )
 from core.capabilities.debug import DebugCommand, DebugStatus
+from core.code_contract import CodeContractAnalyzeRequest, CodeContractAnalyzeResponse
 from core.context import require_context
 from core.models.sandbox_month import SandboxAllowance
 from core.types import JsonObject
@@ -126,6 +128,11 @@ async def get_tool_source(di: Di, tool_path: str, language: str) -> SourceRespon
     return await op_flows_code_tool_source(
         payload, user=require_context().user, di=di
     )
+
+
+@router.post("/analyze", response_model=CodeContractAnalyzeResponse)
+async def analyze_code(di: Di, request: CodeContractAnalyzeRequest) -> CodeContractAnalyzeResponse:
+    return await op_flows_code_analyze(request, user=require_context().user, di=di)
 
 
 @router.post("/parse-signature", response_model=ParseSignatureResponse)

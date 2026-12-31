@@ -54,14 +54,17 @@ export class ChatPage extends PlatformPage {
     static override styles: CSSResultGroup = [PlatformPage.styles, css`
         :host { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
         .chat-topbar {
-            padding: var(--space-1) var(--island-page-inset);
+            padding-block: var(--space-1);
+            padding-inline: var(--island-page-inset) var(--space-2);
             margin: 0;
         }
         .chat-topbar h1 {
             margin: 0; font-size: var(--text-lg); font-weight: var(--font-semibold);
             line-height: var(--leading-tight); letter-spacing: var(--tracking-tight);
-            overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+            display: flex; align-items: center;
         }
+        .chat-topbar h1 span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        .chat-topbar platform-price-chip { flex: none; }
         .agent-switch { justify-content: center; }
         .agent-switch .label {
             display: flex; align-items: center; justify-content: center;
@@ -310,10 +313,10 @@ export class ChatPage extends PlatformPage {
         const mobile = this._mobile;
         const action = (icon: string, title: string, click: (event: Event) => void, label = title, disabled = false) => html`
             <platform-button slot=${mobile ? nothing : 'actions'} class=${icon === 'user' ? 'profile' : nothing}
-                variant=${mobile || icon !== 'edit' ? 'ghost' : 'secondary'} density=${mobile ? 'touch' : 'compact'}
+                variant="ghost" density=${mobile ? 'touch' : 'default'}
                 ?block=${mobile} ?icon-only=${!mobile} ?disabled=${disabled} aria-label=${mobile ? label : title}
                 title=${title} @click=${click}>
-                <span><platform-icon name=${icon} size=${mobile ? 18 : 15}></platform-icon>${mobile ? label : nothing}</span>
+                <span><platform-icon name=${icon} size="18"></platform-icon>${mobile ? label : nothing}</span>
             </platform-button>`;
         return html`
             ${mobile ? action('user', this.t('bottom_nav.profile'), () => this.openBottomSheet('platform.service_switcher')) : nothing}
@@ -350,14 +353,14 @@ export class ChatPage extends PlatformPage {
     private _desktopToolbar() {
         const name = this._flowDisplayName();
         return html`<page-header class="chat-topbar" slot="toolbar">
-            <h1 slot="title" title=${name} dir="auto">${name}${this._chatPrice()}</h1>
+            <h1 slot="title"><span title=${name} dir="auto">${name}</span>${this._chatPrice()}</h1>
             <platform-breadcrumbs slot="breadcrumbs"
                 compact
                 current-label=${this._breadcrumbCurrentLabel()}
                 .trail=${this._breadcrumbTrail()}
             ></platform-breadcrumbs>
-            ${this._toolbarActions()}
-        </page-header>`;
+        </page-header>
+        ${this._toolbarActions()}`;
     }
 
     override render(): TemplateResult {

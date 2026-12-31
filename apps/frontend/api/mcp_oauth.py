@@ -47,6 +47,7 @@ from core.identity.mcp_clients import (
     SERVER_CARD_TYPE,
     SERVER_INFO,
     SETTINGS,
+    WELL_KNOWN_MCP_PATH,
 )
 from core.integrations.mcp import MCP_SERVER_VERSIONS
 from core.middleware.auth.company_resolver import mcp_issuer, public_mcp_issuer
@@ -521,7 +522,7 @@ for(const button of document.querySelectorAll('[data-command]')) {{
 *{{box-sizing:border-box}}
 body{{margin:0;padding:1rem;display:grid;place-items:center;min-height:100dvh;color:var(--ink);background:var(--soft)}}
 main{{width:min(34rem,100%);min-width:0;padding:clamp(1rem,4vw,2rem);background:Canvas;
- border:1px solid var(--line);border-radius:1.5rem;box-shadow:0 .8rem 3rem #13293a0a;overflow-wrap:anywhere}}
+ border:1px solid var(--line);border-radius:var(--radius-2xl, 24px);box-shadow:0 .8rem 3rem #13293a0a;overflow-wrap:anywhere}}
 main:has(.choices){{width:min(60rem,100%)}}
 h1{{font-size:clamp(1.35rem,3vw,1.8rem);letter-spacing:-.025em;line-height:1.2;margin:.6rem 0}}
 h2{{font-size:1rem;margin:1.6rem 0 .5rem}}
@@ -540,20 +541,20 @@ label{{display:flex;align-items:center;gap:.7rem;cursor:pointer;min-width:0;padd
 [data-list] button{{text-align:start;overflow-wrap:anywhere;unicode-bidi:plaintext}}
 [data-list] [aria-pressed=true]{{box-shadow:inset 0 0 0 2px var(--accent);color:var(--accent);font-weight:600}}
 [data-source] [role=status]:not(:empty){{margin-block:.45rem}}
-[data-audience]{{margin:1rem 0;padding:.85rem;border:1px solid var(--line);border-radius:1rem}}
+[data-audience]{{margin:1rem 0;padding:.85rem;border:1px solid var(--line);border-radius:var(--radius-lg, 16px)}}
 [data-audience] label{{display:grid;grid-template-columns:1fr;gap:.3rem}}
-[data-audience] select{{width:100%;max-width:100%}}
+[data-audience] select{{width:100%;max-width:100%;appearance:base-select}}
 [data-version]{{font:.78rem/1.45 ui-monospace,monospace;margin-bottom:.6rem}}
 [data-audience] [role=status]{{margin:.45rem 0;font-weight:600}}
 [data-apply]:enabled{{background:var(--accent);color:Canvas}}
-select,input[type=search],input[type=text]{{flex:1;min-width:0;border:1px solid var(--line);padding:.65rem;border-radius:.6rem;font:inherit}}
+select,input[type=search],input[type=text]{{flex:1;min-width:0;border:1px solid var(--line);padding:.65rem;border-radius:var(--control-radius, 10px);font:inherit}}
 input[type=checkbox]{{width:1.15rem;height:1.15rem;flex:none;margin:0}}
 footer,.copy{{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}}
 footer{{position:sticky;bottom:0;background:Canvas;border-top:1px solid var(--line);margin-top:1rem;padding:.8rem 0}}
-button,.copy a{{background:var(--soft);color:inherit;min-height:44px;padding:.65rem 1rem;border:0;border-radius:.72rem;font:inherit;cursor:pointer}}
+button,.copy a{{background:var(--soft);color:inherit;min-height:44px;padding:.65rem 1rem;border:0;border-radius:var(--control-radius, 10px);font:inherit;cursor:pointer}}
 button:hover:not(:disabled),.copy a:hover{{box-shadow:inset 0 0 0 1px var(--accent)}}
 button:disabled{{opacity:.5;cursor:default}}
-pre{{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;padding:1rem;border-radius:.8rem;background:var(--soft);unicode-bidi:plaintext}}
+pre{{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;padding:1rem;border-radius:var(--radius-md, 12px);background:var(--soft);unicode-bidi:plaintext}}
 button[value=allow],button[value=approve]{{flex:1;background:var(--accent);color:Canvas}}
 a,summary{{color:var(--accent);font-weight:600}}
 summary{{cursor:pointer;padding:.7rem 0}}
@@ -571,7 +572,7 @@ article{{border-top:1px solid var(--line);padding-block:1rem}}
 .scopes dd{{margin:0;font-weight:600;unicode-bidi:plaintext}}
 section:has(input:checked){{border-color:var(--accent)}}
 .assistants [data-options]{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(19rem,100%),1fr));gap:.5rem;margin:.75rem 0}}
-.assistants [data-options] label{{display:flex;padding:.7rem;border:1px solid var(--line);border-radius:.7rem}}
+.assistants [data-options] label{{display:flex;padding:.7rem;border:1px solid var(--line);border-radius:var(--radius-md, 12px)}}
 .assistants label:has(:checked){{border-color:var(--accent);color:var(--accent)}}
 .assistants input[type=checkbox]{{width:1.15rem}}
 .assistants label span{{min-width:0}}
@@ -583,7 +584,7 @@ input{{scroll-margin-block:6rem}}
 details label{{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);padding:.45rem 0}}
 details input{{width:100%}}
 .choices{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(22rem,100%),1fr));gap:1rem;margin-block:1.2rem;align-items:start}}
-section{{min-width:0;border:1px solid var(--line);border-radius:1rem;padding:0 .9rem}}
+section{{min-width:0;border:1px solid var(--line);border-radius:var(--radius-lg, 16px);padding:0 .9rem}}
 section header{{display:flex;align-items:center;justify-content:space-between;gap:.4rem;min-height:3.5rem}}
 section h2{{margin:0}}
 section header button{{font-weight:600;font-size:.85rem;padding:.5rem;color:var(--accent);background:transparent}}
@@ -746,6 +747,8 @@ async def registry_proof(request: Request) -> Response:
 @router.head(AI_CATALOG_PATH, include_in_schema=False)
 @router.get(SERVER_CARD_PATH)
 @router.head(SERVER_CARD_PATH, include_in_schema=False)
+@router.get(WELL_KNOWN_MCP_PATH, include_in_schema=False)
+@router.head(WELL_KNOWN_MCP_PATH, include_in_schema=False)
 async def mcp_server_document(request: Request, di: Di) -> Response:
     """SEP-2127 discovery. Only the validated public origin varies between tenants."""
     try:

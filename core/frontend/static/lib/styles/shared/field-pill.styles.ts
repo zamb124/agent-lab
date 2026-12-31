@@ -146,7 +146,7 @@ export const fieldPillStyles = css`
     .field-pill.field-pill--compact.field-pill--dense {
         --field-pill-padding-y: var(--field-pill-dense-padding-y);
         --field-pill-padding-x: var(--field-pill-dense-padding-x);
-        --field-pill-radius: var(--control-radius-dense);
+        --field-pill-radius: var(--field-pill-dense-radius);
         --control-min-height: var(--control-height-dense);
         --field-pill-gap: 2px;
         --field-pill-number-spin-width: 24px;

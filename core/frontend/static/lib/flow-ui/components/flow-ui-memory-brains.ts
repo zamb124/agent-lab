@@ -73,7 +73,7 @@ export class FlowUiMemoryBrains extends LitElement {
         .badge {
             position: absolute; top: -2px; right: -2px;
             min-width: 15px; height: 15px;
-            border-radius: 999px;
+            border-radius: var(--flow-ui-radius-full);
             background: var(--flow-ui-accent);
             color: var(--flow-ui-on-accent); font-size: 10px; font-weight: 700;
             display: inline-flex; align-items: center; justify-content: center;
@@ -88,7 +88,7 @@ export class FlowUiMemoryBrains extends LitElement {
         }
         .panel-backdrop {
             position: absolute; inset: 0; z-index: 40;
-            background: var(--modal-scrim);
+            background: var(--flow-ui-scrim);
             backdrop-filter: blur(2px);
             animation: fade-in var(--flow-ui-enter);
         }
@@ -99,10 +99,10 @@ export class FlowUiMemoryBrains extends LitElement {
             /* The popover covers the viewport even when the workspace has consumed its top inset. */
             padding: max(var(--platform-safe-top, 0px), env(safe-area-inset-top, 0px)) var(--platform-safe-right, env(safe-area-inset-right, 0px))
                 var(--platform-safe-bottom, env(safe-area-inset-bottom, 0px)) 0;
-            background: var(--bg-elevated);
-            border-left: 1px solid var(--border-default);
-            box-shadow: var(--glass-shadow-ultra);
-            color: var(--text-primary);
+            background: var(--flow-ui-elevated);
+            border-left: 1px solid var(--flow-ui-border);
+            box-shadow: var(--flow-ui-panel-shadow);
+            color: var(--flow-ui-text);
             display: flex; flex-direction: column;
             animation: slide-in var(--flow-ui-enter);
             overflow: hidden;
@@ -110,46 +110,46 @@ export class FlowUiMemoryBrains extends LitElement {
         @keyframes slide-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
         .panel-head {
             padding: 18px 20px 12px;
-            border-bottom: 1px solid var(--border-default);
+            border-bottom: 1px solid var(--flow-ui-border);
             display: flex; align-items: center; gap: 12px;
         }
         .panel-head .brain-svg { width: 26px; height: 26px; }
         .panel-title { font-size: 15px; font-weight: 650; letter-spacing: .01em; flex: 1; min-width: 0; }
-        .panel-sub { font-size: var(--text-xs); color: var(--text-secondary); margin-top: 2px; }
+        .panel-sub { font-size: var(--flow-ui-font-size-xs); color: var(--flow-ui-text-secondary); margin-top: 2px; }
         @media (prefers-reduced-motion: reduce) {
             .panel, .panel-backdrop, .panel .feed-item { animation: none; }
         }
         .graph-zone { position: relative; flex: 1 1 46%; min-height: min(240px, 32dvh); overflow: hidden; }
         .graph-svg { width: 100%; height: 100%; display: block; }
-        .bubble-label { font-size: 9.5px; fill: var(--text-primary); font-weight: 600; pointer-events: none; text-anchor: middle; }
-        .bubble-label-sub { font-size: 8px; fill: var(--text-primary); text-anchor: middle; pointer-events: none; }
+        .bubble-label { font-size: 9.5px; fill: var(--flow-ui-text); font-weight: 600; pointer-events: none; text-anchor: middle; }
+        .bubble-label-sub { font-size: 8px; fill: var(--flow-ui-text); text-anchor: middle; pointer-events: none; }
         .empty-graph {
             position: absolute; inset: 0;
             display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-            color: var(--text-secondary); font-size: 12px; text-align: center; padding: 0 32px;
+            color: var(--flow-ui-text-secondary); font-size: 12px; text-align: center; padding: 0 32px;
         }
-        .feed { flex: 0 0 auto; max-height: 38%; overflow-y: auto; border-top: 1px solid var(--border-default); padding: 10px 16px 16px; }
-        .feed-title { font-size: var(--text-xs); font-weight: 650; text-transform: uppercase; letter-spacing: .08em; color: var(--text-secondary); margin: 4px 4px 8px; }
+        .feed { flex: 0 0 auto; max-height: 38%; overflow-y: auto; border-top: 1px solid var(--flow-ui-border); padding: 10px 16px 16px; }
+        .feed-title { font-size: var(--flow-ui-font-size-xs); font-weight: 650; text-transform: uppercase; letter-spacing: .08em; color: var(--flow-ui-text-secondary); margin: 4px 4px 8px; }
         .feed-item {
             display: flex; gap: 10px; align-items: flex-start;
-            padding: 8px 10px; border-radius: 12px;
-            background: var(--bg-surface);
-            border: 1px solid var(--border-subtle);
+            padding: 8px 10px; border-radius: var(--flow-ui-radius-md);
+            background: var(--flow-ui-input);
+            border: 1px solid var(--flow-ui-border-strong);
             margin-bottom: 6px;
             animation: feed-in .3s ease-out;
         }
         @keyframes feed-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
         .feed-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; box-shadow: 0 0 8px currentColor; }
         .feed-body { flex: 1; min-width: 0; font-size: 12px; line-height: 1.45; }
-        .feed-names { color: var(--text-secondary); font-size: var(--text-xs); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .feed-names { color: var(--flow-ui-text-secondary); font-size: var(--flow-ui-font-size-xs); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .feed-names a { color: inherit; }
         .networkle-link {
             display: inline-flex; align-items: center; justify-content: center;
             min-height: var(--flow-ui-tap); margin: 0 16px 8px; border-radius: var(--flow-ui-radius-md);
             background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent);
-            font-size: var(--text-sm); font-weight: 550; text-decoration: none;
+            font-size: var(--flow-ui-font-size-sm); font-weight: 550; text-decoration: none;
         }
-        .networkle-link:hover { color: var(--text-primary); text-decoration: underline; }
+        .networkle-link:hover { color: var(--flow-ui-text); text-decoration: underline; }
     `];
 
     private _bankEvents(namespace: string): MemoryActivityEvent[] {
@@ -260,7 +260,7 @@ export class FlowUiMemoryBrains extends LitElement {
             <div class="feed-title">${flowUIText(this.locale, 'memory_panel_feed')}</div>
             ${events.map((event) => {
                 const isRecall = event.kind === 'recall';
-                const color = isRecall ? 'var(--text-blue)' : 'var(--text-purple)';
+                const color = isRecall ? 'var(--flow-ui-recall)' : 'var(--flow-ui-memory-write)';
                 const label = isRecall
                     ? flowUIText(this.locale, 'memory_recall_hits').replace('{count}', String(event.hitCount))
                     : flowUIText(this.locale, 'memory_retain_written');

@@ -82,6 +82,7 @@ spec:
         app: inference
         app.kubernetes.io/component: gpu-inference
       annotations:
+        {{- include "agentlab.secretRevision" (list $ "inference") | nindent 8 }}
         prometheus.io/scrape: "true"
         prometheus.io/port: "9090"
     spec:

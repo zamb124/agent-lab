@@ -161,7 +161,7 @@ export const relatedEntityCardSharedStyles = css`
         align-items: center;
         justify-content: center;
         border: none;
-        border-radius: var(--radius-md);
+        border-radius: var(--radius-full);
         background: transparent;
         color: var(--text-tertiary);
         cursor: pointer;
@@ -216,7 +216,7 @@ export const relatedEntityCardSharedStyles = css`
     }
     .neighbor-strength-track {
         height: 8px;
-        border-radius: 999px;
+        border-radius: var(--radius-full);
         background: color-mix(in srgb, var(--text-primary) 8%, transparent);
         overflow: hidden;
         width: 100%;
@@ -226,7 +226,7 @@ export const relatedEntityCardSharedStyles = css`
     .neighbor-strength-fill {
         height: 100%;
         max-width: 100%;
-        border-radius: 999px;
+        border-radius: var(--radius-full);
         background: linear-gradient(90deg, var(--accent), var(--accent-tertiary));
         opacity: 0.85;
         box-sizing: border-box;
@@ -251,7 +251,7 @@ export const relatedEntityCardSharedStyles = css`
     }
     .neighbor-confidence-track {
         height: 8px;
-        border-radius: 999px;
+        border-radius: var(--radius-full);
         background: color-mix(in srgb, var(--text-primary) 8%, transparent);
         overflow: hidden;
         width: 100%;
@@ -261,7 +261,7 @@ export const relatedEntityCardSharedStyles = css`
     .neighbor-confidence-fill {
         height: 100%;
         max-width: 100%;
-        border-radius: 999px;
+        border-radius: var(--radius-full);
         background: linear-gradient(90deg, var(--success), var(--success));
         opacity: 0.85;
         box-sizing: border-box;

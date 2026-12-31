@@ -64,7 +64,7 @@ export const htmlEditorInspectorStyles = css`
     .inspector .sheet .api div { display: grid; gap: 2px; color: var(--text-secondary); }
     .inspector .chips { display: flex; flex-wrap: wrap; gap: 4px; }
     .inspector .chips code, .inspector .chips button {
-        padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border-subtle);
+        padding: 1px 7px; border-radius: var(--flow-ui-radius-full); border: 1px solid var(--border-subtle);
         background: var(--bg-primary); color: var(--text-primary); font: inherit; font-family: var(--font-mono); font-size: 11.5px;
     }
     .inspector .chips button { cursor: pointer; }
@@ -109,7 +109,7 @@ export function renderHtmlEditorInspector({
         <div class="tabs">
             <platform-segmented-control class="inspector-tabs" density="compact" .value=${tab} .items=${items} aria-label=${t('interface_editor.html_inspector')}
                 @change=${(event: CustomEvent<{ value: unknown }>) => onTab(event.detail.value)}></platform-segmented-control>
-            <platform-button ghost density="compact" class="collapse" data-collapse="inspector"
+            <platform-button icon-only toolbar ghost density="compact" class="collapse" data-collapse="inspector"
                 ?disabled=${collapseDisabled === true}
                 title=${t('interface_editor.html_panel_hide', { name: t('interface_editor.html_panel_inspector') })}
                 @click=${onCollapse}>
@@ -129,7 +129,7 @@ export function renderHtmlEditorInspector({
             ` : nothing}
             ${tab === 'events' ? html`
                 <div class="hint">${t('interface_editor.html_log_readonly_hint')}</div>
-                <div class="toolbar"><platform-button ghost density="dense" data-log-clear ?disabled=${log.length === 0} @click=${onClear}>${t('interface_editor.html_log_clear')}</platform-button></div>
+                <div class="toolbar"><platform-button toolbar ghost density="dense" data-log-clear ?disabled=${log.length === 0} @click=${onClear}>${t('interface_editor.html_log_clear')}</platform-button></div>
                 <div class="log">
                     ${log.length === 0 ? html`<div class="empty">${t('interface_editor.html_log_empty')}</div>`
                         : log.map((entry) => html`<div class="entry" data-kind=${entry.kind}>${entry.text}</div>`)}

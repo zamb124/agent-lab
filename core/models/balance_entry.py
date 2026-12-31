@@ -18,6 +18,8 @@ class AcquiringMovement(BaseModel):
     order: str
     payment: str
     kopecks: int
+    historical: bool = False
+    issue: str | None = None
 
 
 class BalanceEntry(PlatformModel):
@@ -128,10 +130,22 @@ class BalanceEntry(PlatformModel):
                 UNION ALL
                 SELECT p.company_id FROM payment_transactions p
                 JOIN history o ON o.company_id=p.company_id AND o.position=0
-                WHERE p.balance_applied AND coalesce(p.completed_at,p.created_at)>=o.opened AND
-                  NOT EXISTS (SELECT 1 FROM balance_entries e WHERE e.company_id=p.company_id
-                    AND e.reference=p.transaction_id AND e.kind=CASE WHEN p.status='refunded' THEN 'refund'
-                    ELSE p.payment_provider::text END)
+                WHERE p.balance_applied AND (
+                  (CASE WHEN p.status IN ('refunded','review') THEN p.created_at
+                        ELSE coalesce(p.completed_at,p.created_at) END >= o.opened
+                    AND NOT EXISTS (SELECT 1 FROM balance_entries e WHERE e.company_id=p.company_id
+                      AND e.reference=p.transaction_id AND e.kind=p.payment_provider::text))
+                  OR (p.status='refunded' AND coalesce(p.completed_at,p.created_at)>=o.opened
+                    AND NOT EXISTS (SELECT 1 FROM balance_entries e WHERE e.company_id=p.company_id
+                      AND e.reference=p.transaction_id AND e.kind='refund')))
+                UNION ALL
+                SELECT p.company_id FROM payment_transactions p
+                LEFT JOIN external_payment_claims x
+                    ON x.claim_id=p.payment_provider::text || ':' || p.external_payment_id
+                WHERE ($1::text IS NULL OR p.company_id=$1) AND p.payment_provider IN ('invoice','tinkoff')
+                  AND (p.balance_applied OR p.status IN ('review','refunded'))
+                  AND (x.transaction_id IS DISTINCT FROM p.transaction_id OR x.payment_provider<>p.payment_provider
+                    OR x.external_payment_id IS DISTINCT FROM p.external_payment_id)
                 UNION ALL
                 SELECT u.company_id FROM usage u
                 JOIN history o ON o.company_id=u.company_id AND o.position=0
@@ -159,11 +173,32 @@ class BalanceEntry(PlatformModel):
         rows = await execute_raw(
             """
             SELECT e.reference AS "order", coalesce(p.external_payment_id,'') AS payment,
-                   (e.delta*100)::bigint AS kopecks
+                   (e.delta*100)::bigint AS kopecks, false AS historical,
+                   CASE WHEN p.metadata->>'provider' IS NULL THEN 'unknown_provider'
+                        WHEN x.transaction_id IS DISTINCT FROM e.reference THEN 'missing_bank_claim' END AS issue
             FROM balance_entries e LEFT JOIN payment_transactions p ON p.transaction_id=e.reference
+            LEFT JOIN external_payment_claims x ON x.claim_id='tinkoff:' || p.external_payment_id
             WHERE e.kind IN ('tinkoff','refund') AND e.created_at >= $1::text::timestamptz
               AND e.created_at < $2::text::timestamptz AND
               (p.metadata->>'provider'=$3 OR p.metadata->>'provider' IS NULL)
+            UNION ALL
+            SELECT p.transaction_id, coalesce(p.external_payment_id,''), (p.amount*100)::bigint, true,
+                   CASE WHEN p.metadata->>'provider' IS NULL THEN 'unknown_provider'
+                        WHEN x.transaction_id IS DISTINCT FROM p.transaction_id THEN 'missing_bank_claim'
+                        WHEN p.completed_at IS NULL OR p.status<>'success' THEN 'historical_review' END
+            FROM payment_transactions p
+            JOIN balance_entries opening ON opening.company_id=p.company_id AND opening.position=0
+            LEFT JOIN external_payment_claims x ON x.claim_id='tinkoff:' || p.external_payment_id
+            CROSS JOIN LATERAL (
+                SELECT CASE WHEN p.status IN ('refunded','review') THEN p.created_at
+                            ELSE coalesce(p.completed_at,p.created_at) END AS at
+            ) original
+            WHERE p.payment_provider='tinkoff' AND p.balance_applied
+              AND (p.metadata->>'provider'=$3 OR p.metadata->>'provider' IS NULL)
+              AND original.at<opening.created_at
+              AND original.at>=$1::text::timestamptz AND original.at<$2::text::timestamptz
+              AND NOT EXISTS (SELECT 1 FROM balance_entries e WHERE e.company_id=p.company_id
+                              AND e.kind='tinkoff' AND e.reference=p.transaction_id)
             """,
             [start.isoformat(), end.isoformat(), provider], using="shared",
         )

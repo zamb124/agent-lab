@@ -893,6 +893,7 @@ class PaymentProviderConfigEntry(BaseModel):
 class PaymentProvidersConfig(BaseModel):
     """Конфигурация платежных провайдеров"""
 
+    register_directory: str | None = Field(default=None, description="Read-only источник реестров для Idle")
     default_provider: str | None = None
     receipt: ReceiptTerms = Field(
         default_factory=lambda: ReceiptTerms(
@@ -2738,6 +2739,7 @@ class GeocodingConfig(BaseModel):
 class PlatformBrandConfig(BaseModel):
     """Бренд платформы на одном registrable apex-домене (linnex.io, linnex.io, …)."""
 
+    yandex_verification: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
     mcp_registry_auth: str | None = Field(
         default=None, pattern=r"^v=MCPv1; k=ed25519; p=[A-Za-z0-9+/]{43}=$"
     )

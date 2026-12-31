@@ -71,22 +71,6 @@ export class CodeValidation {
     }
 }
 
-export function entrypointField(host: PlatformElement, value: string, update: (name: string) => void) {
-    return html`
-        <platform-field
-            class="entrypoint"
-            mode="edit"
-            type="string"
-            .label=${host.t('code_workbench.entrypoint')}
-            .value=${value}
-            @change=${(event: CustomEvent<{ value: string | null }>) => {
-                event.stopPropagation();
-                update(event.detail.value?.trim() || '');
-            }}
-        ></platform-field>
-    `;
-}
-
 export function validationStatus(host: PlatformElement, state: CodeValidationState, message: string) {
     const label = state === 'invalid' && message ? message
         : state === 'idle' ? ''

@@ -29,7 +29,7 @@ export class WorktrackerResponsePolicy extends PlatformElement {
         .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); }
         .week platform-button { min-width: 0; --platform-command-padding: var(--space-1); }
         .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
-        [aria-pressed=true] { background: var(--glass-tint-subtle); border-radius: var(--radius-md); }
+        [aria-pressed=true] { background: var(--glass-tint-subtle); }
         [role=alert] { color: var(--error); }
     `];
     declare queue: WorkQueue;
@@ -83,12 +83,12 @@ export class WorktrackerResponsePolicy extends PlatformElement {
         return html`<details>
             <summary>${this.t('duty.title')} · ${p.enabled ? p.timezone : this.t('duty.off')}</summary>
             <p>${this.t('duty.hint')}</p>
-            <div class="line"><platform-button variant="ghost" aria-pressed=${String(p.enabled)}
+            <div class="line"><platform-button toolbar variant="ghost" aria-pressed=${String(p.enabled)}
                 @click=${() => this.change({enabled: !p.enabled})}>${this.t(p.enabled ? 'duty.disable' : 'duty.enable')}</platform-button></div>
             ${p.enabled ? html`
                 <div class="line week">${[0, 1, 2, 3, 4, 5, 6].map(day => {
                     const active = p.weekdays.includes(day);
-                    return html`<platform-button block variant=${active ? 'primary' : 'ghost'} aria-pressed=${String(active)}
+                    return html`<platform-button toolbar block variant=${active ? 'primary' : 'ghost'} aria-pressed=${String(active)}
                         @click=${() => this.change({weekdays: active ? p.weekdays.filter(d => d !== day) : [...p.weekdays, day]})}>
                         ${this.t('duty.day' + day)}
                     </platform-button>`;
@@ -100,7 +100,7 @@ export class WorktrackerResponsePolicy extends PlatformElement {
                 <p>${this.t('duty.operators')}</p>
                 <div class="line">${[...new Set([...this.members, ...operators])].map(id => {
                     const active = operators.includes(id);
-                    return html`<platform-button variant=${active ? 'primary' : 'ghost'} aria-pressed=${String(active)}
+                    return html`<platform-button toolbar variant=${active ? 'primary' : 'ghost'} aria-pressed=${String(active)}
                         @click=${() => this.change({operator_ids: active ? operators.filter(uid => uid !== id) : [...operators, id]})}>
                         <platform-user-chip user-id=${id} size="sm" .interactive=${false}></platform-user-chip>
                     </platform-button>`;

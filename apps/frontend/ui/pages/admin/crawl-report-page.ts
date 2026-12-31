@@ -275,7 +275,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
         const queueLabel = this.t('crawl_report_page.queue_tick');
         return html`
             <page-header title=${this.t('crawl_report_page.title')} .subtitle=${subtitle}>
-                <platform-field slot="tools" mode="edit" type="enum" aria-label=${this.t('crawl_report_page.profile')}
+                <platform-field toolbar slot="tools" mode="edit" type="enum" aria-label=${this.t('crawl_report_page.profile')}
                     .value=${this.profileId} .config=${{ values: values === undefined ? [] : values, allowBlank: false }}
                     @change=${this.changeProfile}></platform-field>
                 <platform-button slot="actions" icon="play" aria-label=${queueLabel}
@@ -352,7 +352,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
     private renderDomainTools() {
         const add = this.t('crawl_report_page.add_domain');
         return html`
-            <platform-field class="domain-status" mode="edit" type="enum"
+            <platform-field toolbar class="domain-status" mode="edit" type="enum"
                 aria-label=${this.t('crawl_report_page.filter_domain_status')}
                 .value=${this.domainStatus} .config=${{ values: this.statusValues(DOMAIN_STATUSES) }}
                 @change=${(event: FieldChange) => {
@@ -361,7 +361,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
                     this.offsets.domains = 0;
                     this.loadList('domains');
                 }}></platform-field>
-            <platform-button class="add-domain" icon="plus" variant="secondary" aria-label=${add}
+            <platform-button toolbar class="add-domain" icon="plus" variant="secondary" aria-label=${add}
                 @click=${() => this.openModal(FrontendCrawlDomainAddModal, this.profile)}>${add}</platform-button>
         `;
     }
@@ -579,7 +579,7 @@ export class FrontendCrawlReportPage extends PlatformPage {
             <div class="toolbar-shell">
                 <div class="toolbar-group toolbar-context">
                     ${this.renderTabs()}
-                    <platform-button class="charts" variant="ghost" icon="chart"
+                    <platform-button toolbar class="charts" variant="ghost" icon="chart"
                         aria-label=${stats} aria-expanded=${String(this.showCharts)}
                         @click=${() => { this.showCharts = !this.showCharts; }}>${stats}</platform-button>
                 </div>

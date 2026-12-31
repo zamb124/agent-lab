@@ -3,6 +3,7 @@ import { css } from 'lit';
 /** Native disclosure owns focus, keyboard interaction, grouping and open state. */
 export const disclosureStyles = css`
     :where(details > summary) {
+        border-radius: var(--radius-sm);
         box-sizing: border-box;
         display: flex;
         align-items: center;
@@ -43,7 +44,7 @@ export const disclosureStyles = css`
         margin-inline: auto 4px;
         border: solid currentColor;
         border-width: 0 2px 2px 0;
-        border-radius: 1px;
+        border-radius: var(--radius-2xs);
         transform: translateY(-2px) rotate(45deg);
         opacity: 0.72;
     }
@@ -53,7 +54,6 @@ export const disclosureStyles = css`
     }
     details > summary:focus-visible {
         outline: 2px solid var(--accent, currentColor);
-        border-radius: var(--radius-sm, 4px);
         outline-offset: -2px;
     }
     @media (hover: hover) {

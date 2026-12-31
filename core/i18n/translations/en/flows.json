@@ -846,7 +846,11 @@
     "language": "Language"
   },
   "code_workbench": {
-    "entrypoint": "Function to run (required for multiple functions)",
+    "entrypoint": "Entry function",
+    "entrypoint_auto": "Auto",
+    "entrypoint_search": "Function name",
+    "entrypoint_manual": "Manual",
+    "entrypoint_hint": "Auto runs the only function. If there are several, choose one.",
     "example_inserted": "Example inserted at cursor position",
     "example_inserted_with_schema": "Example inserted, inputs added to node schema",
     "examples": "Examples",

@@ -59,7 +59,7 @@ export class ShopTablesEditor extends PlatformElement {
                 justify-content: center;
                 width: 28px;
                 height: 28px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 padding: 0;
                 text-decoration: none;
             }

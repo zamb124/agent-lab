@@ -198,7 +198,7 @@ export class GeoFeatureAdminModal extends PlatformFormModal {
             }
             .mode-chip {
                 padding: var(--space-1) var(--space-3);
-                border-radius: var(--radius-full, 999px);
+                border-radius: var(--radius-full);
                 border: 1px solid var(--glass-border-strong);
                 background: var(--glass-solid-subtle);
                 color: var(--text-secondary);

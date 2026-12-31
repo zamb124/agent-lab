@@ -98,7 +98,7 @@ export class WorktrackerDetailInspector extends PlatformElement {
         return html`
             <div class="wt-inspector-toolbar">
                 ${this.showClaim ? html`
-                    <platform-button density="compact" variant="ghost"
+                    <platform-button toolbar density="compact" variant="ghost"
                         icon="user-plus"
                         aria-label=${this.t('detail_panel.claim')}
                         @click=${() => this.emit('wt-claim', null)}
@@ -106,13 +106,13 @@ export class WorktrackerDetailInspector extends PlatformElement {
                 ` : nothing}
                 ${this.showLifecycleActions ? html`
                     ${this.showComplete ? html`
-                    <platform-button density="compact" variant="ghost"
+                    <platform-button toolbar density="compact" variant="ghost"
                         icon="check"
                         aria-label=${this.t('detail_panel.complete')}
                         @click=${() => this.emit('wt-complete', null)}
                     ></platform-button>
                     ` : nothing}
-                    <platform-button density="compact" variant="ghost"
+                    <platform-button toolbar density="compact" variant="ghost"
                         icon="close"
                         aria-label=${this.t('detail_panel.cancel')}
                         @click=${() => this.emit('wt-cancel', null)}

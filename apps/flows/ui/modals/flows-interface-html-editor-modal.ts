@@ -475,7 +475,7 @@ export class FlowsInterfaceHtmlEditorModal extends PlatformModal {
 
     _renderSourceToolbar(t: (key: string, vars?: Record<string, string | number> | null) => string) {
         return html`<div class="source-toolbar">
-            <platform-button ghost density="compact" class="snippets-trigger" @click=${(event: CustomEvent) => {
+            <platform-button toolbar ghost density="compact" class="snippets-trigger" @click=${(event: CustomEvent) => {
                 this._snippetsAnchor = event.currentTarget;
                 this._snippetsOpen = !this._snippetsOpen;
                 this._replaceConfirm = false;
@@ -490,9 +490,9 @@ export class FlowsInterfaceHtmlEditorModal extends PlatformModal {
             </platform-popover>
             ${this._replaceConfirm
                 ? html`<span class="confirm">${t('interface_editor.html_replace_confirm')}</span>
-                    <platform-button ghost density="compact" data-replace-yes @click=${() => this._replaceSource()}>${t('interface_editor.html_replace_source')}</platform-button>
-                    <platform-button ghost density="compact" data-replace-cancel @click=${() => { this._replaceConfirm = false; }}>${t('interface_editor.cancel')}</platform-button>`
-                : html`<platform-button ghost density="compact" data-replace @click=${() => this._replaceSource()}>${t('interface_editor.html_replace_source')}</platform-button>`}
+                    <platform-button toolbar ghost density="compact" data-replace-yes @click=${() => this._replaceSource()}>${t('interface_editor.html_replace_source')}</platform-button>
+                    <platform-button toolbar ghost density="compact" data-replace-cancel @click=${() => { this._replaceConfirm = false; }}>${t('interface_editor.cancel')}</platform-button>`
+                : html`<platform-button toolbar ghost density="compact" data-replace @click=${() => this._replaceSource()}>${t('interface_editor.html_replace_source')}</platform-button>`}
             ${this._panels.preview === true && this._panels.source === true ? html`<platform-segmented-control class="layout-control" density="compact" .value=${this._layout}
                 .items=${[
                     { value: 'preview', label: t('interface_editor.html_layout_preview') },
@@ -502,7 +502,7 @@ export class FlowsInterfaceHtmlEditorModal extends PlatformModal {
                     if (!isPlainRecord(event.detail)) throw new Error('html editor: layout change required');
                     this._setLayout(event.detail.value);
                 }}></platform-segmented-control>` : nothing}
-            <platform-button ghost density="compact" class="collapse" data-collapse="source"
+            <platform-button toolbar ghost density="compact" class="collapse" data-collapse="source"
                 ?disabled=${this._visiblePanelCount() <= 1}
                 title=${t('interface_editor.html_panel_hide', { name: t('interface_editor.html_panel_source') })}
                 @click=${() => this._setPanel('source', false)}>

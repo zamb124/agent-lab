@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 from httpx2 import AsyncClient
 from pydantic import ValidationError
 
+from apps.frontend.di import FrontendDi
 from core.clients.payment.factory import PaymentProviderFactory
 from core.clients.payment.tinkoff_provider import (
     TinkoffProvider,
@@ -43,7 +45,7 @@ from tests.fixtures.payments import AcquiringTerminal, require_configured_provid
 
 
 async def _seed_billing_company(
-    frontend_di,
+    frontend_di: FrontendDi,
     *,
     company_id: str,
     name: str,
@@ -54,7 +56,7 @@ async def _seed_billing_company(
         company_id=company_id,
         name=name,
         owner_user_id=owner_user_id,
-        balance=balance,
+        balance=Decimal(str(balance)),
     )
     await Company.set(company)
     await set_test_company_member_roles(
@@ -70,7 +72,7 @@ class TestTinkoffWebhookHttp:
     async def test_invalid_token_returns_ok(
         self,
         frontend_client: AsyncClient,
-        frontend_di,
+        frontend_di: FrontendDi,
     ) -> None:
         _ = frontend_di
         provider = require_configured_provider()
@@ -114,7 +116,7 @@ class TestTinkoffWebhookHttp:
     async def test_unknown_order_id_returns_ok(
         self,
         frontend_client: AsyncClient,
-        frontend_di,
+        frontend_di: FrontendDi,
         unique_id: str,
     ) -> None:
         _ = frontend_di
@@ -208,7 +210,7 @@ class TestPaymentModels:
             transaction_id="test:txn_1",
             company_id="test",
             user_id="user_1",
-            amount=100.0,
+            amount=Decimal(100),
             payment_provider=PaymentProviderType.TINKOFF,
         )
         assert txn.status == PaymentStatus.PENDING
@@ -359,7 +361,7 @@ class TestTinkoffCheckOrderStatus:
 class TestPaymentSyncApply:
     async def test_rejected_sync_does_not_credit_balance(
         self,
-        frontend_di,
+        frontend_di: FrontendDi,
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -377,7 +379,7 @@ class TestPaymentSyncApply:
             transaction_id=txn_id,
             company_id=cid,
             user_id=system_user_id,
-            amount=100.0,
+            amount=Decimal(100),
             status=PaymentStatus.PENDING,
             payment_provider=PaymentProviderType.TINKOFF,
         )
@@ -389,7 +391,7 @@ class TestPaymentSyncApply:
                     transaction_id=txn_id,
                     status=PaymentStatus.FAILED,
                     operation_id="pay_rej",
-                    amount=100.0,
+                    amount=Decimal(100),
                 ),
             )
             assert applied is True
@@ -405,7 +407,7 @@ class TestPaymentSyncApply:
 
     async def test_refunded_sync_does_not_credit_balance(
         self,
-        frontend_di,
+        frontend_di: FrontendDi,
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -423,7 +425,7 @@ class TestPaymentSyncApply:
             transaction_id=txn_id,
             company_id=cid,
             user_id=system_user_id,
-            amount=100.0,
+            amount=Decimal(100),
             status=PaymentStatus.PENDING,
             payment_provider=PaymentProviderType.TINKOFF,
         )
@@ -434,14 +436,19 @@ class TestPaymentSyncApply:
                 PaymentSyncOperation(
                     transaction_id=txn_id,
                     status=PaymentStatus.REFUNDED,
-                    operation_id="pay_rf",
-                    amount=100.0,
+                    operation_id=f"pay_rf_{unique_id}",
+                    amount=Decimal(100),
                 ),
             )
             assert applied is True
             stored = await payment_service.get_transaction(txn_id)
             assert stored is not None
             assert stored.status == PaymentStatus.REFUNDED
+            assert stored.external_payment_id == f"pay_rf_{unique_id}"
+            assert not await payment_service.apply_sync_operation(stored, PaymentSyncOperation(
+                transaction_id=txn_id, status=PaymentStatus.REFUNDED,
+                operation_id=stored.external_payment_id, amount=Decimal(100),
+            ))
             co = await Company.get(cid)
             assert co is not None
             assert co.balance == 10.0
@@ -466,7 +473,7 @@ class TestTinkoffInitNotificationUrl:
     async def test_topup_uses_platform_public_base(
         self,
         frontend_client: AsyncClient,
-        frontend_di,
+        frontend_di: FrontendDi,
         unique_id: str,
         auth_headers: dict[str, str],
         monkeypatch: pytest.MonkeyPatch,
@@ -565,7 +572,7 @@ class TestTinkoffWebhookCredits:
     async def test_confirmed_credits_without_sync(
         self,
         frontend_client: AsyncClient,
-        frontend_di,
+        frontend_di: FrontendDi,
         unique_id: str,
         system_user_id: str,
     ) -> None:
@@ -584,7 +591,7 @@ class TestTinkoffWebhookCredits:
             transaction_id=txn_id,
             company_id=cid,
             user_id=system_user_id,
-            amount=100.0,
+            amount=Decimal(100),
             status=PaymentStatus.PENDING,
             payment_provider=PaymentProviderType.TINKOFF,
         )
@@ -640,7 +647,7 @@ class TestTinkoffWebhookCredits:
 class TestPaymentSyncReconciliation:
     async def test_success_without_payment_id_does_not_call_check_order(
         self,
-        frontend_di,
+        frontend_di: FrontendDi,
         unique_id: str,
         system_user_id: str,
         bank_http: AcquiringTerminal,
@@ -661,7 +668,7 @@ class TestPaymentSyncReconciliation:
                 transaction_id=f"{cid}:ok{index:03d}{unique_id[:8]}",
                 company_id=cid,
                 user_id=system_user_id,
-                amount=100.0,
+                amount=Decimal(100),
                 status=PaymentStatus.SUCCESS,
                 payment_provider=PaymentProviderType.TINKOFF,
                 created_at=now,
@@ -682,7 +689,7 @@ class TestPaymentSyncReconciliation:
 
     async def test_stale_pending_stays_recoverable_after_inconclusive_check(
         self,
-        frontend_di,
+        frontend_di: FrontendDi,
         unique_id: str,
         system_user_id: str,
         monkeypatch: pytest.MonkeyPatch,
@@ -706,7 +713,7 @@ class TestPaymentSyncReconciliation:
             transaction_id=stale_id,
             company_id=cid,
             user_id=system_user_id,
-            amount=100.0,
+            amount=Decimal(100),
             status=PaymentStatus.PENDING,
             payment_provider=PaymentProviderType.TINKOFF,
             created_at=datetime.now(timezone.utc) - timedelta(hours=25),
@@ -715,7 +722,7 @@ class TestPaymentSyncReconciliation:
             transaction_id=fresh_id,
             company_id=cid,
             user_id=system_user_id,
-            amount=100.0,
+            amount=Decimal(100),
             status=PaymentStatus.PENDING,
             payment_provider=PaymentProviderType.TINKOFF,
         )

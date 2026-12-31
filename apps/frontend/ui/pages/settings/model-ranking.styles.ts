@@ -33,9 +33,9 @@ export const modelRankingStyles = css`
     .rank-toolbar platform-field { flex: 1 1 190px; min-width: 0; max-width: 350px; }
     .ranking .score-filter {
         display: flex; align-items: center; padding: 3px; gap: 2px; background: var(--bg-primary);
-        border: 1px solid var(--line); border-radius: var(--radius-md);
+        border: 1px solid var(--line); border-radius: var(--radius-full);
     }
-    .score-filter button { padding: 0 var(--space-3); border-radius: var(--radius-sm); min-height: calc(var(--control-height) - 8px); color: var(--text-secondary); }
+    .score-filter button { padding: 0 var(--space-3); border-radius: var(--radius-full); min-height: calc(var(--control-height) - 8px); color: var(--text-secondary); }
     .score-filter [aria-pressed=true] { background: var(--tint); color: var(--violet); font-weight: 600; }
     .score-filter b { margin-left: 4px; font-size: var(--text-xs); }
     .rank-grid {
@@ -68,7 +68,7 @@ export const modelRankingStyles = css`
     .rank-score { font-weight: 650; display: flex; align-items: center; gap: var(--space-2); }
     .rank-score meter { width: 100%; min-width: 0; height: 10px; }
     .rank-score meter::-webkit-meter-bar { background: var(--line); border: none; }
-    .rank-score meter::-webkit-meter-optimum-value { background: var(--accent); border-radius: 4px; }
+    .rank-score meter::-webkit-meter-optimum-value { background: var(--accent); border-radius: var(--radius-xs); }
     .rank-grid > :last-child { text-align: right; }
     .ranking .inspector {
         position: sticky; top: var(--space-3); padding: var(--space-4); display: grid; gap: var(--space-4);

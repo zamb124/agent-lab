@@ -165,7 +165,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                 align-items: center;
                 gap: var(--space-1);
                 padding-inline-start: var(--space-2);
-                border-radius: 18px;
+                border-radius: var(--radius-full);
                 border: 1px solid var(--border-subtle);
                 background: var(--glass-solid-subtle);
                 box-sizing: border-box;
@@ -223,7 +223,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                 gap: var(--space-2);
                 padding: var(--space-2);
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 background: var(--glass-solid-strong);
                 box-shadow: var(--glass-shadow-strong);
                 overflow: auto;
@@ -475,7 +475,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                             ${caseName.length > 0 ? html` · ${caseName}` : ''}
                         </div>
                     </div>
-                    <platform-button class="options-toggle" variant="secondary" density="compact"
+                    <platform-button toolbar class="options-toggle" variant="secondary" density="compact"
                         aria-expanded=${String(this._optionsOpen)}
                         aria-label=${this.t('evaluation.toolbar.options')}
                         title=${this.t('evaluation.toolbar.options')}
@@ -494,7 +494,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                         <platform-icon name="book-open" size="14"></platform-icon>
                         ${this.t('evaluation.toolbar.docs')}
                     </a>
-                    <platform-button variant="secondary" density="compact" ?disabled=${suiteDisabled || this.busy} @click=${this._toggleTemplates}>
+                    <platform-button toolbar variant="secondary" density="compact" ?disabled=${suiteDisabled || this.busy} @click=${this._toggleTemplates}>
                         <platform-icon name="plus" size="14"></platform-icon>
                         ${this.t('evaluation.templates.button')}
                     </platform-button>
@@ -508,7 +508,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
 
                 <div class="scope toolbar-group motion-fade-in">
                     <div class="scope-segment">
-                        <platform-segmented-control
+                        <platform-segmented-control toolbar
                             full-width
                             density="compact"
                             .value=${this.runScope}
@@ -540,7 +540,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                             ${runState} · ${passed}/${total} · ${failed}
                         </span>
                     ` : ''}
-                    <platform-button
+                    <platform-button toolbar
                         variant="ghost"
                         icon-only
                         density="compact"
@@ -550,11 +550,11 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                         <platform-icon name="refresh" size="14"></platform-icon>
                     </platform-button>
                     ${runActive ? html`
-                        <platform-button variant="danger" density="compact" icon="square"
+                        <platform-button toolbar variant="danger" density="compact" icon="square"
                             aria-label=${this.t('evaluation.toolbar.cancel')} ?disabled=${this.busy} @click=${this._cancel}></platform-button>
                     ` : html`
                         <span class="price-action">
-                            <platform-button variant="primary" density="compact" icon-only icon="play"
+                            <platform-button toolbar variant="primary" density="compact" icon-only icon="play"
                                 aria-label=${this.t('evaluation.toolbar.run')} ?disabled=${suiteDisabled || this.busy} @click=${this._run}></platform-button>
                             <platform-price-chip action="evaluation" compact></platform-price-chip>
                         </span>

@@ -87,7 +87,7 @@ export class ShopBrandEditor extends PlatformElement {
                 justify-content: center;
                 gap: var(--space-1);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: var(--bg-surface);
                 color: var(--text-secondary);
                 font: inherit;
@@ -106,7 +106,6 @@ export class ShopBrandEditor extends PlatformElement {
                 width: 30px;
                 height: 30px;
                 padding: 0;
-                border-radius: 50%;
             }
             .logo {
                 position: absolute;

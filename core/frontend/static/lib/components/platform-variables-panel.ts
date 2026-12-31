@@ -113,7 +113,7 @@ export class PlatformVariablesPanel extends PlatformElement {
             height: 24px;
             flex-shrink: 0;
             border: none;
-            border-radius: var(--radius-sm);
+            border-radius: var(--radius-full);
             background: transparent;
             color: var(--text-secondary);
             cursor: pointer;
@@ -143,7 +143,7 @@ export class PlatformVariablesPanel extends PlatformElement {
             color: var(--text-tertiary);
             cursor: pointer;
             padding: var(--space-1);
-            border-radius: var(--radius-sm);
+            border-radius: var(--radius-full);
         }
         .secret-toggle[aria-pressed="true"] {
             color: var(--accent);

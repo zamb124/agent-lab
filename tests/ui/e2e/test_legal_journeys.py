@@ -612,7 +612,7 @@ async def test_card_receipt_in_history(
     ru = language == "ru"
     row = billing.locator(".history tbody tr").filter(has_text="Т-Банк" if ru else "T-Bank")
     refresh = billing.get_by_role("button", name="Обновить" if ru else "Refresh", exact=True)
-    await expect(row).to_contain_text("Чек пока не появился" if ru else "Receipt pending", timeout=20000)
+    await expect(row).to_contain_text("Чек готовится" if ru else "Receipt pending", timeout=20000)
     await expect(page.locator("html")).to_have_attribute("data-theme", theme)
     await expect(row).to_contain_text("Зачислено" if ru else "Credited")
     displayed_balance = billing.locator(".grid > platform-metric-card").nth(1)
@@ -632,6 +632,17 @@ async def test_card_receipt_in_history(
             "href", re.compile(r"/sync/support\?from=frontend&topic=topup&private=1$"),
         )
         await _screen(page, "card-receipt-failed-en", row)
+        mismatch = await signed_event(frontend_client, card, "RECEIPT", amount=9999, extra={
+            "Type": "Income", "Url": "https://receipts.example.test/wrong", "FnNumber": "060123",
+            "FiscalDocumentNumber": 1,
+        })
+        assert mismatch.text == "OK"
+        await refresh.click()
+        await expect(refresh).to_be_enabled()
+        await expect(row.get_by_role("link", name="Open receipt")).to_have_count(0)
+        await expect(row.get_by_role("link", name="Contact support")).to_be_visible()
+        await expect(displayed_balance).to_contain_text(re.compile(r"150[,.]00"))
+    await expect(billing.locator("#receipt-hint")).to_have_count(0)
     target = "https://receipts.example.test/copy/01"
     for _ in range(2):
         result = await signed_event(frontend_client, card, "RECEIPT", extra={
@@ -642,8 +653,14 @@ async def test_card_receipt_in_history(
         await refresh.click()
     link = row.get_by_role("link", name="Открыть чек" if ru else "Open receipt")
     await expect(link).to_have_count(1, timeout=20000)
-    for width in (320, 390, 768, 1440):
+    await expect(link).to_have_accessible_description(re.compile("Печать" if ru else "Print"))
+    receipt_help = billing.locator(".receipt-hint").get_by_role("link")
+    await expect(receipt_help).to_have_attribute("href", re.compile(r"/sync/support\?from=frontend&topic=topup&private=1$"))
+    for width in (320, 360, 390, 768, 1440):
         await _view(page, width)
+        await expect(billing.locator("#receipt-hint")).to_be_visible()
+        help_box = await receipt_help.bounding_box()
+        assert help_box and help_box["height"] >= 44 and help_box["x"] + help_box["width"] <= width + 1
         await link.evaluate("el => el.scrollIntoView({block:'center', behavior:'instant'})")
         await expect(link).to_be_in_viewport(ratio=1)
         box = await link.bounding_box()
@@ -653,7 +670,7 @@ async def test_card_receipt_in_history(
     returned = "https://receipts.example.test/copy/02"
     assert (await signed_event(frontend_client, card, "REFUNDED")).text == "OK"
     await refresh.click()
-    await expect(row).to_contain_text("Чек возврата пока не появился" if ru else "Refund receipt pending")
+    await expect(row).to_contain_text("Чек возврата готовится" if ru else "Refund receipt pending")
     await expect(displayed_balance).to_contain_text(re.compile(r"(?<![0-9])50[,.]00"))
     await expect(link).to_have_attribute("href", target)
     await expect(row.get_by_role("link")).to_have_count(1)
@@ -678,6 +695,7 @@ async def test_card_receipt_in_history(
     await expect(row.get_by_role("link")).to_have_count(2)
     await expect(link).to_have_attribute("href", target)
     refund = row.get_by_role("link", name="Чек возврата" if ru else "Refund receipt")
+    await expect(billing.locator("#receipt-hint")).to_have_count(1)
     await _verify_printable_link(page, refund, returned, "RETURN-02")
     for width in (1440, 320):
         await _view(page, width)
@@ -1024,7 +1042,7 @@ async def test_missing_receipt_after_review(
     _ = await page.goto(frontend_ui.company_origin(slug) + "/billing", wait_until="domcontentloaded")
     billing = page.locator("frontend-billing-page")
     row = billing.locator(".history tbody tr").filter(has_text="Т-Банк")
-    await expect(row).to_contain_text("Не удалось получить чек.", timeout=20000)
+    await expect(row).to_contain_text("Уточняем статус чека.", timeout=20000)
     await expect(row).to_contain_text("Зачислено")
     await expect(row.get_by_role("link")).to_have_count(1)
     help_link = row.get_by_role("link", name="Написать в поддержку")

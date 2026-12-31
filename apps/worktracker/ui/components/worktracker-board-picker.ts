@@ -43,7 +43,7 @@ export class WorktrackerBoardPicker extends PlatformElement {
                 max-width: min(320px, 100%);
                 padding: var(--space-1) var(--space-2);
                 border: 1px solid transparent;
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-primary);
                 font-size: var(--text-xl);

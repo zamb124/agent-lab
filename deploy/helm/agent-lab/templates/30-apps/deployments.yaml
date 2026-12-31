@@ -38,15 +38,13 @@ spec:
         app: {{ $app.serviceName }}
         app.kubernetes.io/component: application
       annotations:
+        {{- include "agentlab.secretRevision" (list $ $app.serviceName) | nindent 8 }}
         {{- include "agentlab.confChecksum" $ | nindent 8 }}
         {{- if eq $name "frontend" }}
         {{- $sber := pick $.Values.platformSecrets "authSberClientId" "authSberClientSecret" "authSberP12Base64" "authSberP12Password" }}
         {{- $configured := compact (values $sber) }}
         {{- if and $configured (ne (len $configured) 4) }}
         {{- fail "Sber ID requires client ID, secret, PKCS#12 and password together" }}
-        {{- end }}
-        {{- if $configured }}
-        checksum/auth-sber: {{ $sber | toJson | sha256sum | quote }}
         {{- end }}
         {{- end }}
         {{- if eq (first $app.command) "granian" }}

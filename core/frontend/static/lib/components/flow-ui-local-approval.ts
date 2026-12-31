@@ -38,7 +38,7 @@ export const localApprovalStyles = css`
             white-space: pre-wrap; overflow-wrap: anywhere;
         }
         .row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
-        .row button { flex: 1 1 120px; min-height: var(--control-min-tap-target); border-radius: var(--radius-md); padding: var(--space-2); cursor: pointer; }
+        .row button { flex: 1 1 120px; min-height: var(--control-min-tap-target); border-radius: var(--control-radius); padding: var(--space-2); cursor: pointer; }
         .allow { border: none; background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-semibold); }
         .deny, .stop-task { border: 1px solid var(--border-default); background: var(--bg-secondary); color: var(--text-primary); }
         .always {

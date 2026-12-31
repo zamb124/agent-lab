@@ -205,7 +205,7 @@ kubectl exec -n platform deployment/alloy -c alloy -- env | grep OTEL
 
 **Решение:**
 - Релиз есть: `make k8s-helm-adopt-orphans ORPHANS="secret/platform-secrets"` (CI precheck делает то же сам).
-- Релиза нет: `kubectl delete secret platform-secrets -n platform` или Deploy с **`replace_orphan_platform_secret`**.
+- При отсутствии релиза уточните владельца существующего Secret и согласуйте его перенос. Автоматическое удаление отключено.
 
 Префлайт: **`deploy/scripts/helm_precheck_install_secret_conflict.sh`**.
 

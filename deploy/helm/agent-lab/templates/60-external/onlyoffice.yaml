@@ -54,6 +54,10 @@ spec:
       app: onlyoffice
   template:
     metadata:
+      {{- with (include "agentlab.secretRevision" (list $ "onlyoffice")) }}
+      annotations:
+        {{- . | nindent 8 }}
+      {{- end }}
       labels:
         app: onlyoffice
     spec:

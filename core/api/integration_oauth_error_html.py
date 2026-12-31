@@ -152,7 +152,7 @@ h1{font-size:1.35rem;font-weight:600;margin:0 0 12px}
 p.lead{font-size:1rem;line-height:1.5;margin:0 0 16px;color:rgba(234,234,234,.92)}
 .steps{text-align:left;margin:16px auto 24px;padding-left:1.25rem;max-width:480px;line-height:1.45}
 .steps li{margin:6px 0}
-a.btn{display:inline-block;padding:10px 20px;background:#533483;color:#fff;text-decoration:none;border-radius:10px;font-weight:500}
+a.btn{display:inline-block;padding:10px 20px;background:#533483;color:#fff;text-decoration:none;border-radius:var(--control-radius, 10px);font-weight:500}
 a.btn:focus,a.btn:hover{background:#7b53a8}
 .meta{margin-top:28px;text-align:center;font-size:12px;color:rgba(234,234,234,.55)}
 .mono{font-family:ui-monospace,monospace;margin:4px 0}"""

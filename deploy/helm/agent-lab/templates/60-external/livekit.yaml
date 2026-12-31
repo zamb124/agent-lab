@@ -40,6 +40,10 @@ spec:
       app: livekit
   template:
     metadata:
+      {{- with (include "agentlab.secretRevision" (list $ "livekit")) }}
+      annotations:
+        {{- . | nindent 8 }}
+      {{- end }}
       labels:
         app: livekit
     spec:

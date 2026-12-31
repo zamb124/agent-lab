@@ -114,7 +114,11 @@ describe('chrome icon opacity', function () {
         expect(expand.getAttribute('aria-pressed')).to.equal('false');
         expect(getComputedStyle(expand).width).to.equal('36px');
         expect(getComputedStyle(expand).height).to.equal('36px');
-        expect(getComputedStyle(expand).borderRadius).to.equal('50%');
+        const radius = getComputedStyle(root).getPropertyValue('--radius-full').trim();
+        for (const command of [expand, close]) {
+            expect(getComputedStyle(command).borderRadius).to.equal(radius);
+            expect(command.offsetWidth).to.equal(command.offsetHeight);
+        }
         expect(getComputedStyle(expand).opacity).to.equal('1');
         expect(getComputedStyle(close).opacity).to.equal('1');
         expand.click();

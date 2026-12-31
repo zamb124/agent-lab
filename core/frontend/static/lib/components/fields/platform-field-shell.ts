@@ -146,6 +146,7 @@ export class PlatformFieldShell extends PlatformElement {
                     target.click();
                 } else {
                     target.focus();
+                    if (target.matches('input[role="combobox"]')) target.click();
                 }
                 return;
             }

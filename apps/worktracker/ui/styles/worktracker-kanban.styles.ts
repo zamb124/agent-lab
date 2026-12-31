@@ -62,24 +62,6 @@ export const worktrackerKanbanStyles = css`
         flex: 1;
         min-height: 0;
     }
-    .wt-kanban-add {
-        display: flex;
-        align-items: center;
-        gap: var(--space-1);
-        padding: var(--space-2);
-        margin: 0 var(--space-2) var(--space-2);
-        border: none;
-        border-radius: var(--radius-md);
-        background: transparent;
-        color: var(--text-tertiary);
-        font-size: var(--text-sm);
-        cursor: pointer;
-        text-align: left;
-    }
-    .wt-kanban-add:hover {
-        background: var(--glass-tint-medium);
-        color: var(--text-secondary);
-    }
     .wt-board-toolbar {
         display: flex;
         align-items: center;

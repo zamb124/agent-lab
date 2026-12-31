@@ -359,7 +359,7 @@ export class PlatformDocumentTextViewer extends PlatformElement {
         return html`
             ${showToolbar ? html`
                 <div class="toolbar">
-                    <platform-button density="compact" variant="primary" ?disabled=${this._saving || !this._dirty}
+                    <platform-button toolbar density="compact" variant="primary" ?disabled=${this._saving || !this._dirty}
                         @click=${() => this._saveContent(this._content)}>${documentLabel(this, 'save')}</platform-button>
                     <span class="status" role="status">${this._saveStatus || documentLabel(this, 'save_hint')}</span>
                 </div>

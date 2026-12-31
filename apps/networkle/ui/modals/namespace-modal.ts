@@ -294,7 +294,7 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
                 gap: 2px;
                 padding: var(--space-2) var(--space-3);
                 border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: var(--networkle-surface);
                 cursor: pointer;
                 text-align: left;

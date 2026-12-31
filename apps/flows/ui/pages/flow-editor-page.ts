@@ -781,15 +781,15 @@ export class FlowEditorPage extends PlatformPage {
         const empty = !data || !isPlainObject(data.nodes) || Object.keys(data.nodes).length === 0;
         const busy = this._flows.createInFlight;
         return html`<div class="toolbar-shell">
-            <platform-field class="toolbar-context" mode="edit" input-type="text"
+            <platform-field toolbar class="toolbar-context" mode="edit" input-type="text"
                 .label=${this.t('flow_create_modal.field_name')} .value=${this._canvasName}
                 ?disabled=${busy} @change=${(event: CustomEvent<{value: string}>) => {
                     this._canvasName = event.detail.value;
                 }}></platform-field>
             <div class="toolbar-group toolbar-actions">
-                <platform-button variant="secondary" ?disabled=${busy} @click=${this._saveCanvas}>
+                <platform-button toolbar variant="secondary" ?disabled=${busy} @click=${this._saveCanvas}>
                     ${this.t('flow_create_modal.save_draft')}</platform-button>
-                <platform-button variant="primary" data-action="create-canvas"
+                <platform-button toolbar variant="primary" data-action="create-canvas"
                     ?disabled=${busy || !this._canvasName.trim() || empty} @click=${this._createCanvas}>
                     ${this.t('common.action_create')}</platform-button>
             </div>

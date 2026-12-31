@@ -79,7 +79,8 @@ if [ "${1:-}" = "--sber" ]; then
 fi
 
 if [ "${1:-}" = "--router" ]; then
-  python3 "$SCRIPT_DIR/router_api_keys.py" --gitverse-dir "$WORK" "${2-all}"
+  cd "$SCRIPT_DIR/../.."
+  python3 -m deploy.scripts.platform_secrets --gitverse-dir "$WORK" "${2-all}"
   for file in "$WORK"/LLM__*__API_KEY; do
     put_secret "$(basename "$file")" "$file" || FAILED=1
   done

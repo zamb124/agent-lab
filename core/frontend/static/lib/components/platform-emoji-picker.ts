@@ -156,7 +156,7 @@ export class PlatformEmojiPicker extends PlatformElement {
                 justify-content: center;
                 aspect-ratio: 1;
                 border: none;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: transparent;
                 font-size: 18px;
                 line-height: 1;

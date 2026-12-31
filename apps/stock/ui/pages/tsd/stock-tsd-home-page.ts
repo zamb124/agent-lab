@@ -135,7 +135,7 @@ export class StockTsdHomePage extends PlatformPage {
                 width: var(--tsd-touch-min);
                 height: var(--tsd-touch-min);
                 border: none;
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-full);
                 background: var(--bg-surface);
                 color: var(--text-secondary);
                 cursor: pointer;
@@ -409,7 +409,7 @@ export class StockTsdHomePage extends PlatformPage {
                 width: 44px;
                 height: 44px;
                 border: none;
-                border-radius: 50%;
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-secondary);
                 cursor: pointer;
@@ -529,7 +529,7 @@ export class StockTsdHomePage extends PlatformPage {
                 width: 40px;
                 height: 40px;
                 border: 1px solid var(--border-default);
-                border-radius: 50%;
+                border-radius: var(--radius-full);
                 background: var(--bg-surface);
                 color: var(--text-tertiary);
                 cursor: pointer;
@@ -629,7 +629,7 @@ export class StockTsdHomePage extends PlatformPage {
                 gap: var(--space-2);
                 min-height: 44px;
                 border: none;
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-tertiary);
                 font-size: var(--text-sm);

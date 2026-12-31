@@ -83,7 +83,7 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
                 max-width: 100%;
                 padding: var(--space-1) var(--space-2);
                 gap: calc(var(--space-3) / 2);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 font-size: var(--text-sm);
                 font-weight: var(--font-medium);
                 line-height: 1.35;
@@ -149,7 +149,7 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
                 white-space: normal;
                 text-align: start;
                 font-weight: var(--font-normal);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 padding-inline: var(--space-3);
             }
         `,

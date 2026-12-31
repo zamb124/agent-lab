@@ -58,7 +58,7 @@ export class CookieConsentBanner extends PlatformElement {
                 background: linear-gradient(135deg, var(--marketing-cosmic-nebula-a), var(--marketing-cosmic-nebula-b))
                     var(--marketing-cosmic-bg);
                 border: 1px solid var(--marketing-cosmic-panel-border);
-                clip-path: var(--marketing-cosmic-btn-clip);
+                border-radius: var(--radius-xl);
                 color: var(--marketing-cosmic-text);
                 box-shadow: var(--marketing-cosmic-panel-shadow);
             }

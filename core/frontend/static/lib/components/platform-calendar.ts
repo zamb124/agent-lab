@@ -588,7 +588,7 @@ export class PlatformCalendar extends PlatformElement {
                 min-height: var(--calendar-toolbar-control-size);
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 color: var(--text-secondary);
                 cursor: pointer;
                 display: inline-flex;
@@ -608,7 +608,7 @@ export class PlatformCalendar extends PlatformElement {
                 align-items: stretch;
                 height: var(--calendar-toolbar-control-size);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 overflow: hidden;
                 flex-shrink: 0;
             }
@@ -663,7 +663,7 @@ export class PlatformCalendar extends PlatformElement {
                 min-width: var(--calendar-toolbar-control-size);
                 min-height: var(--calendar-toolbar-control-size);
                 padding: 0;
-                border-radius: 50%;
+                border-radius: var(--radius-full);
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
@@ -1151,7 +1151,7 @@ export class PlatformCalendar extends PlatformElement {
             .week-day-header.today .week-day-number {
                 color: var(--text-on-accent);
                 background: var(--accent);
-                border-radius: 999px;
+                border-radius: var(--radius-full);
                 width: 24px;
                 height: 24px;
                 display: inline-flex;
@@ -1302,7 +1302,7 @@ export class PlatformCalendar extends PlatformElement {
             .month-cell.today .date-label {
                 color: var(--text-on-accent);
                 background: var(--accent);
-                border-radius: 999px;
+                border-radius: var(--radius-full);
                 width: 22px;
                 height: 22px;
                 display: inline-flex;
@@ -1385,7 +1385,7 @@ export class PlatformCalendar extends PlatformElement {
                 top: 4px;
                 bottom: 4px;
                 width: 3px;
-                border-radius: 2px;
+                border-radius: var(--radius-2xs);
                 background: var(--mailbox-ribbon, transparent);
             }
 
@@ -1412,7 +1412,7 @@ export class PlatformCalendar extends PlatformElement {
                 justify-content: center;
                 min-height: 16px;
                 padding: 0 6px;
-                border-radius: 999px;
+                border-radius: var(--radius-full);
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
@@ -1592,7 +1592,7 @@ export class PlatformCalendar extends PlatformElement {
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 padding: 6px 10px;
                 font-size: var(--text-xs);
                 cursor: pointer;
@@ -1640,7 +1640,7 @@ export class PlatformCalendar extends PlatformElement {
                 overflow: auto;
                 min-width: min(240px, 75vw);
                 border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-lg);
                 background: var(--glass-solid-strong);
                 box-shadow: var(--glass-shadow-medium);
                 padding: var(--space-1);
@@ -1739,7 +1739,7 @@ export class PlatformCalendar extends PlatformElement {
             .event-dialog-icon-btn {
                 width: 32px;
                 height: 32px;
-                border-radius: 50%;
+                border-radius: var(--radius-full);
                 border: none;
                 background: transparent;
                 color: var(--text-tertiary);
@@ -1834,7 +1834,7 @@ export class PlatformCalendar extends PlatformElement {
                 line-height: 1;
                 width: 20px;
                 height: 20px;
-                border-radius: 50%;
+                border-radius: var(--radius-full);
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
@@ -1850,7 +1850,7 @@ export class PlatformCalendar extends PlatformElement {
                 width: 100%;
                 min-height: 44px;
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius);
                 background: var(--glass-solid-medium);
                 color: var(--text-primary);
                 font-size: var(--text-sm);
@@ -1919,7 +1919,7 @@ export class PlatformCalendar extends PlatformElement {
                 font-size: 12px;
                 width: 16px;
                 height: 16px;
-                border-radius: 50%;
+                border-radius: var(--radius-full);
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
@@ -1953,7 +1953,7 @@ export class PlatformCalendar extends PlatformElement {
                 max-height: 200px;
                 overflow: auto;
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-lg);
                 background: var(--glass-solid-strong);
                 z-index: 10;
                 box-shadow: var(--glass-shadow-medium);
@@ -1997,7 +1997,7 @@ export class PlatformCalendar extends PlatformElement {
 
             .event-compose-pill {
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 min-height: 38px;
                 padding: 0 12px;
                 background: var(--glass-solid-medium);
@@ -2040,7 +2040,7 @@ export class PlatformCalendar extends PlatformElement {
                 width: 100%;
                 min-height: 96px;
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius);
                 background: var(--glass-solid-medium);
                 color: var(--text-primary);
                 font-size: var(--text-sm);
@@ -2095,7 +2095,7 @@ export class PlatformCalendar extends PlatformElement {
             .event-compose-select {
                 min-height: 40px;
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius);
                 background: var(--glass-solid-medium);
                 color: var(--text-primary);
                 font-size: var(--text-sm);

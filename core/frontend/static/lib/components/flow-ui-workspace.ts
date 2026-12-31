@@ -317,9 +317,11 @@ export class FlowUiWorkspace extends PlatformElement {
                 projectId = project.project_id;
             }
             const id = projectId === null ? undefined : await client.sessions.projectContext(projectId, request.signal);
+            if (!request.signal.aborted && this._drawer) await this._toggle(false);
             if (request.signal.aborted || this._chat.client !== client) return;
-            if (this._drawer) void this._toggle(false);
-            await this._chat.startNewContext(id);
+            const chat = this._chat;
+            await chat.startNewContext(id);
+            if (chat.isConnected && chat.client === client) chat.focusComposer();
         } catch (error) {
             if (!request.signal.aborted) {
                 this._projectError = true;
@@ -748,9 +750,6 @@ export class FlowUiWorkspace extends PlatformElement {
         const showProject = (!this._visible || this._browse !== undefined) && current;
         const inlineResume = this.workspace && recent && inPanel && !showProject;
         const tools = this.compactTools || (this.workspace && this.querySelector('platform-flow-ui[data-chrome="minimal"]'));
-        const sharedHeader = !this._projectError && (this.workspace
-            ? !recent || inlineResume
-            : !this._compact && !recent && !showProject);
         const resume = recent ? html`<button class="resume-session" data-action="resume-session"
             @click=${() => this._select(recent)}>
             ${flowUIGlyph('rotate-ccw', 16)}
@@ -769,11 +768,15 @@ export class FlowUiWorkspace extends PlatformElement {
         const listed = this._projects.find(project => project.project_id === this._listedProject);
         const destination = this._browse === undefined ? '' : listed?.name ?? labelFor('project_none');
         const action = destination ? label + ' · ' + destination : label;
-        const create = (panel: boolean) => html`<platform-button data-action="reset-context" variant=${panel ? 'secondary' : 'ghost'}
-            ?block=${panel} density="default"
-            ?icon-only=${!panel} aria-label=${action} title=${destination ? action : this.createSessionHint ?? label}
+        const inSidebar = overlay || (inPanel && !!this.workspace);
+        const labeled = inSidebar || (!this.workspace && !this._document.visible && this._width - rail >= 800);
+        const create = html`<platform-button data-action="reset-context" variant=${labeled ? 'secondary' : 'ghost'}
+            ?block=${inSidebar} density=${!inSidebar && labeled ? 'compact' : 'default'}
+            ?icon-only=${!labeled} aria-label=${action} title=${destination ? action : this.createSessionHint ?? label}
             ?disabled=${!this._active || !!this._saving || this._projectId === undefined || !!listed?.archived}
-            @click=${() => { if (this._listedProject !== undefined) void this._start(this._listedProject); }}>${flowUIGlyph('plus', 17)}${panel ? html`<span class="new-label">${action}</span>` : nothing}</platform-button>`;
+            @click=${() => { if (this._listedProject !== undefined) void this._start(this._listedProject); }}>
+            ${flowUIGlyph('plus', 18)}${labeled ? html`<span class="new-label">${action}</span>` : nothing}
+        </platform-button>`;
         return html`
             ${overlay ? html`<div class="shade" ?data-closing=${this._closing} @click=${() => this._toggle(false)}></div>` : nothing}
             ${this._visible ? html`<aside style=${styleMap({width: inPanel ? rail + 'px' : undefined})} ?data-closing=${this._closing} ?inert=${covered || this._closing} class=${overlay ? 'overlay' : ''} aria-label=${labelFor('sessions_title')}>
@@ -781,7 +784,7 @@ export class FlowUiWorkspace extends PlatformElement {
                     <button title=${labelFor('sessions_refresh')} aria-label=${labelFor('sessions_refresh')} ?disabled=${this._request !== null || !this._active}
                         @click=${() => this._load(0)}>${flowUIGlyph('refresh')}</button>
                 </div>
-                ${create(true)}
+                ${inSidebar ? create : nothing}
                 <platform-field class="search" aria-keyshortcuts="Control+k Meta+k" mode="edit" input-type="search" pill-density="compact"
                     .value=${this._query} .placeholder=${labelFor('sessions_search')}
                     @change=${(event: CustomEvent<{value: string}>) => { this._search(event.detail.value); }}>
@@ -794,7 +797,7 @@ export class FlowUiWorkspace extends PlatformElement {
                 <slot name="account"></slot>
             </aside>` : nothing}
             <div class="work-area" ?inert=${overlay}>
-                <section ?data-joined=${!!sharedHeader} ?data-local=${!!this.workspace} ?data-folded=${!!tools && !this._toolsOpen}
+                <section ?data-local=${!!this.workspace} ?data-folded=${!!tools && !this._toolsOpen}
                     ?inert=${overlay || covered}>
                     <header ?data-session=${!!title || !!inlineResume}>
                         ${inPanel ? nothing : toggle}
@@ -802,7 +805,7 @@ export class FlowUiWorkspace extends PlatformElement {
                         ${this.workspace && showProject ? project
                             : title ? html`<strong class="session-title" dir="auto" title=${this._visible ? nothing : title}>${title}</strong>` : nothing}
                         ${inlineResume ? resume : nothing}
-                        ${inPanel ? nothing : create(false)}
+                        ${inSidebar ? nothing : create}
                         <slot name="actions"></slot>
                         ${tools ? html`<platform-button class="tools" density="touch" variant="ghost" icon-only
                             aria-label=${labelFor('chat_tools')} title=${labelFor('chat_tools')} aria-expanded=${String(this._toolsOpen)}
@@ -810,10 +813,12 @@ export class FlowUiWorkspace extends PlatformElement {
                             ${flowUIGlyph('more-vert', 20)}
                         </platform-button>` : nothing}
                     </header>
-                    ${this._toolsOpen ? html`<slot name="utilities" @click=${() => { this._toolsOpen = false; }}></slot>` : nothing}
-                    ${this._projectError && !this._visible ? html`<p role="alert">${labelFor('project_conflict')}</p>` : nothing}
-                    ${this.workspace ? nothing : project}
-                    ${inlineResume ? nothing : resume}
+                    <div class="session-info">
+                        ${this._toolsOpen ? html`<slot name="utilities" @click=${() => { this._toolsOpen = false; }}></slot>` : nothing}
+                        ${this._projectError && !this._visible ? html`<p role="alert">${labelFor('project_conflict')}</p>` : nothing}
+                        ${this.workspace ? nothing : project}
+                        ${inlineResume ? nothing : resume}
+                    </div>
                     <slot @flow-ui-submit-start=${() => this.requestUpdate()}
                         @platform-document-request=${(event: CustomEvent<unknown>) => this._document.open(event, this._chat.client)}
                         @flow-ui-opening=${() => { this._document.reset(); this._openScope(); this._projects = []; }}

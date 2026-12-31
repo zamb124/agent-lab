@@ -32,7 +32,7 @@ export class FlowsInterfaceAddPanel extends PlatformElement {
         .groups { overflow: auto; padding: 4px 12px 16px; }
         .group-title { margin: 12px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-tertiary); }
         .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-        .item { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 9px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--glass-solid-subtle); color: var(--text-primary); font-size: 12.5px; text-align: left; cursor: grab; min-width: 0; user-select: none; }
+        .item { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 9px; border: 1px solid var(--border-subtle); border-radius: var(--control-radius); background: var(--glass-solid-subtle); color: var(--text-primary); font-size: 12.5px; text-align: left; cursor: grab; min-width: 0; user-select: none; }
         .item:focus-visible { outline: var(--focus-outline); }
         .item:hover { border-color: var(--accent); background: var(--glass-solid-medium); }
         .item:active { cursor: grabbing; }

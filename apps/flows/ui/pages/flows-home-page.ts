@@ -225,7 +225,7 @@ export class FlowsHomePage extends PlatformPage {
                 align-items: center;
                 min-height: 24px;
                 padding: 0 var(--space-2);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 color: var(--text-secondary);
                 background: var(--glass-solid-medium);
                 font-size: var(--text-xs);

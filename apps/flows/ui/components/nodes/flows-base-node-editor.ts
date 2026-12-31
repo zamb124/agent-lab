@@ -345,7 +345,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
                 gap: 5px;
                 max-width: 100%;
                 padding: 3px 7px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 border: 1px solid var(--border-subtle);
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);

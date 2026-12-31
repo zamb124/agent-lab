@@ -28,7 +28,7 @@ export class FlowUITaskControls extends LitElement {
         :host { display: contents; }
         .task-run-control { position: relative; transition: none; }
         .ring { position: absolute; inset: 5px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--flow-ui-accent) 22%, transparent); border-top-color: var(--flow-ui-accent); animation: spin .75s linear infinite; }
-        .stop { position: relative; z-index: 1; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
+        .stop { position: relative; z-index: 1; width: 10px; height: 10px; border-radius: var(--flow-ui-radius-2xs); background: currentColor; }
         @keyframes spin { to { transform: rotate(360deg); } }
         @media (prefers-reduced-motion: reduce) { .ring { animation: none; } }
     `];

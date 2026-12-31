@@ -112,7 +112,7 @@ export class WikiSidebar extends PlatformServiceNavigation {
                 width: 30px;
                 height: 30px;
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: var(--wiki-accent-soft);
                 color: var(--wiki-accent);
                 cursor: pointer;

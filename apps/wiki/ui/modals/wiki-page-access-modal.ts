@@ -578,7 +578,7 @@ export class WikiPageAccessModal extends PlatformModal {
                         .config=${this._relationConfig()}
                         @change=${(event: CustomEvent<{ value?: unknown }>) => { this._draftRelation = missingAsEmpty(event.detail.value); }}
                     ></platform-field>
-                    <platform-button variant="primary" data-wiki-member-add @click=${() => this._addMember()}>
+                    <platform-button icon-only aria-label=${this.t('access.member_add')} variant="primary" data-wiki-member-add @click=${() => this._addMember()}>
                         <platform-icon name="plus" size="16"></platform-icon>
                     </platform-button>
                 </div>

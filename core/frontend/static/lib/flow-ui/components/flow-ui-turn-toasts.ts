@@ -36,7 +36,7 @@ export class FlowUITurnToasts extends LitElement {
             gap: 6px;
             padding: 12px 14px;
             border: 1px solid var(--flow-ui-border, var(--border-subtle));
-            border-radius: var(--flow-ui-radius-lg, 16px);
+            border-radius: var(--flow-ui-radius-xl, var(--radius-xl));
             background: var(--flow-ui-panel-strong, var(--glass-solid-medium));
             color: var(--flow-ui-text, var(--text-primary));
             box-shadow: var(--flow-ui-panel-shadow, 0 10px 28px color-mix(in srgb, #000 28%, transparent));
@@ -98,7 +98,7 @@ export class FlowUITurnToasts extends LitElement {
             min-height: 30px;
             padding: 5px 10px;
             border: 1px solid var(--flow-ui-border, var(--border-subtle));
-            border-radius: var(--flow-ui-radius-sm, 8px);
+            border-radius: var(--flow-ui-radius-sm, var(--radius-sm));
             background: transparent;
             color: var(--flow-ui-text, var(--text-primary));
             cursor: pointer;

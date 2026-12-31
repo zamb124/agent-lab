@@ -312,7 +312,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 flex: 1 1 auto;
                 background: var(--sync-call-surface-strong);
                 border: 1px solid var(--sync-call-border-strong);
-                border-radius: var(--radius-lg);
+                border-radius: var(--radius-full);
                 color: inherit;
                 padding: var(--space-2) var(--space-3);
                 min-height: 46px;
@@ -353,7 +353,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 translate: -50% 0;
                 padding: var(--space-2) var(--space-4);
                 background: var(--sync-call-panel);
-                border-radius: 100px;
+                border-radius: var(--radius-full);
                 z-index: 80;
                 white-space: nowrap;
             }
@@ -526,7 +526,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 background: color-mix(in srgb, var(--sync-call-tile) 72%, transparent);
                 color: var(--sync-call-text);
                 font-size: var(--text-xs);
-                border-radius: 999px;
+                border-radius: var(--radius-full);
                 pointer-events: auto;
             }
             .name > platform-icon { flex: none; }
@@ -541,7 +541,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 position: absolute;
                 width: 34px;
                 height: 34px;
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 border: none;
                 background: color-mix(in srgb, var(--sync-call-tile) 55%, transparent);
                 color: var(--sync-call-text);
@@ -576,7 +576,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 padding: 8px 10px;
                 background: transparent;
                 border: none;
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-sm);
                 color: var(--sync-call-text);
                 text-align: left;
                 cursor: pointer;
@@ -613,7 +613,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 border: 1px solid var(--sync-call-border-strong);
                 background: var(--sync-call-surface);
                 color: var(--sync-call-text);
-                border-radius: 50%;
+                border-radius: var(--radius-full);
                 cursor: pointer;
                 display: inline-flex;
                 align-items: center;
@@ -713,7 +713,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 box-sizing: border-box;
                 background: var(--sync-call-panel-strong);
                 border: 1px solid var(--sync-call-border);
-                border-radius: 999px;
+                border-radius: var(--radius-full);
                 gap: var(--call-gap);
             }
             .slot-left, .slot-right, .slot-center {
@@ -729,7 +729,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 min-width: var(--call-ctrl-size);
                 min-height: var(--call-ctrl-size);
                 flex-shrink: 0;
-                border-radius: 50%;
+                border-radius: var(--radius-full);
                 border: none;
                 background: var(--sync-call-surface-strong);
                 color: var(--sync-call-text);
@@ -1010,7 +1010,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 min-width: 36px;
                 height: 36px;
                 padding: 0 8px;
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 border: none;
                 background: var(--sync-call-surface-strong);
                 color: var(--sync-call-text);
@@ -1071,7 +1071,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 .people { padding: 0 var(--space-1); }
                 .video-grid { padding: 0 var(--space-2); }
                 .tile { border-radius: var(--radius-xl); }
-                .ctrl.login-in-call { height: 36px; min-height: 36px; border-radius: 999px; }
+                .ctrl.login-in-call { height: 36px; min-height: 36px; border-radius: var(--radius-full); }
             }
             @media (max-height: 440px) {
                 .controls { --call-ctrl-size: 44px; padding: var(--space-1); margin-top: var(--space-2); }
@@ -1763,7 +1763,11 @@ export class SyncCallOverlayModal extends PlatformModal {
         doc.body.style.background = 'var(--sync-call-bg)';
         doc.body.style.color = 'var(--sync-call-text)';
         doc.body.style.padding = '8px';
-        const sansStack = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim();
+        const theme = getComputedStyle(document.documentElement);
+        for (const token of ['--radius-sm', '--radius-full', '--sync-call-bg', '--sync-call-text', '--sync-call-border', '--sync-call-tile-alt']) {
+            doc.documentElement.style.setProperty(token, theme.getPropertyValue(token));
+        }
+        const sansStack = theme.getPropertyValue('--font-sans').trim();
         if (!sansStack) {
             throw new Error('--font-sans is required for call share PiP document');
         }
@@ -1779,7 +1783,7 @@ export class SyncCallOverlayModal extends PlatformModal {
         video.muted = true;
         video.style.width = '100%';
         video.style.aspectRatio = '16 / 9';
-        video.style.borderRadius = '8px';
+        video.style.borderRadius = 'var(--radius-sm)';
         video.style.background = 'var(--sync-call-tile-alt)';
         video.style.objectFit = 'cover';
         const actions = doc.createElement('div');
@@ -1790,14 +1794,14 @@ export class SyncCallOverlayModal extends PlatformModal {
         const btnStop = doc.createElement('button');
         btnStop.type = 'button';
         btnStop.textContent = this.t('call_overlay.share_pip_doc_stop');
-        btnStop.style.cssText = 'padding:6px 10px;border-radius:8px;border:none;background:var(--sync-call-border);color:var(--sync-call-text);cursor:pointer;font-size:12px;';
+        btnStop.style.cssText = 'padding:6px 10px;border-radius:var(--radius-full);border:none;background:var(--sync-call-border);color:var(--sync-call-text);cursor:pointer;font-size:12px;';
         btnStop.addEventListener('click', () => {
             void this._toggleScreenShare();
         });
         const btnHide = doc.createElement('button');
         btnHide.type = 'button';
         btnHide.textContent = this.t('call_overlay.share_pip_doc_hide_panel');
-        btnHide.style.cssText = 'padding:6px 10px;border-radius:8px;border:none;background:var(--sync-call-border);color:var(--sync-call-text);cursor:pointer;font-size:12px;';
+        btnHide.style.cssText = btnStop.style.cssText;
         btnHide.addEventListener('click', () => {
             this._dismissSharePip();
         });

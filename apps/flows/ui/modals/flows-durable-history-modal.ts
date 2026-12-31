@@ -319,7 +319,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
                 min-height: 34px;
                 padding: 0 var(--space-2);
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
                 cursor: pointer;

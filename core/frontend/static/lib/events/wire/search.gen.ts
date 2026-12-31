@@ -557,7 +557,7 @@ export interface MetaSearchResponse {
 
 /**
  * Per-request override retrieval-параметров индекс-провайдера.
- * 
+ *
  * Используется staged quick-поиском: preview идёт с rerank=false и меньшим
  * per_channel_top_k (быстрая выдача), refine доранжирует пул реранкером.
  */
@@ -666,7 +666,7 @@ export interface SearchIndexCreateRequest {
 
 /**
  * Реестр индекса. Таблица ``search_indexes``.
- * 
+ *
  * ``retrieval`` — вид для API и рантайма, не колонка. В строке лежат плоские
  * ``retrieval_*`` и ``snippet_max_chars``. ``retrieve_limit`` в базе не хранится.
  */

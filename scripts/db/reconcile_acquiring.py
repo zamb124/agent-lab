@@ -10,7 +10,7 @@ from core.config import get_settings
 from core.payments.reimbursement import RegisterControl, reconcile_registers
 
 
-async def check(control_file: Path, registers: list[Path]) -> int:
+async def check(control_file: Path, registers: list[Path], incoming: Path | None = None) -> int:
     try:
         control = RegisterControl.model_validate_json(control_file.read_bytes())
     except ValueError:
@@ -23,11 +23,11 @@ async def check(control_file: Path, registers: list[Path]) -> int:
         raise ValueError("Missing shared database URL")
     await db.init(shared=url)
     try:
-        report = await reconcile_registers(control, registers)
+        report = await reconcile_registers(control, registers, incoming=incoming)
     finally:
         await db.close()
     print(report.model_dump_json(indent=2))
-    return 1 if report.control_errors or report.differences else 0
+    return 1 if not report.statement_checked or report.control_errors or report.differences else 0
 
 
 class Arguments(argparse.Namespace):
@@ -35,11 +35,13 @@ class Arguments(argparse.Namespace):
         super().__init__()
         self.control: Path = Path()
         self.registers: list[Path] = []
+        self.incoming: Path | None = None
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     _ = parser.add_argument("control", type=Path)
-    _ = parser.add_argument("registers", nargs="+", type=Path)
+    _ = parser.add_argument("registers", nargs="*", type=Path)
+    _ = parser.add_argument("--incoming", type=Path, help="Normalized incoming invoice transfers")
     args = parser.parse_args(namespace=Arguments())
-    raise SystemExit(asyncio.run(check(args.control, args.registers)))
+    raise SystemExit(asyncio.run(check(args.control, args.registers, args.incoming)))

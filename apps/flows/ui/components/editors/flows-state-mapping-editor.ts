@@ -464,7 +464,7 @@ export class FlowsStateMappingEditor extends PlatformElement {
                     : this.allowPlatform === true
                         ? this.t('state_mapping_editor.hint_legend_guest_env')
                         : this.t('state_mapping_editor.hint_legend_input')}</span>
-                <platform-button variant="ghost" density="compact" @click=${this._addRow}>
+                <platform-button toolbar variant="ghost" density="compact" @click=${this._addRow}>
                     + ${this.t('state_mapping_editor.add')}
                 </platform-button>
             </div>

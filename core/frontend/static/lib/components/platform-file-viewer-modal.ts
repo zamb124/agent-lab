@@ -129,7 +129,7 @@ export class PlatformFileViewerModal extends PlatformModal {
                 min-height: 42px;
                 padding: 6px;
                 border: 1px solid var(--border-default);
-                border-radius: 999px;
+                border-radius: var(--radius-full);
                 background: var(--documents-stage-bar-bg);
                 color: var(--text-primary);
                 box-shadow: var(--glass-shadow-strong);
@@ -239,7 +239,7 @@ export class PlatformFileViewerModal extends PlatformModal {
                 z-index: 6;
                 transform: translateX(-50%);
                 border: 1px solid var(--border-default);
-                border-radius: 999px;
+                border-radius: var(--radius-full);
                 background: var(--documents-stage-bar-bg);
                 color: var(--text-primary);
                 box-shadow: var(--glass-shadow-strong);
@@ -273,7 +273,7 @@ export class PlatformFileViewerModal extends PlatformModal {
                 height: 56px !important;
                 max-height: 56px !important;
                 border: 1px solid var(--border-default);
-                border-radius: 16px;
+                border-radius: var(--radius-lg);
                 background: var(--documents-stage-bar-bg);
                 box-shadow: var(--glass-shadow-strong);
                 backdrop-filter: blur(22px) saturate(140%);

@@ -98,6 +98,7 @@ export class PlatformFieldEnum extends PlatformElement {
         disabled: { type: Boolean },
         config: { type: Object },
         placeholder: { type: String },
+        menuAnchor: { attribute: false },
         _filterQuery: { type: String, state: true },
         _listOpen: { type: Boolean, state: true },
     };
@@ -107,6 +108,7 @@ export class PlatformFieldEnum extends PlatformElement {
     declare disabled: boolean;
     declare config: Record<string, unknown>;
     declare placeholder: string;
+    declare menuAnchor: HTMLElement | null;
     declare _filterQuery: string;
     declare _listOpen: boolean;
 
@@ -127,6 +129,10 @@ export class PlatformFieldEnum extends PlatformElement {
                 min-width: 0;
                 width: 100%;
                 flex: 1;
+            }
+
+            .field-pill-enum-input:not(:focus) {
+                text-overflow: ellipsis;
             }
 
             .enum-chip {
@@ -256,6 +262,7 @@ export class PlatformFieldEnum extends PlatformElement {
         this._listOpen = false;
         this._skipBlurSync = false;
         this._deferOptionFilter = false;
+        this.menuAnchor = null;
         this._listDomId = `pf-enum-${Math.random().toString(36).slice(2, 11)}`;
         this._anchor = null;
     }
@@ -660,7 +667,7 @@ export class PlatformFieldEnum extends PlatformElement {
                 placement="bottom-start"
                 match-width
                 offset="4"
-                .anchor=${this._anchor}
+                .anchor=${this.menuAnchor ?? this._anchor}
                 ?open=${this._listOpen && !this.disabled}
                 @focusout=${this._onBlur}
                 @popover-dismiss=${this._onPopoverDismiss}

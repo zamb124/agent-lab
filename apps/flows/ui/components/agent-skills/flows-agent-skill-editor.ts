@@ -746,7 +746,7 @@ export class FlowsAgentSkillEditor extends PlatformElement {
             <div class="toolbar">
                 <span class="toolbar-id">${draft.agent_skill_id}</span>
                 <div class="toolbar-actions">
-                    <platform-button
+                    <platform-button toolbar
                         variant="secondary"
                         density="compact"
                         ?disabled=${this._duplicateBusy || this._skills.createInFlight}
@@ -754,7 +754,7 @@ export class FlowsAgentSkillEditor extends PlatformElement {
                     >
                         ${this.t('agent_skills.action_duplicate')}
                     </platform-button>
-                    <platform-button
+                    <platform-button toolbar
                         variant="primary"
                         density="compact"
                         ?disabled=${!this._dirty || this._skills.isBusy(draft.agent_skill_id)}
@@ -762,7 +762,7 @@ export class FlowsAgentSkillEditor extends PlatformElement {
                     >
                         ${this.t('common.action_save')}
                     </platform-button>
-                    <platform-button
+                    <platform-button toolbar
                         variant="danger"
                         density="compact"
                         ?disabled=${this._skills.isBusy(draft.agent_skill_id)}

@@ -123,7 +123,7 @@ export const taskPanelStyles = css`
         border: none;
         color: inherit;
         cursor: pointer;
-        border-radius: var(--radius-md);
+        border-radius: var(--radius-full);
     }
     .icon-btn:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
     .icon-btn:focus-visible { outline: 2px solid var(--accent); }

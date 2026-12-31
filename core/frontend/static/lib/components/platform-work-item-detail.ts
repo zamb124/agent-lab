@@ -115,7 +115,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 min-height: 32px;
                 padding: 0 var(--space-3);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius-dense);
                 background: var(--glass-tint-subtle);
                 color: var(--text-primary);
                 font: inherit;

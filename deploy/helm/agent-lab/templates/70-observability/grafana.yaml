@@ -81,6 +81,7 @@ spec:
   template:
     metadata:
       annotations:
+        {{- include "agentlab.secretRevision" (list $ "grafana") | nindent 8 }}
         # Alert rules, datasources и provider-конфиг грузятся только на старте;
         # ConfigMap-volume обновляется через symlink, file-watcher Grafana это
         # не ловит — checksum форсирует rollout пода при правке файлов.

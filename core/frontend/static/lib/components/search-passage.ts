@@ -65,7 +65,7 @@ export const searchPassageStyles = css`
     .result-content mark {
         color: var(--text-primary);
         background: var(--accent-subtle);
-        border-radius: var(--radius-sm);
+        border-radius: var(--radius-xs);
         font-weight: var(--font-semibold);
     }
     @container passage (max-width: 28rem) {

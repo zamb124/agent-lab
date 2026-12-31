@@ -83,7 +83,7 @@ const WORK_ITEM_PREVIEW_CSS = css`
             border: 1px solid var(--glass-border-subtle);
             background: var(--glass-bg-subtle);
             color: var(--text-primary);
-            border-radius: var(--radius-md);
+            border-radius: var(--control-radius-compact);
             padding: 6px 10px;
             font-size: var(--text-xs);
             cursor: pointer;

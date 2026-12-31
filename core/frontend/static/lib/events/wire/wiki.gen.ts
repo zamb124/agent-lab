@@ -7,7 +7,7 @@
 
 /**
  * Характер рассуждения банка памяти: structured traits для reflect.
- * 
+ *
  * У Hindsight disposition — свободный текст; structured traits дают UI-контролы
  * и предсказуемое влияние на промпт.
  */
@@ -77,7 +77,7 @@ export interface ListResponse_WikiSearchHit_ {
 
 /**
  * Пространство компании. Таблица ``namespaces`` в ``platform_shared``.
- * 
+ *
  * Внутри компании пространство адресуется ``name``. Первичный ключ строки —
  * ``namespace_id`` = ``company_id:name``, чтобы ``default`` мог быть у каждой компании.
  */
@@ -241,7 +241,7 @@ export interface ProseMirrorMark {
 
 /**
  * Узел документа ProseMirror.
- * 
+ *
  * Текстовые узлы несут `text` и не имеют `content`; блочные — наоборот.
  */
 export interface ProseMirrorNode {
@@ -255,7 +255,7 @@ export interface ProseMirrorNode {
 
 /**
  * Элемент дерева бокового меню пространства (NetWorkle).
- * 
+ *
  * Лист: задан ``route_key``. Группа: непустой ``children``.
  */
 export interface SidebarNavEntry {
@@ -536,7 +536,7 @@ export interface WikiMemberUpsertPayload {
 
 /**
  * Страница wiki. Таблица ``wiki_pages``.
- * 
+ *
  * `content` — источник правды. `text_markdown` производный: его пишет только
  * `WikiService`. `search_vector` — generated-колонка и полем модели не является:
  * UPDATE её не пишет, Postgres пересчитывает её из `title` и `text_markdown`.
@@ -588,7 +588,7 @@ export interface WikiPageAccess {
 
 /**
  * Payload `wiki/page/access_changed`.
- * 
+ *
  * Несёт итоговую видимость поддерева: по этому событию потребители понимают,
  * что страница сменила слой индексации.
  */
@@ -648,7 +648,7 @@ export interface WikiPageDeletedEventPayload {
 
 /**
  * Payload событий жизненного цикла страницы.
- * 
+ *
  * Содержимое страницы не передаётся: событие уходит всей компании, а текст
  * может быть ограниченным.
  */
@@ -768,7 +768,7 @@ export interface WikiPublicLinkPayload {
 
 /**
  * Ответ на выпуск публичной ссылки.
- * 
+ *
  * `url` приходит единственный раз: в базе хранится только хеш токена,
  * восстановить его позже нельзя.
  */
@@ -868,7 +868,7 @@ export interface WikiTreeResponse {
 
 /**
  * RAG-слой видимости, производный от `company_visible`.
- * 
+ *
  * Определяет, в какой RAG-namespace попадает контент. Не PDP.
  */
 export type WikiVisibility = "company" | "restricted";

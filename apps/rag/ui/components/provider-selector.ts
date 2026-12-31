@@ -33,7 +33,7 @@ export class ProviderSelector extends PlatformElement {
             }
             .card {
                 padding: var(--space-3) var(--space-4);
-                border-radius: var(--radius-lg);
+                border-radius: var(--radius-md);
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
                 display: flex;
@@ -52,7 +52,7 @@ export class ProviderSelector extends PlatformElement {
             .badge {
                 font-size: var(--text-xs);
                 padding: 2px 6px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: var(--glass-solid-strong);
                 color: var(--text-tertiary);
             }

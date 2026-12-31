@@ -181,7 +181,7 @@ export class NetworkleRelationshipTypesPage extends PlatformPage {
                 align-items: center;
                 gap: 4px;
                 padding: 2px 8px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 font-size: var(--text-xs);
                 background: var(--glass-solid-subtle);
                 color: var(--text-secondary);

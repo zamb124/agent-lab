@@ -174,14 +174,14 @@ export class ShopBuilderPage extends PlatformPage {
                 padding: 6px;
                 margin-bottom: var(--space-2);
             }
-            .wire .hero { height: 16px; border-radius: 4px; background: var(--accent); opacity: 0.85; }
-            .wire .ln { height: 9px; border-radius: 3px; background: color-mix(in srgb, var(--text-primary) 22%, transparent); display: flex; gap: 4px; align-items: center; }
-            .wire .ln::before { content: ''; width: 9px; height: 9px; border-radius: 3px; background: var(--accent); flex-shrink: 0; }
+            .wire .hero { height: 16px; border-radius: var(--radius-xs); background: var(--accent); opacity: 0.85; }
+            .wire .ln { height: 9px; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--text-primary) 22%, transparent); display: flex; gap: 4px; align-items: center; }
+            .wire .ln::before { content: ''; width: 9px; height: 9px; border-radius: var(--radius-xs); background: var(--accent); flex-shrink: 0; }
             .wire .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; flex: 1; }
-            .wire .tile { border-radius: 4px; background: color-mix(in srgb, var(--text-primary) 22%, transparent); position: relative; }
-            .wire .tile::after { content: ''; position: absolute; left: 3px; right: 3px; bottom: 3px; height: 4px; border-radius: 2px; background: var(--accent); opacity: 0.8; }
-            .wire .dense { height: 7px; border-radius: 3px; background: color-mix(in srgb, var(--text-primary) 22%, transparent); }
-            .wire .dense::after { content: ''; display: block; margin-left: auto; width: 12px; height: 7px; border-radius: 3px; background: var(--accent); opacity: 0.8; }
+            .wire .tile { border-radius: var(--radius-xs); background: color-mix(in srgb, var(--text-primary) 22%, transparent); position: relative; }
+            .wire .tile::after { content: ''; position: absolute; left: 3px; right: 3px; bottom: 3px; height: 4px; border-radius: var(--radius-2xs); background: var(--accent); opacity: 0.8; }
+            .wire .dense { height: 7px; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--text-primary) 22%, transparent); }
+            .wire .dense::after { content: ''; display: block; margin-left: auto; width: 12px; height: 7px; border-radius: var(--radius-xs); background: var(--accent); opacity: 0.8; }
             .preset .name { font-size: var(--text-xs); font-weight: var(--font-medium); display: block; padding-bottom: var(--space-1); }
             .swatches { display: flex; gap: var(--space-2); flex-wrap: wrap; }
             .swatch {
@@ -194,11 +194,11 @@ export class ShopBuilderPage extends PlatformPage {
             }
             .swatch:hover { transform: translateY(-1px); }
             .swatch.active { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
-            .modes { display: flex; background: var(--bg-tertiary); border-radius: var(--radius-md); padding: 4px; gap: 4px; }
+            .modes { display: flex; background: var(--bg-tertiary); border-radius: var(--radius-full); padding: 4px; gap: 4px; }
             .mode {
                 flex: 1;
                 border: 0;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 padding: var(--space-2) var(--space-3);
                 font: inherit;
                 font-size: var(--text-sm);
@@ -243,7 +243,7 @@ export class ShopBuilderPage extends PlatformPage {
             .feed-row .fbtns { display: flex; gap: 2px; flex-shrink: 0; }
             .feed-row .fbtns button {
                 border: 0; background: transparent; color: var(--text-tertiary);
-                width: 22px; height: 22px; border-radius: var(--radius-sm);
+                width: 22px; height: 22px; border-radius: var(--radius-full);
                 cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
             }
             .feed-row .fbtns button:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
@@ -258,10 +258,10 @@ export class ShopBuilderPage extends PlatformPage {
             }
             .loyprog .lprow { display: flex; flex-direction: column; gap: var(--space-2); }
             .loyprog .lprow .rpair { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: end; }
-            .loyprog .lseg { display: flex; gap: 4px; padding: 3px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+            .loyprog .lseg { display: flex; gap: 4px; padding: 3px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
             .loyprog .lseg button {
                 border: 0; background: transparent; color: var(--text-tertiary);
-                min-width: 34px; height: 30px; border-radius: var(--radius-sm);
+                min-width: 34px; height: 30px; border-radius: var(--radius-full);
                 font-size: var(--text-sm); font-weight: var(--font-semibold); cursor: pointer;
             }
             .loyprog .lseg button.on { background: var(--accent); color: var(--text-on-accent); }
@@ -317,7 +317,7 @@ export class ShopBuilderPage extends PlatformPage {
                 align-items: center;
                 gap: var(--space-3);
                 padding: 4px 12px 4px 4px;
-                border-radius: 99px;
+                border-radius: var(--radius-full);
                 border: 1px solid var(--glass-border-subtle);
                 background: color-mix(in srgb, var(--bg-surface) 82%, transparent);
                 backdrop-filter: blur(10px);
@@ -331,7 +331,7 @@ export class ShopBuilderPage extends PlatformPage {
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--bg-surface);
                 color: var(--text-tertiary);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 width: 30px;
                 height: 26px;
                 cursor: pointer;

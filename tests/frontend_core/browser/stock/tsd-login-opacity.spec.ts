@@ -189,7 +189,8 @@ describe('tsd login opacity', function () {
         expect(camera.disabled).to.equal(false);
         expect(getComputedStyle(camera).opacity).to.equal('1');
         expect(getComputedStyle(camera).width).to.equal('56px');
-        expect(getComputedStyle(camera).borderRadius).to.equal('20px');
+        expect(getComputedStyle(camera).height).to.equal('56px');
+        expect(getComputedStyle(camera).borderRadius).to.equal(getComputedStyle(camera).getPropertyValue('--radius-full').trim());
         await shoot(wrap, READY_SHOT);
 
         camera.disabled = true;

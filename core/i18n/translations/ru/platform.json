@@ -1545,6 +1545,7 @@
         "shared_channels": "Каналы вместе",
         "shared_channels_empty": "Общих каналов пока нет",
         "shared_channels_error": "Не удалось загрузить общие каналы",
+        "toast_profile_saved": "Профиль сохранён",
         "shared_channels_loading": "Загружаем общие каналы…"
     },
     "variables_panel": {

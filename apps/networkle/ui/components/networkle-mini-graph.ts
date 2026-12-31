@@ -137,7 +137,7 @@ export class NetworkleMiniGraph extends PlatformElement {
             :host {
                 display: flex;
                 flex-direction: column;
-                border-radius: 12px;
+                border-radius: var(--radius-md);
                 overflow: hidden;
                 border: 1px solid var(--glass-border-subtle);
                 width: 100%;

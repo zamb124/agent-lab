@@ -708,8 +708,11 @@ imagePullSecrets:
 
 {{- define "agentlab.confChecksum" -}}
 checksum/app-conf: {{ .Files.Get "files/app-conf.json" | sha256sum | quote }}
-{{- with .Values.platformSecrets.authVkClientId }}
-checksum/auth-vk-client-id: {{ . | toString | sha256sum | quote }}
+{{- end -}}
+
+{{- define "agentlab.secretRevision" -}}
+{{- with get ((first .).Values.platformSecretRevisions | default dict) (last .) }}
+checksum/platform-secrets: {{ . | quote }}
 {{- end }}
 {{- end -}}
 
@@ -829,7 +832,7 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
 {{- $service := index . 1 -}}
 {{- $providers := list -}}
 {{- if has $service (list "frontend" "flows" "flows-worker" "idle-worker") -}}
-{{- $providers = list "requesty" "aitunnel" "caila" -}}
+{{- $providers = list "requesty" "aitunnel" "caila" "openai" -}}
 {{- if ne $service "idle-worker" -}}
 {{- $providers = append $providers "cloud_ru" -}}
 {{- end -}}

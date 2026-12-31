@@ -5,13 +5,13 @@
 """
 
 CSS: str = """.tabs{position:sticky;top:env(safe-area-inset-top);z-index:5;display:flex;gap:8px;overflow-x:auto;padding:12px 2px;background:var(--bg);scrollbar-width:none}
-.csearch{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:10px 18px;margin:10px 0 2px;transition:border-color .15s,box-shadow .15s}
+.csearch{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius-full);padding:10px 18px;margin:10px 0 2px;transition:border-color .15s,box-shadow .15s}
 .csearch:focus-within{border-color:var(--afg);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
 .csearch svg{opacity:.5;flex-shrink:0}
 .csearch input{flex:1;min-width:0;font:inherit;font-size:15px;background:transparent;border:0;color:var(--text);outline:none}
 .csearch input::placeholder{color:var(--muted)}
 .tabs::-webkit-scrollbar{display:none}
-.tabs button{font:inherit;font-size:14.5px;padding:9px 16px;border-radius:99px;border:1px solid var(--line);color:var(--muted);background:var(--card);cursor:pointer;white-space:nowrap;transition:all .15s}
+.tabs button{font:inherit;font-size:14.5px;padding:9px 16px;border-radius:var(--radius-full);border:1px solid var(--line);color:var(--muted);background:var(--card);cursor:pointer;white-space:nowrap;transition:all .15s}
 .tabs button:hover{color:var(--text);border-color:color-mix(in srgb,var(--text) 25%,var(--line))}
 .tabs button.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 .cat{font-size:21px;margin:28px 0 6px;letter-spacing:-.01em}
@@ -26,7 +26,7 @@ CSS: str = """.tabs{position:sticky;top:env(safe-area-inset-top);z-index:5;displ
 .pdesc{color:var(--muted);font-size:14px;line-height:1.55;margin:4px 0 14px}
 .item{display:flex;gap:14px;padding:16px 2px;border-bottom:1px solid var(--line);animation:fade .3s ease}
 .flash{animation:flashRing 2.6s ease}
-@keyframes flashRing{0%,55%{box-shadow:0 0 0 3px var(--accent);border-radius:14px}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes flashRing{0%,55%{box-shadow:0 0 0 3px var(--accent);border-radius:var(--radius-lg)}100%{box-shadow:0 0 0 0 transparent}}
 @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
 .item img{width:92px;height:92px;border-radius:var(--radius);object-fit:cover;background:var(--card2);flex-shrink:0}
 .item .b{flex:1;min-width:0}
@@ -35,12 +35,12 @@ CSS: str = """.tabs{position:sticky;top:env(safe-area-inset-top);z-index:5;displ
 .item p{font-size:13.5px;color:var(--muted);margin-top:4px;line-height:1.55;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .item .row{display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:10px}
 .price{font-size:16.5px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
-.add{display:inline-flex;align-items:center;gap:9px;font:inherit;font-size:14px;font-weight:650;padding:9px 16px;border-radius:99px;border:0;background:var(--accent);color:var(--on-accent);cursor:pointer;white-space:nowrap;transition:transform .1s,box-shadow .15s}
+.add{display:inline-flex;align-items:center;gap:9px;font:inherit;font-size:14px;font-weight:650;padding:9px 16px;border-radius:var(--radius-full);border:0;background:var(--accent);color:var(--on-accent);cursor:pointer;white-space:nowrap;transition:transform .1s,box-shadow .15s}
 .add i{font-style:normal;font-weight:800;font-size:17px;line-height:1;margin-right:-3px}
 .add:hover{box-shadow:0 2px 12px color-mix(in srgb,var(--accent) 45%,transparent)}
 .add:active{transform:scale(.94)}
-.stepper{display:inline-flex;align-items:center;gap:2px;background:var(--card2);border-radius:99px;padding:3px}
-.stepper button{width:32px;height:32px;border-radius:99px;border:0;background:var(--accent);color:var(--on-accent);font-size:18px;font-weight:700;cursor:pointer;line-height:1}
+.stepper{display:inline-flex;align-items:center;gap:2px;background:var(--card2);border-radius:var(--radius-full);padding:3px}
+.stepper button{width:32px;height:32px;border-radius:var(--radius-full);border:0;background:var(--accent);color:var(--on-accent);font-size:18px;font-weight:700;cursor:pointer;line-height:1}
 .stepper button.ghost{background:transparent;color:var(--afg)}
 .stepper span{min-width:26px;text-align:center;font-weight:650;font-variant-numeric:tabular-nums}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding-top:10px}

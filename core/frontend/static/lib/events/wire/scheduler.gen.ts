@@ -105,7 +105,7 @@ export type PlatformScheduleType = "cron" | "interval" | "one_time";
 
 /**
  * Расписание. Таблица ``scheduler_tasks`` в ``platform_shared``.
- * 
+ *
  * ``__global_model__``: сборка мусора читает ``schedule_id`` всех компаний.
  * Методы одной компании фильтруют ``company_id``.
  */

@@ -135,7 +135,6 @@ export class PlatformHelpHint extends PlatformElement {
                 width: 32px;
                 height: 32px;
                 font-size: 14px;
-                border-radius: var(--radius-md);
             }
 
             .hint-btn:hover,

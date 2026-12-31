@@ -106,7 +106,7 @@ export const stockPageStyles = css`
         width: 28px;
         height: 28px;
         border: none;
-        border-radius: var(--radius-md);
+        border-radius: var(--radius-full);
         background: transparent;
         color: var(--text-tertiary);
         cursor: pointer;

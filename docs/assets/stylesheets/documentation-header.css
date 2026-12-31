@@ -8,7 +8,7 @@ body[data-md-color-scheme] {
   --docs-tint: #f1efff;
   --docs-line: #e3e5ed;
   --docs-shadow: 0 3px 6px #27204d05, 0 10px 30px #302a670a;
-  --docs-radius: 14px;
+  --docs-radius: var(--radius-lg, 16px);
   --docs-width: 1160px;
   --docs-edge: clamp(20px, 5vw, 72px);
   --md-default-bg-color: var(--docs-bg);
@@ -70,7 +70,7 @@ body[data-md-color-scheme="slate"] {
 .docs-top-nav a { padding: 12px 0; }
 .docs-top-nav a:is(:hover,[aria-current]), .docs-lang:hover { color: var(--docs-accent); }
 .docs-platform, .docs-ask-ai, .docs-lang {
-  border-radius: 9px;
+  border-radius: var(--radius-full, 9999px);
   min-height: 38px;
   font-size: 14px;
   justify-content: center;
@@ -84,7 +84,7 @@ body[data-md-color-scheme="slate"] {
 .docs-ask-ai:disabled { opacity: .65; cursor: progress; }
 .docs-lang { padding: 0 6px; font-size: 13px; }
 .docs-platform svg, .docs-ask-ai svg { fill: currentColor; width: 17px; height: 17px; }
-.md-header .md-search__button { border-radius: 9px; font-size: 14px; background: var(--docs-soft); color: var(--docs-muted); }
+.md-header .md-search__button { border-radius: var(--radius-full, 9999px); font-size: 14px; background: var(--docs-soft); color: var(--docs-muted); }
 .md-header__title, .md-header__source { display: none; }
 .md-header :focus-visible, .md-typeset :focus-visible, .md-nav :focus-visible {
   outline: 3px solid var(--docs-accent);
@@ -102,7 +102,7 @@ body[data-md-color-scheme="slate"] {
 .md-typeset .docs-lead, .md-typeset h1 + p { color: var(--docs-muted); font-size: 17px; }
 .md-typeset p > img, .md-typeset p > a:where(:not(.docs-mcp-report)) > img, .md-typeset figure img {
   height: auto;
-  border-radius: 12px;
+  border-radius: var(--radius-lg, 16px);
   border: 1px solid var(--docs-line);
   box-shadow: var(--docs-shadow);
   margin-block: 6px 16px;
@@ -155,7 +155,7 @@ body[data-md-color-scheme="slate"] {
   padding: 8px 10px;
   line-height: 1.4;
   color: var(--docs-muted);
-  border-radius: 7px;
+  border-radius: var(--radius-sm, 8px);
   align-items: center;
 }
 .md-nav__link:not(.md-nav__container):hover { color: var(--docs-ink); background: var(--docs-soft); }
@@ -164,7 +164,7 @@ body[data-md-color-scheme="slate"] {
 .md-sidebar--secondary .md-sidebar__scrollwrap { border-left: 1px solid var(--docs-line); }
 .md-sidebar--secondary .md-nav__link { font-size: 13px; }
 .md-sidebar--secondary .md-nav__link--active { color: var(--docs-accent); }
-.md-typeset .highlight pre, .md-typeset pre > code { border-radius: 10px; }
+.md-typeset .highlight pre, .md-typeset pre > code { border-radius: var(--radius-md, 12px); }
 .md-typeset :not(pre) > code { color: var(--docs-accent); background: var(--docs-tint); }
 .docs-http-method {
   display: inline-block;
@@ -172,7 +172,7 @@ body[data-md-color-scheme="slate"] {
   margin-right: 8px;
   color: white;
   background: #53637b;
-  border-radius: 6px;
+  border-radius: var(--radius-inset, 6px);
   font-size: 13px;
   vertical-align: middle;
 }
@@ -188,7 +188,7 @@ body[data-md-color-scheme="slate"] {
   margin-block: 18px;
 }
 .docs-api-strip { grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr)); }
-.docs-api-strip > div { padding: 16px; background: var(--docs-soft); border-radius: 10px; }
+.docs-api-strip > div { padding: 16px; background: var(--docs-soft); border-radius: var(--radius-md, 12px); }
 .docs-api-strip span, .docs-card-kicker { display: block; font-size: 13px; color: var(--docs-muted); }
 .md-typeset .docs-api-strip code { padding: 0; background: transparent; white-space: normal; }
 .md-typeset :is(.docs-card, .docs-link-card, .docs-routes a, .docs-resources a, .docs-continue) {
@@ -250,7 +250,7 @@ body:has(.docs-continue) .md-footer__inner { display: none; }
   border: 1px solid var(--docs-line);
   background: var(--docs-soft);
   padding: 12px 15px;
-  border-radius: 10px;
+  border-radius: var(--control-radius, 10px);
   font: inherit;
 }
 .docs-filter output { color: var(--docs-muted); font-size: 14px; }
@@ -323,7 +323,7 @@ body .md-main .md-content .md-content__inner:has(.docs-welcome) { margin: 0; pad
   height: 56px;
   padding: 0 15px 0 18px;
   background: var(--docs-bg);
-  border-radius: 13px;
+  border-radius: var(--radius-full, 9999px);
   border: 1px solid color-mix(in srgb, var(--docs-line), var(--docs-muted) 12%);
   color: var(--docs-muted);
   gap: 12px;
@@ -343,7 +343,7 @@ body .md-main .md-content .md-content__inner:has(.docs-welcome) { margin: 0; pad
   content: attr(data-shortcut);
   margin-left: auto;
   padding: 1px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-inset, 6px);
   font-size: 13px;
   background: var(--docs-soft);
   border: 1px solid var(--docs-line);

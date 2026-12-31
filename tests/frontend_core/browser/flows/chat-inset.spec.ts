@@ -109,8 +109,8 @@ describe('flow chat inset', function () {
             return headerTitle()?.textContent === TITLE
                 && crumbs instanceof HTMLElement
                 && crumbs.getAttribute('current-label') === TITLE
-                && bar?.querySelectorAll('platform-button').length === 2
-                && bar.closest('flow-ui-workspace')?.shadowRoot?.querySelector('aside platform-button[data-action="reset-context"]') instanceof HTMLElement;
+                && bar?.closest('flow-ui-workspace')?.querySelectorAll('platform-button[slot=actions]').length === 2
+                && bar.closest('flow-ui-workspace')?.shadowRoot?.querySelector('header platform-button[data-action="reset-context"]') instanceof HTMLElement;
         }, 'chat bar ready', { timeout: 4000 });
         const title = headerTitle();
         const bar = topbar();

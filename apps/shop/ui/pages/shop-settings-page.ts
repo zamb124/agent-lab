@@ -180,7 +180,7 @@ export class ShopSettingsPage extends PlatformPage {
             .nav-badge {
                 min-width: 18px;
                 height: 18px;
-                border-radius: 9px;
+                border-radius: var(--radius-full);
                 background: color-mix(in srgb, var(--warning) 22%, transparent);
                 color: color-mix(in srgb, var(--warning) 72%, var(--text-primary));
                 font-size: var(--text-2xs, 10px);
@@ -215,7 +215,7 @@ export class ShopSettingsPage extends PlatformPage {
             .zone-map-wrap {
                 position: relative;
                 height: 300px;
-                border-radius: var(--radius-m, 12px);
+                border-radius: var(--radius-md);
                 overflow: hidden;
                 border: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
             }
@@ -227,7 +227,7 @@ export class ShopSettingsPage extends PlatformPage {
                 transform: translate(-50%, -50%);
                 z-index: 7;
                 padding: var(--space-2) var(--space-4);
-                border-radius: var(--radius-full, 999px);
+                border-radius: var(--radius-full);
                 background: color-mix(in srgb, var(--bg-primary) 92%, transparent);
                 backdrop-filter: blur(12px);
                 color: var(--text-tertiary);
@@ -249,7 +249,7 @@ export class ShopSettingsPage extends PlatformPage {
                 bottom: var(--space-3);
                 z-index: 7;
                 border: none;
-                border-radius: var(--radius-full, 999px);
+                border-radius: var(--radius-full);
                 padding: var(--space-2) var(--space-4);
                 display: inline-flex;
                 align-items: center;
@@ -301,7 +301,7 @@ export class ShopSettingsPage extends PlatformPage {
                 align-items: center;
                 gap: var(--space-2);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: var(--bg-surface);
                 padding: var(--space-2) var(--space-3);
                 font-size: var(--text-sm);
@@ -319,7 +319,7 @@ export class ShopSettingsPage extends PlatformPage {
                 justify-content: center;
                 width: 28px;
                 height: 28px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 padding: 0;
             }
             .icon-btn:hover { color: var(--accent); }
@@ -827,6 +827,7 @@ export class ShopSettingsPage extends PlatformPage {
         const status = String(shop.status);
         const slug = String(shop.slug);
         const storefrontUrl = String(shop.storefront_url ?? '');
+        const embedCode = `<iframe src="${storefrontUrl}?embed=1" style="width:100%;max-width:480px;height:640px;border:0;border-radius:var(--radius-lg,16px)"></iframe>`;
         const publicPath = `/shop/api/v1/public/s/${encodeURIComponent(slug)}`;
         const items = this._checklist(shop);
         const done = items.filter((i) => i.done).length;
@@ -929,10 +930,10 @@ export class ShopSettingsPage extends PlatformPage {
                 <div class="advanced-body">
                     <div class="advanced-block">
                         <div class="advanced-title">${this.t('settings.embed_title')}</div>
-                        <code class="embed">&lt;iframe src="${storefrontUrl}?embed=1" style="width:100%;max-width:480px;height:640px;border:0;border-radius:16px"&gt;&lt;/iframe&gt;</code>
+                        <code class="embed">${embedCode}</code>
                         <div>
                             <platform-button density="compact" variant="secondary"
-                                @click=${() => this._copyLink(`<iframe src="${storefrontUrl}?embed=1" style="width:100%;max-width:480px;height:640px;border:0;border-radius:16px"></iframe>`)}>
+                                @click=${() => this._copyLink(embedCode)}>
                                 <platform-icon name="copy" size="14"></platform-icon> ${this.t('settings.copy_code')}
                             </platform-button>
                         </div>
@@ -1112,7 +1113,7 @@ export class ShopSettingsPage extends PlatformPage {
                 <div class="zone-toolbar">
                     ${[this._city, this._address].filter(Boolean).join(', ').trim()
                         ? html`
-                            <platform-button density="compact" variant="secondary"
+                            <platform-button toolbar density="compact" variant="secondary"
                                 ?loading=${this._zoneLocating}
                                 @click=${() => this._locateShopAddress()}>
                                 <platform-icon name="pin" size="14"></platform-icon>

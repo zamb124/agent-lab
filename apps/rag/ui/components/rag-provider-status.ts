@@ -22,7 +22,7 @@ export class RagProviderStatus extends PlatformElement {
         PlatformElement.styles,
         css`
             :host { display: block; margin-bottom: var(--space-3); }
-            .badge {
+            .provider-card {
                 padding: var(--space-3) var(--space-4);
                 background: var(--glass-solid-subtle);
                 backdrop-filter: blur(var(--glass-blur-medium));
@@ -66,7 +66,7 @@ export class RagProviderStatus extends PlatformElement {
         const current = isPlainRecord(state) ? state.current : null;
         const loading = this._providers.busy && !current;
         return html`
-            <div class="badge">
+            <div class="provider-card">
                 <div class="label">${this.t('sidebar.provider_label')}</div>
                 ${loading
                     ? html`<platform-empty-state loading></platform-empty-state>`

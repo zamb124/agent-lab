@@ -151,6 +151,10 @@ class LegalRecord(PlatformModel):
         return source
 
     @classmethod
+    async def for_subject_by_recorded_at_asc(cls, subject_id: str, purpose: str) -> list[Self]:
+        return await cls.objects.filter(subject_id=subject_id, purpose=purpose).order_by("recorded_at", "record_id").all()
+
+    @classmethod
     async def latest_for_subject_by_recorded_at_desc(cls, subject_id: str, purpose: str) -> Self | None:
         return await cls.objects.filter(subject_id=subject_id, purpose=purpose).order_by("-recorded_at", "-record_id").first()
 

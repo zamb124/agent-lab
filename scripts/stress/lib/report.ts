@@ -119,7 +119,7 @@ export function htmlSummary(data: K6Summary): string {
   <title>Stress Report</title>
   <style>
     body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 32px; color: #172026; }
-    pre { white-space: pre-wrap; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 8px; padding: 20px; }
+    pre { white-space: pre-wrap; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: var(--radius-md, 12px); padding: 20px; }
   </style>
 </head>
 <body><pre>${markdown}</pre></body>

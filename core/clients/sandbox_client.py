@@ -24,6 +24,7 @@ from core.capabilities import (
 from core.capabilities.codegen import CodegenSnapshot
 from core.capabilities.lsp_workspace import build_lsp_workspace
 from core.capabilities.models import (
+    SANDBOX_ANALYZE_PATH,
     SANDBOX_CAPABILITIES_PREFIX,
     SANDBOX_CAPABILITY_CALL_PATH,
     SANDBOX_EXEC_PATH,
@@ -35,6 +36,7 @@ from core.capabilities.models import (
 from core.capabilities.tokens import sign_sandbox_request
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.clients.service_websocket import proxy_service_websocket
+from core.code_contract import CodeContractAnalyzeRequest, CodeContractAnalyzeResponse
 from core.context.context import require_active_company
 from core.errors.boundary import (
     InvalidOperationArguments,
@@ -113,6 +115,15 @@ class SandboxClient:
             timeout=timeout,
         )
         return CodeExecutionResponse.model_validate(raw)
+
+    async def analyze(self, request: CodeContractAnalyzeRequest) -> CodeContractAnalyzeResponse:
+        raw = await self._http.post(
+            "sandbox",
+            SANDBOX_ANALYZE_PATH,
+            json=request.model_dump(mode="json"),
+            timeout=8.0,
+        )
+        return CodeContractAnalyzeResponse.model_validate(raw)
 
     async def validate(
         self, request: CodeValidationRequest, *, timeout: float

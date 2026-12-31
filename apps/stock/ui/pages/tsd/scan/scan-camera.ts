@@ -83,7 +83,7 @@ export class StockTsdCameraScanner extends PlatformElement {
             width: min(70vw, 320px);
             height: min(40vh, 200px);
             border: 3px solid var(--accent);
-            border-radius: 16px;
+            border-radius: var(--radius-lg);
             box-shadow: 0 0 0 9999px var(--media-mask);
         }
         .close {
@@ -96,7 +96,7 @@ export class StockTsdCameraScanner extends PlatformElement {
             width: var(--tsd-touch-min, 56px);
             height: var(--tsd-touch-min, 56px);
             border: none;
-            border-radius: 50%;
+            border-radius: var(--radius-full);
             background: var(--media-scrim);
             color: var(--media-paper);
             cursor: pointer;

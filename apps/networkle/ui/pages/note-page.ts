@@ -119,20 +119,6 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                 max-width: 480px;
             }
 
-            .back-btn {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-md);
-                background: var(--glass-tint-subtle);
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                cursor: pointer;
-                transition: background var(--motion-duration-micro);
-            }
-            .back-btn:hover { background: var(--glass-tint-medium); }
             .note-mobile-header-wrap {
                 display: none;
             }

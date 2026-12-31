@@ -89,7 +89,7 @@
     font-family: var(--font-mono);
     font-size: 0.92em;
     background: var(--wiki-code-bg);
-    border-radius: var(--radius-sm, 6px);
+    border-radius: var(--radius-inset);
     padding: 1px 5px;
 }
 
@@ -100,7 +100,7 @@
 
 .pm-editor mark {
     background: var(--wiki-highlight-bg);
-    border-radius: var(--radius-sm, 6px);
+    border-radius: var(--radius-xs);
     padding: 0 2px;
     color: inherit;
 }
@@ -183,7 +183,7 @@
     height: 22px;
     margin-top: 2px;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-full);
     background: transparent;
     color: var(--text-tertiary);
     cursor: pointer;
@@ -246,7 +246,7 @@
 .pm-editor .pm-code-block-lang {
     appearance: none;
     border: 1px solid transparent;
-    border-radius: var(--radius-xs, 4px);
+    border-radius: var(--radius-full);
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
@@ -386,7 +386,7 @@
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-full);
     border: 1px solid var(--glass-border-subtle);
     background: var(--glass-tint-subtle);
     color: var(--text-primary);
@@ -396,7 +396,7 @@
 .pm-editor .pm-mention {
     display: inline;
     padding: 0 3px;
-    border-radius: var(--radius-sm, 5px);
+    border-radius: var(--radius-full);
     background: color-mix(in srgb, var(--accent) 12%, transparent);
     color: var(--accent);
     cursor: pointer;
@@ -441,7 +441,7 @@
     width: 30px;
     height: 30px;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-full);
     background: transparent;
     color: var(--text-secondary);
     cursor: pointer;
@@ -492,7 +492,7 @@
     width: 22px;
     height: 22px;
     border: 1px solid var(--glass-border-subtle);
-    border-radius: 999px;
+    border-radius: var(--radius-full);
     background: var(--swatch);
     cursor: pointer;
 }
@@ -564,7 +564,7 @@
    TeX в редакторе нет, поэтому и вид у них как у кода. */
 .pm-editor .pm-math-inline {
     padding: 0 3px;
-    border-radius: var(--radius-sm, 6px);
+    border-radius: var(--radius-sm);
     background: var(--wiki-code-bg);
     font-family: var(--font-mono);
     font-size: 0.92em;
@@ -636,7 +636,7 @@
     height: 28px;
     padding: 0;
     border: none;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-full);
     background: transparent;
     color: var(--wiki-block-handle-color);
     opacity: 0;
@@ -645,7 +645,7 @@
 }
 
 .pm-dropcursor {
-    border-radius: 1px;
+    border-radius: var(--radius-full);
 }
 
 .pm-block-handle-btn {

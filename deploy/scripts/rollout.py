@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
 import os
 import re
@@ -13,6 +14,8 @@ from dataclasses import dataclass, replace
 from typing import TypedDict, cast
 
 import yaml
+
+from deploy.scripts.platform_secrets import BINDINGS, PROTECTED, live_secret, merge, operator_inputs
 
 # Bound the total requests of temporary replicas on the production node.
 GROUP_SIZE = 5
@@ -26,6 +29,8 @@ class Options(argparse.Namespace):
     namespace: str = ""
     timeout: str = ""
     plan: bool = False
+    secrets_only: bool = False
+    from_gitverse: bool = False
 
 
 class Metadata(TypedDict, total=False):
@@ -213,23 +218,72 @@ def check_ready(namespace: str, batch: tuple[str, ...], timeout: str, services: 
                     raise RuntimeError(f"{host}/{service}/health returned {code}")
 
 
+def secret_revisions(manifest: str, values: dict[str, str]) -> dict[str, str]:
+    """Bind each runtime container to the keys it actually reads, including same-tag upgrades."""
+    # Do not publish a guessable fingerprint of an individual password.
+    key = hmac.digest(values["authJwtSecret"].encode(), b"linnex.rollout.platform-secrets.v1", "sha256")
+    mutable = {item["key"]: values[field] for field, item in BINDINGS.items() if field not in PROTECTED}
+    revisions: dict[str, str] = {}
+    consumed: set[str] = set()
+    for document in re.split(r"^---[ \t]*$", manifest, flags=re.MULTILINE):
+        if "secretKeyRef:" not in document:
+            continue
+        obj = cast(Deployment, yaml.safe_load(document))
+        if obj["kind"] not in ("Deployment", "DaemonSet"):
+            continue
+        name = obj["metadata"].get("name")
+        if not name:
+            raise ValueError("Unnamed secret consumer")
+        pod = cast(PodTemplate, obj["spec"]["template"])
+        selected: dict[str, str] = {}
+        for container in pod["spec"]["containers"]:
+            for variable in cast(list[dict[str, dict[str, dict[str, str]]]], container.get("env", [])):
+                ref = variable.get("valueFrom", {}).get("secretKeyRef", {})
+                if ref.get("name") == "platform-secrets" and ref["key"] in mutable:
+                    selected[ref["key"]] = mutable[ref["key"]]
+        if selected:
+            consumed.update(selected)
+            message = json.dumps([name, selected], sort_keys=True).encode()
+            revisions[name] = hmac.digest(key, message, "sha256").hex()
+    missing = {name for name, value in mutable.items() if value and name.startswith("llm-")} - consumed
+    if missing:
+        sys.exit(f"Нет потребителей в Helm для {sorted(missing)}")
+    return revisions
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     _ = parser.add_argument("release")
     _ = parser.add_argument("chart")
     _ = parser.add_argument("--namespace", required=True)
     _ = parser.add_argument("--timeout", required=True)
+    _ = parser.add_argument("--from-gitverse", action="store_true")
+    _ = parser.add_argument("--secrets-only", action="store_true")
     _ = parser.add_argument("--plan", action="store_true")
     args, values = parser.parse_known_args(namespace=Options())
-    secret_values = cast(dict[str, object], json.load(sys.stdin))
+    provided = cast(dict[str, str], json.load(sys.stdin)) if args.from_gitverse else operator_inputs()
     common = [args.release, args.chart, "--namespace", args.namespace, *values, "--values", "-"]
     expected = revision(args.namespace, args.release)
+    existing = live_secret(args.namespace)
+    if (args.from_gitverse or args.secrets_only) and (not existing or not expected):
+        sys.exit("Для этой операции нужен установленный релиз и его platform-secrets")
+    credentials = merge(existing, provided)
+    secret_values: dict[str, object] = {"platformSecrets": {"create": True, **credentials}}
+    if args.secrets_only:
+        installed = cast(dict[str, object], json.loads(subprocess.check_output([
+            "helm", "get", "values", args.release, "-n", args.namespace, "--revision", str(expected), "-o", "json",
+        ])))
+        if installed.get("rolloutHold"):
+            sys.exit("Сначала завершите поэтапный релиз")
+        secret_values = {**installed, **secret_values}
     current = workloads(subprocess.check_output(
         ["helm", "get", "manifest", args.release, "-n", args.namespace, "--revision", str(expected)], text=True,
     )) if expected else {}
     render = ["helm", "template", *common]
     if expected:
         render.append("--is-upgrade")
+    preview = subprocess.check_output(render, input=json.dumps(secret_values), text=True)
+    secret_values["platformSecretRevisions"] = secret_revisions(preview, credentials)
     target = workloads(subprocess.check_output(render, input=json.dumps(secret_values), text=True))
     if not target or (expected and not current):
         raise RuntimeError("Missing application deployment inventory")
@@ -254,6 +308,8 @@ def main() -> None:
                     raise RuntimeError(f"Unexpected staged manifest for {name}")
         if args.plan:
             continue
+        if number == 1 and live_secret(args.namespace) != existing:
+            sys.exit("Содержимое platform-secrets изменилось во время подготовки релиза")
         if revision(args.namespace, args.release) != expected:
             raise RuntimeError("Helm revision changed during rollout")
         _ = subprocess.run(["helm", "upgrade", "--install", *common, "--reset-values", "--history-max", "30",
@@ -268,6 +324,12 @@ def main() -> None:
                 _ = subprocess.run(["kubectl", "-n", args.namespace, "wait", "--for=delete",
                                     "--timeout", args.timeout, *pods], check=True)
         check_ready(args.namespace, batch, args.timeout, public_checks(set(writers), held))
+    if not args.plan:
+        actual = live_secret(args.namespace) or {}
+        mismatch = [item["key"] for field, item in BINDINGS.items()
+                    if credentials[field] and actual.get(item["key"]) != credentials[field]]
+        if mismatch:
+            sys.exit(f"После Helm значения platform-secrets расходятся для {mismatch}")
 
 
 if __name__ == "__main__":

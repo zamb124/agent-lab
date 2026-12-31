@@ -3,7 +3,7 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-date-picker.js';
 import '@platform/lib/components/platform-searchable-combobox.js';
-import { ensureTokensLoaded, qs, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('flows filters field height canon', () => {
     beforeEach(async () => { resetPlatformState(); bootstrapTestBus(); await ensureTokensLoaded(); });
@@ -15,7 +15,6 @@ describe('flows filters field height canon', () => {
                 style="
                     --field-pill-bg: rgba(15, 23, 42, 0.04);
                     --field-pill-border: rgba(15, 23, 42, 0.06);
-                    --field-pill-radius: 18px;
                     --field-pill-padding-y: 14px;
                     --field-pill-padding-x: 18px;
                     --field-pill-gap: 8px;
@@ -28,7 +27,6 @@ describe('flows filters field height canon', () => {
                     --field-pill-input-line: 1.45;
                     --field-pill-compact-padding-y: 6px;
                     --field-pill-compact-padding-x: 12px;
-                    --field-pill-compact-radius: 12px;
                     --field-pill-compact-gap: 4px;
                     --field-pill-compact-input-size: 13px;
                     --field-pill-compact-input-weight: 500;
@@ -65,6 +63,11 @@ describe('flows filters field height canon', () => {
             qs(el!, 'platform-field'),
             qs(el!, 'platform-date-picker'),
         ];
+        const radius = getComputedStyle(el).getPropertyValue('--control-radius-compact').trim();
+        for (const control of controls) {
+            const shell = qs(shadow(control), 'platform-field-shell');
+            expect(getComputedStyle(qs(shadow(shell), '.field-pill')).borderRadius).to.equal(radius);
+        }
         const heights = controls.map((control) => control.getBoundingClientRect().height);
         const delta = Math.max(...heights) - Math.min(...heights);
         expect(delta, `combobox, field, date picker: ${heights.join(', ')}`).to.be.lessThan(1);

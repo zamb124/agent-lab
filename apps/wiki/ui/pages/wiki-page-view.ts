@@ -324,7 +324,7 @@ export class WikiPageView extends PlatformPage {
                 height: 48px;
                 margin: 0;
                 border: none;
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-secondary);
                 font-size: var(--text-3xl);

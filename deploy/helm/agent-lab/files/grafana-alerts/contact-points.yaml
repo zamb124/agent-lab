@@ -4,7 +4,7 @@ apiVersion: 1
 #
 # Токен и chat_id приходят из platform-secrets через env пода Grafana:
 #   TELEGRAM_ALERTS_BOT_TOKEN / TELEGRAM_ALERTS_CHAT_ID
-# (GitHub Secrets → helm_platform_secrets_json.sh → platform-secrets).
+# (GitVerse Secrets → platform_secrets.py → platform-secrets).
 # $ENV_VAR в settings раскрывается провижинингом Grafana при старте пода.
 
 contactPoints:

@@ -139,7 +139,7 @@ export class PlatformSchemaParameterCard extends PlatformElement {
                 gap: var(--space-1);
                 padding: var(--space-2);
                 border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--glass-border-subtle));
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-md);
                 background: var(--bg-elevated);
                 box-shadow: none;
                 max-width: 36rem;

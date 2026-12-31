@@ -15,6 +15,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_get_flow,
     flows_api_sync_mcp_server,
     flows_click_platform_button,
+    flows_close_floating_panel,
     flows_code_echo_payload,
     flows_code_echo_with_telegram_channel_payload,
     flows_doc_flow_id,
@@ -396,10 +397,12 @@ async def test_flows_connect_mcp_tool(
     await flows_open_editor(page, flows_ui, flow_id)
     await flows_drop_mcp_node(page)
     await flows_pick_first_mcp_tool_in_picker(page)
-    await expect(page.locator("flows-flow-canvas g.node[data-node-type='mcp']")).to_have_count(
-        1,
-        timeout=30_000,
-    )
+    node = page.locator("flows-flow-canvas g.node[data-node-type='mcp']")
+    await expect(node).to_have_count(1, timeout=30_000)
+    await expect(page.locator("flows-mcp-node-editor, flows-base-node-editor").first).to_be_visible(timeout=15_000)
+    await flows_close_floating_panel(page)
+    node_id = await node.get_attribute("data-node-id")
+    assert node_id
     await scenario.step(
         "Добавьте MCP-инструмент на канву",
         page,
@@ -413,11 +416,10 @@ async def test_flows_connect_mcp_tool(
             "In the editor drop MCP onto the canvas and pick a tool in the library "
             "dialog. A dedicated MCP node with that tool appears on the graph."
         ),
-        focus=page.locator("flows-flow-canvas g.node[data-node-type='mcp']"),
+        focus=node,
     )
 
-    # The new picker selects the created node and opens its floating properties
-    # panel immediately; clicking through the backdrop only waits on interception.
+    await flows_open_node_editor(page, node_id)
     await expect(page.locator("flows-mcp-node-editor, flows-base-node-editor").first).to_be_visible(
         timeout=5_000
     )
@@ -427,11 +429,11 @@ async def test_flows_connect_mcp_tool(
         screenshot_name="mcp-node-settings-open",
         label_en="Review the MCP node settings",
         details=(
-            "После выбора инструмента проверьте автоматически открытую панель свойств — "
-            "там видно, какой инструмент сервера подключён к графу."
+            "Откройте блок MCP и проверьте панель свойств. "
+            "Там видно, какой инструмент сервера подключён к графу."
         ),
         details_en=(
-            "After choosing the tool, review the properties panel that opens automatically. "
+            "Open the MCP node and review its properties. "
             "It shows which server tool is wired into the graph."
         ),
         focus=page.locator("flows-mcp-node-editor, flows-base-node-editor").first,

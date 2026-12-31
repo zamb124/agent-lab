@@ -74,7 +74,7 @@
         "fiscal": "Receipt",
         "open_receipt": "Open receipt",
         "refund_receipt": "Refund receipt",
-        "print_hint": "Opens in a new tab. Use the browser menu to print.",
+        "print_hint": "Open the receipt and choose Print from the browser menu.",
         "receipt_waiting": "Receipt pending. Check your email.",
         "receipt_error": "Receipt unavailable.",
         "receipt_support": "Contact support",

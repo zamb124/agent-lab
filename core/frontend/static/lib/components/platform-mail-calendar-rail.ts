@@ -71,7 +71,7 @@ export class PlatformMailCalendarRail extends PlatformElement {
             .rail-btn {
                 width: 44px;
                 height: 44px;
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 border: 1px solid transparent;
                 background: transparent;
                 color: var(--text-primary);

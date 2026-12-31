@@ -442,7 +442,7 @@ export class FlowsRagResourceEditor extends PlatformElement {
             <div class="section">
                 <div class="docs-toolbar">
                     <div class="section-title">${this.t('rag_resource_editor.section_documents')}<platform-price-chip action="indexing"></platform-price-chip></div>
-                    <platform-button
+                    <platform-button toolbar
                         variant="ghost"
                         icon-only
                         density="dense"

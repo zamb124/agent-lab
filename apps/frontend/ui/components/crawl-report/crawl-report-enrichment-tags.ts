@@ -30,7 +30,7 @@ export class CrawlReportEnrichmentTags extends PlatformElement {
                 max-width: 100%;
                 box-sizing: border-box;
                 padding: var(--space-1) var(--space-2);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 font-size: var(--text-xs);
                 background: var(--selection-bg);
                 color: var(--selection-text);

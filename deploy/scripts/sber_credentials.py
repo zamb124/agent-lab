@@ -14,7 +14,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class Options(argparse.Namespace):
     gitverse_dir: Path | None = None
-    helm: bool = False
 
 
 def _provider(source: Path) -> JsonObject:
@@ -48,16 +47,9 @@ def credentials() -> dict[str, str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    target = parser.add_mutually_exclusive_group(required=True)
-    _ = target.add_argument("--gitverse-dir", type=Path)
-    _ = target.add_argument("--helm", action="store_true")
+    _ = parser.add_argument("--gitverse-dir", type=Path, required=True)
     args = parser.parse_args(namespace=Options())
     values = credentials()
-    if args.helm:
-        if any(os.getenv(key) for key in values):
-            sys.exit("Выберите один источник реквизитов Сбер ID")
-        env = {**os.environ, **values, "AUTH_SBER_FROM_LOCAL": "0"}
-        os.execvpe("bash", ["bash", str(ROOT / "deploy/scripts/helm_platform_secrets_keep.sh")], env)
     if args.gitverse_dir is None:
         sys.exit("Укажите каталог для GitVerse")
     _ = os.umask(0o077)

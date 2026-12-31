@@ -31,7 +31,7 @@ from apps.frontend.seo.blog_files import (
     read_blog_index,
 )
 from apps.frontend.seo.llms import build_llms_txt
-from apps.frontend.seo.meta import render_index_html
+from apps.frontend.seo.meta import render_index_html, webmaster_html
 from apps.frontend.seo.pages import SeoLocale, localized_marketing_path, public_page_for_path
 from apps.frontend.seo.robots import build_robots_txt
 from apps.frontend.seo.sitemap import (
@@ -262,6 +262,13 @@ def _rendered_index_html(*, locale: SeoLocale, indexable: bool, path: str) -> st
     return cached
 
 
+async def _public_html(request: Request, di: Di, html: str) -> str:
+    html = webmaster_html(
+        html, host=request.url.hostname or "", path=request.url.path, brands=get_frontend_settings().platform_brands
+    )
+    return await page_html(request, di.redis_client, html)
+
+
 async def _spa_response(request: Request, di: Di, *, locale: SeoLocale, indexable: bool, path: str) -> Response:
     html = _rendered_index_html(locale=locale, indexable=indexable, path=path)
     if html is None:
@@ -275,7 +282,7 @@ async def _spa_response(request: Request, di: Di, *, locale: SeoLocale, indexabl
     if not indexable:
         headers["X-Robots-Tag"] = "noindex, nofollow"
     if SNAPSHOT_BYPASS_PARAM not in request.query_params:
-        html = await page_html(request, di.redis_client, html)
+        html = await _public_html(request, di, html)
     return HTMLResponse(content=html, headers=headers)
 
 
@@ -422,7 +429,7 @@ async def serve_public_page(request: Request, di: Di, full_path: str = "") -> Re
         snapshot = await di.seo_snapshot_service.snapshot_html(page, locale)
         if snapshot is not None:
             return HTMLResponse(
-                content=await page_html(request, di.redis_client, snapshot),
+                content=await _public_html(request, di, snapshot),
                 headers={"Cache-Control": "public, max-age=60, s-maxage=300"},
             )
     return await _spa_response(request, di, locale=locale, indexable=page is not None, path=path)

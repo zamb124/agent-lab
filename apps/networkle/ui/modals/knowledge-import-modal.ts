@@ -176,7 +176,7 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
             }
             .ki-type-check {
                 display: inline-flex; align-items: center; justify-content: center;
-                width: 16px; height: 16px; border-radius: 4px;
+                width: 16px; height: 16px; border-radius: var(--radius-xs);
                 border: 1px solid var(--glass-border-medium);
                 color: var(--accent);
             }
@@ -217,7 +217,7 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
                 width: 24px; height: 24px;
                 background: transparent; color: var(--text-tertiary);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 cursor: pointer;
             }
             .ki-file-remove:hover { color: var(--text-primary); }
@@ -228,7 +228,7 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
                 width: 100%;
                 font: inherit;
                 padding: var(--space-3);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius);
                 border: 1px solid var(--glass-border-medium);
                 background: var(--glass-solid-subtle);
                 color: var(--text-primary);
@@ -237,7 +237,7 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
             .ki-input {
                 font: inherit;
                 padding: 6px var(--space-3);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius);
                 border: 1px solid var(--glass-border-medium);
                 background: var(--glass-solid-subtle);
                 color: var(--text-primary);
@@ -282,7 +282,7 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
                 display: inline-flex; align-items: center; gap: 6px;
                 font: inherit; font-weight: 600; font-size: var(--text-sm);
                 padding: 8px var(--space-4);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius);
                 cursor: pointer;
             }
             .ki-btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }

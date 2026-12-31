@@ -18,6 +18,13 @@ from functools import cached_property
 from pathlib import Path
 from typing import Literal
 
+from scripts.gates.frontend.ui_radii import (
+    PUBLIC_STYLES,
+    RADIUS_PATTERN,
+    TOKEN_FILE,
+    radius_findings,
+    radius_scale,
+)
 from scripts.gates.kit import REPO_ROOT, source_files
 
 Severity = Literal["hard", "soft"]
@@ -57,7 +64,7 @@ class UiCanonRule:
 
 FIELD_RULE_IDS = frozenset({"raw_controls", "control_tokens", "field_contract", "tag_field_owner"})
 STRICT_UI_RULE_IDS = FIELD_RULE_IDS | {
-    "css_colors", "css_duplicates", "css_undefined_tokens", "accent_contrast", "page_header_layout",
+    "css_colors", "css_duplicates", "css_radii", "icon_button_shape", "css_undefined_tokens", "accent_contrast", "page_header_layout",
 }
 
 # Skip Lit event arrows and generic event arguments while scanning a start tag.
@@ -251,6 +258,25 @@ RULES: tuple[UiCanonRule, ...] = (
         multiline=True,
     ),
     UiCanonRule(
+        "icon_button_shape",
+        rf"<platform-button\b(?!{_FIELD_ATTRS}\s[?]?icon-only\b){_FIELD_ATTRS}>"
+        + rf"\s*<platform-icon\b{_FIELD_ATTRS}>\s*</platform-icon>\s*</platform-button>",
+        ("apps", "lib"),
+        "hard",
+        "Кнопка с единственной иконкой требует icon-only",
+        multiline=True,
+        strip_comments=True,
+    ),
+    UiCanonRule(
+        "css_radii",
+        RADIUS_PATTERN,
+        ("apps", "lib"),
+        "hard",
+        "Используйте токен радиуса из tokens.css по роли элемента",
+        path_include=r"^(?:apps/[^/]+/ui/|core/frontend/|docs/assets/|mobile/scripts/|scripts/|(?:apps|core)/.*\.py$)",
+        multiline=True,
+    ),
+    UiCanonRule(
         "css_colors",
         r"#[\da-fA-F]{3,8}\b|rgba?\(\s*\d",
         ("apps",),
@@ -388,6 +414,19 @@ class UiSources:
     @cached_property
     def styles(self) -> tuple[Path, ...]:
         return tuple(path for ext in ("html", "css") for path in sorted(REPO_ROOT.glob(f"apps/*/ui/**/*.{ext}")))
+
+    @cached_property
+    def radii(self) -> dict[str, str]:
+        return radius_scale(self.read(REPO_ROOT / TOKEN_FILE))
+
+    @cached_property
+    def additional_radius_sources(self) -> tuple[Path, ...]:
+        # Public pages also ship CSS in server templates and standalone storefront blocks.
+        assets = ("core/frontend/static/lib", "core/frontend/static/assets/css", "core/frontend/pwa")
+        styles = source_files(assets, {".css", ".html"}, exclude=_SKIP_PARTS, root=REPO_ROOT)
+        templates = source_files(("apps", "core"), {".py"}, exclude=_SKIP_PARTS, root=REPO_ROOT)
+        standalone = tuple(REPO_ROOT / path for path in PUBLIC_STYLES if (REPO_ROOT / path).is_file())
+        return standalone + tuple(sorted(styles)) + tuple(sorted(p for p in templates if b"border-" in p.read_bytes()))
 
     def read(self, path: Path) -> str:
         if path not in self._text:
@@ -551,6 +590,8 @@ def iter_findings(rule: UiCanonRule, sources: UiSources | None = None) -> list[t
         paths = sources.files(scope)
         if scope == "apps" and rule.rule_id in STRICT_UI_RULE_IDS:
             paths += sources.styles
+        if scope == "lib" and rule.rule_id == "css_radii":
+            paths += sources.additional_radius_sources
         for path in paths:
             rel = path.relative_to(REPO_ROOT).as_posix()
             if path_ex and path_ex.search(rel):
@@ -570,6 +611,10 @@ def iter_findings(rule: UiCanonRule, sources: UiSources | None = None) -> list[t
             # Файл-pragma: `// ui-canon: allow <rule_id>` — осознанное исключение
             # (легитимный кейс, задокументированный в коде).
             if rule.rule_id not in STRICT_UI_RULE_IDS and re.search(rf"ui-canon:\s*allow\s+{re.escape(rule.rule_id)}\b", raw_text):
+                continue
+            if rule.rule_id == "css_radii":
+                for line, detail in radius_findings(raw_text, rel, content_re, sources.radii):
+                    findings.append((path, rel, line, detail))
                 continue
             if rule.rule_id in {"css_colors", "css_duplicates"}:
                 # Exclude non-style data, SVGs and canvas drawing code.

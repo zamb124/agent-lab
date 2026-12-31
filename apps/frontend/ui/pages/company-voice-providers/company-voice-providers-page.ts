@@ -315,7 +315,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                 align-items: center;
                 gap: var(--space-1);
                 padding: var(--space-1) var(--space-2);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 font-size: var(--text-xs);
                 font-weight: var(--font-semibold);
                 flex-shrink: 0;

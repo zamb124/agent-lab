@@ -118,8 +118,7 @@ class PaymentSyncService:
                 logger.error("payments.sync_provider_missing", transaction_id=key)
                 return False, False, False
             candidate = PaymentSyncCandidate(
-                transaction_id=key, amount=float(order.amount), created_at=order.created_at,
-                external_payment_id=order.external_payment_id,
+                transaction_id=key, external_payment_id=order.external_payment_id,
             )
             checked = True
             operations = await provider.sync_pending_transactions([candidate])

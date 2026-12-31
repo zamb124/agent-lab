@@ -451,7 +451,7 @@ export class PlatformMailModal extends PlatformModal {
             .folder-insert-gap {
                 height: 4px;
                 margin: 0 var(--space-2);
-                border-radius: 2px;
+                border-radius: var(--radius-2xs);
                 background: transparent;
                 transition: var(--motion-transition-colors);
             }
@@ -572,7 +572,7 @@ export class PlatformMailModal extends PlatformModal {
                 width: 100%;
                 height: 36px;
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius-compact);
                 padding: 0 var(--space-3);
                 background: var(--bg-elevated);
                 color: var(--text-primary);
@@ -772,7 +772,7 @@ export class PlatformMailModal extends PlatformModal {
                 height: 20px;
                 padding: 0;
                 border: none;
-                border-radius: 4px;
+                border-radius: var(--radius-xs);
                 background: transparent;
                 color: var(--text-tertiary);
                 cursor: default;
@@ -852,7 +852,7 @@ export class PlatformMailModal extends PlatformModal {
                 margin: 0;
                 padding: 0;
                 border: none;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-secondary);
                 cursor: pointer;
@@ -905,7 +905,7 @@ export class PlatformMailModal extends PlatformModal {
                 min-width: 0;
                 max-width: min(420px, 100%);
                 padding: 6px 10px;
-                border-radius: 12px;
+                border-radius: var(--radius-md);
                 background: var(--mail-bubble-theirs-bg, var(--bg-elevated));
                 border: 1px solid var(--border-subtle);
             }
@@ -958,7 +958,7 @@ export class PlatformMailModal extends PlatformModal {
                 max-width: 100%;
                 overflow: hidden;
                 padding: 10px 14px;
-                border-radius: 16px;
+                border-radius: var(--radius-lg);
                 border: 1px solid var(--border-subtle);
                 background: var(--mail-bubble-theirs-bg, var(--bg-elevated));
             }
@@ -1005,7 +1005,7 @@ export class PlatformMailModal extends PlatformModal {
                 padding: 6px 10px;
                 border: none;
                 border-left: 3px solid var(--accent);
-                border-radius: 0 8px 8px 0;
+                border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
                 background: color-mix(in srgb, var(--glass-solid-subtle) 78%, var(--accent) 8%);
                 color: var(--text-secondary);
                 text-align: left;
@@ -1035,7 +1035,7 @@ export class PlatformMailModal extends PlatformModal {
                 padding: 6px 10px;
                 margin: 0 var(--space-4) var(--space-2);
                 border-left: 3px solid var(--accent);
-                border-radius: 0 8px 8px 0;
+                border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
                 background: color-mix(in srgb, var(--bg-elevated) 85%, var(--accent) 10%);
                 color: var(--text-secondary);
                 font-size: 0.8125rem;
@@ -1352,7 +1352,7 @@ export class PlatformMailModal extends PlatformModal {
                 height: 10px;
                 border-right: 2px solid color-mix(in srgb, var(--text-tertiary) 70%, transparent);
                 border-bottom: 2px solid color-mix(in srgb, var(--text-tertiary) 70%, transparent);
-                border-radius: 0 0 2px 0;
+                border-radius: 0 0 var(--radius-2xs) 0;
             }
             .compose[data-expanded='true'] .compose-resize-handle {
                 display: none;
@@ -1674,7 +1674,7 @@ export class PlatformMailModal extends PlatformModal {
                 width: 36px;
                 height: 36px;
                 border: none;
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-secondary);
                 cursor: pointer;
@@ -3139,10 +3139,10 @@ export class PlatformMailModal extends PlatformModal {
                     ></platform-field>
                 ` : nothing}
                 <div class="header-actions">
-                    <platform-button variant="secondary" @click=${() => this._healthcheckPersonal()}>
+                    <platform-button toolbar variant="secondary" @click=${() => this._healthcheckPersonal()}>
                         ${this.t('personal_healthcheck')}
                     </platform-button>
-                    <platform-button variant="accent" @click=${() => this._submitPersonalConnect()}>
+                    <platform-button toolbar variant="accent" @click=${() => this._submitPersonalConnect()}>
                         ${this.t('personal_connect')}
                     </platform-button>
                 </div>
@@ -3908,7 +3908,7 @@ export class PlatformMailModal extends PlatformModal {
                             <span class="list-header-meta">${listMeta}</span>
                         </div>
                         <div class="header-actions">
-                            <platform-button
+                            <platform-button toolbar
                                 variant="ghost"
                                 icon-only
                                 density="compact"
@@ -3917,7 +3917,7 @@ export class PlatformMailModal extends PlatformModal {
                             >
                                 <platform-icon name="refresh" size="16"></platform-icon>
                             </platform-button>
-                            <platform-button
+                            <platform-button toolbar
                                 variant="ghost"
                                 icon-only
                                 density="compact"
@@ -4288,7 +4288,7 @@ export class PlatformMailModal extends PlatformModal {
                     </div>
                     <div class="header-actions">
                         <span class="shortcuts-hint">${this.t('shortcuts_hint')}</span>
-                        <platform-button
+                        <platform-button toolbar
                             variant="ghost"
                             icon-only
                             density="compact"
@@ -4373,7 +4373,7 @@ export class PlatformMailModal extends PlatformModal {
                         >
                             <span class="compose-title">${composeTitle}</span>
                             <div class="compose-header-actions">
-                                <platform-button
+                                <platform-button toolbar
                                     variant="ghost"
                                     icon-only
                                     density="dense"
@@ -4387,7 +4387,7 @@ export class PlatformMailModal extends PlatformModal {
                                         size="14"
                                     ></platform-icon>
                                 </platform-button>
-                                <platform-button
+                                <platform-button toolbar
                                     variant="ghost"
                                     icon-only
                                     density="dense"
@@ -4795,8 +4795,8 @@ export class PlatformMailModal extends PlatformModal {
                                 <platform-field type="integer" .label=${this.t('connection_smtp_port')} .value=${this._adminDraft.smtp_port}
                                     mode="edit" @change=${(e: CustomEvent<{ value?: unknown }>) => { this._adminDraft = patchAdminDraft(this._adminDraft, 'smtp_port', fieldChangeValue(e)); }}></platform-field>
                                 <div class="header-actions">
-                                    <platform-button variant="primary" @click=${() => this._saveConnection()}>${this.t('connection_save')}</platform-button>
-                                    <platform-button variant="secondary" @click=${() => this.dispatch(MAIL_EVENTS.HEALTHCHECK_REQUESTED, null)}>${this.t('healthcheck')}</platform-button>
+                                    <platform-button toolbar variant="primary" @click=${() => this._saveConnection()}>${this.t('connection_save')}</platform-button>
+                                    <platform-button toolbar variant="secondary" @click=${() => this.dispatch(MAIL_EVENTS.HEALTHCHECK_REQUESTED, null)}>${this.t('healthcheck')}</platform-button>
                                 </div>
                             </section>
                         ` : nothing}

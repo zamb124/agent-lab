@@ -13,6 +13,10 @@ spec:
       app: coturn
   template:
     metadata:
+      {{- with (include "agentlab.secretRevision" (list $ "coturn")) }}
+      annotations:
+        {{- . | nindent 8 }}
+      {{- end }}
       labels:
         app: coturn
     spec:

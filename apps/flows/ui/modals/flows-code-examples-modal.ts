@@ -152,9 +152,9 @@ export class FlowsCodeExamplesModal extends PlatformModal {
             .examples-layout {
                 display: grid;
                 grid-template-columns: 210px 300px minmax(0, 1fr);
+                grid-template-rows: minmax(0, 1fr);
                 align-items: stretch;
-                min-height: min(70vh, 720px);
-                max-height: min(80vh, 860px);
+                height: min(80dvh, 860px);
             }
             .examples-categories {
                 display: flex;
@@ -197,7 +197,7 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
                 background: var(--glass-tint-medium);
-                border-radius: var(--radius-full, 999px);
+                border-radius: var(--radius-full);
                 padding: 0 var(--space-2);
                 line-height: 1.6;
             }
@@ -317,7 +317,7 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                 font-size: var(--text-xs);
                 color: var(--accent);
                 background: var(--accent-soft, var(--glass-tint-medium));
-                border-radius: var(--radius-full, 999px);
+                border-radius: var(--radius-full);
                 padding: var(--space-1) var(--space-2);
                 flex-shrink: 0;
             }
@@ -424,7 +424,7 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                 .examples-layout {
                     grid-template-columns: minmax(0, 1fr);
                     grid-template-rows: auto clamp(12rem, 28dvh, 18rem) auto;
-                    max-height: none;
+                    height: auto;
                 }
                 .examples-categories {
                     flex-direction: row;
@@ -432,6 +432,7 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                     border-radius: var(--radius-md);
                 }
                 .examples-category {
+                    border-radius: var(--radius-full);
                     flex: none;
                     width: auto;
                     min-height: var(--platform-bottom-nav-tap-target);

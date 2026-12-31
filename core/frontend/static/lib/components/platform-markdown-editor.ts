@@ -378,7 +378,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 font-size: 0.875em;
                 padding: 2px 6px;
                 background: var(--glass-tint-medium);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-inset);
             }
             
             .preview-container pre {
@@ -498,7 +498,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 gap: 2px;
                 padding: 3px;
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: var(--glass-tint-subtle);
             }
 
@@ -510,7 +510,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 min-height: var(--control-height-dense);
                 padding: 0 var(--space-2);
                 border: 0;
-                border-radius: calc(var(--radius-md) - 3px);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
@@ -570,7 +570,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 height: var(--control-height-dense);
                 padding: 0 var(--space-2);
                 border: 0;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-secondary);
                 font-size: var(--text-xs);
@@ -766,7 +766,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 height: 32px;
                 padding: 0 var(--space-2);
                 border: none;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-secondary);
                 cursor: pointer;
@@ -792,7 +792,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 max-width: 100%;
                 padding: var(--space-1) var(--space-2);
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: var(--bg-elevated);
                 font-size: 0.75rem;
             }
@@ -803,6 +803,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 max-width: 180px;
             }
             .att-chip-remove {
+                border-radius: var(--radius-full);
                 border: none;
                 background: transparent;
                 color: var(--text-tertiary);
@@ -1755,7 +1756,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 ${this.readonly ? nothing : html`
                     <div class="action-bar">
                         ${this.showPrimary ? html`
-                            <platform-button variant="primary" density="compact"
+                            <platform-button toolbar variant="primary" density="compact"
                                 ?disabled=${this.primaryDisabled} @click=${() => this._onPrimary()}>
                                 <platform-icon name="send" size="16"></platform-icon>
                                 ${primaryLabel}
@@ -1763,27 +1764,27 @@ export class PlatformMarkdownEditor extends PlatformElement {
                         ` : nothing}
                         <div class="action-bar-end">
                             ${this.showFormatToggle ? html`
-                                <platform-button variant="ghost" icon-only density="dense"
+                                <platform-button toolbar variant="ghost" icon-only density="compact"
                                     .ariaLabel=${this.t('markdown_editor.format_toggle')}
                                     @click=${() => this._toggleFormat()}>
                                     <span style="font-weight:700;font-size:0.75rem;">Aa</span>
                                 </platform-button>
                             ` : nothing}
                             ${this.showAttach ? html`
-                                <platform-button variant="ghost" icon-only density="dense"
+                                <platform-button toolbar variant="ghost" icon-only density="compact"
                                     .ariaLabel=${this.t('markdown_editor.attach')}
                                     @click=${() => this._openFilePicker()}>
                                     <platform-icon name="attach" size="16"></platform-icon>
                                 </platform-button>
                                 <input class="file-input" type="file" multiple @change=${(e: Event) => this._onFilesSelected(e)} />
                             ` : nothing}
-                            <platform-button variant="ghost" icon-only density="dense"
+                            <platform-button toolbar variant="ghost" icon-only density="compact"
                                 .ariaLabel=${this.t('markdown_editor.link')}
                                 @click=${() => this._insertLink()}>
                                 <platform-icon name="link" size="16"></platform-icon>
                             </platform-button>
                             ${this.showDiscard ? html`
-                                <platform-button variant="ghost" icon-only density="dense"
+                                <platform-button toolbar variant="ghost" icon-only density="compact"
                                     .ariaLabel=${this.t('markdown_editor.discard')}
                                     @click=${() => this._onDiscard()}>
                                     <platform-icon name="trash" size="16"></platform-icon>

@@ -148,7 +148,7 @@ export class PlatformServicesLauncher extends PlatformElement {
                 position: relative;
                 contain: size;
                 width: 56px;
-                border-radius: 26%;
+                border-radius: var(--radius-brand);
                 box-shadow: var(--platform-btn-edge);
                 flex-shrink: 0;
                 max-width: 100%;

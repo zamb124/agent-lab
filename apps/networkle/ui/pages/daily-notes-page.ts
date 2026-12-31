@@ -200,6 +200,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             .tag-index .note-tag span:first-child::first-letter { color: var(--accent); }
             .tag-index .note-tag span:last-child { font-variant-numeric: tabular-nums; }
             .note-card {
+                border-radius: var(--radius-md);
                 display: grid;
                 position: relative;
                 grid-template: "date action" auto "copy copy" auto / minmax(0, 1fr) auto;
@@ -211,7 +212,6 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             .note-card + .note-card { border-top: 1px solid var(--border-subtle); }
             .note-card:hover, .note-card:focus-within,
             .journal-filters:has(.search-box:focus-within kbd) + .cards-scroll .search-match:first-child {
-                border-radius: var(--radius-md);
                 background: var(--glass-tint-subtle);
             }
             .published-at {
@@ -244,12 +244,11 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 -webkit-box-orient: vertical;
                 overflow: hidden;
             }
-            .note-open::after { content: ''; position: absolute; inset: 0; }
+            .note-open::after { border-radius: var(--radius-md); content: ''; position: absolute; inset: 0; }
             .note-open:focus-visible { outline: none; }
             .note-open:focus-visible::after {
                 outline: 2px solid var(--accent);
                 outline-offset: -2px;
-                border-radius: var(--radius-md);
             }
             .note-text {
                 margin: var(--space-1) 0 0;

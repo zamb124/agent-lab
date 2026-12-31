@@ -123,7 +123,7 @@ export class GeoMapLabPage extends PlatformPage {
             .map-col { flex: 1; min-width: 0; display: flex; }
             platform-map { flex: 1; min-height: 0; }
             .preview-col { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; gap: var(--space-3); }
-            .preview { height: 180px; border-radius: var(--radius-lg, 14px); overflow: hidden; }
+            .preview { height: 180px; border-radius: var(--radius-lg); overflow: hidden; }
             .preview platform-map { display: block; height: 100%; }
             @container (max-width: 760px) {
                 .layout { flex-direction: column; overflow-y: auto; }

@@ -57,7 +57,7 @@ export class ShopHoursEditor extends PlatformElement {
             }
             .preset {
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: var(--bg-surface);
                 color: var(--text-secondary);
                 font: inherit;
@@ -119,7 +119,7 @@ export class ShopHoursEditor extends PlatformElement {
                 justify-content: center;
                 width: 32px;
                 height: 32px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 padding: 0;
             }
             .copy-day:hover { color: var(--accent); }

@@ -201,7 +201,7 @@ export class SyncChatList extends PlatformElement {
                 margin-top: var(--space-1);
                 background: transparent;
                 border: 0;
-                border-radius: var(--radius-lg);
+                border-radius: var(--radius-full);
                 color: var(--text-secondary);
                 font: inherit;
                 text-align: start;

@@ -351,7 +351,7 @@ async def browser_preview_viewer(
     .control-btn {{
       appearance: none;
       border: 1px solid var(--bp-border);
-      border-radius: 7px;
+      border-radius: var(--radius-full, 9999px);
       background: var(--bp-main-bg);
       color: var(--bp-text);
       font: inherit;
@@ -376,7 +376,7 @@ async def browser_preview_viewer(
       place-items: center;
       background: var(--bp-frame-bg);
       border: 1px solid var(--bp-border);
-      border-radius: 8px;
+      border-radius: var(--radius-sm, 8px);
       overflow: hidden;
     }}
     img {{

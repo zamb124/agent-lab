@@ -310,7 +310,7 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
                 max-width: 100%;
                 min-height: 30px;
                 padding: 0 var(--space-2);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 font-size: var(--text-xs);
             }
 
@@ -342,7 +342,7 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
             .action-btn {
                 min-height: 34px;
                 padding: 0 var(--space-3);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius-compact);
                 font-size: var(--text-sm);
                 font-weight: 500;
             }

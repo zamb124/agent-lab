@@ -72,7 +72,7 @@ export interface ClientToolResultsMessage {
 
 /**
  * Секрет ``api_key`` возвращается один раз; в БД остаётся только sha256.
- * 
+ *
  * ``user_name`` и ``company_subdomain`` — значения ``User.name`` и ``Company.subdomain``
  * как есть: имя пользователя бывает пустым, поддомена у компании может не быть.
  */

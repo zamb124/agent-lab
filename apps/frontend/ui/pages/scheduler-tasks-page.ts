@@ -89,7 +89,7 @@ export class FrontendSchedulerTasksPage extends PlatformPage {
                 .records-table th:last-child { width: 28%; }
             }
             td.schedule-task-id { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-tertiary); }
-            td code { font-family: var(--font-mono); font-size: var(--text-xs); background: var(--glass-solid-subtle); padding: 2px 6px; border-radius: var(--radius-sm); }
+            td code { font-family: var(--font-mono); font-size: var(--text-xs); background: var(--glass-solid-subtle); padding: 2px 6px; border-radius: var(--radius-inset); }
 
             .schedule-feedback td {
                 padding-top: 0;

@@ -405,7 +405,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                 min-width: 160px;
                 max-width: 100%;
                 padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius);
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-tint-subtle);
                 color: var(--text-primary);
@@ -452,7 +452,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
             .email-chip {
                 padding: var(--space-2) var(--space-3);
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-primary);
                 font: inherit;
@@ -1031,7 +1031,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                         <p class="hint">${this.t('trigger_editor_modal.hint_telegram_curl')}</p>
                         <pre class="curl-box">${curl}</pre>
                         <div class="dx-toolbar">
-                            <platform-button
+                            <platform-button toolbar
                                 variant="primary"
                                 density="compact"
                                 @click=${() => this._copyText(
@@ -1162,7 +1162,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                         <p class="hint">${this.t('trigger_editor_modal.hint_ready_curl')}</p>
                         <pre class="curl-box">${curl}</pre>
                         <div class="dx-toolbar">
-                            <platform-button
+                            <platform-button toolbar
                                 variant="primary"
                                 density="compact"
                                 @click=${() => this._copyText(
@@ -2037,7 +2037,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                 ${this._renderHowToFire()}
                 <pre class="sample-json">${sampleJson}</pre>
                 <div class="dx-toolbar">
-                    <platform-button
+                    <platform-button toolbar
                         variant="ghost"
                         density="compact"
                         @click=${() => this._copyText(
@@ -2048,7 +2048,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                     >
                         ${this.t('trigger_editor_modal.copy_sample')}
                     </platform-button>
-                    <platform-button
+                    <platform-button toolbar
                         variant="ghost"
                         density="compact"
                         ?disabled=${!canTest}
@@ -2131,7 +2131,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
         return html`
             <p class="examples-click-hint">${this.t('trigger_editor_modal.examples_click_hint')}</p>
             <div class="dx-toolbar">
-                <platform-button
+                <platform-button toolbar
                     variant="primary"
                     density="compact"
                     @click=${() => this._applyAllMappingExamples()}

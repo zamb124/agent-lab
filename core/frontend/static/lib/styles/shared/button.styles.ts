@@ -1,15 +1,15 @@
 /** Единые состояния действий в кнопке, ссылке и нативной форме. */
 import { css } from 'lit';
 
-/** A labelled platform-button becomes a square icon in a constrained toolbar. */
+/** A labelled platform-button becomes an icon-only command in a constrained toolbar. */
 export const iconCommandStyles = css`
     --platform-button-icon-size: var(--control-height);
-    --platform-button-icon-radius: var(--radius-md);
+    --platform-button-icon-radius: var(--radius-full);
     --button-height: var(--control-height);
     --platform-command-label: none;
     --platform-command-padding: 0;
     --platform-command-width: 100%;
-    --btn-radius: var(--radius-md);
+    --btn-radius: var(--radius-full);
 `;
 
 export const surfacePressStyles = css`
@@ -251,6 +251,7 @@ export const buttonStyles = css`
     }
 
     .btn.icon-only {
+        border-radius: var(--radius-full);
         padding: var(--space-3);
         aspect-ratio: 1;
     }
@@ -275,7 +276,7 @@ export const iconButtonStyles = css`
         height: 36px;
         padding: 0;
         border: 1px solid var(--border-default);
-        border-radius: var(--radius-sm);
+        border-radius: var(--radius-full);
         color: var(--text-secondary);
         background: var(--glass-tint-subtle);
         cursor: pointer;
@@ -316,13 +317,11 @@ export const iconButtonStyles = css`
     .btn-icon.sm {
         width: 28px;
         height: 28px;
-        border-radius: var(--radius-sm);
     }
 
     .btn-icon.lg {
         width: 44px;
         height: 44px;
-        border-radius: var(--radius-md);
     }
 
     .btn-icon.primary {

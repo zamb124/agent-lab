@@ -234,7 +234,7 @@ async def test_platform_profile_and_settings(
         .filter(has_text=re.compile("Сохранить|Save", re.I))
         .first.click()
     )
-    toast = page.locator("glass-toast").filter(has_text=re.compile("сохран|saved", re.I)).first
+    toast = page.locator("glass-toast").filter(has_text=re.compile("Профиль сохранён|Profile saved", re.I)).first
     await expect(toast).to_be_visible(timeout=30000)
     await scenario.step(
         "Исправьте и нажмите «Сохранить»",

@@ -12,7 +12,7 @@ CSS: str = """@media(min-width:1024px){
 body[data-hero=minimal] .hero{margin:0}
 .hero .head{left:50%;right:auto;transform:translateX(-50%);width:min(1240px,100%);bottom:28px;padding:0 24px}
 body[data-hero=minimal] .hero .head{left:auto;right:auto;transform:none;width:auto;bottom:auto;padding:0 2px}
-.hero .logo{width:84px;height:84px;border-radius:22px}
+.hero .logo{width:84px;height:84px;border-radius:var(--radius-2xl)}
 .hero h1{font-size:40px}
 .hero .desc{font-size:15.5px;-webkit-line-clamp:3;max-width:680px}
 .meta{padding:16px 2px 8px;font-size:14px;gap:18px}
@@ -24,7 +24,7 @@ body[data-hero=minimal] .hero .head{left:auto;right:auto;transform:none;width:au
 #app.flat #catalog{display:block}
 .tabs{grid-column:1;grid-row:1;position:sticky;top:24px;z-index:5;flex-direction:column;align-items:stretch;gap:4px;padding:0;background:none;overflow-x:visible;overflow-y:auto;max-height:calc(100vh - 40px);scrollbar-width:thin}
 #app.flat .tabs{display:none}
-.tabs button{text-align:left;border:0;border-radius:12px;background:transparent;padding:11px 14px}
+.tabs button{text-align:left;border:0;border-radius:var(--radius-md);background:transparent;padding:11px 14px}
 .tabs button:hover{color:var(--text);background:color-mix(in srgb,var(--text) 6%,transparent)}
 .tabs button.on{background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--afg);font-weight:650}
 .cat{font-size:24px;margin:34px 0 10px}
@@ -35,7 +35,7 @@ body[data-preset=menu] .cchunk>.cat,body[data-preset=compact] .cchunk>.cat{grid-
 body[data-preset=grid] .grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
 .gcard{transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease}
 .gcard:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));box-shadow:var(--shadow-lg)}
-.item{border-radius:12px;padding-left:12px;padding-right:12px;margin-left:-12px;margin-right:-12px;transition:background .15s ease}
+.item{border-radius:var(--radius-md);padding-left:12px;padding-right:12px;margin-left:-12px;margin-right:-12px;transition:background .15s ease}
 body[data-preset=compact] .item{padding-left:12px;padding-right:12px}
 .item:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
 .cart{left:auto;right:32px;transform:none;width:min(360px,30vw);bottom:28px}
@@ -49,7 +49,7 @@ body[data-preset=compact] .item{padding-left:12px;padding-right:12px}
 #sheet .panel .big{margin-top:auto}
 @keyframes drawerIn{from{transform:translateX(56px);opacity:.5}}
 #csheet.show{display:grid;place-items:center}
-#csheet .panel{position:relative;inset:auto;transform:none;width:min(620px,94vw);max-height:88vh;max-height:88dvh;border-radius:26px;padding:18px 24px 30px;animation:zoomIn .2s ease}
+#csheet .panel{position:relative;inset:auto;transform:none;width:min(620px,94vw);max-height:88vh;max-height:88dvh;border-radius:var(--radius-xl);padding:18px 24px 30px;animation:zoomIn .2s ease}
 @keyframes zoomIn{from{transform:scale(.95) translateY(14px);opacity:0}}
 .toast{bottom:44px}
 .bnrs{gap:14px}

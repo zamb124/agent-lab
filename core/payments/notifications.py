@@ -21,14 +21,14 @@ def verified_event(provider_name: str, data: TinkoffNotificationPayload) -> Paym
     )
     link = event.receipt_link() if fiscal else None
     event.raw_data.Url = link.url if link else None
-    # Keep the existing fiscal key across upgrades. A usable copy may follow an error.
+    # A correction of the amount or kind must not be swallowed by a previous malformed delivery.
     key = (provider_name, data.OrderId, data.PaymentId)
     if fiscal:
         reference = (
             (str(data.FnNumber), str(data.FiscalDocumentNumber)) if data.FnNumber and data.FiscalDocumentNumber
             else (data.Type, event.raw_data.Url, data.ReceiptDatetime)
         )
-        identity = (*key, reference, bool(link))
+        identity = (*key, reference, data.Amount, event.receipt_refund(), bool(link))
     else:
         identity = (*key, data.Status, data.Amount, data.Success, data.ErrorCode)
     prefix = "fiscal_" if fiscal else "bank_"
@@ -37,6 +37,7 @@ def verified_event(provider_name: str, data: TinkoffNotificationPayload) -> Paym
 
 
 _REVIEW_REASONS = {
+    "unknown_receipt_type": "Касса передала неизвестный вид чека",
     "unknown_status": "Банк передал неизвестный статус",
     "missing_order": "В Linnex нет заказа",
     "operation_mismatch": "Банковская операция не совпала с заказом",
@@ -54,7 +55,8 @@ def payment_case(
     refund_receipt: bool | None = None, expected_kopecks: int | None = None,
 ) -> tuple[str, str, str]:
     """One case for a missing copy and a failed delivery of the same kind for this order."""
-    identity = (order_id, payment_id, issue, refund_receipt)
+    case_kind = "receipt_unavailable" if refund_receipt is not None else issue
+    identity = (order_id, payment_id, case_kind, refund_receipt)
     reference = document_digest(json.dumps(identity, separators=(",", ":")))[:32]
     source = "Платёж"
     if refund_receipt is not None:

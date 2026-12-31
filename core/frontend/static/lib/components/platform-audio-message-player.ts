@@ -92,7 +92,7 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
             .play-btn {
                 width: 32px;
                 height: 32px;
-                border-radius: 50%;
+                border-radius: var(--radius-full);
                 border: none;
                 cursor: pointer;
                 display: flex;
@@ -123,7 +123,7 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
             .bar {
                 width: 3px;
                 flex: 0 0 3px;
-                border-radius: 999px;
+                border-radius: var(--radius-full);
                 background: var(--platform-audio-bar-inactive);
                 min-height: 3px;
             }

@@ -184,9 +184,12 @@ export class WikiPublicPreviewPage extends PlatformPage {
                 display: none;
                 align-items: center;
                 justify-content: center;
-                padding: 3px var(--space-2);
+                width: var(--control-height-compact);
+                height: var(--control-height-compact);
+                flex: none;
+                padding: 0;
                 border: none;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-tertiary);
                 cursor: pointer;

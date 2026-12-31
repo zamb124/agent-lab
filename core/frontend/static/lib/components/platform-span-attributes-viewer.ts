@@ -225,7 +225,7 @@ export class PlatformSpanAttributesViewer extends PlatformElement {
                 align-items: center;
                 min-height: 18px;
                 padding: 1px 6px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
                 font-size: var(--text-xs);

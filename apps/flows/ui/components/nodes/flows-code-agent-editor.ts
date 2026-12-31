@@ -289,7 +289,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 font-family: var(--font-mono);
                 font-size: var(--text-xs);
                 padding: 0 var(--space-1);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 border: 1px solid var(--border-subtle);
                 color: var(--text-secondary);
             }
@@ -395,7 +395,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 overflow-y: auto;
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: 8px;
+                border-radius: var(--radius-sm);
                 font-family: var(--font-mono);
                 font-size: 11px;
                 line-height: 1.5;

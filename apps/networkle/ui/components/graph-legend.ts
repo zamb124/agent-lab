@@ -5,6 +5,7 @@
  * Чисто-презентационный компонент: только props и render, без emit/dispatch.
  */
 
+import { graphSurface } from '../styles/graph-controls.styles.js';
 import { compactGraphPanel } from '../styles/networkle-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -40,10 +41,7 @@ export class NetworkleGraphLegend extends PlatformElement {
                 flex-direction: column;
                 gap: 8px;
                 padding: 10px;
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: 14px;
-                backdrop-filter: blur(6px);
+                ${graphSurface}
                 pointer-events: none;
                 color: var(--text-secondary);
             }
@@ -77,7 +75,7 @@ export class NetworkleGraphLegend extends PlatformElement {
                 gap: var(--space-1);
                 padding: var(--space-1) var(--space-2);
                 border-radius: var(--radius-full);
-                background: var(--glass-solid-medium);
+                background: var(--glass-tint-subtle);
                 border: 1px solid var(--glass-border-subtle);
                 font-size: var(--text-xs);
                 color: var(--text-secondary);

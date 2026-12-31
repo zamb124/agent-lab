@@ -68,6 +68,7 @@ export class SyncChannelRow extends PlatformElement {
         :host([data-mention]) .title { color: var(--accent); font-weight: var(--font-semibold); }
 
         .row-body {
+            border-radius: var(--radius-md);
             flex: 1;
             min-width: 0;
             display: flex;
@@ -81,7 +82,7 @@ export class SyncChannelRow extends PlatformElement {
             font-size: var(--text-xs);
             overflow-wrap: anywhere;
         }
-        .row-body:focus-visible { outline: var(--focus-outline); border-radius: var(--radius-md); }
+        .row-body:focus-visible { outline: var(--focus-outline); }
         .text {
             flex: 1;
             min-width: 0;
@@ -165,7 +166,7 @@ export class SyncChannelRow extends PlatformElement {
             align-items: center;
             gap: 4px;
             padding: 3px 10px;
-            border-radius: 999px;
+            border-radius: var(--radius-full);
             border: none;
             background: var(--accent-gradient);
             color: var(--text-inverse);

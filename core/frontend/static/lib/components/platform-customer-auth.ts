@@ -233,6 +233,10 @@ export class PlatformCustomerAuth extends PlatformElement {
          * caret, скроллбар) рендерятся в правильной схеме и не «белеют».
          */
         .sheet {
+            --pca-sheet-radius: var(--radius-3xl, 32px);
+            --pca-control-radius: var(--control-radius, 10px);
+            --pca-card-radius: var(--radius-lg, 16px);
+            --pca-item-radius: var(--radius-md, 12px);
             --pca-surface: var(--pca-surface-override, #ffffff);
             --pca-text: #17171d;
             --pca-muted: #696a76;
@@ -247,7 +251,7 @@ export class PlatformCustomerAuth extends PlatformElement {
             position: relative;
             width: 100%; max-width: 400px;
             background: var(--pca-surface); color: var(--pca-text);
-            border-radius: 28px 28px 0 0;
+            border-radius: var(--pca-sheet-radius) var(--pca-sheet-radius) 0 0;
             padding: 12px 24px calc(26px + env(safe-area-inset-bottom));
             font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
             box-shadow: 0 -16px 56px rgba(0, 0, 0, 0.32);
@@ -267,7 +271,7 @@ export class PlatformCustomerAuth extends PlatformElement {
             color-scheme: dark;
         }
         @media (min-width: 560px) {
-            .sheet { border-radius: 28px; animation-name: pca-pop; }
+            .sheet { border-radius: var(--radius-xl, 20px); animation-name: pca-pop; }
         }
         @keyframes pca-fade { from { opacity: 0; } }
         @keyframes pca-rise { from { transform: translateY(56px); opacity: 0.4; } }
@@ -278,7 +282,7 @@ export class PlatformCustomerAuth extends PlatformElement {
         }
 
         .grab {
-            width: 40px; height: 5px; border-radius: 99px;
+            width: 40px; height: 5px; border-radius: var(--radius-full, 9999px);
             background: var(--pca-fill-strong); margin: 0 auto 16px;
         }
         @media (min-width: 560px) { .grab { display: none; } }
@@ -291,7 +295,7 @@ export class PlatformCustomerAuth extends PlatformElement {
         }
         .x {
             position: absolute; top: 14px; right: 14px;
-            width: 34px; height: 34px; border: 0; border-radius: 50%;
+            width: 34px; height: 34px; border: 0; border-radius: var(--radius-full, 9999px);
             background: var(--pca-fill); color: var(--pca-muted);
             cursor: pointer; display: grid; place-items: center;
             transition: background 0.15s, color 0.15s;
@@ -306,7 +310,7 @@ export class PlatformCustomerAuth extends PlatformElement {
             width: 100%; box-sizing: border-box;
             font-size: 16px; font-weight: 500; letter-spacing: 0.01em;
             padding: 15px 16px;
-            border: 1px solid var(--control-border, var(--pca-muted)); border-radius: var(--control-radius, 10px);
+            border: 1px solid var(--control-border, var(--pca-muted)); border-radius: var(--pca-control-radius);
             background: var(--pca-fill); color: var(--pca-text);
             outline: none; appearance: none; -webkit-appearance: none;
             caret-color: var(--pca-text);
@@ -332,7 +336,7 @@ export class PlatformCustomerAuth extends PlatformElement {
         button.primary {
             width: 100%; margin-top: 14px; padding: 16px;
             font-size: 16px; font-weight: 650; letter-spacing: 0.01em;
-            border: 0; border-radius: var(--control-radius, 10px);
+            border: 0; border-radius: var(--pca-control-radius);
             background: var(--pca-accent); color: var(--pca-on-accent);
             cursor: pointer;
             --_hover: color-mix(in srgb, var(--pca-accent) 93%, var(--pca-on-accent));
@@ -345,7 +349,7 @@ export class PlatformCustomerAuth extends PlatformElement {
             display: flex; align-items: center; gap: 12px; width: 100%;
             padding: 12px 14px; margin-top: 10px;
             font-size: 15px; font-weight: 600;
-            border: 1.5px solid var(--pca-line); border-radius: 16px;
+            border: 1.5px solid var(--pca-line); border-radius: var(--pca-card-radius);
             background: var(--pca-fill); color: var(--pca-text);
             cursor: pointer; text-align: left;
             transition: border-color 0.15s, transform 0.12s, box-shadow 0.15s, background 0.15s;
@@ -359,7 +363,7 @@ export class PlatformCustomerAuth extends PlatformElement {
         button.method:active:not(:disabled) { transform: translateY(0); }
         button.method:disabled { opacity: var(--opacity-disabled); cursor: default; }
         .mico {
-            flex: 0 0 36px; height: 36px; border-radius: 12px;
+            flex: 0 0 36px; height: 36px; border-radius: var(--pca-item-radius);
             display: flex; align-items: center; justify-content: center;
             color: #fff; font-size: 12px; font-weight: 750; letter-spacing: -0.3px;
             background: var(--mcolor, #8a8a99);
@@ -369,7 +373,7 @@ export class PlatformCustomerAuth extends PlatformElement {
 
         .qrwrap { text-align: center; margin: 8px 0 4px; }
         .qr {
-            width: 190px; height: 190px; border-radius: 16px;
+            width: 190px; height: 190px; border-radius: var(--pca-card-radius);
             border: 1px solid var(--pca-line); background: #fff; padding: 10px;
         }
         .qrcap { font-size: 13px; color: var(--pca-muted); margin: 10px 0 4px; }
@@ -377,7 +381,7 @@ export class PlatformCustomerAuth extends PlatformElement {
         button.ghost {
             width: 100%; margin-top: 8px; padding: 12px;
             font-size: 14px; font-weight: 600;
-            border: 0; border-radius: 12px;
+            border: 0; border-radius: var(--pca-control-radius);
             background: transparent; color: var(--pca-muted); cursor: pointer;
             transition: color 0.15s, background 0.15s;
         }

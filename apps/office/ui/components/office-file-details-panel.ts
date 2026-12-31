@@ -84,8 +84,9 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                 padding-inline: var(--space-3);
             }
             .actions .favorite {
-                width: var(--control-height);
-                padding-inline: var(--space-2);
+                border-radius: var(--radius-full);
+                width: var(--button-height);
+                padding-inline: 0;
             }
             .body {
                 flex: 1;

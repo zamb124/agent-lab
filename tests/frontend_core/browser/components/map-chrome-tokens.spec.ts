@@ -95,12 +95,11 @@ describe('map chrome tokens', function () {
             <span id="muted" style="display:none;color:var(--text-secondary);"></span>
             <span id="line" style="display:none;border-top:1px solid var(--border-default);"></span>
             <span id="accent" style="display:none;color:var(--accent);"></span>
-            <span id="radius" style="display:none;border-radius:var(--radius-md);"></span>
+            <span id="radius" style="display:none;border-radius:var(--radius-full);"></span>
             <span id="type" style="display:none;font-size:var(--text-sm);"></span>
             <span id="shadow" style="display:none;box-shadow:var(--glass-shadow-subtle);"></span>
             <span id="inset" style="display:none;margin-top:var(--space-3);"></span>
             <span id="ctrl" style="display:none;width:var(--platform-button-icon-size, 36px);height:var(--platform-button-icon-size, 36px);"></span>
-            <span id="chip" style="display:none;border-radius:var(--radius-sm);"></span>
             <span id="semi" style="display:none;font-weight:var(--font-semibold);"></span>
             <span id="med" style="display:none;font-weight:var(--font-medium);"></span>
             <span id="base" style="display:none;font-size:var(--text-base);"></span>
@@ -127,7 +126,6 @@ describe('map chrome tokens', function () {
         const inset = document.querySelector('#inset');
         const ctrl = document.querySelector('#ctrl');
         const frost = document.querySelector('#blur');
-        const chip = document.querySelector('#chip');
         const semi = document.querySelector('#semi');
         const med = document.querySelector('#med');
         const base = document.querySelector('#base');
@@ -136,7 +134,7 @@ describe('map chrome tokens', function () {
             || !(radius instanceof HTMLElement) || !(type instanceof HTMLElement)
             || !(shade instanceof HTMLElement) || !(inset instanceof HTMLElement)
             || !(ctrl instanceof HTMLElement) || !(frost instanceof HTMLElement)
-            || !(chip instanceof HTMLElement) || !(semi instanceof HTMLElement)
+            || !(semi instanceof HTMLElement)
             || !(med instanceof HTMLElement) || !(base instanceof HTMLElement)) {
             throw new Error('map probes required');
         }
@@ -187,7 +185,7 @@ describe('map chrome tokens', function () {
         if (!(status instanceof HTMLElement)) throw new Error('map status required');
         expect(getComputedStyle(status).backdropFilter).to.equal(getComputedStyle(frost).backdropFilter);
         expect(getComputedStyle(status).color).to.equal(getComputedStyle(muted).color);
-        expect(getComputedStyle(status).borderRadius).to.equal(getComputedStyle(chip).borderRadius);
+        expect(getComputedStyle(status).borderRadius).to.equal(getComputedStyle(radius).borderRadius);
         const zoomLabel = status.querySelector('.pm-status-zoom');
         if (!(zoomLabel instanceof HTMLElement)) throw new Error('map zoom label required');
         expect(getComputedStyle(zoomLabel).fontWeight).to.equal(getComputedStyle(semi).fontWeight);

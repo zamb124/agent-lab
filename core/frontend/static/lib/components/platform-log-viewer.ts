@@ -151,7 +151,7 @@ export class PlatformLogViewer extends PlatformElement {
                 cursor: pointer;
                 color: var(--text-tertiary);
                 padding: 2px;
-                border-radius: 4px;
+                border-radius: var(--radius-full);
                 opacity: 0;
                 transition: opacity 0.1s;
             }
@@ -167,7 +167,7 @@ export class PlatformLogViewer extends PlatformElement {
                 margin: var(--space-2) 0 0 0;
                 padding: var(--space-3);
                 background: var(--glass-solid-strong);
-                border-radius: 6px;
+                border-radius: var(--radius-inset);
                 overflow-x: auto;
             }
             .log-raw-pre {

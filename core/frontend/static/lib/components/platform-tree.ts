@@ -165,7 +165,7 @@ export class PlatformTree extends PlatformElement {
                 right: 0;
                 height: 2px;
                 background: var(--accent);
-                border-radius: 2px;
+                border-radius: var(--radius-2xs);
             }
 
             .row.drop-before::before {
@@ -184,7 +184,7 @@ export class PlatformTree extends PlatformElement {
                 width: 22px;
                 height: 22px;
                 border: none;
-                border-radius: 4px;
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-secondary);
                 cursor: pointer;
@@ -246,7 +246,7 @@ export class PlatformTree extends PlatformElement {
                 width: 20px;
                 height: 20px;
                 border: none;
-                border-radius: 4px;
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-tertiary);
                 opacity: 0.55;

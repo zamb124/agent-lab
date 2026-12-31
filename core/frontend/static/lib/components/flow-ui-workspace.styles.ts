@@ -9,23 +9,27 @@ export const workspaceStyles = css`
     }
     * { box-sizing: border-box; }
     .work-area { flex: 1; display: flex; min-width: 0; min-height: 0; }
-    aside, section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-    section { flex: 1; container-type: inline-size; --bar-height: 60px; --tools-space: min(45%, 232px); }
-    /* On wide screens the header shares its row with the existing minimal toolbar.
-       Additional controls wrap inside the toolbar, above the scrolling feed. */
+    aside { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    /* The renderer shares the header's last column. Its feed starts below the
+       project/resume row and spans both columns, regardless of tool count. */
+    section {
+        flex: 1; container-type: inline-size; min-width: 0; min-height: 0;
+        display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) max-content;
+    }
+    section > header { grid-area: 1 / 1; z-index: 1; }
+    .session-info { grid-area: 2 / 1 / 3 / -1; display: flex; flex-direction: column; min-width: 0; z-index: 1; }
+    section > .context { grid-area: 4 / 1 / 5 / -1; }
     section[data-folded] ::slotted(platform-flow-ui) { --flow-ui-tools-display: none; }
     @container (min-width: 560px) {
         section[data-local] .tools { display: none; }
         section[data-local] ::slotted(platform-flow-ui) { --flow-ui-tools-display: flex; }
-        section[data-joined] > header {
-            position: relative; z-index: 6; pointer-events: none; padding-inline-end: var(--tools-space);
+        :host(:not([compact-tools])) section ::slotted(platform-flow-ui[data-chrome=minimal]) {
+            display: grid; grid-area: 1 / 1 / 4 / -1; grid-template: subgrid / subgrid;
+            --flow-ui-tools-grid: subgrid / subgrid;
+            --flow-ui-tools-padding: 0 var(--space-3) 0 var(--space-1);
+            --flow-ui-tools-border: 1px solid var(--border-subtle);
         }
-        section[data-joined] > header > * { pointer-events: auto; }
-        section[data-joined] ::slotted(platform-flow-ui[data-chrome=minimal]) {
-            margin-block-start: calc(-1 * var(--bar-height));
-            --flow-ui-tools-height: var(--bar-height);
-            --flow-ui-tools-inset: calc(100% - var(--tools-space));
-        }
+        :host(:not([compact-tools])) section > header { padding-inline-end: 0; }
     }
     .workspace-document {
         display: flex; flex-direction: column; min-width: 0; min-height: 0;
@@ -42,7 +46,7 @@ export const workspaceStyles = css`
         position: absolute; inset: 0; z-index: 13; width: 100%; border: none;
         padding-bottom: env(safe-area-inset-bottom);
     }
-    section[data-joined] + .workspace-document { background: var(--bg-surface); }
+    .workspace-document:not([data-cover]) { background: var(--bg-surface); }
     .workspace-document header {
         padding-inline: var(--space-3); gap: var(--space-1);
     }
@@ -52,7 +56,7 @@ export const workspaceStyles = css`
     }
     .workspace-document header :is(a,button) {
         display: inline-flex; justify-content: center; align-items: center;
-        min-width: 40px; min-height: 40px; color: var(--text-primary); border-radius: var(--radius-md);
+        min-width: 40px; min-height: 40px; color: var(--text-primary); border-radius: var(--radius-full);
     }
     .workspace-document header :is(a,button):hover { background: var(--bg-secondary); }
     .workspace-document p { padding: var(--space-3); margin: 0; }
@@ -87,7 +91,7 @@ export const workspaceStyles = css`
     header, .heading, .context, .context > :not(dialog), button {
         display: flex; align-items: center; gap: var(--space-2); min-width: 0;
     }
-    header, .heading { min-height: var(--bar-height, 60px); flex-shrink: 0; }
+    header, .heading { min-height: 60px; flex-shrink: 0; }
     header { border-block-end: 1px solid var(--border-subtle); }
     header:is([data-session], :has(.current-project)) ::slotted([slot=toolbar]) { flex: 0 1 auto; max-width: 45%; }
     .session-title {
@@ -96,16 +100,23 @@ export const workspaceStyles = css`
         overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
     }
     .new-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    header:has(.toggle) { padding-inline: var(--space-2); gap: var(--space-1); }
-    section header .toggle, section header platform-button {
-        --platform-button-icon-size: var(--platform-bottom-nav-tap-target);
-        min-width: var(--platform-bottom-nav-tap-target);
-        min-height: var(--platform-bottom-nav-tap-target);
-        justify-content: center;
+    section header { padding-inline-end: var(--space-3); gap: var(--space-1); }
+    section header:has(.toggle) { padding-inline-start: var(--space-2); }
+    section header .toggle, .heading button, .group .add {
+        width: var(--control-height-compact); height: var(--control-height-compact);
+        justify-content: center; flex: none; border-radius: var(--radius-full);
+    }
+    section header platform-button:not([icon-only]) { max-width: 24%; margin-inline-end: var(--space-2); }
+    @media (max-width: 767px), (pointer: coarse) {
+        section header .toggle, .heading button, .group .add, section header platform-button[icon-only] {
+            --platform-button-icon-size: var(--platform-bottom-nav-tap-target);
+            min-width: var(--platform-bottom-nav-tap-target);
+            min-height: var(--platform-bottom-nav-tap-target);
+        }
     }
     ::slotted([slot=toolbar]) { flex: 1; min-width: 0; }
     ::slotted(platform-flow-ui) {
-        flex: 1 1 0; min-height: 0;
+        grid-area: 3 / 1 / 4 / -1; min-height: 0;
         background: transparent;
         --flow-ui-page-background: var(--island-bg);
         --flow-ui-composer-bg: var(--island-composer-bg);
@@ -187,7 +198,7 @@ export const workspaceStyles = css`
     .session .excerpt, .source { grid-column: 1 / -1; color: var(--text-secondary); font-size: var(--text-sm); }
     .session .excerpt { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
     .source { color: var(--text-secondary); font-size: var(--text-xs); }
-    mark { color: var(--accent); background: var(--accent-subtle); border-radius: var(--radius-sm); }
+    mark { color: var(--accent); background: var(--accent-subtle); border-radius: var(--radius-xs); }
     time { flex: none; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-secondary); font-weight: var(--font-normal); }
     p, .more { margin: var(--space-4) var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); }
     .more { margin: var(--space-2) auto; color: var(--accent); }
@@ -255,7 +266,7 @@ export const workspaceStyles = css`
         .context .access > .fu-glyph:first-child { display: none; }
     }
     @container (max-width: 380px) {
-        header:has(.current-project) { padding-inline: var(--space-1); gap: 0; }
+        section header { padding-inline: var(--space-1); gap: 0; }
         header .current-project { max-width: 30%; }
         header .current-project .fu-glyph:last-child { display: none; }
     }

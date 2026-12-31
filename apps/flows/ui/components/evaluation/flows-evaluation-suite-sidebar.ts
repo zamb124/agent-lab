@@ -141,7 +141,7 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
                 gap: var(--space-2);
                 min-height: var(--flows-sidebar-row-min-height);
                 padding: var(--space-2);
-                border-radius: 12px;
+                border-radius: var(--radius-md);
                 border: 1px solid transparent;
                 background: transparent;
                 color: var(--text-secondary);
@@ -209,7 +209,7 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
                 align-items: center;
                 gap: var(--space-1);
                 padding: 7px 9px;
-                border-radius: 10px;
+                border-radius: var(--radius-full);
                 border: 1px solid var(--border-subtle);
                 background: var(--glass-solid-subtle);
                 color: var(--text-secondary);

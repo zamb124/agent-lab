@@ -7,7 +7,7 @@
 
 /**
  * Характер рассуждения банка памяти: structured traits для reflect.
- * 
+ *
  * У Hindsight disposition — свободный текст; structured traits дают UI-контролы
  * и предсказуемое влияние на промпт.
  */
@@ -152,7 +152,7 @@ export type JsonValue = unknown;
 
 /**
  * Пространство компании. Таблица ``namespaces`` в ``platform_shared``.
- * 
+ *
  * Внутри компании пространство адресуется ``name``. Первичный ключ строки —
  * ``namespace_id`` = ``company_id:name``, чтобы ``default`` мог быть у каждой компании.
  */
@@ -609,7 +609,7 @@ export interface SearchResponse {
 
 /**
  * Элемент дерева бокового меню пространства (NetWorkle).
- * 
+ *
  * Лист: задан ``route_key``. Группа: непустой ``children``.
  */
 export interface SidebarNavEntry {

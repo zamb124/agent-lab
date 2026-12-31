@@ -85,7 +85,7 @@ async def test_orphan_recovered_when_order_reappears(
     assert completed.created_at == event.created_at and completed.next_attempt_at is None
     if fiscal:
         links = await PaymentNotification.receipts_for_orders_by_created_at_asc(
-            {card.transaction_id: card.external_payment_id},
+            {card.transaction_id: card},
         )
         assert links[card.transaction_id].links[0].url == url
     current = await Company.get(account.company_id)
@@ -133,7 +133,7 @@ async def test_recovered_receipt_does_not_open_stale_case(
 ) -> None:
     card = await pending_card(account)
     info: JsonObject = {"FnNumber": "123", "FiscalDocumentNumber": 7, "Type": "Income"}
-    assert (await signed_event(frontend_client, card, "RECEIPT", extra=info if identified else {})).text == "OK"
+    assert (await signed_event(frontend_client, card, "RECEIPT", extra=info if identified else {"Type": "Income"})).text == "OK"
     (bad,) = await events(card)
     assert bad.processed and bad.issue == "receipt_unavailable"
     url = "https://receipts.example.test/view/7"
@@ -217,7 +217,7 @@ async def test_worker_detects_missing_receipt_and_accepts_late_copy(
     assert item.queue_only and key in item.description
     stored = await PaymentTransaction.by_transaction_id(key)
     assert stored and stored.receipt_check_at is None and stored.status == PaymentStatus.SUCCESS
-    assert (await signed_event(frontend_client, order, "RECEIPT", extra={"Success": False})).text == "OK"
+    assert (await signed_event(frontend_client, order, "RECEIPT", extra={"Success": False, "Type": "Income"})).text == "OK"
     broken = next(e for e in await events(order) if e.issue == "receipt_unavailable")
     broken.created_at = utcnow() - timedelta(minutes=6)
     _ = await broken.save(update_fields=["created_at"])
@@ -225,9 +225,11 @@ async def test_worker_detects_missing_receipt_and_accepts_late_copy(
     saved = await PaymentNotification.get(broken.notification_id)
     assert saved and saved.work_item_id == ticket_id
     url = "https://receipts.example.test/late"
-    assert (await signed_event(frontend_client, order, "RECEIPT", extra={"Url": url})).text == "OK"
-    copies = await PaymentNotification.receipts_for_orders_by_created_at_asc({key: order.external_payment_id})
+    assert (await signed_event(frontend_client, order, "RECEIPT", extra={"Url": url, "Type": "Income"})).text == "OK"
+    copies = await PaymentNotification.receipts_for_orders_by_created_at_asc({key: order})
     assert [link.url for link in copies[key].links] == [url]
+    reported = await PaymentService().handle_notification(broken.notification_id)
+    assert reported.work_item_id == ticket_id and not reported.next_attempt_at
     current = await Company.get(account.company_id)
     assert current and current.balance == 150
 
@@ -248,7 +250,7 @@ async def test_refund_retains_separate_receipt_deadline(
             "Type": kind, "Url": f"https://receipts.example.test/{kind}",
         })
         assert response.text == "OK"
-    copies = await PaymentNotification.receipts_for_orders_by_created_at_asc({key: order.external_payment_id})
+    copies = await PaymentNotification.receipts_for_orders_by_created_at_asc({key: order})
     assert await check_receipts(returned, copies[key], frontend_di.work_items) == (0 if has_return else 1)
     after = await PaymentTransaction.by_transaction_id(key)
     assert after and after.receipt_check_at is None
@@ -290,6 +292,28 @@ async def test_inbox_recovers_after_one_handler_fails(
     assert (await idle.payment_service.handle_notification(rows[0].notification_id)).processed
     current = await Company.get(account.company_id)
     assert current and current.balance == 250
+
+
+async def test_untyped_fiscal_failure_cannot_poison_a_future_refund(
+    account: Company, frontend_client: AsyncClient,
+) -> None:
+    order = await with_receipt_terms(account, frontend_client)
+    key = order.transaction_id
+    assert (await signed_event(frontend_client, order, "RECEIPT", extra={"Success": False})).text == "OK"
+    assert (await signed_event(frontend_client, order, "RECEIPT", extra={
+        "Type": "Income", "Url": "https://receipts.example.test/income",
+    })).text == "OK"
+    assert (await signed_event(frontend_client, order, "REFUNDED")).text == "OK"
+    returned = await PaymentTransaction.by_transaction_id(key)
+    assert returned and returned.status == PaymentStatus.REFUNDED
+    copies = await PaymentNotification.receipts_for_orders_by_created_at_asc({key: returned})
+    assert returned.missing_receipts(copies[key]) == {True}
+    assert returned.receipt_status(copies[key]) == "waiting"
+    assert (await signed_event(frontend_client, order, "RECEIPT", extra={
+        "Type": "Unknown", "FnNumber": "123", "FiscalDocumentNumber": 2,
+    })).text == "OK"
+    copies = await PaymentNotification.receipts_for_orders_by_created_at_asc({key: returned})
+    assert returned.receipt_status(copies[key]) == "error" and len(copies[key].links) == 1
 
 
 async def test_refund_copy_cannot_clear_purchase_issue(
@@ -359,3 +383,37 @@ async def test_http_failure_never_acknowledges_uncommitted_work(
     assert processed.processed and processed.next_attempt_at is None
     current = await Company.get(account.company_id)
     assert current and current.balance == 150
+
+
+@pytest.mark.parametrize(("amount", "kind", "issue"), [
+    (0, "Income", "amount_mismatch"), (9999, "Income", "amount_mismatch"),
+    (10001, "Income", "amount_mismatch"), (10000, "NotAReturn", "unknown_receipt_type"),
+    (10000, "Expense", "unknown_receipt_type"), (10000, "", "unknown_receipt_type"),
+])
+async def test_invalid_fiscal_copy_never_satisfies_full_order(
+    account: Company, frontend_client: AsyncClient, amount: int, kind: str, issue: str,
+) -> None:
+    order = await with_receipt_terms(account, frontend_client)
+    key = order.transaction_id
+    url = "https://receipts.example.test/copy"
+    fiscal: JsonObject = {"Url": url, "FnNumber": "123", "FiscalDocumentNumber": 42}
+    for _ in range(2):
+        response = await signed_event(frontend_client, order, "RECEIPT", amount=amount, extra={
+            **fiscal, "Type": kind,
+        })
+        assert response.status_code == 200 and response.text == "OK"
+    broken = [r for r in await events(order) if r.raw_data.Status == "RECEIPT"]
+    assert len(broken) == 1 and broken[0].issue == issue and broken[0].next_attempt_at
+    copies = await PaymentNotification.receipts_for_orders_by_created_at_asc({key: order})
+    assert not copies[key].links and order.missing_receipts(copies[key]) == {False}
+    assert order.receipt_status(copies[key]) == "error"
+    # Same fiscal number, corrected notification. Replay cannot create another copy or credit.
+    for _ in range(2):
+        assert (await signed_event(frontend_client, order, "RECEIPT", extra={**fiscal, "Type": "Income"})).text == "OK"
+    copies = await PaymentNotification.receipts_for_orders_by_created_at_asc({key: order})
+    assert order.receipt_status(copies[key]) == "ready"
+    assert [link.url for link in copies[key].links] == [url]
+    recovered = await PaymentService().handle_notification(broken[0].notification_id)
+    assert recovered.processed and not recovered.issue and not recovered.next_attempt_at
+    current = await Company.get(account.company_id)
+    assert current and current.balance == 150 and current.balance_version == 1

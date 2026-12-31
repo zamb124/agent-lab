@@ -186,6 +186,7 @@
   "primary_platform_domain": "linnex.io",
   "platform_brands": {
     "linnex.io": {
+      "yandex_verification": "491bc1d530c8d7c5",
       "mcp_registry_auth": "v=MCPv1; k=ed25519; p=u73Ox/Oun0imV9yRvpbQnHyczEoIM5VHCvs2VGa4k8o=",
       "platform_name": "Linnex",
       "support_email": "info@linnex.io",

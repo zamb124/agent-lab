@@ -100,9 +100,9 @@ export class ShopCategoryTree extends PlatformElement {
             }
             .toggle {
                 display: inline-flex; align-items: center; justify-content: center;
-                width: 20px; height: 32px; border: 0; background: transparent;
+                width: var(--control-height-dense); height: var(--control-height-dense); border: 0; background: transparent;
                 color: var(--text-tertiary); cursor: pointer; flex-shrink: 0; padding: 0;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
             }
             .toggle:hover { color: var(--text-primary); }
             .toggle:disabled { visibility: hidden; }
@@ -134,7 +134,7 @@ export class ShopCategoryTree extends PlatformElement {
             }
             .treeitem.drop-before::before, .treeitem.drop-after::after {
                 content: ''; position: absolute; left: 2px; right: 4px; height: 2px;
-                border-radius: 2px; background: var(--accent);
+                border-radius: var(--radius-2xs); background: var(--accent);
                 box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 60%, transparent);
                 pointer-events: none; z-index: 1;
             }
@@ -181,7 +181,7 @@ export class ShopCategoryTree extends PlatformElement {
 
             .add-row {
                 display: flex; align-items: center; gap: 6px;
-                height: 32px; margin: 2px 0 0; padding: 0 var(--space-2) 0 26px;
+                height: 32px; margin: 2px 0 0; padding: 0 var(--space-2) 0 calc(var(--control-height-dense) + 6px);
                 border: 1px dashed color-mix(in srgb, var(--text-tertiary) 35%, transparent);
                 border-radius: var(--radius-md); background: transparent;
                 color: var(--text-tertiary); font: inherit; font-size: var(--text-sm);
@@ -215,10 +215,10 @@ export class ShopCategoryTree extends PlatformElement {
                 display: flex; align-items: center; height: 32px; gap: 6px;
                 padding-right: var(--space-1);
             }
-            .edit-row .toggle-space { width: 20px; flex-shrink: 0; }
+            .edit-row .toggle-space { width: var(--control-height-dense); flex-shrink: 0; }
             .edit-input {
                 flex: 1; min-width: 0; height: 26px; padding: 0 var(--space-2);
-                border: 1px solid var(--accent); border-radius: var(--radius-md);
+                border: 1px solid var(--accent); border-radius: var(--control-radius-dense);
                 background: var(--bg-surface); color: var(--text-primary);
                 font: inherit; font-size: var(--text-sm); outline: none;
                 box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
@@ -380,7 +380,7 @@ export class ShopCategoryTree extends PlatformElement {
         Object.assign(ghost.style, {
             position: 'fixed', top: '-1000px', left: '-1000px',
             display: 'inline-flex', alignItems: 'center', gap: '6px',
-            padding: '5px 12px', borderRadius: '8px',
+            padding: '5px 12px', borderRadius: 'var(--radius-sm)',
             background: 'var(--bg-surface)', color: 'var(--text-primary)',
             border: `1px solid ${accent !== '' ? accent : 'var(--accent)'}`,
             boxShadow: 'var(--glass-shadow-strong)',

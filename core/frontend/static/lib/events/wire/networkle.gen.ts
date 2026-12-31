@@ -153,7 +153,7 @@ export interface ActivityTaskResponse {
 
 /**
  * Характер рассуждения банка памяти: structured traits для reflect.
- * 
+ *
  * У Hindsight disposition — свободный текст; structured traits дают UI-контролы
  * и предсказуемое влияние на промпт.
  */
@@ -571,7 +571,7 @@ export interface FileLink {
 
 /**
  * Файл. Глобальная таблица ``files`` в ``platform_shared``.
- * 
+ *
  * Доступ к байтам проверяет ``FileGate`` по принципалу, не менеджер.
  * ``s3_key`` и ``storage_id`` пишутся в таблицу и не попадают в JSON ответа.
  */
@@ -759,7 +759,7 @@ export interface FlowSessionLink {
 
 /**
  * Ребро в графе связей.
- * 
+ *
  * Представляет relationship между двумя entities.
  */
 export interface GraphEdge {
@@ -800,7 +800,7 @@ export interface GraphEdge {
 
 /**
  * Узел в графе связей.
- * 
+ *
  * Представляет entity с информацией о доступе и глубине в графе.
  */
 export interface GraphNode {
@@ -837,7 +837,7 @@ export interface GraphNode {
 
 /**
  * Граф влияния от корневой entity.
- * 
+ *
  * Содержит все узлы и ребра в пределах max_depth.
  */
 export interface InfluenceGraphResponse {
@@ -2366,7 +2366,7 @@ export interface RagDocumentLink {
 
 /**
  * Прямо связанные entities (1 уровень).
- * 
+ *
  * Разделяет по направлению: incoming, outgoing, undirected.
  */
 export interface RelatedEntitiesResponse {
@@ -2438,7 +2438,7 @@ export interface RelationshipCreate {
 
 /**
  * Строка ``relationship_types``. Ответ API — эта же модель.
- * 
+ *
  * Один ``type_id`` (``mentions``) живёт в каждой компании своей строкой.
  * Первичный ключ — ``relationship_type_row_id``. Пара ``(company_id, type_id)`` уникальна.
  */
@@ -2517,7 +2517,7 @@ export interface SearchMentionsRequest {
 
 /**
  * Кратчайший путь между двумя entities.
- * 
+ *
  * Использует weighted алгоритм Dijkstra.
  */
 export interface ShortestPathResponse {
@@ -2566,7 +2566,7 @@ export interface ShortestPathResponse {
 
 /**
  * Элемент дерева бокового меню пространства (NetWorkle).
- * 
+ *
  * Лист: задан ``route_key``. Группа: непустой ``children``.
  */
 export interface SidebarNavEntry {
@@ -2829,7 +2829,7 @@ export interface WorkItemConversationRef {
 
 /**
  * Binding жизненного цикла для durable-потребителей шины.
- * 
+ *
  * `service`/`path` — метаданные потребителя (flows: path=`platform:events`);
  * `binding` — непрозрачные данные (например HITL resume snapshot). HTTP
  * dispatch удалён: обработка только через consumer group на `platform:events`.
@@ -2865,7 +2865,7 @@ export interface WorkItemInteractionPolicy {
 
 /**
  * First-class контракт взаимодействия: задаётся создателем задачи (flows HITL).
- * 
+ *
  * Определяет, показывать ли встроенный чат сессии и какие кнопки в композере.
  * Хранится на задаче, не в непрозрачном `hook.binding`.
  */

@@ -2,16 +2,7 @@
  * ``<platform-flow-ui>`` — единственный хост интерфейса flow: SPA-чат, drawer/panel embed,
  * shared session, панель выполнения редактора, HITL оператора. Транспорт — ``FlowUIClient``,
  * состояние — ``FlowUIStore``; страницы рендерит ``<flow-ui-page>``, ленту — ``<flow-ui-conversation>``.
- *
- * Внешний контракт: атрибуты ``flow-id``/``branch-id``/``embed-id``/``context-id``/``base-url``/``display``/
- * ``profile``/``theme``/``locale``/``readonly``/``credentials``/``work-item-id``/``company-id``/``voice-base-url``/
- * ``platform-ui-origin``/``assistant-title``/``model-picker``; свойства ``initialDocument``, ``interactionPolicy``,
- * ``getRequestHeaders``, ``getExtraMetadataVariables``, ``getBreakpoints``, ``clientToolsHandler``; методы ``startNewContext``, ``cancelActiveTask``,
- * ``navigate``, ``applyA2AFrame``, ``createShare``, ``revokeShare``, ``stopVoice``, ``toggleVoiceSession``;
- * события ``flow-ui-opening``/``flow-ui-ready``/``flow-ui-error``/``flow-ui-a2a-frame``/``flow-ui-submit-start``/``flow-ui-submit-end``/
- * ``flow-ui-state-changed``/``flow-ui-navigation``/``flow-ui-file-progress``/``flow-ui-share-created``/
- * ``flow-ui-share-revoked``/``flow-ui-identity-changed``/``flow-ui-drawer-*``/``flow-ui-stop-voice``/
- * ``flow-ui-open-observability``/``browser-preview-open``.
+ * При открытии и сбросе сессии flow-ui-ready сообщает хосту новый contextId для синхронизации URL.
  */
 
 import { platformAbsoluteUrl } from '../../events/effects/embed-request-helpers.js';
@@ -48,9 +39,8 @@ import { flowUIVoiceSessionReady, stopFlowUIVoiceSession, toggleFlowUIVoiceSessi
 import { platformFlowUIStyles } from './platform-flow-ui.styles.js';
 import {
     EDITING_CAPABILITIES, fileSources, flowRecord, observeFlowNetwork, presentText,
-    resolveAssistantName,
+    resolveAssistantName, type FlowUiInteractionPolicy, type FlowUiStatus, type HitlMode,
 } from './platform-flow-ui-helpers.js';
-import type { FlowUiInteractionPolicy, FlowUiStatus, HitlMode } from './platform-flow-ui-helpers.js';
 import { pageFillsViewport } from './flow-ui-page.js';
 import { buildFlowUiBlockContext } from './platform-flow-ui-block-context.js';
 import './flow-ui-conversation.js';
@@ -64,7 +54,6 @@ import './flow-ui-share-menu.js';
 import './flow-ui-drawer-controls.js';
 import './flow-ui-run-trace.js';
 import '../../components/platform-agent-plan.js';
-
 import '../../components/platform-work-item-badge.js';
 
 export type { FlowUiInteractionPolicy } from './platform-flow-ui-helpers.js';
@@ -537,6 +526,12 @@ export class PlatformFlowUI extends LitElement {
     navigate(pageId: string) {
         this.store.navigate(pageId);
         this._emit('flow-ui-navigation', { pageId });
+    }
+
+    focusComposer() {
+        if (!this.conversationPage) return;
+        this.renderRoot.querySelector('flow-ui-page')?.shadowRoot
+            ?.querySelector<HTMLElement>('flow-ui-conversation')?.focus({ preventScroll: true });
     }
 
     async startNewContext(reservedId?: string) {

@@ -327,7 +327,8 @@ describe('flow-ui conversation surface', () => {
             const { width, height } = action.getBoundingClientRect();
             expect(width).to.equal(touch ? 48 : 32);
             expect(height).to.equal(width);
+            const style = getComputedStyle(action);
+            expect(style.borderRadius).to.equal(style.getPropertyValue('--flow-ui-radius-full').trim());
         }
-        expect(getComputedStyle(copy).borderRadius).to.equal('8px');
     });
 });

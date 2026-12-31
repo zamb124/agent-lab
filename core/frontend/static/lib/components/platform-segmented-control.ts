@@ -202,6 +202,12 @@ export class PlatformSegmentedControl extends PlatformElement {
                 }
                 :host(:not([full-width])) .segment-wrap { min-width: var(--control-height); }
                 :host(:not([full-width])) .segment { flex: 1; }
+                /* The touch target itself fills the rail. No extra vertical inset. */
+                :host([toolbar][density='compact']) .root {
+                    padding: 0;
+                    border: 0;
+                    box-shadow: inset 0 0 0 1px var(--border-subtle);
+                }
             }
             @media (hover: hover) and (pointer: fine) {
                 .segment:enabled:hover:not([data-active='true']) { background: var(--glass-solid-medium); }

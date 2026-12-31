@@ -360,25 +360,21 @@
     --marketing-cosmic-panel-shadow: 0 1.5rem 5rem rgba(2, 6, 14, 0.55);
     --marketing-cosmic-glass: rgba(255, 255, 255, 0.045);
     --marketing-cosmic-glass-strong: rgba(255, 255, 255, 0.08);
-    --marketing-cosmic-btn-clip: polygon(
-        0.75rem 0,
-        100% 0,
-        100% calc(100% - 0.75rem),
-        calc(100% - 0.75rem) 100%,
-        0 100%,
-        0 0.75rem
-    );
     --marketing-cosmic-headline-size: clamp(2.75rem, 7.5vw, 7rem);
     --marketing-cosmic-sub-size: clamp(1.15rem, 2vw, 1.6rem);
 
     /* ========== РАДИУСЫ ========== */
     
+    --radius-2xs: 2px;
+    --radius-xs: 4px;
+    --radius-inset: 6px;
     --radius-sm: 8px;
     --radius-md: 12px;
     --radius-lg: 16px;
     --radius-xl: 20px;
     --radius-2xl: 24px;
     --radius-3xl: 32px;
+    --radius-brand: 28%;
     --radius-full: 9999px;
     
     /* ========== АНИМАЦИИ ========== */
@@ -477,7 +473,7 @@
     --control-height-touch: 64px;
     --control-radius: 10px;
     --control-radius-compact: 9px;
-    --control-radius-dense: 8px;
+    --control-radius-dense: var(--radius-sm);
     --input-height: var(--control-height);
 
     /* ========== FIELD PILL (единый канон инпутов) ========== */
@@ -518,6 +514,7 @@
     --field-pill-compact-select-chevron-padding-end: 22px;
 
     /* Плашка dense: узкая строка в шапке sidebar (выбор namespace) — ниже compact */
+    --field-pill-dense-radius: var(--control-radius-dense);
     --field-pill-dense-padding-y: 1px;
     --field-pill-dense-padding-x: 8px;
     --field-pill-dense-spin-height: 28px;
@@ -730,8 +727,8 @@
     --sync-bubble-own-border: rgba(153, 166, 249, 0.30);
     --sync-bubble-other-bg: linear-gradient(135deg, rgba(147, 197, 253, 0.22) 0%, rgba(96, 165, 250, 0.14) 100%);
     --sync-bubble-other-border: rgba(96, 165, 250, 0.24);
-    --sync-bubble-radius: var(--radius-md);
-    --sync-bubble-radius-grouped: 6px;
+    --sync-bubble-radius: var(--radius-2xl);
+    --sync-bubble-radius-grouped: var(--radius-inset);
     --sync-header-blur: var(--glass-blur-strong);
     --sync-video-radius: var(--radius-lg);
     --sync-active-row-bg: linear-gradient(135deg, rgba(153, 166, 249, 0.14) 0%, rgba(255, 136, 92, 0.08) 100%);
@@ -957,7 +954,7 @@
     font-weight: 500;
     background: var(--glass-tint-medium);
     padding: 0.12em 0.4em;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-inset);
     border: 1px solid var(--glass-border-subtle);
 }
 

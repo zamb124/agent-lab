@@ -22,7 +22,7 @@ bash deploy/scripts/setup-wildcard-tls.sh
 # 4. KUBECONFIG_B64 в GitHub (server 77.91.94.127, не 127.0.0.1; не печатать в чат):
 gh secret set KUBECONFIG_B64 --body "$(bash deploy/scripts/kubeconfig-for-github-actions.sh)"
 
-# 5. Заполнить остальные GitHub Secrets (см. deploy/README.md)
+# 5. Заполнить остальные секреты GitVerse по deploy/README.md
 
 # 6. Первый деплой:
 make k8s-secrets-sync

@@ -67,12 +67,32 @@ fn contract(code: &str) -> Value {
     }
     json!({"reads":reads,"optional_reads":optional,"writes":writes,"variable_writes":variables,"return_keys":returns})
 }
+// Keep contract hints available while the user is still editing incomplete source.
+fn selectable_functions<'a>(language: &str, code: &'a str) -> Option<Vec<&'a str>> {
+    let tree = crate::syntax::parse(language, code).ok()?;
+    let mut names = crate::syntax::entrypoints(tree.root_node(), code);
+    let mut seen = BTreeSet::new();
+    let mut ambiguous = BTreeSet::new();
+    for &name in &names {
+        if !seen.insert(name) {
+            ambiguous.insert(name);
+        }
+    }
+    names.retain(|name| !ambiguous.contains(name));
+    Some(names)
+}
+
 pub async fn analyze(input: Result<Json<Source>, JsonRejection>) -> Response {
     match input {
-        Ok(Json(input)) => {
-            Json(json!({"language":input.language,"contract":contract(&input.code)}))
-                .into_response()
+        Ok(Json(input)) if input.code.len() > 1 << 20 => {
+            StatusCode::PAYLOAD_TOO_LARGE.into_response()
         }
+        Ok(Json(input)) => Json(json!({
+            "language": input.language,
+            "contract": contract(&input.code),
+            "entrypoints": selectable_functions(&input.language, &input.code),
+        }))
+        .into_response(),
         Err(JsonRejection::JsonSyntaxError(_) | JsonRejection::JsonDataError(_)) => (
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({"error_code":"ws_invalid_payload","detail":"Invalid analysis request"})),
@@ -84,6 +104,14 @@ pub async fn analyze(input: Result<Json<Source>, JsonRejection>) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_unambiguous_names_can_be_picked() {
+        let code = "def a(): pass\ndef run(): pass\ndef a(): pass";
+        assert_eq!(selectable_functions("python", code), Some(vec!["run"]));
+        assert_eq!(selectable_functions("python", "def unfinished("), None);
+        assert_eq!(selectable_functions("python", ""), Some(vec![]));
+    }
 
     #[tokio::test]
     async fn invalid_analysis_input_does_not_echo_source() {

@@ -121,7 +121,7 @@ export class SyncMessageComposer extends PlatformElement {
             cursor: pointer;
             margin-left: auto;
             padding: 4px;
-            border-radius: var(--radius-sm);
+            border-radius: var(--radius-full);
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -277,7 +277,7 @@ export class SyncMessageComposer extends PlatformElement {
         .voice-draft-waves span {
             display: block;
             width: 3px;
-            border-radius: 2px;
+            border-radius: var(--radius-full);
             background: var(--accent);
             opacity: 0.8;
             flex-shrink: 0;
@@ -394,13 +394,18 @@ export class SyncMessageComposer extends PlatformElement {
         }
         .pill button.icon:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
         .emoji-popup button {
+            place-self: center;
+            width: var(--control-height-dense);
+            height: var(--control-height-dense);
+            display: grid;
+            place-items: center;
             cursor: pointer;
             font-size: var(--text-lg);
-            padding: var(--space-1);
+            padding: 0;
             text-align: center;
             background: transparent;
             border: none;
-            border-radius: var(--radius-sm);
+            border-radius: var(--radius-full);
         }
         .warn { color: var(--error); font-size: var(--text-xs); padding: 0 var(--space-3); }
         .edit-error {

@@ -181,7 +181,7 @@ async def op_billing_payment_history(
         company_id=scope.company_id, offset=payload.offset,
     )
     orders = {
-        row.transaction_id: row.external_payment_id
+        row.transaction_id: row
         for row in page.items
         if row.user_id == user.user_id and row.payment_provider == PaymentProviderType.TINKOFF
         and (row.balance_applied or row.status == PaymentStatus.REFUNDED) and row.external_payment_id

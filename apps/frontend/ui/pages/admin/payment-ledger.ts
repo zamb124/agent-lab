@@ -53,7 +53,7 @@ export class FrontendPaymentLedger extends PlatformElement {
         .match .actions {justify-content:flex-start}
         .match, .match .actions {scroll-margin-block:var(--space-4) 6rem}
         .match {display:grid;gap:var(--space-4);padding:var(--space-4);margin-top:var(--space-3);
-            border-radius:14px; background:color-mix(in srgb,var(--accent) 6%,transparent)}
+            border-radius:var(--radius-lg); background:color-mix(in srgb,var(--accent) 6%,transparent)}
         .fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-3)}
         .feedback {margin:var(--space-4) 0}
         [role=alert] {color:var(--error)}

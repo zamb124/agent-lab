@@ -27,7 +27,7 @@ description: DevOps инженер Платформы. Знает SSH-досту
 
 Источники правды:
 - [`.cursor/rules/infrastructure.mdc`](mdc:.cursor/rules/infrastructure.mdc) — канон инфраструктуры.
-- [`deploy/README.md`](mdc:deploy/README.md) — деплой, GitHub Secrets, структура чарта.
+- [`deploy/README.md`](mdc:deploy/README.md) — деплой, GitVerse Secrets, структура чарта.
 - [`deploy/cluster-setup.md`](mdc:deploy/cluster-setup.md) — одноразовая настройка нод.
 - OpenFGA — sole PDP (один store на платформу); сброс хранилища уничтожает права. Backfill: `python -m apps.<svc>.authz` / `core.namespace.authz.backfill`. Канон → **`authorization.mdc`**.
 
@@ -230,12 +230,10 @@ helm rollback agent-lab <REV> -n platform
 
 ### Добавить секрет
 
-1. Новый ключ в Kubernetes Secret `platform-secrets`: правка `templates/01-platform-secrets.yaml` (`stringData`), `_helpers.tpl::agentlab.appEnv` (`secretKeyRef.key`).
-2. Новый GitHub Secret в репо.
-3. Правка `deploy/scripts/helm_platform_secrets_json.sh` (новый `--arg` и поле в объект jq для `platformSecrets.*`).
-4. Секрет должен быть в окружении `make prod` / `make k8s-deploy`: `helm_platform_secrets_json.sh` читает его из ENV.
-5. Правка `deploy/README.md` раздел "Платформа" (таблица секретов).
-6. PR + deploy. `kubectl describe secret platform-secrets -n platform` — проверить наличие нового ключа.
+1. Для поддерживаемого поля достаточно сохранить секрет репозитория в GitVerse под именем из `deploy/helm/agent-lab/files/platform-secrets.json`. В репозитории хранятся только имена.
+2. Для нового поля добавьте привязку и `secretKeyRef` конкретным потребителям. Выполните `python3 -m deploy.scripts.gitverse_helm --generate`, `make k8s-lint` и тесты `tests/scripts/test_platform_secrets.py`.
+3. При согласованном `make prod` GitVerse передаст актуальные значения в Helm. Проверки сопоставляют список имён, итоговый Secret и готовность потребителей. Ротация учётных данных БД и ключей шифрования требует отдельной процедуры.
+4. [Подготовка раннера и проверка](../../../deploy/github-actions-secrets-checklist.md).
 
 ### Добавить PVC
 

@@ -41,7 +41,7 @@ export class FlowsCodeLanguageSegment extends PlatformElement {
             }
             :host([slot="toolbar-start"]) platform-segmented-control::part(group) {
                 border: 0;
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 padding: 0;
                 background: transparent;
             }
@@ -71,6 +71,7 @@ export class FlowsCodeLanguageSegment extends PlatformElement {
         const current = normalizeFlowCodeLanguage(this.value);
         return html`
             <platform-segmented-control
+                toolbar
                 icon-only
                 density=${this.density}
                 ?full-width=${this.fullWidth}

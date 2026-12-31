@@ -72,7 +72,7 @@ export class FrontendTeamPage extends PlatformPage {
                 padding: var(--space-3);
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-xl);
             }
             .invite-row {
                 display: flex;

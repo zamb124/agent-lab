@@ -28,6 +28,7 @@ spec:
         app: {{ $name }}
         app.kubernetes.io/component: worker
       annotations:
+        {{- include "agentlab.secretRevision" (list $ $name) | nindent 8 }}
         {{- include "agentlab.confChecksum" $ | nindent 8 }}
     spec:
 {{- include "agentlab.podImagePullSecrets" $ | nindent 6 }}
@@ -43,6 +44,10 @@ spec:
           command: {{ $worker.command | toJson }}
           env:
             {{- include "agentlab.routerModelEnv" (list $ $name) | nindent 12 }}
+            {{- if and (eq $name "idle-worker") $worker.paymentRegisterClaim }}
+            - name: PAYMENT_PROVIDERS__REGISTER_DIRECTORY
+              value: /run/linnex/payment-registers
+            {{- end }}
             {{- if eq $name "flows-worker" }}
             - name: DATABASE__POOL_MAX_CONNECTIONS
               value: "20"
@@ -60,6 +65,11 @@ spec:
             {{- include "agentlab.appEnv" $ | nindent 12 }}
           volumeMounts:
             {{- include "agentlab.confVolumeMount" $ | nindent 12 }}
+            {{- if and (eq $name "idle-worker") $worker.paymentRegisterClaim }}
+            - name: payment-registers
+              mountPath: /run/linnex/payment-registers
+              readOnly: true
+            {{- end }}
             {{- if eq $name "geo-worker" }}
             # Общий том с geo-app: sync пишет basemap.pmtiles + ассеты сюда.
             - name: geo-tiles
@@ -89,6 +99,12 @@ spec:
             failureThreshold: 3
       volumes:
         {{- include "agentlab.confVolume" $ | nindent 8 }}
+        {{- if and (eq $name "idle-worker") $worker.paymentRegisterClaim }}
+        - name: payment-registers
+          persistentVolumeClaim:
+            claimName: {{ $worker.paymentRegisterClaim | quote }}
+            readOnly: true
+        {{- end }}
         {{- if eq $name "geo-worker" }}
         - name: geo-tiles
           persistentVolumeClaim:

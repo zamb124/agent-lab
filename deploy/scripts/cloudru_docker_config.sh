@@ -20,9 +20,10 @@ user = os.environ["CLOUD_RU_KEY_ID"]
 secret = os.environ["CLOUD_RU_KEY_SECRET"]
 auth = base64.b64encode(f"{user}:{secret}".encode()).decode()
 payload = json.dumps({"auths": {"linnex.cr.cloud.ru": {"auth": auth}}})
-targets = [Path.home() / ".docker"]
+config = os.environ.get("DOCKER_CONFIG")
+targets = [Path(config) if config else Path.home() / ".docker"]
 workspace = os.environ.get("GITHUB_WORKSPACE", "")
-if workspace:
+if workspace and not config:
     targets.append(Path(workspace) / ".docker")
 for directory in targets:
     directory.mkdir(parents=True, exist_ok=True)

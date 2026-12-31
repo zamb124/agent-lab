@@ -1078,7 +1078,7 @@ export class FlowsExecutionPanel extends PlatformElement {
                             ></platform-help-hint>
                         </div>
                         <div class="panel-header-actions">
-                        <platform-button
+                        <platform-button toolbar
                             variant="ghost"
                             icon-only
                             density="dense"
@@ -1089,7 +1089,7 @@ export class FlowsExecutionPanel extends PlatformElement {
                         >
                             <platform-icon name="workflow" size="14"></platform-icon>
                         </platform-button>
-                        <platform-button
+                        <platform-button toolbar
                             variant="ghost"
                             icon-only
                             density="dense"
@@ -1099,7 +1099,7 @@ export class FlowsExecutionPanel extends PlatformElement {
                         >
                             <platform-icon name="rotate-ccw" size="14"></platform-icon>
                         </platform-button>
-                        <platform-button
+                        <platform-button toolbar
                             variant="ghost"
                             icon-only
                             density="dense"
@@ -1113,7 +1113,7 @@ export class FlowsExecutionPanel extends PlatformElement {
                                 size="14"
                             ></platform-icon>
                         </platform-button>
-                        <platform-button
+                        <platform-button toolbar
                             variant="ghost"
                             icon-only
                             density="dense"
@@ -1127,7 +1127,7 @@ export class FlowsExecutionPanel extends PlatformElement {
                                 size="14"
                             ></platform-icon>
                         </platform-button>
-                        <platform-button
+                        <platform-button toolbar
                             variant="ghost"
                             icon-only
                             density="dense"
@@ -1159,14 +1159,14 @@ export class FlowsExecutionPanel extends PlatformElement {
                 ${tab === 'trace'
                     ? html`
                         <div class="tab-toolbar" ?hidden=${this._collapsed}>
-                            <platform-button
+                            <platform-button toolbar
                                 variant="primary"
                                 density="compact"
                                 ?disabled=${!hasContext}
                                 title=${this.t('execution_panel.full_trace_title')}
                                 @click=${this._openTracing}
                             >${this.t('execution_panel.full_trace')}</platform-button>
-                            <platform-button
+                            <platform-button toolbar
                                 variant="secondary"
                                 density="compact"
                                 ?disabled=${!hasContext}

@@ -54,13 +54,13 @@ export class LandingExample extends PlatformElement {
         }
         .message {
             max-width: 86%;
-            border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) 2px;
+            border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-2xs);
             padding: var(--space-4);
             background: var(--marketing-cosmic-glass-strong);
         }
         .customer {
             justify-self: end;
-            border-radius: var(--radius-lg) var(--radius-lg) 2px var(--radius-lg);
+            border-radius: var(--radius-lg) var(--radius-lg) var(--radius-2xs) var(--radius-lg);
             background: color-mix(in srgb, var(--marketing-cosmic-cyan) 13%, transparent);
         }
         .source .kicker { display: block; margin-bottom: var(--space-1); }

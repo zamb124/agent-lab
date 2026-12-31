@@ -260,6 +260,7 @@ require-image-tag:
 
 # Локальная валидация чарта (без обращения к кластеру).
 k8s-lint: render-helm-app-conf
+	@python3 -m deploy.scripts.gitverse_helm --check
 	helm lint $(HELM_CHART) --set image.tag=lint
 	uv run python -m scripts.gates.repo.router_chart $(HELM_CHART)
 	uv run python -m scripts.gates.repo.browser_chart $(HELM_CHART)
@@ -294,20 +295,28 @@ legal-check: render-helm-app-conf
 	@uv run python -m deploy.scripts.legal_release --archive "$${LINNEX_LEGAL_EVIDENCE:-}"
 
 # Применить чарт в текущий kubeconfig-кластер. Атомарно, ждёт rollout.
-# Секреты: jq + deploy/scripts/helm_platform_secrets_json.sh → helm --set-json (устойчиво к многострочным значениям).
-# После helm — openfga_bootstrap_cluster.sh (Secret openfga-ids + pin store/model).
-k8s-deploy: render-helm-app-conf require-image-tag
-	@kubectl -n "$(K8S_NAMESPACE)" get pvc/sandbox-programs pvc/sandbox-environments -o name
+# На раннере конфигурация уже собрана образом релиза. Значения приходят по stdin.
+ifeq ($(K8S_FROM_CI),1)
+K8S_PYTHON := python3
+K8S_INPUT := --from-gitverse
+else
+K8S_PYTHON := uv run python
+K8S_INPUT :=
+k8s-deploy: render-helm-app-conf
+endif
+k8s-deploy: require-image-tag
+	@test -s $(HELM_CHART)/files/app-conf.json
 	@bash -ec '\
 	set -euo pipefail; \
+	exec 3<&0 </dev/null; \
+	kubectl -n "$(K8S_NAMESPACE)" get pvc/sandbox-programs pvc/sandbox-environments -o name; \
 	PREPULL_PULL_SECRET=linnex-cr-pull bash deploy/scripts/prepull-image.sh linnex.cr.cloud.ru/agent-lab:$(IMAGE_TAG); \
 	OPENFGA_SET_ARGS=(); \
 	eval "$$(PLATFORM_NS="$(K8S_NAMESPACE)" bash deploy/scripts/openfga_load_pinned_ids.sh)"; \
-	PLATFORM_SECRETS="$$(HELM_NAMESPACE="$(K8S_NAMESPACE)" bash deploy/scripts/helm_platform_secrets_keep.sh)"; \
 	HELM_WILL_CREATE_PLATFORM_SECRET=1 HELM_RELEASE="$(K8S_RELEASE)" HELM_NAMESPACE="$(K8S_NAMESPACE)" bash deploy/scripts/helm_precheck_install_secret_conflict.sh; \
 	if [ -n "$${OPENFGA_STORE_ID:-}" ]; then OPENFGA_SET_ARGS+=(--set "openfga.storeId=$${OPENFGA_STORE_ID}"); fi; \
 	if [ -n "$${OPENFGA_AUTHORIZATION_MODEL_ID:-}" ]; then OPENFGA_SET_ARGS+=(--set "openfga.authorizationModelId=$${OPENFGA_AUTHORIZATION_MODEL_ID}"); fi; \
-	uv run python deploy/scripts/rollout.py $(K8S_RELEASE) $(HELM_CHART) \
+	$(K8S_PYTHON) -m deploy.scripts.rollout $(K8S_RELEASE) $(HELM_CHART) \
 	  --namespace $(K8S_NAMESPACE) \
 	  --create-namespace \
 	  --values $(HELM_VALUES) \
@@ -315,7 +324,7 @@ k8s-deploy: render-helm-app-conf require-image-tag
 	  --set-string image.tag=$(IMAGE_TAG) \
 	  --set inference.image=$(INFERENCE_IMAGE) \
 	  $${OPENFGA_SET_ARGS[@]+"$${OPENFGA_SET_ARGS[@]}"} \
-	  --timeout $(HELM_WAIT_TIMEOUT) <<< "{\"platformSecrets\":$${PLATFORM_SECRETS}}"; \
+	  --timeout $(HELM_WAIT_TIMEOUT) $(K8S_INPUT) <&3; \
 	PLATFORM_NS="$(K8S_NAMESPACE)" HELM_RELEASE="$(K8S_RELEASE)" HELM_CHART="$(HELM_CHART)" APPLY=1 \
 	  bash deploy/scripts/openfga_bootstrap_cluster.sh \
 	'
@@ -410,22 +419,10 @@ k8s-health:
 k8s-reset-databases:
 	@CONFIRM="$${CONFIRM:-0}" PLATFORM_NS=$(K8S_NAMESPACE) bash deploy/scripts/reset-service-databases.sh
 
-# ROUTER_PROVIDER обновляет один ключ из conf.local.json. Остальные значения сохраняет Helm.
+# Обновление из явно переданных оператором значений без смены образа.
 k8s-secrets-sync: render-helm-app-conf
-	@bash -ec '\
-	set -euo pipefail; \
-	if [ -n "$${ROUTER_PROVIDER:-}" ]; then \
-	  secrets="$$(python3 deploy/scripts/router_api_keys.py --helm "$$ROUTER_PROVIDER")"; \
-	else \
-	  : "$${POSTGRES_PASSWORD:?Заполните переменные окружения для полной синхронизации}"; \
-	  : "$${AUTH_JWT_SECRET:?Заполните переменные окружения для полной синхронизации}"; \
-	  secrets="$$(bash deploy/scripts/helm_platform_secrets_json.sh)"; \
-	fi; \
-	helm upgrade $(K8S_RELEASE) $(HELM_CHART) \
-	  --namespace $(K8S_NAMESPACE) --reuse-values \
-	  --values - <<< "{\"platformSecrets\":$$secrets}" \
-	  --wait --timeout $(HELM_WAIT_TIMEOUT) \
-	'
+	@uv run python -m deploy.scripts.rollout $(K8S_RELEASE) $(HELM_CHART) --secrets-only \
+	  --namespace $(K8S_NAMESPACE) --timeout $(HELM_WAIT_TIMEOUT)
 
 # ============================================================================
 # Помощь

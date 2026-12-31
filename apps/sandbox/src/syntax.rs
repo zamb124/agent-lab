@@ -62,6 +62,12 @@ pub fn parse(lang: &str, source: &str) -> Result<Tree> {
     }
     Ok(tree)
 }
+pub fn entrypoints<'a>(root: Node, source: &'a str) -> Vec<&'a str> {
+    let mut names = Vec::new();
+    declarations(root, source, &mut names);
+    names
+}
+
 fn declarations<'a>(node: Node, source: &'a str, names: &mut Vec<&'a str>) {
     for n in children(node) {
         match n.kind() {
@@ -284,9 +290,7 @@ pub fn prepare(
             PolicyViolation("csharp API is not allowed in SDK".into())
         );
     }
-    let mut names = Vec::new();
-    declarations(root, source, &mut names);
-    let mut candidates = names
+    let mut candidates = entrypoints(root, source)
         .into_iter()
         .filter(|name| selected.is_none_or(|s| s == *name));
     let entry = candidates
@@ -555,6 +559,12 @@ mod tests {
                 "// void hidden(){}\nvoid target(){}\nvoid other(){}",
             ),
         ] {
+            let tree = parse(lang, code).unwrap();
+            assert_eq!(
+                entrypoints(tree.root_node(), code),
+                ["target", "other"],
+                "{lang}"
+            );
             let select = |name| prepare(lang, code, name, &Names::new(), false);
             assert!(select(None).is_err(), "{lang}");
             assert_eq!(select(Some("target")).unwrap().0, "target", "{lang}");

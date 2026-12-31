@@ -157,6 +157,7 @@ async def test_embed_memory_brain(
         await brains.get_by_role("button", name="Поставщики").click()
         panel = root.locator("flow-ui-memory-brains .panel").first
         await expect(panel).to_be_visible(timeout=8_000)
+        await expect(panel).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
         await expect(panel).to_contain_text("Поставщик зелени Луч", timeout=8_000)
         await scenario.step(
             "Посмотрите историю поиска",

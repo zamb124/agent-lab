@@ -220,7 +220,7 @@ export class FlowsEvaluationTranscript extends PlatformElement {
             .bubble {
                 min-width: 0;
                 padding: var(--space-3);
-                border-radius: 18px;
+                border-radius: var(--radius-xl);
                 border: 1px solid var(--border-subtle);
                 background: color-mix(in srgb, var(--glass-solid-medium), transparent 6%);
                 box-shadow: var(--glass-shadow-strong);

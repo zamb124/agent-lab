@@ -1,6 +1,6 @@
 """Reimbursement bodies are independent evidence. No customer data belongs in reports."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -64,3 +64,34 @@ def test_repeated_row_is_visible_even_when_a_file_was_renamed() -> None:
     assert report.control_errors == ["row_count", "gross", "net"]
     assert report.differences[0].reason == "ambiguous_duplicate"
     assert report.matched == 0
+
+
+def test_calendar_requires_explicit_empty_days_and_statement_matches_transfer_day() -> None:
+    earlier = _DAY - timedelta(days=1)
+    later = _DAY + timedelta(days=1)
+    body = _LINE.replace(b"31.12.2026;100.01", b"01.01.2027;100.01")
+    control = _CONTROL.model_copy(update={"first": earlier, "statement": {_DAY: 9850}})
+    rows = read_register(body, control)
+    report = compare_movements(control, rows, [_LOCAL], {"sha"})
+    assert report.matched == 1 and report.transfer_totals == {later: 9850}
+    assert report.control_errors == ["missing_days", "statement_mismatch"] and report.missing_days == [earlier]
+    valid = control.model_copy(update={"zero_days": frozenset({earlier}), "statement": {later: 9850}})
+    assert not compare_movements(valid, rows, [_LOCAL], {"sha"}).control_errors
+    conflict = valid.model_copy(update={"zero_days": frozenset({earlier, _DAY})})
+    assert compare_movements(conflict, rows, [_LOCAL], {"sha"}).control_errors == ["unexpected_activity"]
+
+
+def test_equal_total_cannot_hide_missing_movement_or_extra_order() -> None:
+    report = compare_movements(_CONTROL, read_register(_LINE, _CONTROL), [
+        _LOCAL.model_copy(update={"order": "extra"}),
+    ], {"sha"})
+    assert not report.control_errors and report.matched == 0
+    assert {row.reason for row in report.differences} == {"missing_in_register", "missing_in_ledger"}
+
+
+def test_overlapping_registers_cannot_erase_an_unknown_bank_operation() -> None:
+    rows = read_register(_LINE, _CONTROL)
+    movements = [_LOCAL.model_copy(update={"historical": True, "issue": "missing_bank_claim"})]
+    report = compare_movements(_CONTROL, rows, movements, {"sha"})
+    assert report.historical_rows == 1 and report.matched == 0
+    assert report.differences[0].reason == "missing_bank_claim"

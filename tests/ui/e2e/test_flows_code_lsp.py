@@ -221,6 +221,38 @@ async def test_flows_code_editor_completions_scenario(
 
 @pytest.mark.asyncio
 @pytest.mark.e2e
+@pytest.mark.timeout(120)
+async def test_code_entrypoint_uses_current_source(
+    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str, sandbox_services,
+) -> None:
+    page = ui_page_system
+    flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
+    try:
+        await flows_set_code_node_source(
+            page,
+            "def helper():\n    def nested(): pass\n    return nested()\n\n"
+            "async def fetch_pages(args, state):\n    return {}",
+        )
+        picker = page.locator("flows-code-workbench .entrypoint").first
+        field = picker.get_by_role("combobox")
+        await field.click()
+        await expect(picker.get_by_role("option")).to_have_count(2)
+        await field.fill("fetch")
+        await expect(picker.get_by_role("option")).to_have_text("fetch_pages")
+        await field.press("Enter")
+        await expect(field).to_have_value("fetch_pages")
+        await flows_set_code_node_source(page, "def new_entry(args, state): return {}")
+        await field.click()
+        await expect(picker.locator('[data-enum-value="new_entry"]')).to_be_visible()
+        await expect(picker.locator('[data-enum-value="fetch_pages"]')).to_have_count(0)
+        await picker.locator('[data-enum-value=""]').click()
+        await expect(picker).to_have_js_property("value", "")
+    finally:
+        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
 @pytest.mark.timeout(240)
 async def test_flows_code_editor_javascript_lodash_completion(
     flows_ui: AppUI,
@@ -356,7 +388,7 @@ async def test_node_assistant_keeps_editor_and_chat_accessible(
         panel = page.locator("flows-floating-panel[show-backdrop]")
         await panel.locator(".panel-ai-btn").click()
         assistant = panel.locator("flows-node-ai-helper")
-        await expect(assistant.locator(".target strong")).to_have_text("Echo")
+        await expect(assistant.locator('.target > strong[title="echo"]')).to_have_text("Echo")
         launcher = page.locator("flow-ui-drawer button.launcher")
         await expect(launcher).to_be_hidden()
         await flows_set_code_node_source(page, _PYTHON_FILES_HOVER)

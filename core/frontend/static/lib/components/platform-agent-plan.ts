@@ -141,7 +141,7 @@ export class PlatformAgentPlan extends PlatformElement {
                 font-weight: 600;
                 line-height: 1;
                 padding: 3px 6px;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 text-transform: lowercase;
                 color: var(--step-color, var(--text-secondary));
                 background: color-mix(in srgb, currentColor 9%, var(--bg-surface));

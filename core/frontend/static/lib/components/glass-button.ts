@@ -23,7 +23,7 @@ export class GlassButton extends PlatformElement {
                 padding: var(--space-2) var(--space-4);
                 font-size: var(--text-sm);
                 font-weight: var(--font-medium);
-                border-radius: var(--radius-md);
+                border-radius: var(--control-radius);
                 border: 1px solid transparent;
                 cursor: pointer;
                 transition: var(--motion-transition-interactive);

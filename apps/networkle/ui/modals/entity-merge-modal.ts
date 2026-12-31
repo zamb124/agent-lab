@@ -201,7 +201,7 @@ export class NetworkleEntityMergeModal extends PlatformModal {
             .swap-btn {
                 width: 36px;
                 height: 36px;
-                border-radius: 50%;
+                border-radius: var(--radius-full);
                 border: 1px solid var(--networkle-stroke);
                 background: var(--networkle-surface);
                 color: var(--text-primary);
@@ -244,7 +244,7 @@ export class NetworkleEntityMergeModal extends PlatformModal {
                 font-size: 10px;
                 color: var(--warning);
                 background: color-mix(in srgb, var(--warning) 18%, transparent);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
             }
             .opt {
                 display: grid;

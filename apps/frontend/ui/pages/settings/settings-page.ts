@@ -418,7 +418,7 @@ export class FrontendSettingsPage extends PlatformPage {
             .credential-switch {
                 display: inline-flex;
                 padding: 4px;
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 border: 1px solid var(--glass-border-subtle);
                 background: color-mix(in srgb, var(--glass-solid-subtle) 80%, transparent);
                 gap: 4px;
@@ -426,7 +426,7 @@ export class FrontendSettingsPage extends PlatformPage {
             }
             .credential-switch button {
                 border: 0;
-                border-radius: calc(var(--radius-md) - 3px);
+                border-radius: var(--radius-full);
                 padding: 7px 11px;
                 background: transparent;
                 color: var(--text-secondary);
@@ -1323,11 +1323,11 @@ export class FrontendSettingsPage extends PlatformPage {
                     <p class="muted">${this.t('settings_page.model_scoring.ready')} ${available} / ${items.length} · ${this.t('settings_page.model_scoring.window')}</p>
                 </div>
                 <div class="cluster">
-                    <platform-button variant="secondary" .loading=${this._scoreProbe.busy} @click=${() => this._scoreProbe.run()}>${this.t('settings_page.model_scoring.probe_now')}</platform-button>
-                    <platform-button variant="secondary" icon="refresh" aria-label=${this.t('settings_page.model_scoring.refresh_cache')}
+                    <platform-button toolbar variant="secondary" .loading=${this._scoreProbe.busy} @click=${() => this._scoreProbe.run()}>${this.t('settings_page.model_scoring.probe_now')}</platform-button>
+                    <platform-button toolbar variant="secondary" icon="refresh" aria-label=${this.t('settings_page.model_scoring.refresh_cache')}
                         .loading=${this._scoreRefreshCache.busy}
                         @click=${() => this._scoreRefreshCache.run()}>${this.t('settings_page.model_scoring.refresh_cache')}</platform-button>
-                    <platform-button data-action="new-score" icon="plus" aria-label=${this.t('settings_page.model_scoring.add')} @click=${() => this._chooseRank('new')}>${this.t('settings_page.model_scoring.add')}</platform-button>
+                    <platform-button toolbar data-action="new-score" icon="plus" aria-label=${this.t('settings_page.model_scoring.add')} @click=${() => this._chooseRank('new')}>${this.t('settings_page.model_scoring.add')}</platform-button>
                 </div>
             </div>
             ${result.providers.length ? html`<llm-provider-status-strip .providers=${result.providers}></llm-provider-status-strip>` : nothing}
@@ -1335,7 +1335,7 @@ export class FrontendSettingsPage extends PlatformPage {
                 ?data-expanded=${creating || visible.some(row => this._modelScoreKey(row) === this._rankingKey)}>
                 <div class="pool">
                     <div class="between rank-toolbar">
-                        <platform-field type="string" mode="edit" data-field="search" .placeholder=${this.t('settings_page.model_scoring.find')}
+                        <platform-field toolbar type="string" mode="edit" data-field="search" .placeholder=${this.t('settings_page.model_scoring.find')}
                             aria-label=${this.t('settings_page.model_scoring.find')} .value=${this._rankQuery} @change=${(e: CustomEvent<{value: string}>) => {
                                 this._rankQuery = e.detail.value;
                                 this._chooseRank('');

@@ -20,10 +20,10 @@ def rubles_to_kopecks(amount: float | Decimal) -> int:
     return kopecks
 
 
-def kopecks_to_rubles(kopecks: int) -> float:
+def kopecks_to_rubles(kopecks: int) -> Decimal:
     if kopecks < 0:
         raise ValueError("kopecks must be non-negative")
-    return kopecks / 100.0
+    return Decimal(kopecks).scaleb(-2)
 
 
 def tinkoff_token_scalar(value: JsonScalar) -> str:

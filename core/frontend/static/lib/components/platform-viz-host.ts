@@ -266,11 +266,11 @@ export class PlatformVizHost extends PlatformElement {
                 ? html`
                       <div class="toolbar">
                           <div class="title">${title}</div>
-                          <platform-button variant="secondary" density="compact" @click=${this._export}>
+                          <platform-button toolbar variant="secondary" density="compact" @click=${this._export}>
                               ${documentLabel(this, 'download')} ${engine === 'echarts' ? 'PNG' : 'SVG'}
                           </platform-button>
                           ${fileId && !this.openConfig
-                              ? html`<platform-button variant="ghost" density="compact" @click=${this._openFullscreen}>
+                              ? html`<platform-button toolbar variant="ghost" density="compact" @click=${this._openFullscreen}>
                                   ${documentLabel(this, 'open')}</platform-button>`
                               : nothing}
                       </div>

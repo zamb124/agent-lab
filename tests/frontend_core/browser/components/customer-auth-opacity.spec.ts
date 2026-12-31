@@ -178,7 +178,8 @@ describe('customer auth opacity', function () {
 
         expect(getComputedStyle(sheet).paddingTop).to.equal('12px');
         expect(getComputedStyle(sheet).paddingLeft).to.equal('24px');
-        expect(getComputedStyle(sheet).borderRadius).to.equal('28px');
+        const sheetStyle = getComputedStyle(sheet);
+        expect(sheetStyle.borderRadius).to.equal(sheetStyle.getPropertyValue('--radius-xl').trim());
         const title = shadow(root).querySelector('h2');
         if (!(title instanceof HTMLElement) || title.textContent === null) throw new Error('customer auth title required');
         expect(title.textContent.trim()).to.equal('Вход по номеру телефона');
@@ -305,5 +306,16 @@ describe('customer auth opacity', function () {
         expect(primary(root).disabled).to.equal(false);
         expect(getComputedStyle(primary(root)).opacity).to.equal('1');
         await shoot(sheetOf(root), PHONE_ERROR);
+        await setViewport({ width: 390, height: 844 });
+        try {
+            const mobile = getComputedStyle(sheetOf(root));
+            const radius = mobile.getPropertyValue('--radius-3xl').trim();
+            expect(mobile.borderTopLeftRadius).to.equal(radius);
+            expect(mobile.borderTopRightRadius).to.equal(radius);
+            expect(mobile.borderBottomLeftRadius).to.equal('0px');
+            expect(mobile.borderBottomRightRadius).to.equal('0px');
+        } finally {
+            await setViewport({ width: 1100, height: 900 });
+        }
     });
 });

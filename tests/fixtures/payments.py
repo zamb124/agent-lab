@@ -2,6 +2,7 @@
 
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -57,12 +58,16 @@ async def signed_event(
     )
 
 
+_DEFAULT_AMOUNT = Decimal(100)
+
+
 async def pending_card(
     company: Company,
     *,
     hours: int = 0,
     bank_id: str | None = None,
     receipt_terms: bool = False,
+    amount: Decimal = _DEFAULT_AMOUNT,
 ) -> PaymentTransaction:
     bank = require_configured_provider()
     assert company.owner_user_id
@@ -74,7 +79,7 @@ async def pending_card(
             transaction_id=generate_payment_transaction_id(company.company_id),
             company_id=company.company_id,
             user_id=company.owner_user_id,
-            amount=100.0,
+            amount=amount,
             payment_provider=PaymentProviderType.TINKOFF,
             external_payment_id=bank_id or str(uuid4().int % 10**14),
             created_at=utcnow() - timedelta(hours=hours),

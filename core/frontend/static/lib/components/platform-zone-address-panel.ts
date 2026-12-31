@@ -108,7 +108,7 @@ export class PlatformZoneAddressPanel extends PlatformElement {
             gap: var(--space-2);
             background: var(--glass-tint-medium);
             border: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
-            border-radius: var(--radius-md, 10px);
+            border-radius: var(--radius-md);
             padding: 8px 12px;
             transition: border-color 0.15s, box-shadow 0.15s;
         }
@@ -147,7 +147,7 @@ export class PlatformZoneAddressPanel extends PlatformElement {
             width: 24px;
             height: 24px;
             border: none;
-            border-radius: 6px;
+            border-radius: var(--radius-full);
             background: transparent;
             color: var(--text-secondary);
             cursor: pointer;
@@ -225,7 +225,7 @@ export class PlatformZoneAddressPanel extends PlatformElement {
             font: inherit;
             cursor: pointer;
             padding: 4px 8px;
-            border-radius: 6px;
+            border-radius: var(--radius-full);
         }
         .pager button:hover:not(:disabled) { background: var(--accent-subtle); }
         .pager button:disabled { color: var(--text-tertiary); cursor: default; }

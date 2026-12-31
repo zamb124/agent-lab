@@ -152,6 +152,10 @@ describe('composer opacity', function () {
         await elementUpdated(root);
         const popup = shadow(root).querySelector('.emoji-popup');
         if (!popup) throw new Error('emoji popup required');
+        const emoji = popup.querySelector('button');
+        if (!emoji) throw new Error('emoji button required');
+        expect(emoji.offsetWidth).to.equal(emoji.offsetHeight);
+        expect(getComputedStyle(emoji).borderRadius).to.equal(getComputedStyle(root).getPropertyValue('--radius-full').trim());
         expect(popup.getBoundingClientRect().left).to.be.at.least(0);
         expect(popup.scrollWidth).to.be.at.most(popup.clientWidth);
         toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));

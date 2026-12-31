@@ -1545,6 +1545,7 @@
         "shared_channels": "Shared channels",
         "shared_channels_empty": "No shared channels yet",
         "shared_channels_error": "Could not load shared channels",
+        "toast_profile_saved": "Profile saved",
         "shared_channels_loading": "Loading shared channels..."
     },
     "variables_panel": {

@@ -2,7 +2,8 @@
  * flows-tool-create-modal — создание inline tool.
  */
 
-import { CodeValidation, codeField, codeFieldStyles, entrypointField } from '../components/common/code-validation.js';
+import { CodeEntrypoint } from '../components/common/code-entrypoint.js';
+import { CodeValidation, codeField, codeFieldStyles } from '../components/common/code-validation.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
@@ -65,6 +66,7 @@ export class FlowsToolCreateModal extends PlatformFormModal {
         `,
     ];
     private _tools: ResourceController;
+    private readonly _entrypointPicker = new CodeEntrypoint(this);
     private readonly _validation: CodeValidation;
 
     constructor() {
@@ -142,7 +144,7 @@ export class FlowsToolCreateModal extends PlatformFormModal {
                 ></platform-field>
             </div>
             <div class="field">
-                ${entrypointField(this, this._entrypoint, value => {
+                ${this._entrypointPicker.render(this._language, this._code, this._entrypoint, value => {
                     this._entrypoint = value;
                     this.isDirty = true;
                 })}

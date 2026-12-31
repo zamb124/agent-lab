@@ -64,6 +64,7 @@ export class PlatformField extends PlatformElement {
         hintDocLabel: { type: String, attribute: 'hint-doc-label' },
         pillDensity: { type: String, attribute: 'pill-density' },
         pillEmbed: { type: Boolean, attribute: 'pill-embed' },
+        toolbar: { type: Boolean, reflect: true },
         error: { type: String },
     };
 
@@ -87,6 +88,7 @@ export class PlatformField extends PlatformElement {
     declare hintDocLabel: string;
     declare pillDensity: string;
     declare pillEmbed: boolean;
+    declare toolbar: boolean;
     declare error: string;
     private feedback: FieldFeedback | undefined;
     static override styles: CSSResultGroup = [
@@ -113,6 +115,19 @@ export class PlatformField extends PlatformElement {
                 --accent-subtle: color-mix(in srgb, var(--accent) 18%, transparent);
                 --border-focus: var(--accent);
                 --field-focus-ring: var(--media-control-focus-ring);
+            }
+
+            :host([toolbar]) {
+                --field-pill-radius: var(--radius-full);
+                --field-pill-compact-radius: var(--radius-full);
+                --field-pill-dense-radius: var(--radius-full);
+                --field-pill-bg: var(--glass-solid-subtle);
+                --field-pill-border: var(--border-subtle);
+                --field-pill-inset: inset 0 0 transparent;
+            }
+
+            @media (max-width: 767px) {
+                :host([toolbar]) { --control-height-compact: var(--control-height); }
             }
 
             :host([heading]) {
@@ -210,6 +225,7 @@ export class PlatformField extends PlatformElement {
         this.hintDocLabel = '';
         this.pillDensity = 'default';
         this.pillEmbed = false;
+        this.toolbar = false;
         this.error = '';
     }
 
@@ -321,6 +337,7 @@ export class PlatformField extends PlatformElement {
 
             case 'enum':
                 return html`<platform-field-enum
+                    .menuAnchor=${this.toolbar ? this : null}
                     .value=${presentValue(this.value)}
                     .mode=${this.mode}
                     .config=${this.config}

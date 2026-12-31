@@ -118,6 +118,10 @@ export class PageHeader extends PlatformElement {
 
             .actions[hidden], .more[hidden] { display: none; }
             .actions > slot::slotted(*) { flex: none; }
+            .actions > slot::slotted(platform-button),
+            .header-left ::slotted(platform-button[slot="leading"]) {
+                --btn-radius: var(--radius-full);
+            }
             .more {
                 box-sizing: border-box;
                 display: grid;
@@ -130,7 +134,7 @@ export class PageHeader extends PlatformElement {
                 color: var(--text-primary);
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-full);
                 box-shadow: var(--platform-btn-edge);
                 transition: var(--motion-transition-colors);
             }
@@ -168,7 +172,6 @@ export class PageHeader extends PlatformElement {
                     --button-height: var(--page-header-action-size);
                     --btn-padding: 0 var(--space-2);
                     --btn-font-size: var(--text-sm);
-                    --platform-button-icon-radius: var(--radius-md);
                 }
                 /* В слоте приоритет внешнего CSS выше. Геометрию задаёт только шапка. */
                 .actions > slot::slotted(button), .actions > slot::slotted(platform-button),
@@ -231,7 +234,7 @@ export class PageHeader extends PlatformElement {
                     height: var(--page-header-action-size);
                     padding: 0;
                     border: 0;
-                    border-radius: var(--radius-md);
+                    border-radius: var(--radius-full);
                     color: var(--accent);
                     background: var(--accent-subtle);
                     cursor: pointer;

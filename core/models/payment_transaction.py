@@ -67,6 +67,14 @@ class PaymentTransaction(PlatformModel):
         return await cls.get(transaction_id)
 
     @classmethod
+    async def settled_invoices_by_completed_at_asc(cls, start: datetime, end: datetime) -> list[Self]:
+        """Independent selection for the consolidated bank statement, including pre-ledger credits."""
+        return await cls.objects.filter(
+            payment_provider=PaymentProviderType.INVOICE, balance_applied=True,
+            completed_at__gte=start, completed_at__lt=end,
+        ).order_by("completed_at", "transaction_id").all()
+
+    @classmethod
     async def page_for_company_by_created_at_desc(
         cls,
         company_id: str,
@@ -221,7 +229,7 @@ class PaymentTransaction(PlatformModel):
             if row.status == PaymentStatus.PENDING:
                 row.external_payment_id = external_id
                 row.payment_url = url
-                _ = await row.save()
+                _ = await row.save(update_fields=["external_payment_id", "payment_url"])
             return row
 
     @classmethod
@@ -256,7 +264,9 @@ class PaymentTransaction(PlatformModel):
                 row._schedule_receipt_check()
             else:
                 row.status = PaymentStatus.REVIEW
-            _ = await row.save()
+            _ = await row.save(update_fields=[
+                "external_payment_id", "payment_url", "completed_at", "metadata", "status", "receipt_check_at",
+            ])
             if full and row.balance_applied:
                 _ = await Company.add_balance(
                     row.company_id, -row.amount, kind="refund", reference=row.transaction_id, actor_id="bank",
@@ -274,7 +284,7 @@ class PaymentTransaction(PlatformModel):
             row.next_check_at = None
             row.external_payment_id = payment.external_payment_id
             row.completed_at = payment.completed_at
-            _ = await row.save()
+            _ = await row.save(update_fields=["status", "next_check_at", "external_payment_id", "completed_at"])
             return True
 
     def verify_payment(self, incoming: Self) -> None:
@@ -338,7 +348,9 @@ class PaymentTransaction(PlatformModel):
                         return None
                     raise
             else:
-                _ = await effective.save()
+                _ = await effective.save(update_fields=[
+                    "status", "external_payment_id", "completed_at", "balance_applied", "receipt_check_at",
+                ])
             return await Company.add_balance(
                 effective.company_id, effective.amount, kind=effective.payment_provider.value,
                 reference=effective.transaction_id, actor_id=actor_id or effective.user_id,

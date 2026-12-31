@@ -5,15 +5,16 @@
 """
 
 CSS: str = """.seller{border-block:1px solid var(--line);margin:14px 0;overflow-wrap:anywhere;line-height:1.55}
-.seller summary{cursor:pointer;padding:12px 0;font-weight:600}
+.seller summary{cursor:pointer;border-radius:var(--radius-sm);padding:12px 0;font-weight:600}
 .seller p{white-space:pre-line;margin:6px 0 16px}
 .seller small{display:block;color:var(--muted);font-weight:500}
-.seller summary:focus-visible{outline:2px solid var(--afg);outline-offset:-2px;border-radius:8px}
-.seg{display:flex;background:var(--card2);border-radius:99px;padding:4px;margin:14px 0}
-.seg button{flex:1;font:inherit;font-size:14.5px;font-weight:600;padding:11px;border:0;border-radius:99px;background:transparent;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.seller summary:focus-visible{outline:2px solid var(--afg);outline-offset:-2px}
+.seg{display:flex;background:var(--card2);border-radius:var(--radius-full);padding:4px;margin:14px 0}
+.seg button{flex:1;font:inherit;font-size:14.5px;font-weight:600;padding:11px;border:0;border-radius:var(--radius-full);background:transparent;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .seg button svg{width:17px;height:17px;fill:currentColor;flex-shrink:0}
 .seg button.on{background:var(--accent);color:var(--on-accent);box-shadow:var(--shadow-sm)}
 input.f,select.f{width:100%;font:inherit;font-size:16px;min-height:var(--control-height);padding:10px 12px;margin:6px 0;border-radius:var(--control-radius);border:1px solid var(--control-border);background:var(--card2);color:var(--text);transition:border-color .15s,box-shadow .15s}
+select.f{appearance:base-select}
 input.f:focus,select.f:focus{outline:none;border-color:var(--afg);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
 input.f::placeholder{color:var(--muted)}
 button.big{width:100%;font:inherit;font-size:16px;font-weight:var(--font-semibold);min-height:var(--control-height);padding:12px 16px;border-radius:var(--control-radius);border:0;background:var(--accent);color:var(--on-accent);cursor:pointer;margin-top:14px;letter-spacing:.01em;transition:transform .1s,box-shadow .15s}
@@ -21,13 +22,13 @@ button.big:hover:not(:disabled){box-shadow:0 6px 20px color-mix(in srgb,var(--ac
 button.big:disabled{opacity:.45;cursor:default}
 .minwarn{font-size:13px;color:var(--warn);margin-top:10px;text-align:center}
 .achips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 2px}
-.achip{font:inherit;font-size:13px;font-weight:600;padding:8px 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--card2);color:var(--text);cursor:pointer;transition:border-color .15s,background .15s}
+.achip{font:inherit;font-size:13px;font-weight:600;padding:8px 12px;border-radius:var(--radius-full);border:1.5px solid var(--line);background:var(--card2);color:var(--text);cursor:pointer;transition:border-color .15s,background .15s}
 .achip.on{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
 .zstat{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;margin-top:8px;min-height:18px}
 .zstat.ok{color:#1f9d55}
 .zstat.bad{color:#d24545}
 .zstat.wait{color:var(--muted)}
-.sug{display:none;margin-top:6px;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden auto;max-height:288px;box-shadow:0 8px 24px color-mix(in srgb,var(--afg) 14%,transparent);overscroll-behavior:contain}
+.sug{display:none;margin-top:6px;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--card);overflow:hidden auto;max-height:288px;box-shadow:0 8px 24px color-mix(in srgb,var(--afg) 14%,transparent);overscroll-behavior:contain}
 .sug.open{display:block}
 .sugrow{padding:11px 14px;font-size:14px;font-weight:550;color:var(--text);cursor:pointer;border-bottom:1px solid var(--line);line-height:1.35}
 .sugrow:last-child{border-bottom:0}
@@ -39,18 +40,18 @@ button.big:disabled{opacity:.45;cursor:default}
 .zstat svg{width:16px;height:16px;fill:currentColor;flex-shrink:0}
 .aaddr{display:flex;gap:8px;align-items:stretch;margin:6px 0}
 .aaddr input.f{margin:0;flex:1;min-width:0}
-.amapbtn{flex-shrink:0;width:54px;border-radius:14px;border:1px solid var(--line);background:var(--card2);color:var(--text);cursor:pointer;display:grid;place-items:center;transition:border-color .15s,color .15s}
+.amapbtn{flex-shrink:0;width:54px;border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--card2);color:var(--text);cursor:pointer;display:grid;place-items:center;transition:border-color .15s,color .15s}
 .amapbtn svg{width:20px;height:20px;fill:currentColor}
 .amapbtn:hover{border-color:var(--afg);color:var(--afg)}
 .dgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
 .dgrid input.f{margin:0;padding:12px 10px;font-size:13.5px;text-align:center}
 @media (max-width:480px){.dgrid{grid-template-columns:repeat(2,1fr)}}
-.cl.loy{cursor:pointer;user-select:none;border-radius:12px;margin:4px -6px;padding:8px 6px;transition:background .15s}
+.cl.loy{cursor:pointer;user-select:none;border-radius:var(--radius-md);margin:4px -6px;padding:8px 6px;transition:background .15s}
 .cl.loy:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
 .cl.loy .n{display:flex;align-items:center;gap:9px}
 .cl.loy .n>svg{width:19px;height:19px;fill:var(--afg);flex-shrink:0}
 .cl.loy .loysub{color:var(--afg)}
-.lswt{flex-shrink:0;width:44px;height:26px;border-radius:13px;background:color-mix(in srgb,var(--text) 16%,transparent);position:relative;transition:background .18s}
+.lswt{flex-shrink:0;width:44px;height:26px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--text) 16%,transparent);position:relative;transition:background .18s}
 .lswt i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .18s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
 .lswt.on{background:var(--accent)}
 .lswt.on i{transform:translateX(18px)}

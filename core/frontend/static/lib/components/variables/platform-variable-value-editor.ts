@@ -40,7 +40,7 @@ export class PlatformVariableValueEditor extends PlatformElement {
         .tab {
             padding: var(--space-2) var(--space-3);
             border: 1px solid var(--glass-border-subtle);
-            border-radius: var(--radius-md);
+            border-radius: var(--radius-full);
             background: transparent;
             color: var(--text-secondary);
             cursor: pointer;

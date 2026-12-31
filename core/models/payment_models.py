@@ -3,10 +3,11 @@
 """
 
 import re
+from decimal import Decimal
 from enum import Enum
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 
 from core.models.base import StrictBaseModel
 from core.types import JsonObject, JsonValue
@@ -78,7 +79,7 @@ class TinkoffNotificationPayload(BaseModel):
     Token: str
     # Signed top-level fields of NotificationFiscalization. Never persist the nested buyer data.
     Url: str | None = None
-    Type: str | int | None = None
+    Type: str | StrictInt | None = None
     FiscalDocumentNumber: str | int | None = None
     FiscalDocumentAttribute: str | int | None = None
     FnNumber: str | int | None = None
@@ -111,8 +112,6 @@ class PaymentSyncCandidate(BaseModel):
     """Pending-транзакция, которую можно сверить с платёжным провайдером."""
 
     transaction_id: str
-    amount: float
-    created_at: Instant
     external_payment_id: str | None = None
 
 
@@ -122,7 +121,7 @@ class PaymentSyncOperation(BaseModel):
     transaction_id: str
     status: PaymentStatus
     operation_id: str | None = None
-    amount: float | None = None
+    amount: Decimal | None = None
 
 
 class PaymentProviderSyncStats(BaseModel):

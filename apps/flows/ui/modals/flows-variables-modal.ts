@@ -106,7 +106,7 @@ export class FlowsVariablesModal extends PlatformModal {
                 font-size: var(--text-xs);
                 padding: 2px 6px;
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 color: var(--text-tertiary);
             }
             .flows-vars-badge.flow { color: var(--accent); border-color: var(--accent); }

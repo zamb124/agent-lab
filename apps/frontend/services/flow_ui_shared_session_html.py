@@ -43,7 +43,7 @@ def build_flow_ui_shared_session_html(*, grant_id: str) -> str:
     }}
     platform-flow-ui {{
       min-height: calc(100dvh - clamp(0px, 4vw, 48px));
-      border-radius: 24px;
+      border-radius: var(--radius-2xl);
       overflow: hidden;
       border: 1px solid var(--flow-ui-border, var(--border-default, rgba(28, 31, 46, 0.1)));
       box-shadow: var(--flow-ui-panel-shadow, var(--glass-shadow-medium));
@@ -53,7 +53,7 @@ def build_flow_ui_shared_session_html(*, grant_id: str) -> str:
       max-width: 520px;
       padding: 24px;
       border: 1px solid var(--flow-ui-border, var(--border-default, rgba(160, 177, 210, 0.18)));
-      border-radius: 22px;
+      border-radius: var(--radius-2xl);
       background: var(--flow-ui-panel-strong, var(--glass-solid-strong, var(--bg-elevated)));
       box-shadow: var(--flow-ui-panel-shadow, var(--glass-shadow-medium));
     }}
