@@ -141,11 +141,18 @@ def test_payment_migration_resumes_public_checks_on_first_live_phase() -> None:
     target = render("0000002", {})
     writers = {"frontend", "idle-worker"}
     paused = drain_writers(previous, target, writers)
+    assert {name for name in previous if paused[name] != previous[name]} == writers | {"router"}
+    assert "  replicas: 0\n" in paused["router"].manifest
+    assert drain_writers(paused, target, writers) == paused
     schedule = list(phases(paused, target, writers))
     assert schedule[0][0] == ("frontend",)
+    assert schedule[0][1]["router"] == paused["router"].manifest
+    assert "router" in schedule[1][0] and "router" not in schedule[1][1]
     assert "idle-worker" in schedule[0][1]
     assert "frontend" not in schedule[0][1]
     drain = {name: item.manifest for name, item in paused.items()}
+    assert render("0000002", drain) == paused
+    assert render("0000002", schedule[1][1])["router"] == target["router"]
     assert public_checks(writers, drain) == ("realtime",)
     assert public_checks(set(), drain) == ("frontend", "realtime")
     for _, held in schedule:

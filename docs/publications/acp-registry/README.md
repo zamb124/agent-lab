@@ -2,7 +2,7 @@
 
 [Заявка №823](https://github.com/agentclientprotocol/registry/pull/823) открыта 30 ноября 2026 года. [Редакция от 21 декабря](https://github.com/zamb124/registry/commit/ef8543f75dc21c62344a620e13df87dbb231aa6e) ожидает решения сопровождающих. Перед повторной подачей проверь эту заявку и [сам реестр](https://github.com/agentclientprotocol/registry).
 
-28 декабря у №823 статус `OPEN`, GitHub показывает `mergeable_state=blocked`. Комментариев и ревью нет. Публикация в реестре не подтверждена. Следующий шаг — сверить решение по текущему PR и запись в реестре. [Архивы агента](https://github.com/zamb124/linnex-plugins/releases/tag/acp-v0.4.0) уже доступны.
+31 декабря у №823 статус `OPEN`, GitHub показывает `mergeable_state=blocked`. Комментариев и ревью нет. Публикация в реестре не подтверждена. Следующий шаг — сверить решение по текущему PR и запись в реестре. [Архивы агента](https://github.com/zamb124/linnex-plugins/releases/tag/acp-v0.4.0) уже доступны.
 
 [Дистрибутив 0.4.0](https://github.com/zamb124/linnex-plugins/releases/tag/acp-v0.4.0) содержит пять архивов из одного релиза Desktop. Один универсальный бинарник покрывает обе архитектуры macOS. Для Linux и Windows есть отдельные архивы x86-64 и ARM64. Все ссылки в манифесте публичны и закреплены по SHA-256.
 

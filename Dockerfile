@@ -75,6 +75,10 @@ RUN --mount=type=cache,target=/root/go/pkg/mod \
       if [ "$n" -ge 5 ]; then exit 1; fi; \
       sleep $((n * 15)); \
     done
+# The tokenizer must work before network services become available.
+ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken
+ADD deploy/encodings/cl100k_base.tar.gz /opt/tiktoken/
+RUN --network=none python -B -c 'import tiktoken; assert tiktoken.get_encoding("cl100k_base").n_vocab == 100277'
 COPY core/ ./core/
 COPY mobile/config/products.json ./mobile/config/products.json
 RUN --mount=type=cache,target=/root/.cache/uv \

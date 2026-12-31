@@ -149,16 +149,20 @@ def groups(
 def drain_writers(
     current: dict[str, Workload], target: dict[str, Workload], writers: set[str],
 ) -> dict[str, Workload]:
-    """Hold only outgoing writers at zero until their replacement phase, including on resume."""
+    """Hold outgoing writers and dependants whose readiness requires them."""
     if unknown := writers - (current.keys() & target.keys()):
         raise ValueError(f"Unknown migration writers: {sorted(unknown)}")
-    held = current.copy()
-    for name in sorted(writers):
-        old = current[name]
-        if old.component not in ("application", "worker"):
+    for name in writers:
+        if current[name].component not in ("application", "worker"):
             raise ValueError(f"Invalid migration writer: {name}")
-        if old.template == target[name].template:
-            continue
+    paused = {name for name in writers if current[name].template != target[name].template}
+    # Router /ready calls frontend. Helm --wait cannot finish the drain if Router
+    # still requires a ready replica while its control API is deliberately down.
+    if "frontend" in paused and "router" in current and "router" in target:
+        paused.add("router")
+    held = current.copy()
+    for name in sorted(paused):
+        old = current[name]
         manifest, count = re.subn(r"^  replicas: [0-9]+$", "  replicas: 0", old.manifest, flags=re.MULTILINE)
         spec = cast(Deployment, yaml.safe_load(manifest))["spec"]
         selector = cast(dict[str, dict[str, str]], spec["selector"])

@@ -1,14 +1,14 @@
 # Публикации и регистрации Linnex
 
-**Сверка 28 декабря 2026 года, UTC.** [Приложения](#приложения) · [MCP и навыки](mcp/README.md#опубликовано) · [Пакеты и интеграции](#пакеты-и-интеграции) · [Каталоги и статьи](#заявки) · [Регистрации](#регистрации-и-совместимость) · [Ближайшие проверки](#ближайшие-проверки)
+**Общая сверка 28 декабря 2026 года. Почта, MCP и ACP обновлены 31 декабря, UTC.** [Приложения](#приложения) · [MCP и навыки](mcp/README.md#опубликовано) · [Пакеты и интеграции](#пакеты-и-интеграции) · [Каталоги и статьи](#заявки) · [Регистрации](#регистрации-и-совместимость) · [Ближайшие проверки](#ближайшие-проверки)
 
-**Что изменилось.** У Linnex есть страницы в [«Агентономике»](https://agentonomika.ru/guides/mcp/katalog/linnex/), [allmcp.ru](https://allmcp.ru/servers/linnex-mcp/) и [MCP Каталоге](https://mcp-catalog.ru/servers/linnex-mcp). Обе мобильные версии доступны в RuStore для Android. [Статья о памяти на Хабре](https://habr.com/ru/articles/1118084/) снята модератором. Для NeyroForge и platforms.su прошли заявленные сроки ответа.
+**Что изменилось.** Проверены новые карточки в [HubMCP](https://hubmcp.ru/server/zamb124__linnex-plugins/) и [MCP Servers](https://mcpservers.org/servers/linnex-io-documentation-en-mcp). Ранее нашли Linnex в [«Агентономике»](https://agentonomika.ru/guides/mcp/katalog/linnex/), [allmcp.ru](https://allmcp.ru/servers/linnex-mcp/) и [MCP Каталоге](https://mcp-catalog.ru/servers/linnex-mcp). Обе мобильные версии доступны в RuStore для Android. [Статья о памяти на Хабре](https://habr.com/ru/articles/1118084/) снята модератором. Для NeyroForge и platforms.su прошли заявленные сроки ответа.
 
-Открытую карточку подтверждаем по содержимому страницы или записи реестра. Получение заявки, установку пакета, вход и первое чтение учитываем отдельно. Если результат скрыт за входом или поиск пуст, решение модератора остаётся неизвестным. Проверена доступная переписка. Отдельно проверить весь ящик info@linnex.io не удалось.
+Открытую карточку подтверждаем по содержимому страницы или записи реестра. Получение заявки, установку пакета, вход и первое чтение учитываем отдельно. Если результат скрыт за входом или поиск пуст, решение модератора остаётся неизвестным. 31 декабря проверили входящие, спам и корзину info@linnex.io, почту пользователя в Gmail, Яндексе и Linnex, а также входящие пресс-службы и поддержки. [Подробности проверки MCP](mcp/README.md#повторная-проверка-31-декабря).
 
 ## Приложения
 
-В 13:13 UTC проверены оба [профиля](../../mobile/config/products.json) в российских и американских витринах Apple и Google, карточки RuStore для Android и ссылки на сайте. [Кабинеты по приложениям](../../.cursor/skills/mobile-engineer/SKILL.md) · [Как повторить проверку](../../mobile/docs/DISCOVERY.md).
+28 декабря в 13:13 UTC проверены оба [профиля](../../mobile/config/products.json) в российских и американских витринах Apple и Google, карточки RuStore для Android и ссылки на сайте. [Кабинеты по приложениям](../../.cursor/skills/mobile-engineer/SKILL.md) · [Как повторить проверку](../../mobile/docs/DISCOVERY.md).
 
 | Магазин | Linnex | Linnex Agents | Следующий шаг |
 |---|---|---|---|
@@ -23,12 +23,12 @@
 
 | Канал | Что доступно | Что требует проверки |
 |---|---|---|
-| [Linnex MCP и навыки](mcp/README.md) | [Registry 1.0.3](https://registry.modelcontextprotocol.io/v0.1/servers/io.linnex%2Flinnex/versions/latest), [плагины 1.0.6](https://github.com/zamb124/linnex-plugins/releases/tag/v1.0.6), 28 навыков, [собственный выпуск Docker 1.0.3](https://github.com/zamb124/linnex-plugins/releases/tag/docker-mcp-v1.0.3) | [Формы](mcp/README.md#подтверждения-форм), [3 PR и 2 обращения GitHub](mcp/README.md#github), [GitVerse №36, две заявки NeuralDeep и Docker Hub](mcp/README.md#gitverse-neuraldeep-и-docker), [8 переписок](mcp/README.md#письма) |
+| [Linnex MCP и навыки](mcp/README.md) | [Registry 1.0.3](https://registry.modelcontextprotocol.io/v0.1/servers/io.linnex%2Flinnex/versions/latest), [плагины 1.0.6](https://github.com/zamb124/linnex-plugins/releases/tag/v1.0.6), 28 навыков, [собственный выпуск Docker 1.0.3](https://github.com/zamb124/linnex-plugins/releases/tag/docker-mcp-v1.0.3) | [Формы](mcp/README.md#подтверждения-форм), [3 открытых PR и 1 открытое обращение GitHub](mcp/README.md#github), [GitVerse №36, две заявки NeuralDeep и Docker Hub](mcp/README.md#gitverse-neuraldeep-и-docker), [8 переписок](mcp/README.md#письма) |
 | [Linnex Desktop](https://github.com/zamb124/linnex-plugins/releases/tag/desktop-v0.4.0) | 0.4.0, macOS Universal, Linux DEB и AppImage, Windows x64 и ARM64. В [Homebrew](https://github.com/zamb124/homebrew-linnex/blob/main/Casks/linnex-desktop.rb) тот же релиз, SHA-256 совпадает с DMG | При следующем выпуске проверить оба источника и установку |
 | [SDK и CLI](https://github.com/zamb124/linnex-plugins/releases/tag/sdk-v0.1.0) | 0.1.0, Python wheel, архив TypeScript и SHA256SUMS на GitHub | [PyPI](https://pypi.org/pypi/linnex-platform-sdk/json) и [npm](https://registry.npmjs.org/@linnex%2fplatform-sdk) по именам пакетов вернули 404. Использовать ссылку на выпуск |
 | [ACP Registry](acp-registry/README.md) | [Архивы агента 0.4.0](https://github.com/zamb124/linnex-plugins/releases/tag/acp-v0.4.0) опубликованы. [PR №823](https://github.com/agentclientprotocol/registry/pull/823) открыт с 30 ноября, слияние заблокировано | Дождаться ревью и проверить запись в ACP Registry |
 | [Awesome Copilot](awesome-copilot/README.md) | [Заявка №7388](https://github.com/github/awesome-copilot/issues/7388) отклонена 21 декабря и закрыта | Для новой заявки нужен самостоятельный сценарий Copilot |
-| [GitVerse, репозиторий](gitverse/README.md) | В 13:15 у двух удалённых веток main один коммит `3b3c94a3b`. [Репозиторий платформы](https://gitverse.ru/zambas/agent-lab) закрытый | Для реестра ПО ещё нужны сборка в CI и справка провайдера. Заявка в MCP Marketplace ведётся отдельно |
+| [GitVerse, репозиторий](gitverse/README.md) | 28 декабря в 13:15 у двух удалённых веток main один коммит `3b3c94a3b`. [Репозиторий платформы](https://gitverse.ru/zambas/agent-lab) закрытый | Для реестра ПО ещё нужны сборка в CI и справка провайдера. Заявка в MCP Marketplace ведётся отдельно |
 
 ## Заявки
 
@@ -43,9 +43,9 @@
 | [Startpack](startpack/README.md) | [Опубликовано](https://startpack.ru/application/linnex), №3088 | Уточнить сценарий поиска решений в Linnex Memory |
 | [Spark](spark/README.md) | [Проект](https://spark.ru/startup/linnex) и [первый пост](https://spark.ru/startup/linnex/blog/431452/agent-kotorogo-kompaniya-sobiraet-sama) опубликованы 30 ноября. При перепроверке ошибка соединения | Повторить открытие обеих страниц из другой сети |
 | Хабр · статья о памяти | [№1118084](https://habr.com/ru/articles/1118084/) снята модератором. Обычная и AMP-страницы вернули 403, в поиске сохранилась копия | Сверить уведомление в кабинете автора перед доработкой |
-| [NeyroForge](neyroforge/README.md) | Заявка от 30 ноября, черновик №1516. Прошло больше трёх рабочих дней, решение неизвестно | Проверить [кабинет](https://neyroforge.store/account/listings/) и ответ редакции |
-| [platforms.su](platforms-su/README.md) | [Приглашение](https://platforms.su/registration/vendor) запрошено 30 ноября. Срок в один-два рабочих дня прошёл | Проверить приглашение в корпоративной почте до повторного обращения |
-| [AIList](ailist/README.md) | [Форма](https://ailist.ru/add/) принята 30 ноября. Бесплатная очередь до 60 дней | 29 января сверить письмо и публичную карточку |
+| [NeyroForge](neyroforge/README.md) | Заявка от 30 ноября, черновик №1516. На 31 декабря письма о решении не нашли | Проверить [кабинет](https://neyroforge.store/account/listings/) и ответ редакции |
+| [platforms.su](platforms-su/README.md) | [Приглашение](https://platforms.su/registration/vendor) запрошено 30 ноября. Срок в один-два рабочих дня прошёл | 31 декабря приглашения в info@linnex.io не нашли. Уточнить статус первой заявки |
+| [AIList](ailist/README.md) | [Форма](https://ailist.ru/add/) принята 30 ноября. 4 декабря редакция подтвердила бесплатную очередь до 60 дней | 29 января сверить письмо и публичную карточку |
 | [AIDive](aidive/README.md) | [Черновик](https://aidive.org/ru/submit) от 30 ноября. Загрузка изображения завершилась ошибкой 503. Подача не подтверждена | Проверить сохранённую форму, обновить описание и загрузить скриншот |
 | [Soware](soware/README.md) | Закрыто 30 ноября. Редакция предложила только платное размещение | Не оплачивать по решению владельца |
 | [Хабр Карьера](habr-career/README.md) | Страница компании пропущена по решению владельца. Есть упоминание в [личном профиле](https://career.habr.com/zambas) | Заявка компании не подавалась |
@@ -76,10 +76,10 @@
 
 | Когда | Направление | Что проверить |
 |---|---|---|
-| 29 декабря 2026 | Приложения и материалы | Решения по обеим версиям iOS, Google Play и Авроре. Причина снятия статьи Хабра, доступность Spark, ответы NeyroForge и platforms.su |
-| 29 декабря 2026 | Каталоги и интеграции | [Очередь MCP](mcp/README.md#контроль-публикации), [ACP №823](acp-registry/README.md), устаревшие описания и черновик AIDive |
+| С 29 декабря 2026 | Приложения и материалы | Решения по обеим версиям iOS, Google Play и Авроре. Причина снятия статьи Хабра, доступность Spark, кабинет NeyroForge и приглашение platforms.su |
+| После релиза 31 декабря | Каталоги и интеграции | [Очередь MCP](mcp/README.md#контроль-публикации), [ACP №823](acp-registry/README.md), устаревшие описания и черновик AIDive |
 | 4 января 2027 | APIs.io | Сравнить адрес сервера в карточке и выгрузке после обещанного обновления 2–3 января |
-| 11 января 2027 | MCP Servers | Проверить решение по заявке в категории Memory и остальные открытые обращения |
+| 11 января 2027 | Модерация MCP | Проверить SkillFoxx, NeuralDeep, RusMcp и оставшиеся открытые обращения |
 | 29 января 2027 | AIList | Сверить результат по истечении 60 дней с подачи |
 
 Даты выше — план повторных проверок. После изменения статуса обновляем строку здесь и историю в карточке. Для каждой площадки MCP подробности ведём только в [журнале MCP](mcp/README.md). Записываем дату UTC, номер или URL, версию, подтверждение и следующий шаг. Повторно проверяем старую заявку перед новой подачей.
