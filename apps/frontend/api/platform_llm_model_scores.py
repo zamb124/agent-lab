@@ -13,12 +13,14 @@ from apps.frontend.realtime.llm_model_scores_operations import (
     LLMModelScoreListResponse,
     LLMModelScoreMutationResponse,
     LLMModelScoreUpsertRequest,
+    op_llm_model_scores_decide_spend,
     op_llm_model_scores_delete,
     op_llm_model_scores_list,
     op_llm_model_scores_probe_providers,
     op_llm_model_scores_refresh_cache,
     op_llm_model_scores_upsert,
 )
+from core.ai.free_spend import FreeSpendDecision
 from core.ai.providers import AICapability
 from core.context import require_context
 from core.types import JsonObject
@@ -51,6 +53,11 @@ async def delete_llm_model_score(
         user=require_context().user,
         di=di,
     )
+
+
+@router.put("/spend")
+async def decide_llm_provider_spend(payload: FreeSpendDecision, di: Di) -> JsonObject:
+    return await op_llm_model_scores_decide_spend(payload, user=require_context().user, di=di)
 
 
 @router.post("/refresh-cache")

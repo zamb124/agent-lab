@@ -14,6 +14,7 @@ import { joinCall } from '../_helpers/call-actions.js';
 import type { SyncPresenceSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import { menuItem, menuSurface } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css, nothing } from 'lit';
 import { buildScenarioDocumentationUrl, documentationService } from '@platform/lib/utils/documentation-url.js';
 import { isStandaloneOrNativeAppShell } from '@platform/lib/utils/native-app-shell.js';
@@ -180,27 +181,12 @@ export class SyncChatHeader extends PlatformElement {
             min-width: min(220px, 90vw);
             max-height: 70dvh;
             overflow-y: auto;
-            background: var(--glass-solid-medium);
-            border: 1px solid var(--glass-border-medium);
-            border-radius: var(--radius-md);
-            box-shadow: var(--glass-shadow-medium);
-            padding: var(--space-1) 0;
+            ${menuSurface}
             z-index: 30;
         }
         .menu-flyout :is(button, a) {
-            box-sizing: border-box;
+            ${menuItem}
             text-decoration: none;
-            display: flex;
-            align-items: center;
-            gap: var(--space-2);
-            width: 100%;
-            background: transparent;
-            border: none;
-            text-align: left;
-            padding: var(--space-2) var(--space-3);
-            color: var(--text-primary);
-            cursor: pointer;
-            font-size: var(--text-sm);
         }
         @media (max-width: 767px) {
             .menu-flyout :is(button, a) { min-height: var(--platform-bottom-nav-tap-target); }

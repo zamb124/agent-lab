@@ -1136,7 +1136,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                     <div class="section-label">${this.t('evaluation.case_editor.turns')}</div>
                     <div class="row-actions">
                         <div class="turn-scroll">
-                            <platform-segmented-control
+                            <platform-segmented-control toolbar density="compact"
                                 .value=${String(this._activeTurnIndex)}
                                 .items=${this._turnItems()}
                                 aria-label=${this.t('evaluation.case_editor.turns_aria')}
@@ -1145,11 +1145,11 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
                                 }}
                             ></platform-segmented-control>
                         </div>
-                        <platform-button variant="secondary" density="compact" @click=${this._addTurn}>
+                        <platform-button toolbar variant="secondary" density="compact" @click=${this._addTurn}>
                             <platform-icon name="plus" size="14"></platform-icon>
                             ${this.t('evaluation.case_editor.turn_add')}
                         </platform-button>
-                        <platform-button
+                        <platform-button toolbar
                             variant="secondary"
                             density="compact"
                             ?disabled=${(this._turns.length) <= 1}

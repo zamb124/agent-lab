@@ -546,7 +546,7 @@ export const publicSearchPageStyles = css`
     .source-thumb {
         width: 100%;
         height: 5rem;
-        border-radius: var(--radius-md);
+        border-radius: var(--radius-sm);
         object-fit: cover;
     }
     .source-scroll-sentinel {

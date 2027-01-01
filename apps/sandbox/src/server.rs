@@ -151,7 +151,8 @@ async fn run(app: &Service, req: &Execution) -> Result<(Value, bool)> {
     let ctx = &req.context;
     app.engine.authorize(ctx)?;
     app.gateway.require_actor(&app.engine, ctx).await?;
-    let mut debug = crate::debug::Debug::new(ctx, req.debug.as_ref(), &app.gateway)?;
+    let mut debug =
+        crate::debug::Debug::new(ctx, req.debug.as_ref(), &app.gateway, req.timeout_seconds)?;
     let watch = debug.as_ref().map(|d| d.key.clone());
     let mut project = false;
     let result = {

@@ -19,6 +19,7 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import examples from '../../../../../core/ai/router_quickstart.json' with { type: 'json' };
 import '@platform/lib/components/platform-filter-bar.js';
+import { iconOnlyShape } from '@platform/lib/styles/shared/button.styles.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { consumeMemoryEntry } from '@platform/lib/utils/memory-entry.js';
@@ -269,7 +270,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             @container (max-width: 28rem) {
                 .secret-banner { padding-inline: var(--space-4); padding-top: var(--space-3); }
                 .secret-banner .secret { gap: var(--space-2); }
-                .secret .btn { width: var(--control-height); padding-inline: 0; }
+                .secret .btn { ${iconOnlyShape} }
                 .secret .btn span { display: none; }
             }
             .secret-banner .actions, .quickstart .tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -294,7 +295,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                 border-inline: 0.18em solid currentColor;
             }
             .record-actions:has([data-action=key-activity]) {
-                display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+                display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch;
             }
             .record-actions .btn { min-height: var(--control-height); padding-inline: var(--space-2); white-space: normal; }
             @container (min-width: 768px) {
@@ -490,7 +491,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                     </span>`}
                     <span>${this.t(secret === null ? 'api_key_modal.already_issued'
                         : this._keys.state.lastSecret?.rotated ? 'api_keys_page.rotated' : 'api_key_modal.success_title')}</span>
-                    <button class="btn btn-ghost" aria-label=${this.t('api_keys_page.hide')}
+                    <button class="btn btn-ghost icon-only" aria-label=${this.t('api_keys_page.hide')}
                         @click=${this._dismissSecret}><platform-icon name="close" size="16"></platform-icon></button>
                 </div>
                 ${secret === null ? html`

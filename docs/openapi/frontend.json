@@ -7960,8 +7960,90 @@
         "title": "FlowUIConversationSettings",
         "description": "Настройки ленты и композера; ими владеет блок conversation."
       },
+      "FreeModelAccess": {
+        "properties": {
+          "origin": {
+            "type": "string",
+            "enum": [
+              "local",
+              "zero_price",
+              "account",
+              "manual"
+            ],
+            "title": "Origin"
+          },
+          "context_length": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Length"
+          },
+          "restrictions": {
+            "items": {
+              "$ref": "#/components/schemas/RankingBlock"
+            },
+            "type": "array",
+            "title": "Restrictions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "origin",
+          "context_length",
+          "restrictions"
+        ],
+        "title": "FreeModelAccess"
+      },
       "FreeProviderDiagnostics": {
         "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "managed": {
+            "type": "boolean",
+            "title": "Managed"
+          },
+          "key_count": {
+            "type": "integer",
+            "title": "Key Count"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          },
+          "quota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreeProviderQuota"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quota_required": {
+            "type": "boolean",
+            "title": "Quota Required"
+          },
+          "quota_managed": {
+            "type": "boolean",
+            "title": "Quota Managed"
+          },
           "spend": {
             "$ref": "#/components/schemas/SpendStatus"
           },
@@ -7991,6 +8073,13 @@
         },
         "type": "object",
         "required": [
+          "version",
+          "managed",
+          "key_count",
+          "valid_until",
+          "quota",
+          "quota_required",
+          "quota_managed",
           "spend",
           "route",
           "eligible",
@@ -8000,6 +8089,34 @@
           "quota_wait_seconds"
         ],
         "title": "FreeProviderDiagnostics"
+      },
+      "FreeProviderQuota": {
+        "properties": {
+          "requests_per_minute": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Requests Per Minute"
+          },
+          "requests_per_day": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Requests Per Day"
+          },
+          "project_requests_per_minute": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Project Requests Per Minute"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "requests_per_minute",
+          "requests_per_day",
+          "project_requests_per_minute"
+        ],
+        "title": "FreeProviderQuota",
+        "description": "One account across all its API keys. Windows slide on Redis time."
       },
       "FreeRoute": {
         "anyOf": [
@@ -8011,6 +8128,67 @@
             "const": "not_configured"
           }
         ]
+      },
+      "FreeSpendConfirmation": {
+        "properties": {
+          "hard_limit_verified": {
+            "type": "boolean",
+            "title": "Hard Limit Verified"
+          },
+          "valid_until": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
+            "format": "date-time",
+            "title": "Valid Until"
+          },
+          "quota": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreeProviderQuota"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hard_limit_verified",
+          "valid_until"
+        ],
+        "title": "FreeSpendConfirmation"
+      },
+      "FreeSpendDecision": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FreeSpendConfirmation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "provider",
+          "version",
+          "confirmation"
+        ],
+        "title": "FreeSpendDecision"
       },
       "GoogleWorkspaceAuthorizeResponse": {
         "properties": {
@@ -9136,6 +9314,13 @@
             "type": "number",
             "title": "Score"
           },
+          "access": {
+            "$ref": "#/components/schemas/FreeModelAccess"
+          },
+          "in_auto": {
+            "type": "boolean",
+            "title": "In Auto"
+          },
           "enabled": {
             "type": "boolean",
             "title": "Enabled"
@@ -9247,6 +9432,8 @@
           "availability",
           "capability",
           "score",
+          "access",
+          "in_auto",
           "enabled"
         ],
         "title": "LLMModelScoreItem"
@@ -10141,7 +10328,7 @@
           "cloud_provider": {
             "type": "string",
             "title": "Cloud Provider",
-            "default": "Yandex Cloud"
+            "default": "HOSTKEY"
           },
           "cloud_region": {
             "type": "string",
@@ -14753,6 +14940,14 @@
         ],
         "title": "PreviewInviteResponse"
       },
+      "PriceBlock": {
+        "type": "string",
+        "enum": [
+          "charge_review",
+          "price_expired",
+          "price_unverified"
+        ]
+      },
       "PriceKey": {
         "type": "string",
         "enum": [
@@ -15607,6 +15802,33 @@
           "success"
         ],
         "title": "PushSuccessResponse"
+      },
+      "RankingBlock": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/PriceBlock"
+          },
+          {
+            "type": "string",
+            "enum": [
+              "pool_disabled",
+              "model_unavailable",
+              "window_missing",
+              "privacy_blocked",
+              "route_not_configured",
+              "route_blocked",
+              "route_no_proxy",
+              "spend_unconfirmed",
+              "spend_expired",
+              "spend_changed",
+              "spend_quota_missing",
+              "quota_wait",
+              "outside_selection",
+              "awaiting_refresh",
+              "local_unavailable"
+            ]
+          }
+        ]
       },
       "RealtimeCommandAccepted": {
         "properties": {

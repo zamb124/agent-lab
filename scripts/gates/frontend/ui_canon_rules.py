@@ -259,8 +259,9 @@ RULES: tuple[UiCanonRule, ...] = (
     ),
     UiCanonRule(
         "icon_button_shape",
-        rf"<platform-button\b(?!{_FIELD_ATTRS}\s[?]?icon-only\b){_FIELD_ATTRS}>"
-        + rf"\s*<platform-icon\b{_FIELD_ATTRS}>\s*</platform-icon>\s*</platform-button>",
+        rf"(?:<platform-button\b(?!{_FIELD_ATTRS}\s[?]?icon-only\b){_FIELD_ATTRS}>"
+        + rf"|<button\b{_FIELD_ATTRS}\sclass=\"btn btn-(?:primary|secondary|ghost|danger)(?![^\"]*\bicon-only\b)[^\"]*\"{_FIELD_ATTRS}>)"
+        + rf"\s*<platform-icon\b{_FIELD_ATTRS}>\s*</platform-icon>\s*</(?:platform-button|button)>",
         ("apps", "lib"),
         "hard",
         "Кнопка с единственной иконкой требует icon-only",
@@ -273,7 +274,7 @@ RULES: tuple[UiCanonRule, ...] = (
         ("apps", "lib"),
         "hard",
         "Используйте токен радиуса из tokens.css по роли элемента",
-        path_include=r"^(?:apps/[^/]+/ui/|core/frontend/|docs/assets/|mobile/scripts/|scripts/|(?:apps|core)/.*\.py$)",
+        path_include=r"^(?:apps/[^/]+/ui/|core/frontend/|docs/assets/|mobile/scripts/|scripts/|(?:apps|core)/.*\.(?:py|json)$)",
         multiline=True,
     ),
     UiCanonRule(
@@ -426,7 +427,11 @@ class UiSources:
         styles = source_files(assets, {".css", ".html"}, exclude=_SKIP_PARTS, root=REPO_ROOT)
         templates = source_files(("apps", "core"), {".py"}, exclude=_SKIP_PARTS, root=REPO_ROOT)
         standalone = tuple(REPO_ROOT / path for path in PUBLIC_STYLES if (REPO_ROOT / path).is_file())
-        return standalone + tuple(sorted(styles)) + tuple(sorted(p for p in templates if b"border-" in p.read_bytes()))
+        # Flow HTML is embedded in editor snippets and bundled interfaces, separately from email templates.
+        embedded = source_files(("apps/flows/bundles", "core/i18n/translations"), {".json"}, exclude=_SKIP_PARTS, root=REPO_ROOT)
+        pages = (p for p in embedded if b"--flow-ui-" in p.read_bytes())
+        server = (p for p in templates if b"radius" in p.read_bytes().lower())
+        return standalone + tuple(sorted(styles)) + tuple(sorted(server)) + tuple(sorted(pages))
 
     def read(self, path: Path) -> str:
         if path not in self._text:

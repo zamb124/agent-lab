@@ -29,7 +29,7 @@ import {
 import {
     FlowsLogsModal,
 } from '../../../../apps/flows/ui/modals/flows-logs-modal.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 const FACTORIES = [
     flowsResource,
@@ -238,6 +238,7 @@ describe('flows observability modals polling', () => {
     });
 
     it('logs modal keeps loading and retries until session log entries appear', async () => {
+        await ensureTokensLoaded();
         let logsCalls = 0;
         platformWs.request = async (opts) => {
             if (!opts || typeof opts.type !== 'string') {
@@ -278,5 +279,15 @@ describe('flows observability modals polling', () => {
         }, 'log viewer after polling', { timeout: 1000 });
 
         expect(logsCalls).to.be.at.least(2);
+        const viewer = shadow(qs(shadow(modal), 'platform-log-viewer'));
+        const list = qs(viewer, '.log-list');
+        list.style.width = '280px';
+        const copy = qs(viewer, '.log-copy-btn');
+        const rect = copy.getBoundingClientRect();
+        expect(copy.offsetWidth).to.equal(copy.offsetHeight);
+        expect(copy.offsetWidth).to.equal(matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 24);
+        expect(getComputedStyle(copy).borderRadius).to.equal('9999px');
+        expect(list.scrollWidth).to.equal(list.clientWidth);
+        expect(rect.right).to.be.at.most(list.getBoundingClientRect().right);
     });
 });

@@ -37,14 +37,14 @@ export class FlowUIShareMenu extends LitElement {
             width: min(348px, calc(100vw - 28px)); box-sizing: border-box; overflow-wrap: anywhere;
             display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4);
             max-height: calc(100dvh - 112px); overflow: auto; overscroll-behavior: contain;
-            border: 1px solid var(--glass-border-medium); border-radius: var(--radius-2xl);
+            border: 1px solid var(--glass-border-medium); border-radius: var(--radius-lg);
             background: var(--glass-solid-strong); box-shadow: var(--glass-shadow-strong);
             font-size: var(--text-sm); color: var(--flow-ui-text);
         }
         .title { font-weight: 650; letter-spacing: -.01em; }
         .copy, .error { font-size: var(--text-xs); line-height: 1.5; color: var(--flow-ui-muted, var(--text-secondary)); }
-        .options { display: flex; padding: 3px; border-radius: var(--btn-radius); background: var(--glass-tint-medium); }
-        .options button { flex: 1; padding-inline: var(--space-1); white-space: normal; font-size: var(--text-xs); }
+        .options { display: flex; padding: 3px; border-radius: var(--radius-full); background: var(--glass-tint-medium); }
+        .options button { flex: 1; min-width: 0; border-radius: inherit; padding-inline: var(--space-1); white-space: normal; font-size: var(--text-xs); }
         .options button[aria-pressed=true] {
             color: var(--flow-ui-text); background: var(--glass-solid-strong); box-shadow: var(--platform-btn-edge);
             font-weight: var(--font-semibold); outline: 1px solid var(--flow-ui-border-strong); outline-offset: -1px;
@@ -53,13 +53,13 @@ export class FlowUIShareMenu extends LitElement {
         .result { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
         input {
             min-width: 0; height: var(--control-height); padding: 0 var(--space-3); text-overflow: ellipsis;
-            border: 1px solid var(--border-default); border-radius: var(--btn-radius);
+            border: 1px solid var(--border-default); border-radius: var(--control-radius);
             background: var(--flow-ui-input, var(--glass-solid-subtle)); color: inherit; font: inherit;
         }
         .error { color: var(--error); }
         @media (max-width: 520px) {
             .card {
-                position: fixed; inset: auto 0; margin: var(--space-2) auto 0;
+                position: fixed; inset: auto 0; border-radius: var(--radius-2xl); margin: var(--space-2) auto 0;
                 max-height: calc(100dvh - 156px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
             }
         }

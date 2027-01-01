@@ -122,6 +122,9 @@ describe('billing label tracking', function () {
             await waitUntil(() => dashboard.querySelectorAll('dashboard-quick-action-card').length === (decision ? 5 : 4));
             expect(Boolean(billing.querySelector('button[slot="actions"]'))).to.equal(decision);
             expect(Boolean(billing.querySelector('.plan-row'))).to.equal(decision);
+            const refresh = billing.querySelector<HTMLButtonElement>('.history-refresh')!;
+            expect(getComputedStyle(refresh).borderRadius).to.equal('9999px');
+            expect(refresh.offsetWidth).to.equal(refresh.offsetHeight);
         });
     }
 

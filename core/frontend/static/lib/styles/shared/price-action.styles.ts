@@ -13,11 +13,11 @@ export const priceActionStyles = css`
         background: linear-gradient(110deg, var(--accent-subtle), color-mix(in srgb, currentColor 5%, transparent));
         box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
     }
-    .price-action > :is(button, platform-button) {
+    .price-action > :is(button, platform-button):first-child {
         grid-area: 1 / 1;
+        border-radius: inherit;
         border-start-end-radius: 0;
         border-end-end-radius: 0;
-        --platform-button-icon-radius: var(--radius-full) 0 0 var(--radius-full);
     }
     .price-action > button:focus-visible { outline-offset: -3px; }
     .price-action > platform-price-chip {

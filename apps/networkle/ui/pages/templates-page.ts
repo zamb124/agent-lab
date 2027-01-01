@@ -413,7 +413,7 @@ export class NetworkleTemplatesPage extends PlatformPage {
 
             .type-card {
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-lg);
                 background: var(--glass-solid-medium);
                 padding: var(--space-3);
                 display: flex;
@@ -442,15 +442,6 @@ export class NetworkleTemplatesPage extends PlatformPage {
                 gap: var(--space-1);
             }
 
-            .panel-title .panel-back {
-                flex-shrink: 0;
-                padding: var(--space-1);
-                min-width: 36px;
-                min-height: 36px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-            }
 
             @media (max-width: 980px) {
                 .layout {
@@ -1401,7 +1392,7 @@ export class NetworkleTemplatesPage extends PlatformPage {
                 <div class="panel-header">
                     <span class="panel-title">
                         <button
-                            class="btn btn-secondary panel-back"
+                            class="btn btn-secondary sm icon-only"
                             type="button"
                             title=${this.t('templates_page.back_to_types')}
                             aria-label=${this.t('templates_page.back_to_types')}

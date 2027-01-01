@@ -13,6 +13,7 @@
  * Сворачивание сохраняет комнату и потоки до завершения звонка.
  */
 
+import { menuItem } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { randomUuid } from '@platform/lib/utils/uuid.js';
 import '@platform/lib/components/platform-price-chip.js';
@@ -1077,20 +1078,12 @@ export class SyncCallOverlayModal extends PlatformModal {
                 .controls { --call-ctrl-size: 44px; padding: var(--space-1); margin-top: var(--space-2); }
             }
             .menu-row-btn {
-                display: flex;
-                align-items: center;
-                gap: 10px;
-                width: 100%;
+                ${menuItem}
                 margin: 0 0 var(--space-2);
-                padding: 10px 12px;
-                border: none;
-                border-radius: var(--radius-md);
+                padding-block: 10px;
                 background: var(--sync-call-surface);
                 color: var(--sync-call-text);
-                font: inherit;
-                font-size: var(--text-sm);
-                text-align: left;
-                cursor: pointer;
+                font-family: inherit;
             }
             .menu-row-btn:hover {
                 background: var(--sync-call-surface-strong);

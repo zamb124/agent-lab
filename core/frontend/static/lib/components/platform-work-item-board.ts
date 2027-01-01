@@ -99,7 +99,7 @@ export class PlatformWorkItemBoard extends PlatformElement {
                 font-weight: var(--font-medium);
                 color: var(--text-secondary);
                 background: var(--glass-tint-medium);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 padding-inline: var(--space-2);
                 font-variant-numeric: tabular-nums;
                 margin-inline-start: auto;

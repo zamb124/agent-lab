@@ -257,7 +257,6 @@ export class FlowsVariablesModal extends PlatformModal {
             <platform-button
                 variant="ghost"
                 icon-only
-                density="dense"
                 title=${createLabel}
                 aria-label=${createLabel}
                 @click=${() => this._createFlow()}

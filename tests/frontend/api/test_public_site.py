@@ -172,6 +172,30 @@ async def test_products_rag_redirects_to_documents_permanently(frontend_client: 
 
 
 @pytest.mark.asyncio
+async def test_pwastat_only_verifies_the_configured_apex(
+    frontend_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = get_frontend_settings()
+    host = settings.primary_platform_domain
+    brand = settings.platform_brands[host]
+    proof = "12345678-1234-4321-8123-123456789abc"
+    monkeypatch.setattr(brand, "pwastat_verification", proof)
+    path = "/pwastat.txt"
+    headers = {"Host": host}
+    response = await frontend_client.get(path, headers=headers)
+    assert response.status_code == 200
+    assert response.content == proof.encode()
+    assert response.headers["content-type"].startswith("text/plain")
+    assert response.headers["x-robots-tag"] == "noindex"
+    head = await frontend_client.head(path, headers=headers)
+    assert head.status_code == 200 and not head.content
+    tenant = await frontend_client.get(path, headers={"Host": f"company.{host}"})
+    assert tenant.status_code == 404
+    monkeypatch.setattr(brand, "pwastat_verification", None)
+    assert (await frontend_client.get(path, headers=headers)).status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_robots_txt_allows_ai_crawlers_and_disallows_private(frontend_client: AsyncClient) -> None:
     """robots.txt: AI-ботам разрешена индексация, приватные маршруты закрыты."""
     response = await frontend_client.get("/robots.txt")

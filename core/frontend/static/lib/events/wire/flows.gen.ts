@@ -1944,6 +1944,30 @@ export interface DebugCommand {
     "session_id": string;
     "pause_id"?: string | null | undefined;
     "action"?: DebugAction | null | undefined;
+    "cursor"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * DebugPage
+ */
+export interface DebugPage {
+    "pause_id": string;
+    "values": DebugPageEntry[];
+    "next_cursor"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * DebugPageEntry
+ */
+export interface DebugPageEntry {
+    "path": (string | number)[];
+    "type_name": string;
+    "status": "value" | "unassigned" | "undefined" | "masked" | "partial" | "unavailable" | "numeric";
+    "size"?: number | null | undefined;
+    "cursor"?: string | null | undefined;
+    "data": JsonValue;
     [key: string]: unknown;
 }
 
@@ -1954,6 +1978,10 @@ export interface DebugPause {
     "line": Line;
     "stack": string[];
     "variables": Record<string, JsonValue>;
+    "values": DebugValueInfo[];
+    "truncated": boolean;
+    "call_id": string;
+    "remaining_ms": number;
     "pause_id": string;
     [key: string]: unknown;
 }
@@ -1971,7 +1999,21 @@ export interface DebugSession {
  * DebugStatus
  */
 export interface DebugStatus {
+    "stale"?: boolean | undefined;
     "pause"?: DebugPause | null | undefined;
+    "page"?: DebugPage | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * DebugValueInfo
+ */
+export interface DebugValueInfo {
+    "path": (string | number)[];
+    "type_name": string;
+    "status": "value" | "unassigned" | "undefined" | "masked" | "partial" | "unavailable" | "numeric";
+    "size"?: number | null | undefined;
+    "cursor"?: string | null | undefined;
     [key: string]: unknown;
 }
 

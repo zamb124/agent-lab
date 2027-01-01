@@ -3222,14 +3222,14 @@ async def flows_code_wait_completion_labels(
     return await mount.all_inner_texts()
 
 
-async def flows_code_hover_token(page: Page, token: str, *, timeout_ms: int = 30_000) -> str:
+async def flows_code_point_at_token(page: Page, token: str, *, active: bool = False) -> None:
     await expect(page.locator("#flows-cm-tooltip-mount .cm-tooltip-autocomplete")).to_have_count(0)
     content = await flows_code_editor_content(page)
+    line = content.locator(".cm-debug-line" if active else ".cm-line").filter(has_text=token).first
+    await line.scroll_into_view_if_needed()
     # Highlighting can split one identifier across spans. Measure the real text range.
-    point = await content.evaluate(
-        """(root, token) => {
-            const line = Array.from(root.querySelectorAll('.cm-line')).find(el => el.textContent.includes(token));
-            if (!line) throw new Error('Identifier missing: ' + token);
+    point = await line.evaluate(
+        """(line, token) => {
             const name = token.split('.').at(-1);
             let offset = line.textContent.indexOf(token) + token.length - Math.ceil(name.length / 2);
             const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
@@ -3249,6 +3249,10 @@ async def flows_code_hover_token(page: Page, token: str, *, timeout_ms: int = 30
         token,
     )
     await page.mouse.move(*point)
+
+
+async def flows_code_hover_token(page: Page, token: str, *, timeout_ms: int = 30_000) -> str:
+    await flows_code_point_at_token(page, token)
     tooltip = page.locator("#flows-cm-tooltip-mount .cm-lsp-hover-tooltip")
     await expect(tooltip).to_be_visible(timeout=timeout_ms)
     return await tooltip.inner_text()

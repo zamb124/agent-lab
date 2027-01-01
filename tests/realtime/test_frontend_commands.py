@@ -1047,6 +1047,13 @@ _CASES: dict[str, OpCase] = {
         volatile=frozenset({"cache_rescore"}),
     ),
     # Обход внешних провайдеров зависит от сети: сверяем границу — не-system компания получает `forbidden`.
+    "frontend/llm_model_scores/decide_spend_requested": OpCase(
+        RestMirror("PUT", f"{_API}/platform/llm-model-scores/spend", "body"),
+        _payload(provider="openrouter", version="0" * 64, confirmation=None),
+        True,
+        principal="throwaway",
+        expect="failed",
+    ),
     "frontend/llm_model_scores/refresh_cache_requested": OpCase(
         RestMirror("POST", f"{_API}/platform/llm-model-scores/refresh-cache", "none"),
         empty_payload,

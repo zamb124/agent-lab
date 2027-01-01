@@ -313,7 +313,9 @@ describe('networkle entities list — agent memory namespace', function () {
         await waitUntil(() => root.querySelector('tbody tr .merge-mark'));
         const row = qs(root, 'tbody tr:nth-child(2)');
         const more = qs(row, '.row-commands');
+        const radius = getComputedStyle(more).borderRadius;
         const other = await openMenu(root, more);
+        expect(getComputedStyle(more).borderRadius).to.equal(radius);
         expect(other.querySelector('[data-menu-item="delete"]')).to.equal(null);
         expect(qs(other, '[data-menu-item="merge"]').textContent).to.include('Merge with marked entity');
         await sendKeys({ press: 'Escape' });

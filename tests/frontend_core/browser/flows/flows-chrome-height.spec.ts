@@ -25,16 +25,13 @@ const FACTORIES = [editorResource, flowsResource, flowUpdateOp, flowReloadFromBu
 
 async function setupEditor(width: number) {
     await setViewport({ width, height: 844 });
+    await nextFrame();
     await ensureTokensLoaded();
     const bus = bootstrapTestBus({ factories: FACTORIES });
     const locale = bus.getState().i18n.locale;
     bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle: { flows: flowsRu } }, { source: 'system' });
     bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'flows' }, { source: 'system' });
     return bus;
-}
-
-function buttonHeight(platformButton: TestEl) {
-    return qs(shadow(platformButton), 'button').getBoundingClientRect().height;
 }
 
 describe('flows chrome height canon', () => {
@@ -48,26 +45,24 @@ describe('flows chrome height canon', () => {
         await setViewport(viewport);
     });
 
-    it('editor header icon-only buttons stay within chrome tier (28–32px)', async () => {
+    it('matches the height and center of the editor controls to Publish', async () => {
         await setupEditor(1440);
-
         const el = await fixture<TestEl>(html`
             <flows-editor-header flow-id="flow-demo" branch-id="base"></flows-editor-header>
         `);
-        await elementUpdated(el);
-
-        const iconButtons = [...qsa(shadow(el), 'platform-button[icon-only]')];
-        expect(iconButtons.length).to.be.greaterThan(0);
-
-        for (const btn of iconButtons) {
-            const height = buttonHeight(btn);
-            expect(height).to.be.at.least(27);
-            expect(height).to.be.at.most(33);
+        await nextFrame();
+        const root = shadow(el);
+        const publish = qs(shadow(qs(root, '[data-action="publish"]')), 'button').getBoundingClientRect();
+        const buttons = qsa(root, 'platform-button').map(item => qs(shadow(item), 'button'));
+        const groups = qsa(root, 'platform-segmented-control').map(item => qs(shadow(item), '[part=group]'));
+        const controls = [...buttons, ...groups, qs(root, '.employee-chip')];
+        expect(controls.length).to.be.greaterThan(8);
+        for (const control of controls) {
+            const rect = control.getBoundingClientRect();
+            const label = control.getAttribute('aria-label') || control.className;
+            expect(rect.height, label).to.equal(publish.height);
+            expect(rect.top, label).to.be.closeTo(publish.top, 0.5);
         }
-
-        const heights = iconButtons.map((btn) => buttonHeight(btn));
-        const delta = Math.max(...heights) - Math.min(...heights);
-        expect(delta).to.be.at.most(4);
     });
 
     it('editor header stack height stays within desktop chrome rhythm (≤64px)', async () => {

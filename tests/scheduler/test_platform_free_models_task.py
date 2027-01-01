@@ -6,11 +6,12 @@ import apps.idle.tasks.platform_free_models_tasks as task_module
 from core.types import JsonObject
 
 
-class _PlatformFreeModelsCache:
+class _ModelService:
     def __init__(self) -> None:
         self.calls: int = 0
 
-    async def refresh(self) -> JsonObject:
+    async def refresh_free_pool(self, *, scheduled: bool) -> JsonObject:
+        assert scheduled
         self.calls += 1
         return {
             "count": 2,
@@ -22,7 +23,7 @@ class _PlatformFreeModelsCache:
 
 
 class _TaskDi:
-    platform_free_models_cache = _PlatformFreeModelsCache()
+    llm_models_service = _ModelService()
 
 
 @pytest.mark.asyncio
@@ -41,4 +42,4 @@ async def test_platform_free_models_task_accepts_scheduler_payload() -> None:
         "overlay_count": 1,
         "redis_ok": True,
     }
-    assert _TaskDi.platform_free_models_cache.calls == 1
+    assert _TaskDi.llm_models_service.calls == 1

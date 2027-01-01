@@ -147,6 +147,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 align-items: center;
                 gap: var(--space-2);
             }
+            .journal-actions { --dictation-size: var(--toolbar-action-height); }
             .journal-filters { margin-block-end: var(--space-3); }
             .search-box kbd {
                 color: var(--text-secondary);
@@ -1505,12 +1506,12 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             <page-header full-bleed title=${this.t('daily_notes_page.section_title')}>
                 <div slot="actions" class="journal-actions">
                     ${this._isMobile ? nothing : html`
-                        <platform-button variant="ghost" icon-only aria-label=${this.t('sidebar.nav.settings')}
+                        <platform-button toolbar density="compact" variant="ghost" icon-only aria-label=${this.t('sidebar.nav.settings')}
                             @click=${() => this.navigate('settings')}>
                             <platform-icon name="settings" size="18"></platform-icon>
                         </platform-button>
                     `}
-                    <platform-button variant="ghost" ?icon-only=${this._isMobile}
+                    <platform-button toolbar density="compact" variant="ghost" ?icon-only=${this._isMobile}
                         aria-label=${this.t('lara.assistant')} @click=${openNetworkleLaraAssistant}>
                         <platform-icon name="sparkle" size="18"></platform-icon>
                         ${this._isMobile ? nothing : this.t('lara.assistant')}
@@ -1518,7 +1519,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                     <div class="toolbar-voice" title=${this.t('daily_notes_page.voice_tooltip')}>
                         <platform-voice-dictation @transcribed=${this._onVoiceTranscribed}></platform-voice-dictation>
                     </div>
-                    <platform-button class="cta-btn" ?icon-only=${this._isMobile}
+                    <platform-button toolbar density="compact" class="cta-btn" ?icon-only=${this._isMobile}
                         aria-label=${create} aria-keyshortcuts="Control+Enter Meta+Enter" title=${`${create} · Ctrl / ⌘ + Enter`} ?loading=${this._creatingNote} @click=${this._onCreateNote}>
                         <platform-icon name=${this._hasDraft ? 'edit' : 'plus'} size="18"></platform-icon>
                         ${this._isMobile ? nothing : create}

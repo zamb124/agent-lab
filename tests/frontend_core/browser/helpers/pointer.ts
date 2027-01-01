@@ -39,3 +39,22 @@ export async function whilePressed(check: () => void): Promise<void> {
         await sendMouse({ type: 'up' });
     }
 }
+
+/** WebKit exposes Touch but forbids constructing it. Support indexed access and item(). */
+export function dispatchTouch(target: HTMLElement, type: string, clientX: number, clientY: number): void {
+    const point = { identifier: 1, target, clientX, clientY };
+    const active = type === 'touchstart' || type === 'touchmove';
+    const init = { bubbles: true, composed: true, cancelable: true };
+    let event: Event;
+    try {
+        const finger = new Touch(point);
+        event = new TouchEvent(type, { ...init, changedTouches: [finger], touches: active ? [finger] : [] });
+    } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        const list = (present: boolean) => Object.assign(present ? [point] : [], {
+            item: (i: number) => present && i === 0 ? point : null,
+        });
+        event = Object.assign(new Event(type, init), { changedTouches: list(true), touches: list(active) });
+    }
+    target.dispatchEvent(event);
+}

@@ -514,7 +514,7 @@ export class FrontendBillingPage extends PlatformPage {
             <section class="history" aria-busy=${busy ? 'true' : 'false'}>
                 <div class="history-bar">
                     <h3>${this.t('payment_history.title')}</h3>
-                        <button class="btn btn-ghost history-refresh" ?disabled=${busy || this._subscription.busy}
+                        <button class="btn btn-ghost icon-only history-refresh" ?disabled=${busy || this._subscription.busy}
                             aria-label=${this.t('payment_history.refresh')} title=${this.t('payment_history.refresh')}
                             @click=${() => this._loadHistory(offset)}>
                             <platform-icon name="refresh" size="18" aria-hidden="true"></platform-icon>

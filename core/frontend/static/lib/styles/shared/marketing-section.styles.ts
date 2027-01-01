@@ -137,7 +137,7 @@ export const marketingFeatureGridStyles = css`
     }
 
     .marketing-feature-card {
-        border-radius: var(--radius-xl);
+        border-radius: var(--radius-lg);
         padding: var(--space-8);
     }
 
@@ -921,7 +921,8 @@ export const marketingContentStyles = css`
         display: block;
         width: calc(100% + var(--space-8) * 2);
         margin: calc(var(--space-6) * -1) calc(var(--space-8) * -1) var(--space-4);
-        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+        border-start-start-radius: inherit;
+        border-start-end-radius: inherit;
         aspect-ratio: 8 / 5;
         object-fit: cover;
     }
@@ -936,7 +937,7 @@ export const marketingContentStyles = css`
     }
 
     .marketing-content-card {
-        border-radius: var(--radius-xl);
+        border-radius: var(--radius-lg);
         padding: var(--space-6) var(--space-8);
     }
 
@@ -1046,6 +1047,7 @@ export const marketingIndustryStyles = css`
 
     .marketing-industry-links a {
         display: block;
+        border-radius: var(--radius-lg);
         padding: var(--space-6);
         text-decoration: none;
         color: var(--text-secondary);

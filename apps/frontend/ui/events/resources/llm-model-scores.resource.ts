@@ -5,9 +5,12 @@
  */
 
 import { createAsyncOp } from '@platform/lib/events/index.js';
-import type { FreeProviderDiagnostics } from '@platform/lib/events/wire/frontend.gen.js';
+import type {
+    AIProviderErrorClass, FreeModelAccess, FreeProviderDiagnostics, LLMModelAvailability, LLMModelScoreItem, RankingBlock,
+} from '@platform/lib/events/wire/frontend.gen.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import type { AsyncOpSlice } from '@platform/lib/events/factories/async-op.js';
+import { requireUtcInstant } from '@platform/lib/utils/instant.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 function anyRecord(value: unknown): Record<string, unknown> | null {
@@ -19,7 +22,12 @@ function anyRecord(value: unknown): Record<string, unknown> | null {
 
 const WS_TIMEOUT_MS = 30_000;
 
+function enumGuard<T extends string>(allowed: ReadonlySet<string>) {
+    return (value: unknown): value is T => typeof value === 'string' && allowed.has(value);
+}
+
 const AVAILABILITY = new Set(['available', 'cooldown', 'disabled', 'not_configured']);
+const isAvailability = enumGuard<LLMModelAvailability>(AVAILABILITY);
 const ERROR_CLASS = new Set([
     'rate_limited',
     'payment_required',
@@ -60,17 +68,43 @@ function _optionalNumber(value: unknown, label: string) {
     return value;
 }
 
+const isErrorClass = enumGuard<AIProviderErrorClass>(ERROR_CLASS);
+
 function _optionalErrorClass(value: unknown, label: string) {
     if (value === null) {
         return null;
     }
-    if (typeof value !== 'string' || !ERROR_CLASS.has(value)) {
+    if (!isErrorClass(value)) {
         throw new Error(`llm_model_scores: ${label} is not a known error_class`);
     }
     return value;
 }
 
-export function normalizeLlmModelScoreItem(raw: Record<string, unknown>) {
+const isRestriction = enumGuard<RankingBlock>(new Set([
+    'charge_review', 'price_expired', 'price_unverified', 'pool_disabled', 'model_unavailable',
+    'window_missing', 'privacy_blocked', 'route_not_configured', 'route_blocked', 'route_no_proxy',
+    'spend_unconfirmed', 'spend_expired', 'spend_changed', 'spend_quota_missing', 'quota_wait',
+    'outside_selection', 'awaiting_refresh', 'local_unavailable',
+] satisfies RankingBlock[]));
+
+function modelAccess(value: unknown): FreeModelAccess {
+    if (!isPlainRecord(value)) throw new Error('Missing model access');
+    const { origin, context_length, restrictions: reasons } = value;
+    if (origin !== 'local' && origin !== 'account' && origin !== 'manual' && origin !== 'zero_price') {
+        throw new Error('Invalid model origin');
+    }
+    if (context_length !== null && (typeof context_length !== 'number' || !Number.isSafeInteger(context_length) || context_length <= 0)) {
+        throw new Error('Invalid context window');
+    }
+    if (!Array.isArray(reasons) || !reasons.every(isRestriction)) throw new Error('Invalid model restrictions');
+    return { origin, context_length, restrictions: reasons };
+}
+
+function isBreakdown(value: unknown): value is Record<string, number> {
+    return isPlainRecord(value) && Object.values(value).every(Number.isFinite);
+}
+
+export function normalizeLlmModelScoreItem(raw: Record<string, unknown>): LLMModelScoreItem {
     if (!raw || typeof raw !== 'object') {
         throw new Error('llm_model_scores: item must be an object');
     }
@@ -80,13 +114,13 @@ export function normalizeLlmModelScoreItem(raw: Record<string, unknown>) {
     if (typeof raw.enabled !== 'boolean') {
         throw new Error('llm_model_scores: enabled must be a boolean');
     }
-    if (typeof raw.availability !== 'string' || !AVAILABILITY.has(raw.availability)) {
+    if (!isAvailability(raw.availability)) {
         throw new Error('llm_model_scores: availability is required');
     }
     if (typeof raw.editorial_prior !== 'number' || !Number.isFinite(raw.editorial_prior)) {
         throw new Error('llm_model_scores: editorial_prior must be a finite number');
     }
-    if (!raw.score_breakdown || typeof raw.score_breakdown !== 'object' || Array.isArray(raw.score_breakdown)) {
+    if (!isBreakdown(raw.score_breakdown)) {
         throw new Error('llm_model_scores: score_breakdown must be an object');
     }
     if (raw.capability !== 'llm_chat') throw new Error('llm_model_scores: expected llm_chat');
@@ -105,7 +139,12 @@ export function normalizeLlmModelScoreItem(raw: Record<string, unknown>) {
     if (typeof raw.has_overlay_row !== 'boolean') {
         throw new Error('llm_model_scores: has_overlay_row must be a boolean');
     }
+    const access = modelAccess(raw.access);
+    if (typeof raw.in_auto !== 'boolean' || raw.in_auto !== (
+        raw.enabled && raw.availability === 'available' && access.context_length !== null && !access.restrictions.length
+    )) throw new Error('Inconsistent Auto availability');
     return {
+        access, in_auto: raw.in_auto,
         provider: _requireString(raw.provider, 'provider'),
         model_id: _requireString(raw.model_id, 'model_id'),
         capability: raw.capability,
@@ -148,7 +187,23 @@ function providerDiagnostics(value: unknown): FreeProviderDiagnostics {
         if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw new Error('Invalid Free count');
         return n;
     };
+    if (typeof data.managed !== 'boolean' || typeof data.quota_required !== 'boolean' ||
+        typeof data.quota_managed !== 'boolean' || typeof data.version !== 'string' || !/^[a-f0-9]{64}$/.test(data.version)) {
+        throw new Error('Invalid Free policy');
+    }
+    const limit = (field: string) => {
+        const value = isPlainRecord(data.quota) ? data.quota[field] : null;
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw new Error('Invalid Free quota');
+        return value;
+    };
+    const quota = data.quota === null ? null : {
+        requests_per_minute: limit('requests_per_minute'), requests_per_day: limit('requests_per_day'),
+        project_requests_per_minute: limit('project_requests_per_minute'),
+    };
     return {
+        version: data.version, managed: data.managed, key_count: count('key_count'),
+        valid_until: data.valid_until === null ? null : requireUtcInstant(data.valid_until),
+        quota, quota_required: data.quota_required, quota_managed: data.quota_managed,
         route, spend, eligible: count('eligible'), charge_review: count('charge_review'), expired: count('expired'),
         privacy_blocked: count('privacy_blocked'), quota_wait_seconds: count('quota_wait_seconds'),
     };
@@ -161,7 +216,7 @@ export function normalizeLlmProviderRuntimeStatus(raw: Record<string, unknown>) 
     if (typeof raw.configured !== 'boolean') {
         throw new Error('llm_model_scores: configured must be a boolean');
     }
-    if (typeof raw.availability !== 'string' || !AVAILABILITY.has(raw.availability)) {
+    if (!isAvailability(raw.availability)) {
         throw new Error('llm_model_scores: provider availability is required');
     }
     if (typeof raw.model_count !== 'number' || !Number.isFinite(raw.model_count)) {
@@ -224,7 +279,9 @@ export function normalizeLlmModelScoreList(raw: Record<string, unknown>) {
     };
 }
 
-function _normalizedListReducer(state: AsyncOpSlice, event: PlatformEvent, events: Readonly<Record<string, string>>): AsyncOpSlice {
+type ScoreSlice = AsyncOpSlice<ReturnType<typeof normalizeLlmModelScoreList>>;
+
+function _normalizedListReducer(state: ScoreSlice, event: PlatformEvent, events: Readonly<Record<string, string>>): ScoreSlice {
     if (event.type === events.SUCCEEDED) {
         const payload = anyRecord(event.payload);
         const result = payload === null ? null : anyRecord(payload.result);
@@ -238,6 +295,7 @@ function _normalizedListReducer(state: AsyncOpSlice, event: PlatformEvent, event
 
 export const llmModelScoresLoadOp = createAsyncOp({
     name: 'frontend/llm_model_scores_load',
+    latestResultOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: WS_TIMEOUT_MS,
@@ -272,10 +330,31 @@ export const llmModelScoreDeleteOp = createAsyncOp({
     },
 });
 
+export const llmModelSpendOp = createAsyncOp({
+    name: 'frontend/llm_model_spend',
+    transport: 'ws',
+    wsTimeoutMs: WS_TIMEOUT_MS,
+    commandType: 'frontend/llm_model_scores/decide_spend_requested',
+    restMirror: { method: 'PUT', path: '/frontend/api/platform/llm-model-scores/spend' },
+    successToastKey: 'frontend:settings_page.model_scoring.decision_saved',
+    errorToastKey: 'frontend:settings_page.model_scoring.decision_failed',
+    onSuccess: (ctx) => {
+        ctx.dispatch(llmModelScoresLoadOp.events.REQUESTED, null, { source: 'local' });
+    },
+});
+
 export const llmModelScoresRefreshCacheOp = createAsyncOp({
     name: 'frontend/llm_model_scores_refresh_cache',
-    successToastKey: 'frontend:settings_page.model_scoring.toast_cache_refreshed',
-    errorToastKey: 'frontend:settings_page.model_scoring.toast_cache_failed',
+    silent: true,
+    extraReducer(state: AsyncOpSlice<string[]>, event, events) {
+        if (event.type !== events.SUCCEEDED) return state;
+        const result = anyRecord(event.payload)?.result;
+        const failures = isPlainRecord(result) ? result.catalog_failures : null;
+        if (!Array.isArray(failures) || !failures.every((name: unknown): name is string => typeof name === 'string')) {
+            throw new Error('Invalid catalog refresh result');
+        }
+        return { ...state, lastResult: failures };
+    },
     transport: 'ws',
     wsTimeoutMs: 60_000,
     commandType: 'frontend/llm_model_scores/refresh_cache_requested',
@@ -301,6 +380,7 @@ export const llmModelScoresProbeProvidersOp = createAsyncOp({
 
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
+        'frontend/llm_model_spend': typeof llmModelSpendOp;
         'frontend/llm_model_scores_load': typeof llmModelScoresLoadOp;
         'frontend/llm_model_score_upsert': typeof llmModelScoreUpsertOp;
         'frontend/llm_model_score_delete': typeof llmModelScoreDeleteOp;

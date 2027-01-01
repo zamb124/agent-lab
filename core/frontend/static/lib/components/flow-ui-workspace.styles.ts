@@ -56,7 +56,8 @@ export const workspaceStyles = css`
     }
     .workspace-document header :is(a,button) {
         display: inline-flex; justify-content: center; align-items: center;
-        min-width: 40px; min-height: 40px; color: var(--text-primary); border-radius: var(--radius-full);
+        box-sizing: border-box; min-width: var(--toolbar-action-height); min-height: var(--toolbar-action-height);
+        color: var(--text-primary); border-radius: var(--radius-full);
     }
     .workspace-document header :is(a,button):hover { background: var(--bg-secondary); }
     .workspace-document p { padding: var(--space-3); margin: 0; }
@@ -102,13 +103,13 @@ export const workspaceStyles = css`
     .new-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     section header { padding-inline-end: var(--space-3); gap: var(--space-1); }
     section header:has(.toggle) { padding-inline-start: var(--space-2); }
-    section header .toggle, .heading button, .group .add {
-        width: var(--control-height-compact); height: var(--control-height-compact);
+    section header .toggle, .heading button, .group > button, .draft button, .entry .options {
+        width: var(--toolbar-action-height); height: var(--toolbar-action-height);
         justify-content: center; flex: none; border-radius: var(--radius-full);
     }
     section header platform-button:not([icon-only]) { max-width: 24%; margin-inline-end: var(--space-2); }
     @media (max-width: 767px), (pointer: coarse) {
-        section header .toggle, .heading button, .group .add, section header platform-button[icon-only] {
+        section header .toggle, .heading button, .group > button, .draft button, .entry .options, section header platform-button[icon-only] {
             --platform-button-icon-size: var(--platform-bottom-nav-tap-target);
             min-width: var(--platform-bottom-nav-tap-target);
             min-height: var(--platform-bottom-nav-tap-target);
@@ -158,7 +159,6 @@ export const workspaceStyles = css`
     .entry, .actions { display: flex; align-items: center; min-width: 0; }
     .entry > :first-child { flex: 1; }
     .entry:has(.session[aria-current]) { background: var(--accent-subtle); border-radius: var(--radius-md); }
-    .options { justify-content: center; min-width: 34px; min-height: 36px; }
     .actions { flex-wrap: wrap; padding: var(--space-2); border-radius: var(--radius-md);
         background: var(--bg-tertiary); font-size: var(--text-sm); overflow-wrap: anywhere; }
     .actions small, summary { color: var(--text-secondary); padding: var(--space-2); }
@@ -169,14 +169,14 @@ export const workspaceStyles = css`
         .entry:not(:hover, :focus-within) .options[aria-expanded=false] { opacity: 0; pointer-events: none; }
         .entry:is(:hover, :focus-within, :has(.options[aria-expanded=true])):has(.options) :is(time, .dot) { visibility: hidden; }
         .entry:has(.excerpt) .options { inset-block-start: 0; }
-        .entry:is(:hover, :focus-within, :has(.options[aria-expanded=true])) .project:has(+ .options) { padding-inline-end: 38px; }
+        .entry:is(:hover, :focus-within, :has(.options[aria-expanded=true])) .project:has(+ .options) { padding-inline-end: var(--toolbar-action-height); }
     }
-    .project { width: 100%; text-align: start; gap: var(--space-3); min-height: 38px; }
+    .project { width: 100%; text-align: start; gap: var(--space-3); min-height: var(--toolbar-action-height); }
     .project[aria-current] { color: var(--text-primary); font-weight: var(--font-semibold); }
     .project[aria-pressed=true]:not([aria-current]) { background: var(--bg-tertiary); color: var(--text-primary); }
     .dot { background: var(--accent); border-radius: 50%; width: 6px; height: 6px; margin-inline: auto var(--space-1); flex: none; }
     .count { margin: var(--space-4) var(--space-2) 0; color: var(--text-secondary); font-size: var(--text-sm); }
-    .session { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; min-height: 38px; text-align: start; color: var(--text-primary); }
+    .session { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; min-height: var(--toolbar-action-height); text-align: start; color: var(--text-primary); }
     .resume-session {
         margin-top: var(--space-3); align-self: center; max-width: min(92%, 560px); min-height: 40px;
         padding: var(--space-2) var(--space-3); background: var(--island-panel-bg);
@@ -212,6 +212,7 @@ export const workspaceStyles = css`
     }
     .context .device { flex: none; }
     @container (max-width: 680px) { .context .device { display: none; } }
+    .context > button, .current-project { border-radius: var(--radius-full); }
     .context .access { flex: none; max-width: 36%; }
     .access span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .access-panel {

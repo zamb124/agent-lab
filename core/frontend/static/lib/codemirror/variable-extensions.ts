@@ -4,7 +4,7 @@
  * platform-variable-input.
  */
 
-import type { Transaction } from '@codemirror/state';
+import type { Extension, Transaction } from '@codemirror/state';
 
 import {
     findCatalogEntry,
@@ -101,7 +101,7 @@ export interface CmViewUpdateLike {
 }
 
 export interface CmCompartmentLike {
-    of(extension: unknown): unknown;
+    of(extension: unknown): Extension;
     reconfigure(extension: unknown): unknown;
 }
 

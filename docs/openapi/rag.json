@@ -3727,7 +3727,7 @@
           "cloud_provider": {
             "type": "string",
             "title": "Cloud Provider",
-            "default": "Yandex Cloud"
+            "default": "HOSTKEY"
           },
           "cloud_region": {
             "type": "string",

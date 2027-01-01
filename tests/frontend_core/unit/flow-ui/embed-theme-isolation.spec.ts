@@ -15,6 +15,13 @@ const HOST_SOURCE = readFileSync(
 const HOST_STYLES = flowTheme(REPO_ROOT).css;
 
 describe('embed theme isolation', () => {
+    it('projects toolbar heights for desktop, narrow and touch layouts', () => {
+        expect(HOST_STYLES).toContain('--flow-ui-action-height:36px;');
+        expect(HOST_STYLES).toContain('@media (max-width: 767px){:host{--flow-ui-action-height:44px;');
+        expect(HOST_STYLES).toContain('@media (pointer: coarse), (hover: none){:host{--flow-ui-action-height:48px;');
+        expect(HOST_STYLES).toContain('--flow-ui-action-height:var(--flow-ui-tap);');
+    });
+
     it('resolves auto to dark when the host page has no data-theme', () => {
         const doc = {
             documentElement: {

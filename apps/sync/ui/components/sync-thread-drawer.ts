@@ -14,6 +14,7 @@
  */
 
 import { html, css } from 'lit';
+import { iconOnlyShape } from '@platform/lib/styles/shared/button.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import type { SupportDeskRead } from '@platform/lib/events/wire/sync.gen.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -78,9 +79,10 @@ export class SyncThreadDrawer extends PlatformElement {
             border: none;
             color: var(--text-primary);
             cursor: pointer;
-            min-width: 44px;
-            min-height: 44px;
-            margin-left: auto;
+            ${iconOnlyShape}
+            display: grid;
+            place-items: center;
+            margin-inline-start: auto;
         }
         .assignment {
             display: flex;
@@ -302,7 +304,7 @@ export class SyncThreadDrawer extends PlatformElement {
                 ${operator && this.account.value.activeCompanyId === 'system' && (closed || this.assignment?.work_item_id) ? html`
                     <platform-button variant="ghost" class="back-to-inbox" @click=${() => this.navigate('support_inbox')}>
                         ${this.t('support.open_inbox')}</platform-button>` : null}
-                <button class="close" @click=${this._onClose} title=${this.t('thread_drawer.close')}>
+                <button type="button" class="close" aria-label=${this.t('thread_drawer.close')} @click=${this._onClose} title=${this.t('thread_drawer.close')}>
                     <platform-icon name="x" size="16"></platform-icon>
                 </button>
             </div>

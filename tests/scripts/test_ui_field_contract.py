@@ -103,6 +103,9 @@ def test_radius_scale_in_apps_and_core(tmp_path: Path, monkeypatch: pytest.Monke
         page = tmp_path / standalone
         page.parent.mkdir(parents=True, exist_ok=True)
         _ = page.write_text(".card { border-radius: var(--radius-lg, 14px) }")
+    bundle = tmp_path / "apps/flows/bundles/example/flow.json"
+    bundle.parent.mkdir(parents=True)
+    _ = bundle.write_text('{"source": ".chip {color:var(--flow-ui-text);border-radius:19px}"}')
     _ = (ui.parent / "storefront.py").write_text('CSS = ".badge { border-radius: 99px; }"')
     _ = (core / "tokens.css").write_text(
         ":root { --radius-full: 9999px; --radius-md: 12px; --radius-lg: 16px; }\n.dot { border-radius: 50%; }\n"
@@ -111,7 +114,7 @@ def test_radius_scale_in_apps_and_core(tmp_path: Path, monkeypatch: pytest.Monke
     rule = next(r for r in RULES if r.rule_id == "css_radii")
     findings = ui_canon_rules.iter_findings(rule)
     assert {(path.name, line) for path, _, line, _ in findings} == {
-        ("page.ts", 3), ("page.html", 1), ("tokens.css", 4), ("storefront.py", 1),
+        ("page.ts", 3), ("page.html", 1), ("tokens.css", 4), ("storefront.py", 1), ("flow.json", 1),
         *((path.name, 1) for path in ui_radii.PUBLIC_STYLES),
     }
 
@@ -124,6 +127,9 @@ def test_single_glyph_button_requires_icon_shape() -> None:
     assert re.search(rule.pattern, f"{command}>\n{glyph}\n</platform-button>")
     assert not re.search(rule.pattern, f"{command} icon-only>{glyph}</platform-button>")
     assert not re.search(rule.pattern, f"{command}>{glyph} Edit</platform-button>")
+    assert re.search(rule.pattern, f'<button class="btn btn-ghost refresh">{glyph}</button>')
+    assert not re.search(rule.pattern, f'<button class="btn btn-ghost icon-only">{glyph}</button>')
+    assert not re.search(rule.pattern, f'<button class="btn btn-primary">{glyph} Save</button>')
 
 
 def test_radius_table_matches_the_theme() -> None:
@@ -141,6 +147,17 @@ def test_radius_table_matches_the_theme() -> None:
     ("file", "css", "valid"),
     [
         ("page.ts", ".chip { border-radius: var(--radius-full) }", True),
+        ("page.ts", ".photo-thumb { border-radius: var(--radius-md) }", False),
+        ("stock-tsd-run.ts", ".commit-thumb { border-radius: var(--radius-lg) }", True),
+        ("stock-tsd-run.ts", ".commit-thumb { border-radius: var(--radius-sm) }", False),
+        ("page.ts", ".thumb-empty { border-radius: var(--radius-sm) }", True),
+        ("page.ts", ".box { border-radius: var(--invented-radius) }", False),
+        ("page.ts", ".row-commands[aria-expanded=true], .mark {border-radius:var(--radius-md)}", False),
+        ("page.ts", ".action[aria-pressed] { border-radius: var(--radius-full) }", False),
+        ("page.ts", ".action[aria-pressed] .thumb { border-radius: var(--radius-sm) }", True),
+        ("tag-input.ts", ".tag::before { border-radius: var(--radius-lg) }", False),
+        ("platform-work-item-board.ts", ".count { border-radius: var(--radius-sm) }", False),
+        ("flow-ui-workspace.styles.ts", ".entry .options { border-radius: var(--radius-md) }", False),
         ("page.ts", ".row:focus-visible { border-radius: var(--radius-md) }", False),
         ("page.ts", ".row:focus-visible::after { border-radius: var(--radius-full) }", True),
         ("page.ts", ".chip:hover:not(:disabled) { border-radius: var(--radius-md) }", False),
@@ -154,6 +171,9 @@ def test_radius_table_matches_the_theme() -> None:
         ("page.ts", ".close-btn { border-radius: var(--radius-full) }", True),
         ("page.ts", ".toast { border-radius: var(--radius-full) }", False),
         ("flow-ui-model-picker.ts", ".search { border-radius: var(--flow-ui-radius-md) }", False),
+        ("flow-ui-model-picker.ts", ".reveal { border-radius: var(--flow-ui-radius-md) }", False),
+        ("llm-provider-status-strip.ts", ".provider-card { border-radius: var(--radius-md) }", False),
+        ("platform-log-viewer.ts", ".log-copy-btn { border-radius: var(--radius-full) }", True),
         ("page.ts", ".chip:hover { border-radius: var(--radius-md) }", False),
         ("page.ts", ".chip .dot { border-radius: 50% }", True),
         ("page.ts", ".tag, .icon-btn { border-radius: var(--radius-sm) }", False),
@@ -166,9 +186,13 @@ def test_radius_table_matches_the_theme() -> None:
         ("page.ts", ".modal { border-radius: var(--radius-full) var(--radius-full) 0 0 }", False),
         ("page.ts", ".panel { border-radius: var(--platform-bottom-sheet-radius) var(--platform-bottom-sheet-radius) 0 0 }", True),
         ("tokens.css", ":root { --flow-ui-radius-full: var(--radius-md) }", False),
+        ("tokens.css", ":root { --flow-ui-control-radius-dense: var(--radius-sm) }", False),
+        ("tokens.css", ":root { --flow-ui-control-radius-dense: var(--control-radius-dense) }", True),
         (str(ui_radii.TOKEN_FILE), ":root { --btn-radius: var(--radius-md) }", False),
         (str(ui_radii.TOKEN_FILE), ":root { --sync-bubble-radius-grouped: var(--radius-inset) }", True),
         ("page.ts", ".card { border-radius: var(--radius-lg) }", True),
+        ("checkout.py", ".amapbtn { border-radius: var(--radius-lg) }", False),
+        ("checkout.py", ".amapbtn { border-radius: var(--radius-full) }", True),
         ("page.ts", ".panel { border-radius: var(--space-1) }", False),
         ("page.ts", ".panel { border-radius: var(--radius-missing) }", False),
         ("page.ts", ".panel { border-radius: var(--radius-lg, 16px) }", False),
@@ -185,6 +209,49 @@ def test_radius_table_matches_the_theme() -> None:
         ("platform-segmented-control.ts", ".segment-wrap { border-radius: var(--radius-md) }", False),
         ("platform-price-chip.ts", ":host([detailed]) button { border-radius: var(--radius-md) }", True),
         ("price-action.styles.ts", ".price-action { border-radius: var(--radius-lg) }", False),
+        ("styles.ts", "css`.btn:hover { color: red }`; css`border-radius: var(--radius-full);`", True),
+        ("styles.ts", "css`.btn:hover { border-radius: var(--radius-full); }`", False),
+        ("styles.ts", "css`.chip { ${baseStyles} border-radius: var(--radius-md); }`", False),
+        ("styles.ts", "css`.chip { ${baseStyles} border-radius: var(--radius-full); }`", True),
+        ("platform-map.ts", ".pm-route-modes button { border-radius: 0 }", False),
+        ("platform-map.ts", ".pm-route-clear { border-radius: var(--radius-md) }", False),
+        ("platform-map.ts", ".pm-route-legs { border-radius: var(--radius-lg) }", True),
+        ("platform-calendar.ts", ".view-segment button { border-radius: inherit }", True),
+        ("flow-ui-share-menu.ts", ".options { border-radius: var(--btn-radius) }", False),
+        ("marketing-section.styles.ts", ".marketing-industry-links a { border-radius: 0 }", False),
+        ("field-pill.styles.ts", ".field-pill-enum-chevron { border-radius: var(--radius-sm) }", False),
+        ("page.ts", ".icon-btn { width: 30px; border-radius: var(--radius-full); height: 26px }", False),
+        ("page.ts", ".close-btn { inline-size: 24px; block-size: 22px; border-radius: var(--radius-full) }", False),
+        ("page.ts", ".icon-btn { height: 32px; width: 32px; border-radius: var(--radius-full) }", True),
+        ("office-explorer-tree.ts", ".toggle { width: var(--space-6); height: var(--space-8) }", False),
+        ("office-explorer-tree.ts", ".treeitem { border-radius: var(--radius-lg) }", False),
+        ("platform-calendar.ts", ".event-compose-select { border-radius: var(--radius-md) }", False),
+        ("page.ts", ".icon-btn { ${menuTrigger} width: 24px; height: 32px }", False),
+        ("page.ts", ".icon-only { inline-size: var(--size); block-size: var(--other) }", False),
+        ("page.ts", ".icon-only { inline-size: var(--size); block-size: var(--size) }", True),
+        ("page.ts", ".icon-btn { height: 32.0px; width: 32px }", True),
+        ("page.ts", ".icon-btn { width: 24px } .title { height: 16px }", True),
+        ("page.ts", ".badge { width: 44px; height: 24px; border-radius: var(--radius-full) }", True),
+        ("shop-orders-page.ts", ".card { border-radius: var(--radius-md) }", False),
+        ("settings-page.ts", ".integration-card { border-radius: var(--radius-md) }", False),
+        ("settings-page.ts", ".search-provider-card { border-radius: var(--radius-lg) }", True),
+        ("knowledge-import-modal.ts", ".ki-type-card { border-radius: var(--radius-md) }", False),
+        ("block.styles.ts", ".fu-block[data-selected='true'] { border-radius: var(--radius-sm) }", False),
+        ("block.styles.ts", ".fu-tabs > nav button { border-radius: inherit }", True),
+        ("worktracker-list.styles.ts", "::slotted(.wt-list-row[selected]) { border-radius: var(--radius-md) }", False),
+        ("worktracker-list.styles.ts", "::slotted(.wt-list-row) { border-radius: var(--radius-md) }", True),
+        ("flow-card.ts", ":host([collapsed]) .flow-card { border-radius: var(--radius-lg) }", True),
+        ("entities-page.ts", "@media (width < 700px) { .entity-card-item { border-radius: var(--radius-md) } }", False),
+        ("platform-picker-card.ts", ":host([row]) { border-radius: var(--radius-xl) }", False),
+        ("stock-tsd-home-page.ts", ".task-card { border-radius: var(--radius-2xl) }", False),
+        ("wiki-page-access-modal.ts", ".link-url { border-radius: var(--radius-sm) }", False),
+        ("office-access-modal.ts", ".link-url { border-radius: var(--radius-md) }", True),
+        ("sync-chat-header.ts", ".menu-flyout { border-radius: var(--radius-md) }", False),
+        ("sync-message-bubble.ts", ".reaction-pending-emoji { border-radius: var(--radius-md) }", False),
+        ("geo-route-lab-page.ts", ".map-tools, .map-modes { border-radius: var(--radius-lg) }", False),
+        ("platform-button.ts", ":host([icon-only]) button { border-radius: inherit }", True),
+        ("platform-button.ts", ":host([icon-only]) button { border-radius: var(--radius-full) }", False),
+        ("flow-ui-conversation.styles.ts", ".composer-file-chip button { border-radius: var(--radius-md) }", False),
         ("core/api/integration_oauth_error_html.py", ".btn {border-radius:var(--control-radius,10px)}", True),
         ("core/api/integration_oauth_error_html.py", ".btn {border-radius:var(--control-radius,12px)}", False),
     ],

@@ -342,6 +342,22 @@ impl<'a> Edits<'a> {
                 .collect(),
             // C# rejects a read before the first assignment. The name is the only child here.
             "variable_declarator" if self.lang == "csharp" && n.named_child_count() < 2 => vec![],
+            "object_pattern" | "array_pattern" | "rest_pattern" => children(n)
+                .into_iter()
+                .flat_map(|x| self.names(x))
+                .collect(),
+            "shorthand_property_identifier_pattern" => vec![text(n, self.src)],
+            "pair_pattern" => n
+                .child_by_field_name("value")
+                .map(|x| self.names(x))
+                .unwrap_or_default(),
+            "assignment_pattern"
+            | "object_assignment_pattern"
+            | "range_clause"
+            | "for_in_statement" => n
+                .child_by_field_name("left")
+                .map(|x| self.names(x))
+                .unwrap_or_default(),
             "formal_parameters"
             | "parameter_list"
             | "expression_list"
@@ -351,6 +367,7 @@ impl<'a> Edits<'a> {
                 .into_iter()
                 .flat_map(|x| self.names(x))
                 .collect(),
+            "parameter" if self.lang == "csharp" && text(n, self.src).starts_with("out ") => vec![],
             "parameter_declaration" | "var_spec" => n
                 .children_by_field_name("name", &mut n.walk())
                 .flat_map(|x| self.names(x))
@@ -367,15 +384,48 @@ impl<'a> Edits<'a> {
             _ => vec![],
         }
     }
-    fn probe(&self, n: Node, scope: &[&str], frame: &str) -> String {
+    // Only unconditional calls assign their out arguments on every path.
+    fn out_locals(&self, statement: Node) -> Vec<&'a str> {
+        if self.lang != "csharp" {
+            return vec![];
+        }
+        let call = match statement.kind() {
+            "expression_statement" => statement.named_child(0),
+            "if_statement" => statement.child_by_field_name("condition"),
+            _ => None,
+        };
+        let Some(arguments) = call
+            .filter(|node| {
+                node.kind() == "invocation_expression" && !text(*node, self.src).contains("?.")
+            })
+            .and_then(|node| node.child_by_field_name("arguments"))
+        else {
+            return vec![];
+        };
+        children(arguments)
+            .into_iter()
+            .flat_map(children)
+            .filter(|node| node.kind() == "declaration_expression")
+            .filter_map(|node| node.child_by_field_name("name"))
+            .flat_map(|node| self.names(node))
+            .collect()
+    }
+    fn probe(&self, n: Node, scope: &[&str], frame: &str, declared: &[&str]) -> String {
         let line = n.start_position().row + 1;
         let mut seen = BTreeSet::new();
         let visible = scope
             .iter()
             .filter(|s| seen.insert(**s))
             .collect::<Vec<_>>();
-        let fields = visible[visible.len().saturating_sub(12)..]
+        let pending = declared
             .iter()
+            .filter(|name| seen.insert(**name))
+            .take(crate::debug::ROOT_PROBE.saturating_sub(visible.len()))
+            .map(|name| format!(r#","{name}""#))
+            .collect::<String>();
+        let fields = visible
+            .iter()
+            .take(crate::debug::ROOT_PROBE)
             .map(|s| match self.lang {
                 "go" => format!(r#""{s}":{s}"#),
                 "csharp" => format!(r#"["{s}"]={s}"#),
@@ -384,11 +434,11 @@ impl<'a> Edits<'a> {
             .collect::<Vec<_>>()
             .join(",");
         match self.lang {
-            "go" => format!("linnexDebugLine({line},map[string]any{{{fields}}});"),
+            "go" => format!("linnexDebugLine({line},map[string]any{{{fields}}}{pending});"),
             "csharp" => format!(
-                "{frame}.Line({line},new System.Collections.Generic.Dictionary<string,object?>{{{fields}}});"
+                "{frame}.Line({line},new System.Collections.Generic.Dictionary<string,object?>{{{fields}}}{pending});"
             ),
-            _ => format!("globalThis.linnexDebugLine({line},{{{fields}}});"),
+            _ => format!("globalThis.linnexDebugLine({line},{{{fields}}}{pending});"),
         }
     }
     fn visit(&mut self, n: Node, scope: Option<&[&'a str]>, frame: &str) {
@@ -406,7 +456,7 @@ impl<'a> Edits<'a> {
             if n.kind() == "arrow_function" && body.kind() != "statement_block" {
                 self.points.push((
                     body.start_byte(),
-                    format!("{{{}return (", self.probe(body, &args, frame)),
+                    format!("{{{}return (", self.probe(body, &args, frame, &[])),
                 ));
                 self.visit(body, scope, frame);
                 self.points.push((body.end_byte(), ");}".into()));
@@ -442,6 +492,34 @@ impl<'a> Edits<'a> {
                     .collect::<NamesRef>();
                 local.retain(|name| !shadowed.contains(name));
             }
+            let mut declared = statements
+                .iter()
+                .filter(|stmt| {
+                    stmt.kind().ends_with("_declaration")
+                        || stmt.kind() == "local_declaration_statement"
+                })
+                .flat_map(|stmt| self.names(*stmt))
+                .collect::<Vec<_>>();
+            // C# allows a declaration without an initializer, but a probe must
+            // wait for definite assignment before referring to that local.
+            if self.lang == "csharp" {
+                for stmt in &statements {
+                    declared.extend(self.out_locals(*stmt));
+                    if stmt.kind() != "local_declaration_statement" {
+                        continue;
+                    }
+                    for declaration in children(*stmt) {
+                        for var in children(declaration) {
+                            if var.kind() == "variable_declarator"
+                                && var.named_child_count() == 1
+                                && let Some(name) = var.child_by_field_name("name")
+                            {
+                                declared.extend(self.names(name));
+                            }
+                        }
+                    }
+                }
+            }
             for stmt in statements {
                 if stmt.kind() == "expression_statement"
                     && stmt.named_child(0).is_some_and(|v| v.kind() == "string")
@@ -458,17 +536,52 @@ impl<'a> Edits<'a> {
                             | "labeled_statement"
                     )
                 {
-                    self.points
-                        .push((stmt.start_byte(), self.probe(stmt, &local, frame)));
+                    self.points.push((
+                        stmt.start_byte(),
+                        self.probe(stmt, &local, frame, &declared),
+                    ));
                 }
+                local.extend(self.out_locals(stmt));
                 self.visit(stmt, Some(&local), frame);
                 if k.ends_with("_declaration") || k == "local_declaration_statement" {
                     local.extend(self.names(stmt));
+                } else if self.lang == "csharp"
+                    && k == "expression_statement"
+                    && let Some(expr) = stmt.named_child(0)
+                    && expr.kind() == "assignment_expression"
+                    && let Some(left) = expr.child_by_field_name("left")
+                    && left.kind() == "identifier"
+                    && declared.contains(&text(left, self.src))
+                    && !local.contains(&text(left, self.src))
+                {
+                    local.push(text(left, self.src));
                 }
             }
             return;
         }
+        // Loop bindings are visible in the body, never while computing the iterable.
+        let mut loop_scope = scope.unwrap_or_default().to_vec();
+        if n.kind() == "for_statement" {
+            for clause in children(n) {
+                if clause.kind() == "range_clause" || clause.kind() == "lexical_declaration" {
+                    loop_scope.extend(self.names(clause));
+                } else if clause.kind() == "for_clause"
+                    && let Some(init) = clause.child_by_field_name("initializer")
+                {
+                    loop_scope.extend(self.names(init));
+                }
+            }
+        } else if matches!(n.kind(), "for_in_statement" | "foreach_statement")
+            && let Some(left) = n.child_by_field_name("left")
+        {
+            loop_scope.extend(self.names(left));
+        }
         for c in children(n) {
+            let scope = if Some(c) == body && scope.is_some() && params.is_none() {
+                Some(loop_scope.as_slice())
+            } else {
+                scope
+            };
             let embedded = scope.is_some()
                 && self.lang != "go"
                 && c.kind().ends_with("_statement")
@@ -483,7 +596,7 @@ impl<'a> Edits<'a> {
             if embedded {
                 self.points.push((
                     c.start_byte(),
-                    format!("{{{}", self.probe(c, scope.unwrap_or_default(), frame)),
+                    format!("{{{}", self.probe(c, scope.unwrap_or_default(), frame, &[])),
                 ));
             }
             self.visit(c, scope, frame);
@@ -667,11 +780,35 @@ mod tests {
         let source =
             "object run(){\nJsonDocument late;\nvar ready = 1;\nlate = Parse();\nreturn ready;}";
         let (_, code) = prepare("csharp", source, None, &Names::new(), true).unwrap();
-        for line in [4, 5] {
-            let probe = format!(
-                r#".Line({line},new System.Collections.Generic.Dictionary<string,object?>{{["ready"]=ready}});"#
-            );
-            assert!(code.contains(&probe), "{code}");
+        assert!(
+            code.contains(r#"{["ready"]=ready},"late");late = Parse()"#),
+            "{code}"
+        );
+        assert!(
+            code.contains(r#"{["ready"]=ready,["late"]=late});return ready"#),
+            "{code}"
+        );
+    }
+    #[test]
+    fn csharp_out_variables_follow_definite_assignment() {
+        let source =
+            "int run(){\nif(int.TryParse(\"42\",out var total)){\nreturn total;}\nreturn 0;}";
+        let (_, code) = prepare("csharp", source, None, &Names::new(), true).unwrap();
+        assert!(code.contains(r#"{},"total");if"#), "{code}");
+        assert!(
+            code.contains(r#"{["total"]=total});return total;"#),
+            "{code}"
+        );
+    }
+    #[test]
+    fn lexical_bindings_and_loop_items_are_only_read_in_scope() {
+        for language in ["javascript", "typescript"] {
+            let source = "function run(args){\nconst {x, y: alias} = args;\nfor (let item of args.items){\nlet x = item;\nreturn x;\n}\nreturn alias;\n}";
+            let (_, code) = prepare(language, source, None, &Names::new(), true).unwrap();
+            assert!(code.contains(r#"Line(2,{args},"x","alias")"#), "{code}");
+            assert!(code.contains(r#"Line(4,{args,alias,item},"x")"#), "{code}");
+            assert!(code.contains("Line(5,{args,alias,item,x})"), "{code}");
+            assert!(code.contains("Line(7,{args,x,alias})"), "{code}");
         }
     }
     #[test]

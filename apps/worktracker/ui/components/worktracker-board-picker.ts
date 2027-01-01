@@ -2,7 +2,7 @@
  * Выбор доски — Linear-style project switcher.
  */
 
-import { menuItem } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { menuItem, menuSurface } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 
@@ -76,11 +76,7 @@ export class WorktrackerBoardPicker extends PlatformElement {
                 max-width: min(360px, 90vw);
                 max-height: min(420px, 60vh);
                 overflow-y: auto;
-                padding: var(--space-1);
-                background: var(--glass-solid-strong);
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-lg);
-                box-shadow: var(--glass-shadow-medium);
+                ${menuSurface}
             }
             .item { ${menuItem} }
             .item:hover {
@@ -94,7 +90,6 @@ export class WorktrackerBoardPicker extends PlatformElement {
                 color: var(--text-secondary);
                 border-top: 1px solid var(--glass-border-subtle);
                 margin-top: var(--space-1);
-                border-radius: 0 0 var(--radius-md) var(--radius-md);
             }
             .empty-label {
                 padding: var(--space-3);

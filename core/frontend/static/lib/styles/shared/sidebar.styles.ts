@@ -158,6 +158,7 @@ export const sidebarStyles = css`
     }
 
     .sidebar-logo-hit {
+        min-height: var(--toolbar-action-height);
         display: flex;
         align-items: center;
         gap: var(--space-3);
@@ -280,8 +281,10 @@ export const sidebarStyles = css`
     }
 
     .collapse-btn {
-        width: 36px;
-        height: 36px;
+        width: var(--toolbar-action-height);
+        height: var(--toolbar-action-height);
+        box-sizing: border-box;
+        padding: 0;
         display: flex;
         align-items: center;
         justify-content: center;

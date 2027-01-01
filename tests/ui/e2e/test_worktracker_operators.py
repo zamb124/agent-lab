@@ -28,6 +28,7 @@ from tests.ui.e2e.hitl_e2e_bridge import (
     hitl_wait_chat_resume,
 )
 from tests.ui.e2e.worktracker_e2e_helpers import (
+    flows_user_chat_wait_text,
     worktracker_api_create_board,
     worktracker_api_create_queue,
     worktracker_api_create_work_item,
@@ -362,13 +363,12 @@ async def test_worktracker_operator_takeover_dialog(
             ),
         )
 
-        await worktracker_hitl_complete_takeover_click(editor)
-        await hitl_assert_work_item_terminal(worktracker_ui.origin, auth_token_system, work_item_id)
+        await flows_user_chat_wait_text(page, followup)
         await scenario.step(
             "Нажмите «Завершить задачу»",
             wt_page,
             screenshot_name="takeover-complete-clicked",
-            focus=None,
+            focus=editor.locator("section.wt-hitl .wt-hitl-complete button").first,
             label_en="Click Complete task",
             details=(
                 "Завершите задачу после ответа покупателю. Следующее сообщение снова получит агент."
@@ -377,6 +377,8 @@ async def test_worktracker_operator_takeover_dialog(
                 "Complete the task after replying. The agent will receive the next message."
             ),
         )
+        await worktracker_hitl_complete_takeover_click(editor)
+        await hitl_assert_work_item_terminal(worktracker_ui.origin, auth_token_system, work_item_id)
     finally:
         await wt_page.close()
 

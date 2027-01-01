@@ -139,8 +139,18 @@ export class PageHeader extends PlatformElement {
                 transition: var(--motion-transition-colors);
             }
             .more[aria-expanded="true"] { background-color: var(--glass-solid-medium); }
+            :host([toolbar]) { --page-header-action-size: var(--toolbar-action-height); }
+            @container page-header (min-width: 768px) {
+                .header { --page-header-action-size: var(--toolbar-action-height); }
+                .actions > slot::slotted(platform-button),
+                .header-left ::slotted(platform-button[slot="leading"]) {
+                    --button-height: var(--page-header-action-size);
+                    --platform-button-icon-size: var(--page-header-action-size);
+                    --btn-padding: 0 var(--space-3);
+                }
+            }
             @media (pointer: coarse), (hover: none) {
-                :host { --page-header-action-size: var(--control-min-tap-target); }
+                :host, :host([toolbar]) { --page-header-action-size: var(--control-min-tap-target); }
             }
             .overflow {
                 box-sizing: border-box;

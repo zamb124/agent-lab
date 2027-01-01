@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
+from time import perf_counter
+from typing import cast
+
 import pytest
 from playwright.async_api import Page, Request, expect
 
+from tests.sandbox.debug_samples import (
+    DEBUG_SOURCES,
+    FIRST_START_SECONDS,
+    PAGED_SOURCE,
+    REPEAT_START_SECONDS,
+    fresh_source,
+    record_latency,
+)
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     flows_api_create_flow,
@@ -16,6 +27,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_code_editor_content,
     flows_code_editor_trigger_completion,
     flows_code_hover_token,
+    flows_code_point_at_token,
     flows_code_wait_completion_labels,
     flows_code_wait_diagnostic,
     flows_code_wait_editor_mounted,
@@ -30,6 +42,8 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
+
+pytestmark = pytest.mark.usefixtures("sandbox_services")
 
 _PYTHON_JSON_PREFIX = "import json\n\nasync def run(args, state):\n    data = json."
 _PYTHON_FILES_PREFIX = (
@@ -54,7 +68,7 @@ async def _open_code_canvas(
     unique_id: str,
 ) -> str:
     flow_id = flows_doc_flow_id("code_lsp", unique_id)
-    await flows_api_create_flow(
+    _ = await flows_api_create_flow(
         flows_ui.origin,
         auth_token_system,
         flows_code_echo_payload(flow_id, name=GREEN_GARDEN_AGENT_NAME),
@@ -63,7 +77,7 @@ async def _open_code_canvas(
     await expect(page.locator("flows-node-types-sidebar .node-item").first).to_be_visible(
         timeout=30_000
     )
-    await flows_select_canvas_node(page, "echo")
+    _ = await flows_select_canvas_node(page, "echo")
     return flow_id
 
 
@@ -115,9 +129,7 @@ async def test_flows_code_editor_completions_scenario(
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
-    sandbox_services: dict[str, str],
 ) -> None:
-    _ = sandbox_services
     page = ui_page_system
     _ = await _open_code_canvas(page, flows_ui, auth_token_system, unique_id)
     await scenario.step(
@@ -198,6 +210,9 @@ async def test_flows_code_editor_completions_scenario(
     )
     hover_text = await flows_code_hover_token(page, "files.create")
     assert "create" in hover_text and "create: Unknown" not in hover_text
+    signature = page.locator("#flows-cm-tooltip-mount .cm-lsp-hover-tooltip pre").first
+    await expect(signature).to_contain_text("content")
+    await expect(signature).to_contain_text("original_name")
     await scenario.step(
         "Наведите курсор на имя, чтобы увидеть справку",
         page,
@@ -223,15 +238,14 @@ async def test_flows_code_editor_completions_scenario(
 @pytest.mark.e2e
 @pytest.mark.timeout(120)
 async def test_code_entrypoint_uses_current_source(
-    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str, sandbox_services,
+    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
 ) -> None:
     page = ui_page_system
     flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
     try:
         await flows_set_code_node_source(
             page,
-            "def helper():\n    def nested(): pass\n    return nested()\n\n"
-            "async def fetch_pages(args, state):\n    return {}",
+            "def helper():\n    def nested(): pass\n    return nested()\n\nasync def fetch_pages(args, state):\n    return {}",
         )
         picker = page.locator("flows-code-workbench .entrypoint").first
         field = picker.get_by_role("combobox")
@@ -259,9 +273,7 @@ async def test_flows_code_editor_javascript_lodash_completion(
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
-    sandbox_services: dict[str, str],
 ) -> None:
-    _ = sandbox_services
     page = ui_page_system
     _ = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
     await flows_switch_code_language(page, "javascript")
@@ -282,12 +294,10 @@ async def test_flows_raw_json_modal_does_not_open_lsp_session(
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
-    sandbox_services: dict[str, str],
 ) -> None:
-    _ = sandbox_services
     page = ui_page_system
     flow_id = flows_doc_flow_id("code_json", unique_id)
-    await flows_api_create_flow(
+    _ = await flows_api_create_flow(
         flows_ui.origin,
         auth_token_system,
         flows_code_echo_payload(flow_id, name=GREEN_GARDEN_AGENT_NAME),
@@ -318,9 +328,7 @@ async def test_flows_code_editor_httpx_import_shows_diagnostic(
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
-    sandbox_services: dict[str, str],
 ) -> None:
-    _ = sandbox_services
     page = ui_page_system
     _ = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
     await flows_set_code_node_source(page, _PYTHON_HTTPX)
@@ -342,16 +350,17 @@ async def test_flows_code_editor_httpx_import_shows_diagnostic(
         ("javascript", "async function run(args, state) {\n    return await files", "create"),
         ("typescript", "async function run(args: any, state: any) {\n    return await files", "create"),
         ("go", "package main\nfunc run(args map[string]any, state map[string]any) (any, error) {\n    fn := files", "Create"),
-        ("csharp", "using System.Collections.Generic;\nusing System.Threading.Tasks;\n"
-         "Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
-         "{\n    var result = files", "Create"),
+        ("csharp", """using System.Collections.Generic;
+using System.Threading.Tasks;
+Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    var result = files""", "Create"),
     ],
 )
 async def test_code_completion_inserts_sdk_member(
     flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
-    sandbox_services, language: str, source: str, method: str,
+    language: str, source: str, method: str,
 ) -> None:
-    _ = sandbox_services
     page = ui_page_system
     flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
     try:
@@ -366,9 +375,8 @@ async def test_code_completion_inserts_sdk_member(
         assert "__builtins__" not in labels
         await page.keyboard.type(method[:3], delay=90)
         selected = page.locator(
-            '#flows-cm-tooltip-mount .cm-tooltip-autocomplete:not(.cm-tooltip-autocomplete-disabled) '
-            'li[aria-selected="true"] .cm-completionLabel'
-        )
+            "#flows-cm-tooltip-mount .cm-tooltip-autocomplete:not(.cm-tooltip-autocomplete-disabled)"
+        ).locator('li[aria-selected="true"] .cm-completionLabel')
         await expect(selected).to_have_text(method)
         await page.keyboard.press("Enter")
         await expect(content).to_contain_text(f"files.{method}")
@@ -380,7 +388,7 @@ async def test_code_completion_inserts_sdk_member(
 @pytest.mark.e2e
 @pytest.mark.timeout(120)
 async def test_node_assistant_keeps_editor_and_chat_accessible(
-    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str, sandbox_services,
+    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
 ) -> None:
     page = ui_page_system
     flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
@@ -415,52 +423,177 @@ async def test_node_assistant_keeps_editor_and_chat_accessible(
 @pytest.mark.e2e
 @pytest.mark.timeout(120)
 async def test_reconnect_restores_suggestions_without_losing_source(
-    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str, sandbox_services,
+    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
 ) -> None:
     page = ui_page_system
     flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
     try:
         editor = page.locator("flows-code-workbench flows-code-editor").first
         await flows_set_code_node_source(page, _PYTHON_FILES_PREFIX)
-        await editor.evaluate("el => el._lspSocket.close()")
+        urls: set[str] = set()
+        for attempt in range(4):
+            url = cast("object", await editor.evaluate("el => el._lspSocket.url"))
+            assert isinstance(url, str) and url
+            urls.add(url)
+            await editor.evaluate("el => el._lspSocket.close()")
+            status = editor.locator(".lsp-status")
+            if attempt == 3:
+                await expect(status).to_contain_text("Подсказки кода недоступны")
+                assert await editor.evaluate("el => !el._lspRestartTimer && !el._lspSocket")
+                break
+            await expect(status).to_contain_text("Восстанавливаем подсказки кода")
+            await flows_code_wait_lsp_ready(page, language="python")
+            await flows_code_assert_lsp_connected(page)
+        assert len(urls) == 4
         await editor.locator(".lsp-status button").click()
         await flows_code_wait_lsp_ready(page, language="python")
         await flows_code_assert_lsp_connected(page)
         await expect(await flows_code_editor_content(page)).to_contain_text("created = files.")
         await flows_code_caret_after(page, "files.")
         await flows_code_editor_trigger_completion(page)
-        await flows_code_wait_completion_labels(page, "create", timeout_ms=15_000)
+        _ = await flows_code_wait_completion_labels(page, "create", timeout_ms=15_000)
     finally:
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
 
 
 @pytest.mark.asyncio
 @pytest.mark.e2e
-@pytest.mark.timeout(210)
+@pytest.mark.timeout(240)
+@pytest.mark.parametrize(("language", "source"), DEBUG_SOURCES.items())
 async def test_debug_breakpoint_and_step(
-    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str, sandbox_services,
+    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
+    language: str, source: str,
 ) -> None:
     page = ui_page_system
     flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
     try:
-        await flows_set_code_node_source(page, (
-            "async def run(args, state):\n"
-            "    value = 19\n"
-            "    value += 2\n"
-            "    value *= 2\n"
-            "    return value\n"
-        ))
+        if language != "python":
+            await flows_switch_code_language(page, language)
+        source = fresh_source(language, source, unique_id)
+        await flows_set_code_node_source(page, source)
+        await flows_code_wait_lsp_ready(page, language=language)
+        last = next(i for i, line in enumerate(source.splitlines(), 1) if "return" in line)
         editor = page.locator("flows-code-workbench flows-code-editor").first
-        line = editor.locator(".cm-lineNumbers").get_by_text("5", exact=True)
-        await line.click()
-        await expect(editor.locator(".cm-lineNumbers")).to_contain_text("● 5")
-        await editor.locator('[data-debug="start"]').click()
-        await expect(editor.locator(".cm-debug-line")).to_have_text("    value = 19", timeout=80_000)
+        gutter = editor.locator(".cm-lineNumbers")
+        await gutter.get_by_text(str(last), exact=True).click()
+        await expect(gutter).to_contain_text(f"● {last}")
+        start = editor.locator('[data-debug="start"]')
+        active = editor.locator(".cm-debug-line")
+
+        async def launch(limit: int) -> float:
+            begin = perf_counter()
+            await start.click()
+            await expect(active).to_contain_text("20", timeout=limit * 1000)
+            elapsed = perf_counter() - begin
+            assert elapsed < limit, (language, limit, elapsed)
+            return elapsed
+
+        start_visible = await launch(FIRST_START_SECONDS)
+        await flows_code_point_at_token(page, "total", active=True)
+        hover = page.locator("#flows-cm-tooltip-mount .cm-debug-inspector")
+        await expect(hover.locator(".note")).to_have_text("Значения ещё нет")
+        if language == "python":
+            await editor.evaluate("el => el._lspSocket.close()")
+            await expect(editor.locator(".lsp-status")).to_be_visible()
+        begin = perf_counter()
         await editor.locator('[data-debug="over"]').click()
-        await expect(editor.locator(".debug-state")).to_contain_text('"value": 19')
+        await expect(editor.locator(".cm-debug-hint")).to_contain_text("total = 20", timeout=2000)
+        current = editor.locator(".debug-state .line").filter(has=page.get_by_text("total", exact=True))
+        await expect(current.locator(".value")).to_have_text("20")
+        step_visible = perf_counter() - begin
+        begin = perf_counter()
+        await flows_code_point_at_token(page, "total", active=True)
+        await expect(hover.locator(".value")).to_have_text("20", timeout=1500)
+        hover_visible = perf_counter() - begin
+        assert step_visible < 2 and hover_visible < 1.5, (
+            language, start_visible, step_visible, hover_visible,
+        )
         await editor.locator('[data-debug="continue"]').click()
-        await expect(editor.locator(".debug-state")).to_contain_text('"value": 42')
+        await expect(current.locator(".value")).to_have_text("21")
         await editor.locator('[data-debug="continue"]').click()
-        await expect(editor.locator('[data-debug="start"]')).to_be_visible()
+        await expect(start).to_be_visible()
+        await expect(editor.locator(".cm-debug-hint, .debug-state")).to_have_count(0)
+
+        repeat_visible = await launch(REPEAT_START_SECONDS)
+        await expect(gutter).to_contain_text(f"● {last}")
+        await expect(current.locator(".note")).to_have_text("Значения ещё нет")
+        await expect(current.locator(".value")).to_have_count(0)
+        await editor.locator('[data-debug="stop"]').click()
+        await expect(start).to_be_visible()
+        await expect(active).to_have_count(0)
+        record_latency(
+            language, start_visible=start_visible, repeat_visible=repeat_visible,
+            step_visible=step_visible, hover_visible=hover_visible,
+        )
+    finally:
+        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+async def test_real_hover_after_document_replacement(
+    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
+) -> None:
+    """Replace the buffer as the actual hover response arrives, before CodeMirror receives it."""
+    page = ui_page_system
+    flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
+    try:
+        editor = page.locator("flows-code-workbench flows-code-editor").first
+        await flows_set_code_node_source(page, _PYTHON_FILES_HOVER)
+        await flows_code_wait_lsp_ready(page, language="python")
+        await editor.evaluate(
+            """el => {
+                const socket = el._lspSocket;
+                function replace(event) {
+                    const reply = JSON.parse(event.data);
+                    if (!reply.result?.contents) return;
+                    socket.removeEventListener('message', replace, true);
+                    const view = el._editorView;
+                    view.dispatch({changes: {from: 0, to: view.state.doc.length, insert: '# replaced'}});
+                }
+                socket.addEventListener('message', replace, {capture: true});
+            }"""
+        )
+        await flows_code_point_at_token(page, "files.create")
+        await expect(await flows_code_editor_content(page)).to_have_text("# replaced", timeout=15_000)
+        await editor.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        await expect(page.locator("#flows-cm-tooltip-mount .cm-lsp-hover-tooltip")).to_have_count(0)
+        await flows_code_assert_lsp_connected(page)
+    finally:
+        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+async def test_debug_hover_loads_nested_pages_without_exposing_secrets(
+    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
+) -> None:
+    """Follow three pages and a nested key through the production WebSocket command."""
+    page = ui_page_system
+    flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
+    try:
+        editor = page.locator("flows-code-workbench flows-code-editor").first
+        await flows_set_code_node_source(page, PAGED_SOURCE)
+        await editor.locator(".cm-lineNumbers").get_by_text("4", exact=True).click()
+        await editor.locator('[data-debug="start"]').click()
+        active = editor.locator(".cm-debug-line")
+        await expect(active).to_contain_text("range(210)", timeout=45_000)
+        await editor.locator('[data-debug="continue"]').click()
+        await expect(active).to_contain_text("return len(rows)")
+        await flows_code_point_at_token(page, "155")
+        hover = page.locator("#flows-cm-tooltip-mount .cm-debug-inspector")
+        await expect(hover).to_be_visible()
+        await expect(hover.locator(".children .value")).to_have_text(["False", "•••"])
+        await expect(hover).not_to_contain_text("never-transmit")
+        await expect(editor.locator(".debug-state .children")).to_have_count(0)
+        await page.keyboard.press("Escape")
+        await expect(hover).to_have_count(0)
+        await expect(active).to_contain_text("return len(rows)")
+        await editor.locator(".debug-state summary").filter(has_text="rows").click(timeout=2500)
+        await expect(editor.locator(".debug-state .children .line")).to_have_count(12)
+        await editor.locator(".debug-state platform-button.more").click()
+        await expect(editor.locator(".debug-state .children .line")).to_have_count(24)
+        await editor.locator('[data-debug="continue"]').click()
+        await expect(editor.locator(".debug-state")).to_have_count(0)
     finally:
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

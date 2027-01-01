@@ -166,7 +166,6 @@
     "retention_logs": "12 months",
     "retention_messages": "24 months",
     "retention_accounts": "5 years after account closure",
-    "cloud_provider": "Yandex Cloud",
     "cloud_region": "Russian Federation",
     "analytics_tools": "Internal monitoring and product analytics",
     "billing_provider": "T-Bank",
@@ -186,6 +185,7 @@
   "primary_platform_domain": "linnex.io",
   "platform_brands": {
     "linnex.io": {
+      "pwastat_verification": "7cbef8a3-85d3-4bc6-9121-adc2c15c5881",
       "yandex_verification": "491bc1d530c8d7c5",
       "mcp_registry_auth": "v=MCPv1; k=ed25519; p=u73Ox/Oun0imV9yRvpbQnHyczEoIM5VHCvs2VGa4k8o=",
       "platform_name": "Linnex",
@@ -213,7 +213,6 @@
         "retention_logs": "12 months",
         "retention_messages": "24 months",
         "retention_accounts": "5 years after account closure",
-        "cloud_provider": "Yandex Cloud",
         "cloud_region": "Russian Federation",
         "analytics_tools": "Internal monitoring and product analytics",
         "billing_provider": "T-Bank",
@@ -262,7 +261,6 @@
         "retention_logs": "12 months",
         "retention_messages": "24 months",
         "retention_accounts": "5 years after account closure",
-        "cloud_provider": "Yandex Cloud",
         "cloud_region": "Russian Federation",
         "analytics_tools": "Internal monitoring and product analytics",
         "billing_provider": "T-Bank",

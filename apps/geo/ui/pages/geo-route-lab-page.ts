@@ -112,7 +112,7 @@ export class GeoRouteLabPage extends PlatformPage {
                 padding: var(--space-1);
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
+                border-radius: var(--radius-xl);
             }
             .mode-btn {
                 flex: 1 0 auto;

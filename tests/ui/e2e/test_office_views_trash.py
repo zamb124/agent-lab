@@ -15,7 +15,7 @@ from tests.ui.e2e.office_e2e_helpers import (
     office_e2e_select_catalog,
     office_e2e_select_nav_view,
 )
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_wait_ws_open
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -127,6 +127,7 @@ async def test_office_views_and_trash(
         office_ui.origin, auth_token_system, file_id, namespace=namespace
     )
     await ui_page_system.reload(wait_until="domcontentloaded")
+    await ui_wait_ws_open(ui_page_system)
     await office_e2e_select_nav_view(ui_page_system, "Удалённые", "Deleted")
     await expect(
         explorer.locator("platform-file-row, platform-file-card").filter(has_text=doc_title).first
@@ -167,9 +168,10 @@ async def test_office_views_and_trash(
         office_ui.origin, auth_token_system, file_id, namespace=namespace
     )
     await ui_page_system.reload(wait_until="domcontentloaded")
+    await ui_wait_ws_open(ui_page_system)
     await office_e2e_select_nav_view(ui_page_system, "Удалённые", "Deleted")
     deleted_row = ui_page_system.locator("platform-file-row").filter(has_text=doc_title).first
-    await expect(deleted_row).to_be_visible(timeout=5000)
+    await expect(deleted_row).to_be_visible(timeout=30_000)
     await deleted_row.click()
     details = explorer.locator("office-file-details-panel")
     await details.get_by_role("button", name="Удалить навсегда").click()

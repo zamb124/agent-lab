@@ -77,6 +77,10 @@ export class PlatformFilterBar extends PlatformElement {
                     padding-inline: var(--space-2);
                     border-radius: var(--radius-full);
                 }
+                :host(:has(platform-modal-search-field[slot="search"])) slot[data-filled] + .toggle {
+                    min-height: var(--toolbar-action-height);
+                    min-width: var(--toolbar-action-height);
+                }
                 slot[data-regular-field] + .toggle {
                     align-self: flex-end;
                     min-height: var(--control-height);

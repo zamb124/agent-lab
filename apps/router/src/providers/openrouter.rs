@@ -3,6 +3,44 @@ use super::{media::Upload, openai_compatible::RequestShape};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
+/// Bind exactly one free text route. No user-supplied plugins, server tools,
+/// search, attachments, model lists or provider routing overrides.
+pub(crate) fn guard_free_chat(data: &mut Value) -> Option<()> {
+    let id = data["model"].as_str()?;
+    if id != "openrouter/free" {
+        let (vendor, model) = id.strip_suffix(":free")?.split_once('/')?;
+        for segment in [vendor, model] {
+            if !segment.starts_with(|c: char| c.is_ascii_alphanumeric())
+                || !segment.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) {
+                return None;
+            }
+        }
+    }
+    if data.as_object()?.keys().any(|key| !matches!(key.as_str(),
+        "model" | "messages" | "stream" | "stream_options" | "max_tokens" | "max_completion_tokens" |
+        "temperature" | "top_p" | "top_k" | "frequency_penalty" | "presence_penalty" | "seed" |
+        "stop" | "response_format" | "reasoning_effort" | "reasoning" | "parallel_tool_calls" |
+        "tools" | "tool_choice" | "prompt_cache_key" | "session_id"
+    )) {
+        return None;
+    }
+    for msg in data["messages"].as_array()? {
+        if !msg["content"].is_string() && !(msg["content"].is_null() && msg["tool_calls"].is_array())
+            && !msg["content"].as_array()?.iter().all(|part| part["type"] == "text" && part["text"].is_string()) {
+            return None;
+        }
+    }
+    if let Some(tools) = data.get("tools")
+        && !tools.as_array()?.iter().all(|tool| tool["type"] == "function" && tool["function"].is_object()) {
+        return None;
+    }
+    data["provider"] = json!({
+        "allow_fallbacks": false,
+        "max_price": {"prompt": 0, "completion": 0, "request": 0, "image": 0}
+    });
+    Some(())
+}
+
 pub fn prepare(method: &RequestShape, data: &mut Value) -> Option<()> {
     match method {
         RequestShape::Chat | RequestShape::Responses | RequestShape::Embeddings(_) => Some(()),

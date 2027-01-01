@@ -164,7 +164,6 @@ export class SyncMessageComposer extends PlatformElement {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            padding: 10px;
             border-radius: var(--radius-full);
             background: transparent;
             color: var(--text-tertiary);
@@ -186,7 +185,6 @@ export class SyncMessageComposer extends PlatformElement {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            padding: 12px;
             background: var(--accent);
             color: var(--text-on-accent);
             border: none;
@@ -355,6 +353,8 @@ export class SyncMessageComposer extends PlatformElement {
         }
         button.tools { display: none; }
         button.send, button.icon {
+            box-sizing: border-box;
+            padding: 0;
             width: var(--control-height);
             height: var(--control-height);
         }
@@ -388,10 +388,6 @@ export class SyncMessageComposer extends PlatformElement {
             border-color: var(--sync-call-border-strong);
         }
         :host([call-id]) .pill:focus-within { border-color: var(--accent); }
-        :host([call-id]) :is(button.send, button.icon) {
-            min-width: 44px;
-            min-height: 44px;
-        }
         .pill button.icon:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
         .emoji-popup button {
             place-self: center;
@@ -1146,7 +1142,7 @@ export class SyncMessageComposer extends PlatformElement {
                             @click=${this._toggleRecording}
                             title=${this.t('composer.action_voice_stop')}
                             aria-label=${this.t('composer.action_voice_stop')}
-                        ><platform-icon name="stop" size="20"></platform-icon></button>`;
+                        ><platform-icon name="stop" size="22"></platform-icon></button>`;
                     }
                     if (hasContent || this.callId || editing || this._uploadCount || this._uploadFailed) {
                         const editBusy = editing !== null && this._editOp.busy;
@@ -1158,7 +1154,7 @@ export class SyncMessageComposer extends PlatformElement {
                             aria-busy=${editBusy ? 'true' : 'false'}
                             title=${sendLabel}
                             aria-label=${sendLabel}
-                        ><platform-icon name="send" size="20"></platform-icon></button>`;
+                        ><platform-icon name="send" size="22"></platform-icon></button>`;
                     }
                     return html`<button
                         class="send"
@@ -1166,7 +1162,7 @@ export class SyncMessageComposer extends PlatformElement {
                         ?disabled=${this._requestingMic}
                         title=${this.t('composer.action_voice')}
                         aria-label=${this.t('composer.action_voice')}
-                    ><platform-icon name="mic" size="20"></platform-icon></button>`;
+                    ><platform-icon name="mic" size="22"></platform-icon></button>`;
                 })()}
             </div>
             ${this.operatorAfter && !editing && !this._recording ? html`

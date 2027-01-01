@@ -4,7 +4,6 @@ import { css } from 'lit';
 /** A labelled platform-button becomes an icon-only command in a constrained toolbar. */
 export const iconCommandStyles = css`
     --platform-button-icon-size: var(--control-height);
-    --platform-button-icon-radius: var(--radius-full);
     --button-height: var(--control-height);
     --platform-command-label: none;
     --platform-command-padding: 0;
@@ -209,6 +208,15 @@ export const buttonFeedbackStyles = css`
     }
 `;
 
+export const iconOnlyShape = css`
+    flex: none;
+    align-self: center;
+    width: var(--button-height);
+    height: var(--button-height);
+    padding: 0;
+    border-radius: var(--radius-full);
+`;
+
 export const buttonStyles = css`
     .btn {
         box-sizing: border-box;
@@ -251,9 +259,7 @@ export const buttonStyles = css`
     }
 
     .btn.icon-only {
-        border-radius: var(--radius-full);
-        padding: var(--space-3);
-        aspect-ratio: 1;
+        ${iconOnlyShape}
     }
 
     .btn-group {

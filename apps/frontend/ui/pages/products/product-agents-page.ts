@@ -379,7 +379,7 @@ export class ProductAgentsPage extends ProductLandingPage {
 
             .agents-feature-card {
                 padding: var(--space-6);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 border: 1px solid var(--marketing-cosmic-panel-border);
                 background: var(--marketing-cosmic-panel-bg);
                 display: grid;

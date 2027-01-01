@@ -68,7 +68,6 @@ interface BranchTabItem {
 interface HeaderIconButtonArgs {
     title: string;
     icon: string;
-    iconSize?: string;
     onClick: (event: Event) => void;
     dataAction?: string;
 }
@@ -177,7 +176,7 @@ export class FlowsEditorHeader extends PlatformElement {
         branchId: { type: String, attribute: 'branch-id' },
         interfaceDirty: { type: Boolean },
         interfaceProblems: { attribute: false },
-        _compactHeader: { state: true },
+        _compactHeader: { type: Boolean, attribute: 'compact-header', reflect: true },
         _overflowOpen: { state: true },
         _problemsOpen: { state: true },
     }
@@ -206,12 +205,10 @@ export class FlowsEditorHeader extends PlatformElement {
                 box-shadow: var(--glass-shadow-subtle);
             }
 
-            @media (min-width: 1024px) {
-                :host {
-                    gap: 0;
-                    padding-block: 0;
-                    justify-content: center;
-                }
+            :host(:not([compact-header])) {
+                gap: 0;
+                padding-block: 0;
+                justify-content: center;
             }
 
             :host(.editor-chrome-panel) {
@@ -300,8 +297,8 @@ export class FlowsEditorHeader extends PlatformElement {
             }
 
             .branches-slot {
-                display: none;
-                flex: 1 1 0;
+                display: flex;
+                flex: 1 1 13rem;
                 min-width: 0;
                 align-items: center;
                 gap: var(--space-2);
@@ -324,16 +321,6 @@ export class FlowsEditorHeader extends PlatformElement {
 
             .branches-add {
                 flex: 0 0 auto;
-            }
-
-            @media (min-width: 1024px) {
-                .branches-slot {
-                    display: flex;
-                }
-
-                .chrome-row-branches {
-                    display: none;
-                }
             }
 
             .branches-row {
@@ -369,6 +356,7 @@ export class FlowsEditorHeader extends PlatformElement {
             }
 
             .overflow-anchor {
+                display: flex;
                 position: relative;
             }
 
@@ -386,7 +374,9 @@ export class FlowsEditorHeader extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 gap: 4px;
-                padding: 3px var(--space-2);
+                height: var(--page-header-action-size);
+                box-sizing: border-box;
+                padding-inline: var(--space-2);
                 border-radius: var(--radius-full);
                 border: 1px solid var(--warning-border);
                 background: var(--warning-bg);
@@ -418,7 +408,8 @@ export class FlowsEditorHeader extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 gap: 6px;
-                height: var(--flows-chrome-control-size);
+                height: var(--page-header-action-size);
+                box-sizing: border-box;
                 padding: 0 var(--space-2) 0 var(--space-1);
                 border-radius: var(--radius-full);
                 border: 1px solid var(--border-subtle);
@@ -451,41 +442,50 @@ export class FlowsEditorHeader extends PlatformElement {
                 white-space: nowrap;
             }
 
-            @media (max-width: 1023px) {
-                .desktop-only-actions {
-                    display: none;
-                }
+            :host([compact-header]) .desktop-only-actions {
+                display: none;
+            }
 
-                .row-left {
-                    flex: 1 1 auto;
-                    max-width: none;
-                }
+            :host([compact-header]) .row-left {
+                flex: 1 1 auto;
+                max-width: none;
+            }
 
-                .row-left, .title-group { gap: var(--space-1); }
-                .status-badge {
-                    display: block;
-                    max-width: 48%;
-                    box-sizing: border-box;
-                    overflow: hidden;
-                    white-space: nowrap;
-                    text-overflow: ellipsis;
-                    padding-inline: var(--space-1);
-                    letter-spacing: normal;
-                }
-                .flow-name-field {
-                    min-width: 0;
-                    max-width: min(180px, 42vw);
-                }
+            :host([compact-header]) :is(.row-left, .title-group) { gap: var(--space-1); }
+            :host([compact-header]) .status-badge {
+                display: block;
+                max-width: 48%;
+                box-sizing: border-box;
+                overflow: hidden;
+                white-space: nowrap;
+                text-overflow: ellipsis;
+                padding-inline: var(--space-1);
+                letter-spacing: normal;
+            }
+            :host([compact-header]) .flow-name-field {
+                min-width: 0;
+                max-width: min(180px, 42vw);
+            }
 
-                .chrome-row-primary {
-                    min-height: var(--page-header-action-size);
-                }
+            :host([compact-header]) .chrome-row-primary {
+                min-height: var(--page-header-action-size);
+            }
 
-                :host { padding-inline: var(--island-page-inset); }
-                .row-center {
-                    flex-wrap: wrap;
-                    gap: var(--space-1);
-                }
+            :host([compact-header]) { padding-inline: var(--island-page-inset); }
+            :host([compact-header]) .row-center {
+                flex-wrap: wrap;
+                gap: var(--space-1);
+            }
+            :host([compact-header]) .header-actions {
+                min-width: 0;
+                max-width: 100%;
+            }
+            :host([compact-header]) .workspace-tools {
+                flex: 1;
+                container: workspace-tools / inline-size;
+            }
+            :host([compact-header]) .header-actions:has(.workspace-tools) {
+                flex: 1 1 24rem;
             }
         `,
     ];
@@ -838,7 +838,7 @@ export class FlowsEditorHeader extends PlatformElement {
                     }
                 }}
             >
-                <platform-icon name="ai" size="14"></platform-icon>
+                <platform-icon name="ai" size="18"></platform-icon>
                 <span class="employee-chip-label">${label}</span>
             </article>
         `;
@@ -923,18 +923,18 @@ export class FlowsEditorHeader extends PlatformElement {
         return items;
     }
 
-    _renderHeaderIconButton({ title, icon, iconSize = '16', onClick, dataAction }: HeaderIconButtonArgs) {
+    _renderHeaderIconButton({ title, icon, onClick, dataAction }: HeaderIconButtonArgs) {
         return html`
             <platform-button
                 variant="ghost"
                 icon-only
-                density=${this._compactHeader ? 'compact' : 'dense'}
+                toolbar density="compact"
                 aria-label=${title}
                 title=${title}
                 data-action=${typeof dataAction === 'string' && dataAction.length > 0 ? dataAction : nothing}
                 @click=${onClick}
             >
-                <platform-icon name=${icon} size=${iconSize}></platform-icon>
+                <platform-icon name=${icon} size="18"></platform-icon>
             </platform-button>
         `;
     }
@@ -1072,7 +1072,6 @@ export class FlowsEditorHeader extends PlatformElement {
                     ${this._renderHeaderIconButton({
                         title: this.t('editor_header.overflow_aria'),
                         icon: 'more-vertical',
-                        iconSize: '20',
                         onClick: this._toggleOverflow,
                     })}
                     ${hasBundleUpdate ? html`<span class="reload-dot"></span>` : nothing}
@@ -1099,7 +1098,7 @@ export class FlowsEditorHeader extends PlatformElement {
 
     _renderBranchTabs(branchItems: readonly BranchTabItem[]) {
         return html`
-            <platform-segmented-control
+            <platform-segmented-control toolbar
                 density="compact"
                 .value=${this.branchId}
                 .items=${branchItems}
@@ -1123,14 +1122,14 @@ export class FlowsEditorHeader extends PlatformElement {
     _renderBranchAddButton() {
         return html`
             <platform-button
-                class="branches-add-btn"
+                class="branches-add-btn" toolbar
                 variant="ghost"
                 density="compact"
                 aria-label=${this.t('branches_tabs.add')}
                 title=${this.t('branches_tabs.add')}
                 @click=${this._createBranch}
             >
-                <platform-icon name="plus" size="14"></platform-icon>
+                <platform-icon name="plus" size="18"></platform-icon>
                 ${this.t('branches_tabs.add')}
             </platform-button>
         `;
@@ -1158,9 +1157,9 @@ export class FlowsEditorHeader extends PlatformElement {
         const statusBadge = html`<span class="status-badge" data-status=${status.key} title=${this.t(status.textKey)}>${this.t(status.textKey)}</span>`;
         const tools = html`
             <div class="row-center" slot=${this._compactHeader ? 'tools' : nothing}>
-                <platform-segmented-control
+                <platform-segmented-control toolbar
                     icon-only
-                    density="dense"
+                    density="compact"
                     .value=${workspace}
                     .items=${[
                         { value: 'logic', icon: 'workflow', title: this.t('editor_header.mode_logic') },
@@ -1187,7 +1186,12 @@ export class FlowsEditorHeader extends PlatformElement {
                         .details=${this.t('editor_header.editor_help_details')}
                         .docHref=${'/documentation/scenarios/flows/agent-focus-vs-canvas/'}
                         .docLabel=${this.t('help_hints.open_scenario')}
-                    ></platform-help-hint>
+                    >
+                        <platform-button toolbar icon-only variant="ghost" density="compact"
+                            aria-label=${this.t('editor_header.editor_help_label')}>
+                            <platform-icon name="help" size="18"></platform-icon>
+                        </platform-button>
+                    </platform-help-hint>
                     ${this._renderProblemsButton(issues)}
                     ${workspace === 'interface'
                         ? html`<div class="workspace-tools"><slot name="workspace-tools"></slot></div>`
@@ -1213,18 +1217,18 @@ export class FlowsEditorHeader extends PlatformElement {
         `;
         const publishLabel = saving ? this.t('editor_header.saving') : this.t('editor_header.publish');
         return html`
-            <page-header>
+            <page-header toolbar>
                 <platform-breadcrumbs slot="breadcrumbs" compact .currentLabel=${this.breadcrumbLabel}></platform-breadcrumbs>
                 <div slot="title" class="chrome-row chrome-row-primary">
                     <div class="row-left">
                         <platform-button
                             variant="ghost"
-                            icon-only
+                            icon-only toolbar
                             density="compact"
                             aria-label=${this.t('editor_header.back')}
                             @click=${this._back}
                         >
-                            <platform-icon name="arrow-left" size="16"></platform-icon>
+                            <platform-icon name="arrow-left" size="18"></platform-icon>
                         </platform-button>
                         <div class="title-group">
                             <platform-field
@@ -1249,10 +1253,10 @@ export class FlowsEditorHeader extends PlatformElement {
                     ${this._compactHeader ? nothing : tools}
                 </div>
                 ${this._compactHeader ? tools : nothing}
-                <platform-button slot="actions" variant="primary" density="compact" data-action="publish"
+                <platform-button toolbar slot="actions" variant="primary" density="compact" data-action="publish"
                     ?icon-only=${this._compactHeader} title=${publishLabel} aria-label=${publishLabel}
                     ?disabled=${saving} @click=${this._save}>
-                    <platform-icon name="save" size="16"></platform-icon>
+                    <platform-icon name="save" size="18"></platform-icon>
                     ${this._compactHeader ? nothing : publishLabel}
                 </platform-button>
                 ${this._renderOverflowMenu(hasBundleUpdate)}

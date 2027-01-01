@@ -575,6 +575,12 @@ async def test_flows_agent_focus_vs_canvas(
     await flows_open_editor(page, flows_ui, flow_id, layout="agent")
     studio = page.locator("flows-agent-focus-studio").first
     await expect(studio).to_be_visible(timeout=5_000)
+    commands = studio.locator(".studio-chrome-actions platform-button button:visible")
+    await expect(commands).to_have_count(4)
+    boxes = await commands.evaluate_all(
+        "buttons => buttons.map(button => { const {width, height, y} = button.getBoundingClientRect(); return [width, height, y] })"
+    )
+    assert all(w == h == boxes[0][0] and abs(y - boxes[0][2]) <= 0.5 for w, h, y in boxes), boxes
     await expect(studio.locator("platform-segmented-control").first).to_be_visible(timeout=5_000)
     await scenario.step(
         "Откройте агента в режиме студии",

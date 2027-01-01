@@ -34,6 +34,19 @@ describe('platform-menu', () => {
         bootstrapTestBus();
     });
 
+    it('сохраняет форму команды при уплотнении и отличает радиовыбор', async () => {
+        await ensureTokensLoaded();
+        const el = await mountMenu();
+        const radius = () => getComputedStyle(qs(shadow(el), '.item')).borderRadius;
+        expect(radius()).to.equal('8px');
+        el.setAttribute('compact', '');
+        await elementUpdated(el);
+        expect(radius()).to.equal('8px');
+        el.setAttribute('radio', '');
+        await elementUpdated(el);
+        expect(radius()).to.equal('12px');
+    });
+
     it('рендерит пункты, разделители и заголовки секций', async () => {
         const el = await mountMenu();
 

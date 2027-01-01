@@ -1,6 +1,6 @@
 # Публикации и регистрации Linnex
 
-**Сверка 31 декабря 2026 года, UTC.** [114 направлений продвижения](market-ru.md) · [Приложения](#приложения) · [MCP и навыки](mcp/README.md#опубликовано) · [Пакеты и интеграции](#пакеты-и-интеграции) · [Каталоги и статьи](#заявки) · [Регистрации](#регистрации-и-совместимость) · [Ближайшие проверки](#ближайшие-проверки)
+**Сверка 31 декабря 2026 года, UTC.** [143 направления продвижения](market-ru.md) · [Приложения](#приложения) · [MCP и навыки](mcp/README.md#опубликовано) · [Пакеты и интеграции](#пакеты-и-интеграции) · [Каталоги и статьи](#заявки) · [Регистрации](#регистрации-и-совместимость) · [Ближайшие проверки](#ближайшие-проверки)
 
 **Доступность MCP.** [Проверка 31 декабря в 20:01 UTC](mcp/README.md#что-проверено-на-стороне-linnex). На linnex.io и двух действующих поддоменах доступны описания 33 инструментов. В шаблоне `https://<поддомен>.linnex.io/mcp` указывают поддомен активной компании. Пример `company` проверяем отдельно как неизвестное имя.
 
@@ -14,11 +14,13 @@
 
 **Новые размещения.** [SaaSdom](https://saasdom.ru/service/linnex) и [АйтиПодиум](https://it-podium.ru/product/504) опубликовали Linnex. [SoftFinder](https://softfinder.ru/add-service) подтвердил получение предложения 31 декабря. [Статусы по площадкам Рунета](market-ru.md#первая-очередь) и [подтверждения отправки](market-ru.md#история-первой-серии-заявок) ведём отдельно от старых заявок.
 
-**Что изменилось.** [SSSV](market-ru.md#двенадцатая-очередь) подтвердил отправку на ручную модерацию. В [журнале MCP](mcp/README.md#github) открыты пять новых PR и номинация PlugMCP. Контроль 7 января.
+**Что изменилось.** [LiveBusiness и AllExperts](market-ru.md#тринадцатая-очередь) подтвердили приём. RiskOver передал предложение автору базы. Открыты [PR в Awesome PWA RU](https://github.com/FluorescentHallucinogen/pwa-awesome-ru/pull/13) и [три заявки на навык](mcp/README.md#github). Контроль 7 января.
+
+[SSSV](market-ru.md#двенадцатая-очередь) подтвердил отправку на ручную модерацию. В [журнале MCP](mcp/README.md#github) открыты пять новых PR и номинация PlugMCP. Контроль 7 января.
 
 На [сайте Awesome MCP Servers](https://sagargupta.online/awesome-mcp-servers/?q=Linnex) появилась карточка. [Best of MCP Servers](https://github.com/tolkonepiu/best-of-mcp-servers/pull/1550) принял запись в исходный список. В [журнале MCP](mcp/README.md#github) добавлены ToolSDK, Kilo и две отдельные заявки JustMCP. Нашли упоминание в [Idea Card](https://ideacard.app/2026-12-21/mcp.html).
 
-[Заявка на размещение в RUS-dev](market-ru.md#одиннадцатая-очередь) и [два PR в TensorBlock и mcpHQ](mcp/README.md#github) открыты. [Awesome MCP Servers](https://github.com/Sagargupta16/awesome-mcp-servers#knowledge-management) включил Linnex в Knowledge Management. [IIFY](market-ru.md#десятая-очередь) отправлена заявка. [INITE Atlas, Сервисолог и NikAlimp](market-ru.md#девятая-очередь) получили обращения, [RouterAPI](mcp/README.md#письма) отправлено предложение по MCP. [MCP Shelf принял сервер и навык](mcp/README.md#подтверждения-форм). Открыты [Agent Atlas №1](https://github.com/Wailance/agent-atlas/pull/1) и [RemoteMCPList №255](https://github.com/remotemcplist/servers/pull/255). Опубликован [навык на askill](https://askill.sh/skills/706648). [SkillFoxx, mcpcli и mcp.tc приняли новые заявки](mcp/README.md#подтверждения-форм), [RULLM отправлено письмо](mcp/README.md#письма). Desktop, Homebrew и архивы ACP обновлены до 0.6.4. [SoftPortal и SoftOut приняли заявки, AppImageHub вернулся на ревью](market-ru.md#седьмая-очередь). [FreeSoft №56185 на модерации, «Прямой источник» №11 на ревью](market-ru.md#восьмая-очередь). Проверены новые карточки в [HubMCP](https://hubmcp.ru/server/zamb124__linnex-plugins/) и [MCP Servers](https://mcpservers.org/servers/linnex-io-documentation-en-mcp). Ранее нашли Linnex в [«Агентономике»](https://agentonomika.ru/guides/mcp/katalog/linnex/), [allmcp.ru](https://allmcp.ru/servers/linnex-mcp/) и [MCP Каталоге](https://mcp-catalog.ru/servers/linnex-mcp). Обе мобильные версии доступны в RuStore для Android. [Статья о памяти на Хабре](https://habr.com/ru/articles/1118084/) снята модератором. Для NeyroForge и platforms.su прошли заявленные сроки ответа.
+[Заявка на размещение в RUS-dev](market-ru.md#одиннадцатая-очередь) и [PR в mcpHQ](mcp/README.md#github) открыты. [TensorBlock принял запись Linnex](https://github.com/TensorBlock/awesome-mcp-servers/pull/14365). В [каталоги MCP](mcp/README.md#github) поданы ещё четыре PR. В [Direct Line](market-ru.md#пятнадцатая-очередь) отправлена заявка. [Awesome MCP Servers](https://github.com/Sagargupta16/awesome-mcp-servers#knowledge-management) включил Linnex в Knowledge Management. [IIFY](market-ru.md#десятая-очередь) отправлена заявка. [INITE Atlas, Сервисолог и NikAlimp](market-ru.md#девятая-очередь) получили обращения, [RouterAPI](mcp/README.md#письма) отправлено предложение по MCP. [MCP Shelf принял сервер и навык](mcp/README.md#подтверждения-форм). Открыты [Agent Atlas №1](https://github.com/Wailance/agent-atlas/pull/1) и [RemoteMCPList №255](https://github.com/remotemcplist/servers/pull/255). Опубликован [навык на askill](https://askill.sh/skills/706648). [SkillFoxx, mcpcli и mcp.tc приняли новые заявки](mcp/README.md#подтверждения-форм), [RULLM отправлено письмо](mcp/README.md#письма). Desktop, Homebrew и архивы ACP обновлены до 0.6.4. [SoftPortal и SoftOut приняли заявки, AppImageHub вернулся на ревью](market-ru.md#седьмая-очередь). [FreeSoft №56185 на модерации, «Прямой источник» №11 на ревью](market-ru.md#восьмая-очередь). Проверены новые карточки в [HubMCP](https://hubmcp.ru/server/zamb124__linnex-plugins/) и [MCP Servers](https://mcpservers.org/servers/linnex-io-documentation-en-mcp). Ранее нашли Linnex в [«Агентономике»](https://agentonomika.ru/guides/mcp/katalog/linnex/), [allmcp.ru](https://allmcp.ru/servers/linnex-mcp/) и [MCP Каталоге](https://mcp-catalog.ru/servers/linnex-mcp). Обе мобильные версии доступны в RuStore для Android. [Статья о памяти на Хабре](https://habr.com/ru/articles/1118084/) снята модератором. Для NeyroForge и platforms.su прошли заявленные сроки ответа.
 
 Открытую карточку подтверждаем по содержимому страницы или записи реестра. Получение заявки, установку пакета, вход и первое чтение учитываем отдельно. Если результат скрыт за входом или поиск пуст, решение модератора остаётся неизвестным. 31 декабря проверили входящие, спам и корзину info@linnex.io, почту пользователя в Gmail, Яндексе и Linnex, а также входящие пресс-службы и поддержки. [Подробности проверки MCP](mcp/README.md#повторная-проверка-31-декабря).
 
@@ -29,6 +31,8 @@
 Четыре карты содержат 806 адресов. На 71 проверенной странице получены HTTP 200 и совпадающий canonical. В поисковой выдаче сохранился старый путь MCP в описании [инструкции для Memory](https://linnex.io/documentation/memory/mcp/). На самой странице указан актуальный адрес. После подтверждения прав отправить на переобход [русскую](https://linnex.io/documentation/memory/mcp/) и [английскую](https://linnex.io/documentation/en/memory/mcp/) инструкции. Проверить обновление сниппета отдельно от статуса обхода.
 
 ## Приложения
+
+[Веб-приложение](market-ru.md#четырнадцатая-очередь) · PWAstat №457 ждёт подтверждения домена. Awesome PWA №883 открыт. PWAs.app, Webapps.directory и AppPouch пока без отправки.
 
 31 декабря в 17:43 UTC проверены оба [профиля](../../mobile/config/products.json) в российских и американских витринах Apple и Google, карточки RuStore для Android и ссылки на сайте. [Кабинеты по приложениям](../../.cursor/skills/mobile-engineer/SKILL.md) · [Как повторить проверку](../../mobile/docs/DISCOVERY.md).
 
@@ -65,10 +69,10 @@
 | [Startpack](startpack/README.md) | [Опубликовано](https://startpack.ru/application/linnex), №3088 | Уточнить сценарий поиска решений в Linnex Memory |
 | [Spark](spark/README.md) | [Проект](https://spark.ru/startup/linnex) и [первый пост](https://spark.ru/startup/linnex/blog/431452/agent-kotorogo-kompaniya-sobiraet-sama) опубликованы 30 ноября. Пост есть в поиске. Прямое открытие обеих страниц не удалось | Повторить открытие обеих страниц из другой сети |
 | Хабр · статья о памяти | [№1118084](https://habr.com/ru/articles/1118084/) снята модератором. Обычная и AMP-страницы вернули 403, в поиске сохранилась копия | Сверить уведомление в кабинете автора перед доработкой |
-| [NeyroForge](neyroforge/README.md) | Заявка от 30 ноября, черновик №1516. На 31 декабря письма о решении не нашли | Проверить [кабинет](https://neyroforge.store/account/listings/) и ответ редакции |
+| [NeyroForge](neyroforge/README.md) | Заявка от 30 ноября, черновик №1516. 31 декабря кабинет потребовал вход, письма о решении не нашли | Проверить [кабинет](https://neyroforge.store/account/listings/) и ответ редакции |
 | [platforms.su](platforms-su/README.md) | [Приглашение](https://platforms.su/registration/vendor) запрошено 30 ноября. Срок в один-два рабочих дня прошёл | 31 декабря приглашения в info@linnex.io не нашли. Уточнить статус первой заявки |
 | [AIList](ailist/README.md) | [Форма](https://ailist.ru/add/) принята 30 ноября. 4 декабря редакция подтвердила бесплатную очередь до 60 дней | 29 января сверить письмо и публичную карточку |
-| [AIDive](aidive/README.md) | [Черновик](https://aidive.org/ru/submit) от 30 ноября. Загрузка изображения завершилась ошибкой 503. Подача не подтверждена | Проверить сохранённую форму, обновить описание и загрузить скриншот |
+| [AIDive](aidive/README.md) | [Два черновика](https://aidive.org/ru/dashboard), отправленных заявок нет | Пауза по решению владельца до отмены обязательной обратной ссылки |
 | [Soware](soware/README.md) | Закрыто 30 ноября. Редакция предложила только платное размещение | Не оплачивать по решению владельца |
 | [Хабр Карьера](habr-career/README.md) | Страница компании пропущена по решению владельца. Есть упоминание в [личном профиле](https://career.habr.com/zambas) | Заявка компании не подавалась |
 
@@ -99,7 +103,7 @@
 | Когда | Направление | Что проверить |
 |---|---|---|
 | При доступе к кабинетам | Приложения и материалы | Решения по обеим версиям iOS, Google Play и Авроре. Причина снятия статьи Хабра, доступность Spark, кабинет NeyroForge и приглашение platforms.su |
-| После релиза | Каталоги и интеграции | [Очередь MCP](mcp/README.md#контроль-публикации), [ACP №823](acp-registry/README.md), устаревшие описания и черновик AIDive |
+| После релиза | Каталоги и интеграции | [Очередь MCP](mcp/README.md#контроль-публикации), [ACP №823](acp-registry/README.md), устаревшие описания и [подтверждение PWAstat №457](market-ru.md#четырнадцатая-очередь) |
 | 4 января 2027 | APIs.io | Сверить обе страницы с выгрузкой после обещанного обновления 2–3 января |
 | 4 января 2027 | ru-services | Проверить отзывы и слияние [PR №18](https://github.com/muz-toxa/ru-services/pull/18) |
 | 4 января 2027 | RuTut и Aienter | Проверить ответ RuTut по №425 и наличие отдельной карточки в портфолио Aienter |

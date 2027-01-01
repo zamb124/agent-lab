@@ -14,6 +14,7 @@ function validItem() {
     return {
         provider: 'openrouter',
         model_id: 'meta/llama',
+        in_auto: true, access: { origin: 'zero_price', context_length: 32768, restrictions: [] },
         capability: 'llm_chat',
         score: 12.5,
         chat_health: null, chat_samples: null, chat_failures: null, chat_p90_ms: null,
@@ -41,6 +42,8 @@ function validProvider() {
         provider: 'openrouter',
         configured: true,
         diagnostics: {
+            version: 'b'.repeat(64), managed: false, key_count: 2, valid_until: '2027-01-03T00:00:00Z',
+            quota: null, quota_required: false, quota_managed: false,
             spend: 'confirmed', route: 'direct_then_proxy', eligible: 1, charge_review: 0,
             expired: 0, privacy_blocked: 0, quota_wait_seconds: 0,
         },
@@ -68,11 +71,30 @@ describe('normalizeLlmModelScoreList', () => {
         expect(normalized.providers[0]?.diagnostics).toStrictEqual(validProvider().diagnostics);
     });
 
+    it('keeps catalog discovery separate from Auto eligibility', () => {
+        const item = validItem();
+        const parse = (patch: Record<string, unknown>) => normalizeLlmModelScoreList({
+            items: [{ ...item, ...patch }], providers: [validProvider()],
+        });
+        const access = { origin: 'zero_price', context_length: null, restrictions: ['window_missing', 'spend_unconfirmed'] };
+        expect(parse({ access, in_auto: false }).items[0]).toMatchObject({ access, availability: 'available', in_auto: false });
+        expect(() => parse({ access })).toThrow('Inconsistent Auto');
+        expect(() => parse({ access: undefined })).toThrow('Missing model access');
+        expect(() => parse({ access: { ...item.access, origin: 'unknown' } })).toThrow('Invalid model origin');
+        expect(() => parse({ access: { ...item.access, context_length: 0 } })).toThrow('Invalid context window');
+        expect(() => parse({ access: { ...item.access, restrictions: ['new_reason'] } })).toThrow('Invalid model restrictions');
+        expect(() => parse({ availability: 'cooldown' })).toThrow('Inconsistent Auto');
+        expect(() => parse({ enabled: false })).toThrow('Inconsistent Auto');
+    });
+
     it('rejects missing diagnostics and invalid routing, spend or counters', () => {
         const provider = validProvider();
         const parse = (diagnostics: unknown) => normalizeLlmModelScoreList({
             items: [validItem()], providers: [{ ...provider, diagnostics }],
         });
+        expect(() => parse({ ...provider.diagnostics, version: '' })).toThrow(/Invalid Free policy/);
+        expect(() => parse({ ...provider.diagnostics, quota: {} })).toThrow(/Invalid Free quota/);
+        expect(() => parse({ ...provider.diagnostics, key_count: -1 })).toThrow(/Invalid Free count/);
         expect(() => parse(undefined)).toThrow(/Missing Free diagnostics/);
         expect(() => parse({ ...provider.diagnostics, route: 'unknown' })).toThrow(/Invalid Free route/);
         expect(() => parse({ ...provider.diagnostics, spend: 'unknown' })).toThrow(/Invalid Free spend/);

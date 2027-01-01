@@ -28,7 +28,7 @@ function frame(value, prefix = "") {
 }
 
 function exchange(name, kwargs) {
-    frame({ name, kwargs, state });
+    frame({ name, kwargs, state: name === "debug.line" ? {} : state });
     const chunks = [];
     for (;;) {
         const size = readSync(receive, chunk, 0, chunk.length);

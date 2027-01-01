@@ -6,7 +6,7 @@
  */
 
 import { responseVersion } from '@platform/lib/utils/work-item-state.js';
-import { menuItem, menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { menuItem, menuSurface, menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css, render } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { openWorkItemDetail, isMobileViewport } from '@platform/lib/utils/work-item-deeplink.js';
@@ -231,11 +231,7 @@ export class WorktrackerWorkItemCard extends PlatformElement {
                 position: fixed;
                 z-index: var(--platform-popover-z-index);
                 min-width: 11rem;
-                padding: var(--space-1);
-                background: var(--glass-solid-strong);
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-lg);
-                box-shadow: var(--glass-shadow-medium);
+                ${menuSurface}
             }
             [data-wt-work-item-card-menu] .menu-item { ${menuItem} }
             [data-wt-work-item-card-menu] .menu-item:hover {

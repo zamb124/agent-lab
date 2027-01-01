@@ -497,7 +497,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
             .entity-card-item {
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--bg-surface);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 padding: var(--space-4);
                 display: flex;
                 flex-direction: column;
@@ -544,9 +544,9 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
             .row-commands[aria-expanded="true"], .merge-mark {
                 color: var(--selection-text);
                 background: var(--selection-bg);
-                border-radius: var(--radius-md);
             }
             .merge-mark {
+                border-radius: var(--radius-full);
                 align-self: flex-start;
                 font-size: var(--text-sm);
                 padding: var(--space-1) var(--space-2);
@@ -774,7 +774,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 .cards-scroll { padding: var(--space-1) 0 var(--space-2); }
                 .cards-grid { grid-template-columns: 1fr; gap: var(--space-2); }
                 .entities-table { min-width: 760px; }
-                .entity-card-item { padding: 14px; min-height: 0; gap: 8px; border-radius: var(--radius-md); }
+                .entity-card-item { padding: 14px; min-height: 0; gap: 8px; }
             }
         `,
     ];
@@ -1418,7 +1418,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                         <platform-price-chip slot="suffix" action="retrieval" compact
                             ?text-only=${this._searchMode === 'text'} .retrieval=${ENTITY_RETRIEVAL_STAGES}></platform-price-chip>
                     </platform-modal-search-field>
-                    <platform-segmented-control density="dense" ?full-width=${this._isMobile}
+                    <platform-segmented-control toolbar density="compact" ?full-width=${this._isMobile}
                         aria-label=${this.t('entity_filters.search_label')} .value=${this._searchMode}
                         .items=${SEARCH_MODES.map(value => ({ value, label: this.t(`entities.search_modes.${value}`) }))}
                         @change=${(event: CustomEvent<{ value: string }>) => this._onSearchModeChange(event.detail.value)}

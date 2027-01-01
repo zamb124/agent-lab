@@ -142,11 +142,13 @@ export class ShopPromosPage extends PlatformPage {
             .bundle-row { display: flex; gap: var(--space-2); align-items: end; }
             .bundle-row platform-field:first-child { flex: 3; }
             .bundle-row platform-field:last-of-type { flex: 1; min-width: 80px; }
-            .promo { display: flex; align-items: center; gap: var(--space-3); }
-            .promo .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+            .promo { flex-flow: row wrap; align-items: center; }
+            .promo .info { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; }
             .promo .name { font-weight: var(--font-semibold); color: var(--text-primary); }
             .promo .desc { font-size: var(--text-xs); color: var(--text-tertiary); }
-            .badges { display: flex; gap: var(--space-1); }
+            .badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+            .badges:not(:has(.badge)) { display: none; }
+            .promo-actions { display: flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; }
             .badge { ${shopBadge} }
             .badge.off { background: color-mix(in srgb, var(--text-primary) 5%, transparent); color: var(--text-tertiary); }
             .badge.excl { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
@@ -429,19 +431,19 @@ export class ShopPromosPage extends PlatformPage {
                     <div class="sec-title">${this.t('promos.bundle_items')}</div>
                     ${d.bundle.map((it, idx) => html`
                         <div class="bundle-row">
-                            <platform-field type="enum" mode="edit" pill-density="compact" .value=${it.product_id}
+                            <platform-field toolbar type="enum" mode="edit" pill-density="compact" .value=${it.product_id}
                                 .config=${{ values: products.map((p) => ({ value: p.product_id, label: p.name })) }}
                                 @change=${(e: CustomEvent<{ value?: unknown }>) => {
                                     const bundle = d.bundle.map((x, i) => i === idx ? { ...x, product_id: _str(e) } : x);
                                     this._patchDraft({ bundle });
                                 }}></platform-field>
-                            <platform-field type="number" mode="edit" pill-density="compact" .value=${String(it.qty)}
+                            <platform-field toolbar type="number" mode="edit" pill-density="compact" .value=${String(it.qty)}
                                 @change=${(e: CustomEvent<{ value?: unknown }>) => {
                                     const qty = parseInt(_str(e), 10) || 1;
                                     const bundle = d.bundle.map((x, i) => i === idx ? { ...x, qty } : x);
                                     this._patchDraft({ bundle });
                                 }}></platform-field>
-                            <platform-button icon-only aria-label=${this.t('promos.remove')} density="compact" variant="secondary"
+                            <platform-button toolbar icon-only aria-label=${this.t('promos.remove')} density="compact" variant="secondary"
                                 @click=${() => this._patchDraft({ bundle: d.bundle.filter((_, i) => i !== idx) })}>
                                 <platform-icon name="close" size="14"></platform-icon></platform-button>
                         </div>`)}
@@ -518,14 +520,16 @@ export class ShopPromosPage extends PlatformPage {
                     ${p.stacking === 'exclusive' ? html`<span class="badge excl">${this.t('promos.stacking_exclusive')}</span>` : nothing}
                     ${scheduled ? html`<span class="badge">${this.t('promos.scheduled')}</span>` : nothing}
                 </div>
-                <platform-switch aria-label=${p.name + ' · ' + this.t('promos.active')} size="sm" ?checked=${p.is_active} ?disabled=${this._updateOp.busy}
-                    @change=${(e: CustomEvent<{ value?: unknown }>) => void this._toggle(p, Boolean(e.detail.value))}></platform-switch>
-                <platform-button density="compact" variant="secondary"
-                    @click=${() => { this._draft = this._draftFrom(p); }}>${this.t('promos.edit')}</platform-button>
-                <platform-button icon-only density="compact" variant="ghost-danger" ?loading=${this._removeOp.busy}
-                    title=${this.t('promos.remove')}
-                    @click=${() => void this._removeOp.run({ shop_id: this.shopId, shop_promo_id: p.shop_promo_id })}>
-                    <platform-icon name="trash" size="14"></platform-icon></platform-button>
+                <div class="promo-actions">
+                    <platform-switch aria-label=${p.name + ' · ' + this.t('promos.active')} size="sm" ?checked=${p.is_active} ?disabled=${this._updateOp.busy}
+                        @change=${(e: CustomEvent<{ value?: unknown }>) => void this._toggle(p, Boolean(e.detail.value))}></platform-switch>
+                    <platform-button toolbar density="compact" variant="secondary"
+                        @click=${() => { this._draft = this._draftFrom(p); }}>${this.t('promos.edit')}</platform-button>
+                    <platform-button toolbar icon-only density="compact" variant="ghost-danger" ?loading=${this._removeOp.busy}
+                        title=${this.t('promos.remove')}
+                        @click=${() => void this._removeOp.run({ shop_id: this.shopId, shop_promo_id: p.shop_promo_id })}>
+                        <platform-icon name="trash" size="14"></platform-icon></platform-button>
+                </div>
             </div>
         `;
     }

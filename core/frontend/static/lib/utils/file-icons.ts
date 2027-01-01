@@ -133,6 +133,7 @@ export const UI_ICON_MAP = Object.freeze({
     api: 'api', rest: 'api', endpoint: 'api', 'integration-instructions': 'api',
     radio: 'radio', stream: 'radio', streaming: 'radio',
     split: 'swap-horiz', 'swap-horiz': 'swap-horiz', swap: 'swap-horiz', replace: 'swap-horiz', 'file-json': 'trace-json',
+    'route-car': 'route-car', 'route-walk': 'route-walk', 'route-bike': 'route-bike', 'route-scooter': 'route-scooter',
     play: 'play', stop: 'stop', 'hourglass-top': 'hourglass-top',
     sun: 'sun', moon: 'moon', 'theme-auto': 'theme-auto',
     logout: 'logout', login: 'login', user: 'user', users: 'users', settings: 'settings',

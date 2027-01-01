@@ -188,7 +188,7 @@ export class WikiPageAccessModal extends PlatformModal {
                 flex: 1;
                 min-width: 0;
                 padding: var(--space-2);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-md);
                 background: var(--wiki-surface-muted);
                 color: var(--text-secondary);
                 font-family: var(--font-mono);

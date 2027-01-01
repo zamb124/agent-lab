@@ -188,9 +188,11 @@ export class SyncChannelRow extends PlatformElement {
             background: transparent;
             border: none;
             color: var(--text-secondary);
-            padding: 4px;
+            display: grid;
+            place-items: center;
+            padding: var(--space-1);
             cursor: pointer;
-            border-radius: var(--radius-sm);
+            border-radius: var(--radius-full);
         }
         :host(:hover) .gear, .gear:focus-visible { opacity: 1; }
         .gear:hover { background: var(--glass-tint-medium); color: var(--text-primary); }

@@ -42,9 +42,10 @@ describe('flows-code-editor scroll sizing', () => {
         expect(cm.go).to.be.a('function');
         expect(cm.csharp).to.be.a('function');
         expect(cm.json).to.be.a('function');
-        expect(cm.LSPClient).to.be.a('function');
-        expect(cm.languageServerExtensions).to.be.a('function');
-        expect(cm.languageServerExtensions()).not.to.be.empty;
+        expect(cm.codeClient).to.be.a('function');
+        for (const id of ['python', 'javascript', 'typescript', 'go', 'csharp']) {
+            expect(cm.codeLanguage(id)).to.exist;
+        }
     });
 
     it('переключает фон и нумерацию строк всех редакторов вместе с темой страницы', async () => {

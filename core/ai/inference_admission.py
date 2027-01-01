@@ -19,6 +19,7 @@ from core.ai.provider_balances import (
     BalanceConnection,
     balance_connection,
     company_balance_connection,
+    free_limit_connections,
 )
 from core.ai.providers import (
     BOTHUB_PRICING_URL,
@@ -274,12 +275,21 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
     # User chat must have a signed Router turn with a free-pool grant and receipt.
     if intent.method == "chat/completions" and intent.purpose != "warmup":
         raise RouterAccessDenied
-    if intent.method == "balance" or intent.purpose == "balance":
-        if (intent.method != "balance" or intent.purpose != "balance"
+    if intent.method == "balance" or intent.purpose in ("balance", "free_limits"):
+        if (intent.method != "balance" or intent.purpose not in ("balance", "free_limits")
                 or intent.units is not None or intent.target_generation is not None
                 or intent.digest != wire_digest("application/json", json_body({"model": intent.model}))):
             raise RouterAccessDenied
-        if intent.byok:
+        profile = f"balance_{intent.provider}"
+        if intent.purpose == "free_limits":
+            if (intent.byok or intent.provider != "openrouter" or intent.company != SYSTEM_COMPANY_ID
+                    or intent.principal != intent.purpose):
+                raise RouterAccessDenied
+            connection = next((c for c in free_limit_connections(access.llm) if c.revision == intent.model), None)
+            if connection is None:
+                raise RouterAccessDenied
+            profile = "balance_openrouter_free"
+        elif intent.byok:
             owner = await balance_company(access.authz, intent.company, intent.principal)
             if owner is None:
                 raise RouterAccessDenied
@@ -299,7 +309,7 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
                 raise RouterAccessDenied
         target: JsonObject = {
             "endpoint": connection.endpoint, "query": "", "headers": {"authorization": _bearer(connection.key)},
-            "catalog_profile": f"balance_{intent.provider}",
+            "catalog_profile": profile,
         }
         if not trusted_router_url(connection.endpoint):
             raise RouterAccessDenied

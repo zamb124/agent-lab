@@ -148,6 +148,7 @@ export class PlatformSegmentedControl extends PlatformElement {
                 min-width: 0;
             }
             .segment {
+                min-height: var(--segment-height);
                 position: relative;
                 display: inline-flex;
                 align-items: center;
@@ -165,12 +166,13 @@ export class PlatformSegmentedControl extends PlatformElement {
                 box-sizing: border-box;
                 white-space: nowrap;
             }
+            :host { --segment-height: var(--control-height-compact); }
+            :host([density='dense']) { --segment-height: var(--control-height-dense); }
+            :host([density='compact']) { --segment-height: 28px; }
             :host([density='dense']) .segment {
-                min-height: 32px;
                 padding: 0 var(--space-2);
             }
             :host([density='compact']) .segment {
-                min-height: 28px;
                 padding: 0 var(--space-2);
                 font-size: var(--text-xs);
             }
@@ -179,21 +181,27 @@ export class PlatformSegmentedControl extends PlatformElement {
             }
             :host(:not([density])) .segment,
             :host([density='default']) .segment {
-                min-height: 36px;
                 padding: 0 var(--space-3);
             }
             :host([icon-only]) .segment {
-                width: 36px;
-                min-width: 36px;
+                width: var(--segment-height);
+                min-width: var(--segment-height);
                 padding: 0;
-            }
-            :host([icon-only][density='dense']) .segment {
-                width: 32px;
-                min-width: 32px;
             }
             :host([full-width]) .segment {
                 flex: 1 1 0;
                 min-width: 0;
+            }
+            :host([slot='actions'][icon-only]) .root {
+                gap: 0;
+                padding: 0;
+                border: 0;
+                box-shadow: inset 0 0 0 1px var(--border-subtle);
+            }
+            :host([slot='actions'][icon-only]) .segment {
+                width: var(--page-header-action-size);
+                min-height: var(--page-header-action-size);
+                min-width: var(--page-header-action-size);
             }
             @media (max-width: 767px), (pointer: coarse), (hover: none) {
                 :host([density]) .segment,

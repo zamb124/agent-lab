@@ -101,7 +101,6 @@ export class FlowsSpanDetailsModal extends PlatformModal {
             <platform-button
                 variant="ghost"
                 icon-only
-                density="dense"
                 aria-label=${this.t('span_details_modal.action_durable_history')}
                 ?disabled=${!hasWorkflowSession}
                 @click=${() => this._openDurableHistory()}
@@ -111,7 +110,6 @@ export class FlowsSpanDetailsModal extends PlatformModal {
             <platform-button
                 variant="ghost"
                 icon-only
-                density="dense"
                 aria-label=${this.t('span_details_modal.action_logs')}
                 ?disabled=${!hasSpanId}
                 @click=${() => this._openLogs()}
@@ -121,7 +119,6 @@ export class FlowsSpanDetailsModal extends PlatformModal {
             <platform-button
                 variant="ghost"
                 icon-only
-                density="dense"
                 aria-label=${this.t('span_details_modal.action_raw')}
                 @click=${() => this._openRaw()}
             >

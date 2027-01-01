@@ -41,7 +41,7 @@ async def capability(name, /, *args, **kwargs):
 
 
 def exchange(name, /, *args, **kwargs):
-    message = {"name": name, "args": args, "kwargs": kwargs, "state": state}
+    message = {"name": name, "args": args, "kwargs": kwargs, "state": {} if name == "debug.line" else state}
     print(json.dumps(message, ensure_ascii=False, allow_nan=False), file=calls, flush=True)
     reply = json.loads(replies.readline())
     if reply["status"] == "invalid_arguments":

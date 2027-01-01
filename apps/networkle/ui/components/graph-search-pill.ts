@@ -6,7 +6,7 @@
  * `search-submit`, `search-mode-change`, `min-score-change`, `mode-change`, `refresh`.
  */
 
-import { graphControls, graphSlider, graphSurface } from '../styles/graph-controls.styles.js';
+import { graphControls, graphSlider, graphFrame } from '../styles/graph-controls.styles.js';
 import './graph-actions.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-modal-search-field.js';
@@ -86,7 +86,7 @@ export class NetworkleGraphSearchPill extends PlatformElement {
             :host(:not([compact])) .filter[slot="actions"] .filter-label { display: none; }
 
             platform-segmented-control::part(group), .score-threshold {
-                ${graphSurface}
+                ${graphFrame}
                 border-radius: var(--radius-full);
                 min-height: var(--graph-bar-height);
             }

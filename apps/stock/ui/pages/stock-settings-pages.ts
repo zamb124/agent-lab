@@ -1035,12 +1035,12 @@ export class StockWavesPage extends StockSettingsPageBase {
                         </tbody></table>
                     </div>
                     <div class="control-row wave-create-bar">
-                        <platform-field type="string" mode="edit" pill-density="dense" class="grow"
+                        <platform-field toolbar type="string" mode="edit" pill-density="compact" class="grow"
                             .placeholder=${this.t('waves.name_placeholder')}
                             .value=${this._waveName}
                             @change=${(e: CustomEvent) => { this._waveName = typeof e.detail.value === 'string' ? e.detail.value : ''; }}
                         ></platform-field>
-                        <platform-button variant="primary" data-create-wave
+                        <platform-button toolbar variant="primary" density="compact" data-create-wave
                             ?disabled=${this._selected.size === 0 || this._waveCreateOp?.busy === true}
                             @click=${() => this._createWave()}>
                             ${this.t('waves.create_from_selected')} (${this._selected.size})
@@ -1137,14 +1137,14 @@ export class StockDecisionsPage extends StockSettingsPageBase {
         const choice = this._applyChoice[id] ?? candidates[0];
         return html`
             <div class="control-row decision-apply" @click=${(e: Event) => e.stopPropagation()}>
-                <platform-field type="enum" mode="edit" pill-density="dense"
+                <platform-field type="enum" mode="edit" pill-density="compact"
                     .value=${choice}
                     .config=${{ values: candidates.map((c) => ({ value: c, label: this._locationName(c) })) }}
                     @change=${(e: CustomEvent) => {
                         this._applyChoice = { ...this._applyChoice, [id]: typeof e.detail.value === 'string' ? e.detail.value : candidates[0] };
                     }}
                 ></platform-field>
-                <platform-button variant="primary" data-apply
+                <platform-button variant="primary" density="compact" data-apply
                     ?disabled=${this._applyOp?.busy === true}
                     @click=${() => {
                         this._applyOp?.run({ move_id: row.move_id, location_id: this._applyChoice[id] ?? candidates[0] })

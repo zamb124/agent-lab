@@ -190,7 +190,11 @@ describe('networkle graph workspace — agent memory space', function () {
             };
             check(field);
             for (const filter of filters) if (filter.slot === 'actions') check(filter);
-            if (!more.hidden) check(more);
+            if (!more.hidden) {
+                check(more);
+                expect(getComputedStyle(more).borderRadius).to.equal('9999px');
+                expect(more.offsetWidth).to.equal(more.offsetHeight);
+            }
             expect(meta.getBoundingClientRect().height).to.equal(box.height);
             expect(row.scrollWidth).to.be.at.most(row.clientWidth);
         };

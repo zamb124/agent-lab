@@ -6,6 +6,7 @@ from core.ai.models.contracts import (
     AIModelMetadataStatus,
     ArtificialAnalysisIndices,
 )
+from core.ai.models.free_provider_approval import FreeProviderApproval
 from core.ai.models.model_record import (
     AIModelRecord,
     ResolvedAIModel,
@@ -25,5 +26,6 @@ __all__ = [
     "AIModelRecord",
     "EDITORIAL_PRIOR_CAP",
     "LLMModelScore",
+    "FreeProviderApproval",
     "LLMModelScoreUpsertResult",
 ]

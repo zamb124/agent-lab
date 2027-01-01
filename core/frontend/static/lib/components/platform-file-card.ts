@@ -54,7 +54,7 @@ export class PlatformFileCard extends PlatformElement {
                 min-height: 9rem;
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
             }
             :host(:not([action='preview'])) .card {
                 box-shadow: var(--platform-btn-edge);

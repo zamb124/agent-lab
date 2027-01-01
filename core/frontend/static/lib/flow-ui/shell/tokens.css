@@ -1,5 +1,8 @@
 /** Общие токены страницы, SPA и автономного виджета Flow UI. */
 :root {
+    --flow-ui-action-height: var(--toolbar-action-height);
+    --flow-ui-control-height-dense: var(--control-height-dense);
+    --flow-ui-control-radius-dense: var(--control-radius-dense);
     --flow-ui-control-height: var(--control-height);
     --flow-ui-control-radius: var(--control-radius);
     --flow-ui-control-border: var(--control-border);
@@ -138,4 +141,8 @@ platform-flow-ui[theme='light'] {
         0 1px 0 rgba(255, 255, 255, 0.12) inset,
         0 14px 40px rgba(15, 15, 20, 0.28),
         0 4px 12px rgba(15, 15, 20, 0.14);
+}
+
+@media (max-width: 520px), (pointer: coarse), (hover: none) {
+    :root { --flow-ui-action-height: var(--flow-ui-tap); }
 }

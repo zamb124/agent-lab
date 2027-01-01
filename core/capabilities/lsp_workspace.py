@@ -9,6 +9,9 @@ from __future__ import annotations
 import json
 import keyword
 import re
+from collections.abc import Mapping
+from functools import cached_property
+from types import MappingProxyType
 from typing import Final
 
 from core.capabilities.models import (
@@ -20,6 +23,7 @@ from core.capabilities.models import (
     LspWorkspace,
     LspWorkspaceFile,
 )
+from core.models import StrictBaseModel
 from core.types import JsonObject, require_json_object
 
 _IDENT_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -122,14 +126,6 @@ RUNTIME_STATE_FIELDS: Final[tuple[tuple[str, str], ...]] = (
     ("flow_config_version", "str | None"),
 )
 
-_LANGUAGE_IDS: Final[dict[CapabilityLanguage, str]] = {
-    "python": "python",
-    "javascript": "javascript",
-    "typescript": "typescript",
-    "go": "go",
-    "csharp": "csharp",
-}
-
 _DOCUMENT_PATHS: Final[dict[CapabilityLanguage, str]] = {
     "python": "main.py",
     "javascript": "main.js",
@@ -139,26 +135,61 @@ _DOCUMENT_PATHS: Final[dict[CapabilityLanguage, str]] = {
 }
 
 
-def build_lsp_workspace(
-    documentation: CapabilityDocumentation,
-    request: CodeLspSessionCreateRequest,
-) -> LspWorkspace:
+type _NamespaceMethods = dict[str, list[CapabilitySdkMethodDocumentation]]
+
+
+class LanguageSdk(StrictBaseModel):
+    """One cached public catalog. Derived files live only as long as that catalog."""
+
+    documentation: CapabilityDocumentation
+
+    @cached_property
+    def stubs(self) -> Mapping[str, str]:
+        docs = self.documentation
+        language = docs.language
+        if language is None:
+            raise ValueError("Language-specific documentation required")
+        namespaces: _NamespaceMethods = {ns.name: [] for ns in docs.namespaces}
+        for method in docs.capabilities:
+            namespaces[method.namespace].append(method)
+        if language == "python":
+            files = {
+                "pyrightconfig.json": _pyrightconfig(),
+                "typings/__builtins__.pyi": _python_builtins_stub(docs),
+            }
+            for name, methods in namespaces.items():
+                files[f"typings/{name}.pyi"] = _python_namespace_module(name, methods)
+        elif language in {"javascript", "typescript"}:
+            files = {"tsconfig.json": _tsconfig(_DOCUMENT_PATHS[language]), "types/sdk.d.ts": _typescript_sdk(namespaces)}
+        elif language == "go":
+            files = {"go.mod": "module sandbox\n\ngo 1.26\n", "sdk.go": _go_sdk(namespaces)}
+        else:
+            files = {"UserCode.csproj": _csharp_csproj(), "UserCode.sln": _csharp_sln(), "Sdk.cs": _csharp_sdk(namespaces)}
+        return MappingProxyType(files)
+
+
+def build_lsp_workspace(sdk: LanguageSdk, request: CodeLspSessionCreateRequest) -> LspWorkspace:
     language = request.language
+    if sdk.documentation.language != language:
+        raise ValueError("SDK language mismatch")
     document_path = _DOCUMENT_PATHS[language]
-    files: list[LspWorkspaceFile]
+    # Strings are immutable. Never add user input or schema to the shared mapping.
+    files = dict(sdk.stubs)
+    source = request.source
     if language == "python":
-        files = _python_files(documentation, request, document_path)
+        files["typings/runtime.pyi"] = _python_runtime_stub(request, sdk.documentation)
     elif language in {"javascript", "typescript"}:
-        files = _javascript_files(documentation, request, document_path)
+        files["types/sdk.d.ts"] = _typescript_runtime(request) + files["types/sdk.d.ts"]
     elif language == "go":
-        files = _go_files(documentation, request, document_path)
+        source = _ensure_go_package(source)
     else:
-        files = _csharp_files(documentation, request, document_path)
+        source = _csharp_user_source(source)
+    files[document_path] = source
     return LspWorkspace(
         language=language,
-        language_id=_LANGUAGE_IDS[language],
+        language_id=language,
         document_path=document_path,
-        files=files,
+        files=[LspWorkspaceFile(path=path, content=body) for path, body in files.items()],
     )
 
 
@@ -272,38 +303,6 @@ def _ts_kwargs(fields: list[CapabilitySchemaFieldDocumentation]) -> str:
 
 def _escape_py_doc(text: str) -> str:
     return text.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
-
-
-def _python_files(
-    documentation: CapabilityDocumentation,
-    request: CodeLspSessionCreateRequest,
-    document_path: str,
-) -> list[LspWorkspaceFile]:
-    files: list[LspWorkspaceFile] = [
-        LspWorkspaceFile(path=document_path, content=request.source),
-        LspWorkspaceFile(path="pyrightconfig.json", content=_pyrightconfig()),
-        LspWorkspaceFile(
-            path="typings/runtime.pyi",
-            content=_python_runtime_stub(request, documentation),
-        ),
-        LspWorkspaceFile(
-            path="typings/__builtins__.pyi",
-            content=_python_builtins_stub(documentation),
-        ),
-    ]
-    for namespace in documentation.namespaces:
-        methods = [
-            method
-            for method in documentation.capabilities
-            if method.namespace == namespace.name
-        ]
-        files.append(
-            LspWorkspaceFile(
-                path=f"typings/{namespace.name}.pyi",
-                content=_python_namespace_module(namespace.name, methods),
-            )
-        )
-    return files
 
 
 def _pyrightconfig() -> str:
@@ -452,18 +451,6 @@ def _python_namespace_module(
     return "\n".join(lines)
 
 
-def _javascript_files(
-    documentation: CapabilityDocumentation,
-    request: CodeLspSessionCreateRequest,
-    document_path: str,
-) -> list[LspWorkspaceFile]:
-    return [
-        LspWorkspaceFile(path=document_path, content=request.source),
-        LspWorkspaceFile(path="tsconfig.json", content=_tsconfig(document_path)),
-        LspWorkspaceFile(path="types/sdk.d.ts", content=_typescript_sdk(documentation, request)),
-    ]
-
-
 def _tsconfig(document_path: str) -> str:
     return json.dumps(
         {
@@ -485,10 +472,7 @@ def _tsconfig(document_path: str) -> str:
     )
 
 
-def _typescript_sdk(
-    documentation: CapabilityDocumentation,
-    request: CodeLspSessionCreateRequest,
-) -> str:
+def _typescript_runtime(request: CodeLspSessionCreateRequest) -> str:
     lines = [
         "// Platform sandbox types: script (не module), чтобы declare const были глобальными.",
         "",
@@ -515,20 +499,19 @@ def _typescript_sdk(
     lines.append("  [key: string]: unknown;")
     lines.append("}")
     lines.append("")
-    lines.append("interface State {")
+    return "\n".join(lines)
+
+
+def _typescript_sdk(namespaces: _NamespaceMethods) -> str:
+    lines = ["interface State {"]
     for name, py_type in RUNTIME_STATE_FIELDS:
         ts_type = "Variables" if name == "variables" else _python_type_to_ts_runtime(py_type)
         lines.append(f"  {name}?: {ts_type};")
     lines.append("  [key: string]: unknown;")
     lines.append("}")
     lines.append("")
-    for namespace in documentation.namespaces:
-        methods = [
-            method
-            for method in documentation.capabilities
-            if method.namespace == namespace.name
-        ]
-        lines.append(f"interface {_namespace_class_name(namespace.name)} {{")
+    for name, methods in namespaces.items():
+        lines.append(f"interface {_namespace_class_name(name)} {{")
         lines.append("  call(method: string, kwargs?: JsonObject): Promise<unknown>;")
         for method in methods:
             fields = _top_level_fields(method.input_fields)
@@ -538,7 +521,7 @@ def _typescript_sdk(
         lines.append("}")
         lines.append("")
         lines.append(
-            f"declare const {namespace.name}: {_namespace_class_name(namespace.name)};"
+            f"declare const {name}: {_namespace_class_name(name)};"
         )
         lines.append("")
     lines.extend(
@@ -584,18 +567,6 @@ def _python_type_to_ts_runtime(py_type: str) -> str:
     return "unknown"
 
 
-def _go_files(
-    documentation: CapabilityDocumentation,
-    request: CodeLspSessionCreateRequest,
-    document_path: str,
-) -> list[LspWorkspaceFile]:
-    return [
-        LspWorkspaceFile(path="go.mod", content="module sandbox\n\ngo 1.26\n"),
-        LspWorkspaceFile(path="sdk.go", content=_go_sdk(documentation)),
-        LspWorkspaceFile(path=document_path, content=_ensure_go_package(request.source)),
-    ]
-
-
 def _ensure_go_package(source: str) -> str:
     stripped = source.lstrip()
     if stripped.startswith("package "):
@@ -603,17 +574,12 @@ def _ensure_go_package(source: str) -> str:
     return "package main\n\n" + source
 
 
-def _go_sdk(documentation: CapabilityDocumentation) -> str:
+def _go_sdk(namespaces: _NamespaceMethods) -> str:
     lines = ["package main", "", 'type kwargs = map[string]any', ""]
-    for namespace in documentation.namespaces:
-        methods = [
-            method
-            for method in documentation.capabilities
-            if method.namespace == namespace.name
-        ]
-        type_name = f"{namespace.name}Namespace"
+    for name, methods in namespaces.items():
+        type_name = f"{name}Namespace"
         lines.append(f"type {type_name} struct{{}}")
-        lines.append(f"var {namespace.name} {type_name}")
+        lines.append(f"var {name} {type_name}")
         lines.append("")
         lines.append(f"func ({type_name}) Call(method string, kwargs kwargs) (any, error) {{")
         lines.append("    return nil, nil")
@@ -649,19 +615,6 @@ def _go_sdk(documentation: CapabilityDocumentation) -> str:
     return "\n".join(lines)
 
 
-def _csharp_files(
-    documentation: CapabilityDocumentation,
-    request: CodeLspSessionCreateRequest,
-    document_path: str,
-) -> list[LspWorkspaceFile]:
-    return [
-        LspWorkspaceFile(path="UserCode.csproj", content=_csharp_csproj()),
-        LspWorkspaceFile(path="UserCode.sln", content=_csharp_sln()),
-        LspWorkspaceFile(path="Sdk.cs", content=_csharp_sdk(documentation)),
-        LspWorkspaceFile(path=document_path, content=_csharp_user_source(request.source)),
-    ]
-
-
 def _csharp_csproj() -> str:
     return """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -694,20 +647,15 @@ EndGlobal
 """
 
 
-def _csharp_sdk(documentation: CapabilityDocumentation) -> str:
+def _csharp_sdk(namespaces: _NamespaceMethods) -> str:
     """Отдельный файл: didOpen UserCode.cs не затирает SDK. `files.Create` — static class files."""
     lines = [
         "using System.Collections.Generic;",
         "using System.Threading.Tasks;",
         "",
     ]
-    for namespace in documentation.namespaces:
-        methods = [
-            method
-            for method in documentation.capabilities
-            if method.namespace == namespace.name
-        ]
-        class_name = _csharp_static_class_name(namespace.name)
+    for name, methods in namespaces.items():
+        class_name = _csharp_static_class_name(name)
         lines.append(f"public static class {class_name}")
         lines.append("{")
         lines.append(

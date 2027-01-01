@@ -469,7 +469,9 @@
     --marketing-cosmic-line-color: #8cb4dc;
     --control-height: 44px;
     --control-height-compact: 36px;
+    --toolbar-action-height: var(--control-height-compact);
     --control-height-dense: 32px;
+    --dense-action-size: var(--control-height-dense);
     --control-height-touch: 64px;
     --control-radius: 10px;
     --control-radius-compact: 9px;
@@ -804,10 +806,18 @@
 
 @media (max-width: 767px) {
     :root {
+        --toolbar-action-height: var(--control-height);
         --island-gutter: 0px;
         --island-bg: var(--bg-primary);
         --island-page-inset: var(--space-2);
         --page-card-gap: var(--space-2);
+    }
+}
+
+@media (pointer: coarse), (hover: none) {
+    :root {
+        --toolbar-action-height: var(--control-min-tap-target);
+        --dense-action-size: var(--control-min-tap-target);
     }
 }
 
@@ -921,6 +931,7 @@
     color: var(--accent);
 }
 
+#flows-cm-tooltip-mount .cm-tooltip.cm-lsp-signature-tooltip,
 #flows-cm-tooltip-mount .cm-tooltip.cm-tooltip-hover,
 #flows-cm-tooltip-mount .cm-tooltip.cm-completionInfo {
     border-radius: var(--radius-md) !important;
@@ -929,8 +940,8 @@
     font-family: var(--font-sans);
     font-size: var(--text-sm);
     line-height: 1.55;
-    max-width: min(28rem, 92vw);
-    min-width: min(16rem, 100%);
+    max-width: min(34rem, 92vw);
+    min-width: min(14rem, 84vw);
     width: auto;
     max-height: min(55vh, 28rem);
     overflow-x: hidden;
@@ -948,6 +959,54 @@
     padding-top: var(--space-3) !important;
 }
 
+#flows-cm-tooltip-mount .cm-tooltip-hover {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+#flows-cm-tooltip-mount .cm-tooltip-hover.cm-tooltip-above:has(.cm-debug-inspector) {
+    translate: 0 calc(var(--debug-anchor-height, 100%) - 100%);
+}
+#flows-cm-tooltip-mount .cm-debug-inspector {
+    order: -1;
+}
+#flows-cm-tooltip-mount .cm-tooltip-hover:has(.cm-debug-inspector) .cm-lsp-documentation,
+#flows-cm-tooltip-mount .cm-lsp-signature-documentation {
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border-subtle);
+}
+#flows-cm-tooltip-mount .cm-lsp-signature {
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    color: var(--text-purple);
+}
+#flows-cm-tooltip-mount .cm-lsp-active-parameter {
+    color: var(--accent);
+    background-color: var(--accent-subtle);
+    font-weight: 600;
+    text-decoration: underline;
+}
+#flows-cm-tooltip-mount .cm-lsp-signature-num {
+    float: right;
+    color: var(--text-secondary);
+    margin-inline-start: var(--space-2);
+}
+#flows-cm-tooltip-mount .cm-lsp-documentation hr {
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+    margin-block: var(--space-2);
+}
+#flows-cm-tooltip-mount .cm-completionIcon::after {
+    display: inline-block;
+    min-width: 2em;
+    font: 600 var(--text-xs)/1 var(--font-mono);
+    color: var(--accent);
+    content: "·";
+}
+#flows-cm-tooltip-mount :is(.cm-completionIcon-function, .cm-completionIcon-method)::after { content: "ƒ"; color: var(--text-purple); }
+#flows-cm-tooltip-mount :is(.cm-completionIcon-variable, .cm-completionIcon-property)::after { content: "x"; color: var(--success); }
+#flows-cm-tooltip-mount :is(.cm-completionIcon-type, .cm-completionIcon-class)::after { content: "T"; color: var(--warning); }
+#flows-cm-tooltip-mount .cm-completionIcon-keyword::after { content: "<>"; }
 #flows-cm-tooltip-mount .cm-lsp-documentation code {
     font-family: var(--font-mono);
     font-size: 0.88em;
@@ -989,16 +1048,24 @@
     font-weight: 600;
 }
 
+#flows-cm-tooltip-mount .cm-lsp-documentation summary {
+    cursor: pointer;
+    color: var(--accent);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    padding-block: var(--space-1);
+}
+
 #flows-cm-tooltip-mount .cm-lsp-documentation pre {
-    margin: 0 0 var(--space-2);
-    padding: var(--space-2) var(--space-3);
+    margin: 0;
+    padding: 0;
     overflow-x: auto;
     font-family: var(--font-mono);
-    font-size: 0.85em;
-    line-height: 1.45;
-    background: var(--glass-tint-medium);
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--glass-border-subtle);
+    font-size: var(--text-sm);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
 }
 
 #flows-cm-tooltip-mount .cm-lsp-documentation pre code {
@@ -1290,7 +1357,6 @@
     --documents-explorer-grid-min: 11.25rem;
     --documents-explorer-toolbar-height: 3rem;
     --documents-explorer-control-height: 2.25rem;
-    --documents-explorer-btn-radius: var(--radius-md);
 }
 
 /* ========== Палитра Landing / Marketing (layout-only, theme-agnostic) ========== */

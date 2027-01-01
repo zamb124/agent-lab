@@ -606,6 +606,8 @@ export class PlatformCalendar extends PlatformElement {
                 box-sizing: border-box;
                 display: inline-flex;
                 align-items: stretch;
+                padding: 2px;
+                background: var(--glass-solid-subtle);
                 height: var(--calendar-toolbar-control-size);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-full);
@@ -616,7 +618,7 @@ export class PlatformCalendar extends PlatformElement {
             .view-segment button {
                 box-sizing: border-box;
                 border: none;
-                border-right: 1px solid var(--glass-border-subtle);
+                border-radius: inherit;
                 background: transparent;
                 color: var(--text-secondary);
                 margin: 0;
@@ -631,12 +633,14 @@ export class PlatformCalendar extends PlatformElement {
                 cursor: pointer;
             }
 
-            .view-segment button:last-child {
-                border-right: none;
+            .view-segment button:focus-visible {
+                outline: var(--focus-outline);
+                outline-offset: -2px;
             }
 
-            .view-segment button.active {
+            .view-segment button[aria-pressed="true"] {
                 background: var(--accent-subtle);
+                box-shadow: var(--platform-btn-edge);
                 color: var(--accent);
             }
 
@@ -656,24 +660,10 @@ export class PlatformCalendar extends PlatformElement {
                 overflow: hidden;
             }
 
-            .btn-calendar-create {
-                box-sizing: border-box;
-                width: var(--calendar-toolbar-control-size);
-                height: var(--calendar-toolbar-control-size);
-                min-width: var(--calendar-toolbar-control-size);
-                min-height: var(--calendar-toolbar-control-size);
-                padding: 0;
-                border-radius: var(--radius-full);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                line-height: 1;
-                font-weight: var(--font-semibold);
-                flex-shrink: 0;
-            }
-
             .btn.btn-primary.btn-calendar-create {
-                padding: 0;
+                --button-height: var(--calendar-toolbar-control-size);
+                min-width: var(--button-height);
+                min-height: var(--button-height);
                 background: var(--accent);
                 color: var(--text-on-accent);
             }
@@ -1695,6 +1685,7 @@ export class PlatformCalendar extends PlatformElement {
 
             .event-dialog {
                 width: min(860px, 96vw);
+                --button-height: var(--control-height);
                 max-height: min(92dvh, 100% - var(--platform-safe-top) - var(--platform-safe-bottom));
                 overflow: hidden;
                 border: 1px solid var(--glass-border-subtle);
@@ -1737,8 +1728,10 @@ export class PlatformCalendar extends PlatformElement {
             }
 
             .event-dialog-icon-btn {
-                width: 32px;
-                height: 32px;
+                box-sizing: border-box;
+                width: var(--dense-action-size);
+                height: var(--dense-action-size);
+                padding: 0;
                 border-radius: var(--radius-full);
                 border: none;
                 background: transparent;
@@ -1845,10 +1838,21 @@ export class PlatformCalendar extends PlatformElement {
                 background: color-mix(in srgb, var(--error) 12%, transparent);
             }
 
+            @media (pointer: coarse), (hover: none) {
+                .event-dialog { --button-height: var(--control-min-tap-target); }
+            }
+
+            .event-compose-title-input,
+            .event-compose-input,
+            .event-compose-select,
+            .event-compose-pill {
+                box-sizing: border-box;
+                min-height: var(--button-height);
+            }
+
             .event-compose-title-input,
             .event-compose-input {
                 width: 100%;
-                min-height: 44px;
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--control-radius);
                 background: var(--glass-solid-medium);
@@ -1998,7 +2002,6 @@ export class PlatformCalendar extends PlatformElement {
             .event-compose-pill {
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-full);
-                min-height: 38px;
                 padding: 0 12px;
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
@@ -2093,13 +2096,13 @@ export class PlatformCalendar extends PlatformElement {
             }
 
             .event-compose-select {
-                min-height: 40px;
+                height: var(--button-height);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--control-radius);
-                background: var(--glass-solid-medium);
+                background-color: var(--glass-solid-medium);
                 color: var(--text-primary);
                 font-size: var(--text-sm);
-                padding: 0 10px;
+                padding-inline-start: var(--space-3);
                 max-width: 100%;
             }
 
@@ -2122,49 +2125,24 @@ export class PlatformCalendar extends PlatformElement {
                 border-radius: 0 0 var(--radius-xl) var(--radius-xl);
                 padding: 14px 24px;
                 display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 14px;
+                gap: var(--space-3);
             }
 
-            .event-compose-footer-left {
-                display: inline-flex;
-                align-items: center;
-                gap: 10px;
-            }
-
-            .event-compose-link-btn {
-                border: none;
-                background: transparent;
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                cursor: pointer;
-                padding: 0;
-            }
-
-            .event-compose-delete-btn {
-                border: none;
-                background: transparent;
-                color: var(--error);
-                font-size: var(--text-sm);
-                cursor: pointer;
-                padding: 0;
+            .event-compose-footer .btn {
+                flex: 0 1 8rem;
+                min-width: 0;
+                padding-inline: var(--space-2);
+                white-space: normal;
+                overflow-wrap: anywhere;
             }
 
             .event-compose-submit-btn {
-                min-height: 40px;
-                min-width: 130px;
-                padding: 0 18px;
-                font-size: var(--text-sm);
-                font-weight: 600;
-            }
-
-            .event-compose-submit-btn:disabled {
-                opacity: 0.7;
-                cursor: default;
+                margin-inline-start: auto;
             }
 
             .event-source-hint {
+                align-self: center;
+                overflow-wrap: anywhere;
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
             }
@@ -2173,47 +2151,6 @@ export class PlatformCalendar extends PlatformElement {
                 .event-dialog-title {
                     font-size: var(--text-lg);
                 }
-
-                .event-compose-label {
-                    font-size: var(--text-sm);
-                }
-
-                .event-compose-title-input,
-                .event-compose-input {
-                    min-height: 50px;
-                    font-size: var(--text-sm);
-                }
-
-                .event-compose-pill {
-                    min-height: 44px;
-                    font-size: var(--text-sm);
-                }
-
-                .event-compose-pill small {
-                    font-size: var(--text-sm);
-                }
-
-                .event-compose-textarea {
-                    font-size: var(--text-sm);
-                }
-
-                .event-compose-switch {
-                    font-size: var(--text-sm);
-                }
-
-                .event-compose-select {
-                    font-size: var(--text-sm);
-                    min-height: 44px;
-                }
-
-                .event-compose-link-btn {
-                    font-size: var(--text-sm);
-                }
-
-                .event-compose-submit-btn {
-                    min-height: 50px;
-                    font-size: var(--text-sm);
-                }
             }
 
             @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
@@ -2221,7 +2158,6 @@ export class PlatformCalendar extends PlatformElement {
                 .event-dialog-overlay { padding: var(--space-2); }
                 .event-dialog {
                     width: 100%;
-                    border-radius: var(--radius-xl);
                 }
 
                 .event-dialog-header {
@@ -2239,17 +2175,6 @@ export class PlatformCalendar extends PlatformElement {
                     align-items: start;
                 }
 
-                .event-compose-label {
-                    font-size: var(--text-sm);
-                }
-
-                .event-compose-title-input,
-                .event-compose-input {
-                    min-height: 42px;
-                    font-size: var(--text-sm);
-                    border-width: 2px;
-                }
-
                 .event-compose-time-row {
                     grid-template-columns: 1fr;
                     gap: 8px;
@@ -2259,28 +2184,8 @@ export class PlatformCalendar extends PlatformElement {
                     display: none;
                 }
 
-                .event-compose-switch {
-                    font-size: var(--text-sm);
-                }
-
-                .event-compose-select {
-                    font-size: var(--text-sm);
-                    min-height: 40px;
-                }
-
                 .event-compose-footer {
                     padding: var(--space-2) var(--space-3);
-                    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
-                }
-
-                .event-compose-link-btn {
-                    font-size: var(--text-sm);
-                }
-
-                .event-compose-submit-btn {
-                    min-height: 42px;
-                    min-width: 120px;
-                    font-size: var(--text-sm);
                 }
 
                 .row.two {
@@ -4020,7 +3925,7 @@ export class PlatformCalendar extends PlatformElement {
                         <label class="event-compose-label">${c('label_type')}</label>
                         <div class="event-compose-control">
                             <select
-                                class="event-compose-select"
+                                class="form-select event-compose-select"
                                 .value=${this._eventForm.kind}
                                 @change=${(e: Event) => this._onEventFormChange('kind', formControlValue(e))}
                                 ?disabled=${this._selectedEventId && !this._isEventEditable(this._selectedEventSource)}
@@ -4078,14 +3983,12 @@ export class PlatformCalendar extends PlatformElement {
             </div>
 
             <div class="event-compose-footer">
-                <div class="event-compose-footer-left">
-                    ${this._selectedEventId && this._isEventEditable(this._selectedEventSource) ? html`
-                        <button class="btn btn-danger" type="button" @click=${this._deleteSelectedEvent} ?disabled=${this._eventRequestId !== null}>${c('delete')}</button>
-                    ` : ''}
-                    ${this._selectedEventId && !this._isEventEditable(this._selectedEventSource) ? html`
-                        <span class="event-source-hint">${c('edit_in_service', { source: this._sourceLabel(this._selectedEventSource) })}</span>
-                    ` : ''}
-                </div>
+                ${this._selectedEventId && this._isEventEditable(this._selectedEventSource) ? html`
+                    <button class="btn btn-danger" type="button" @click=${this._deleteSelectedEvent} ?disabled=${this._eventRequestId !== null}>${c('delete')}</button>
+                ` : ''}
+                ${this._selectedEventId && !this._isEventEditable(this._selectedEventSource) ? html`
+                    <span class="event-source-hint">${c('edit_in_service', { source: this._sourceLabel(this._selectedEventSource) })}</span>
+                ` : ''}
                 <button
                     class="btn btn-primary event-compose-submit-btn"
                     type="button"
@@ -4462,15 +4365,15 @@ export class PlatformCalendar extends PlatformElement {
                                         <div class="title">${this._periodLabel()}</div>
                                         ${this._renderPeriodButtons(v)}
                                         <div class="view-segment">
-                                            <button class=${this._view === 'day' ? 'active' : ''} type="button" @click=${() => this._onViewChange('day')}>${v('view_day')}</button>
-                                            <button class=${this._view === 'week' ? 'active' : ''} type="button" @click=${() => this._onViewChange('week')}>${v('view_week')}</button>
-                                            <button class=${this._view === 'month' ? 'active' : ''} type="button" @click=${() => this._onViewChange('month')}>${v('view_month')}</button>
+                                            <button aria-pressed=${String(this._view === 'day')} type="button" @click=${() => this._onViewChange('day')}>${v('view_day')}</button>
+                                            <button aria-pressed=${String(this._view === 'week')} type="button" @click=${() => this._onViewChange('week')}>${v('view_week')}</button>
+                                            <button aria-pressed=${String(this._view === 'month')} type="button" @click=${() => this._onViewChange('month')}>${v('view_month')}</button>
                                         </div>
                                     `}
                             </div>
                             <div class="toolbar-right">
                                 ${compact && !this._eventsForDate(parseDateInputLocal(this._anchorDate)).length ? nothing : html`<button
-                                    class="btn btn-primary btn-calendar-create toolbar-create"
+                                    class="btn btn-primary icon-only btn-calendar-create toolbar-create"
                                     type="button"
                                     title=${v(this.meetingsOnly ? 'meeting_new' : 'create_event')}
                                     aria-label=${v(this.meetingsOnly ? 'meeting_new' : 'create_event')}

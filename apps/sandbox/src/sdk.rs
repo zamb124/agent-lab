@@ -175,6 +175,17 @@ macro_rules! template {
         include_str!(concat!("../sdk/", $lang, $suffix))
     };
 }
+// Render the same bounded traversal policy into each guest runtime.
+fn debug_hook(template: &str) -> String {
+    template
+        .replace("FLOW_DEBUG_ROOTS", &crate::debug::ROOT_PROBE.to_string())
+        .replace("FLOW_DEBUG_NODES", "768")
+        .replace("FLOW_DEBUG_DEPTH", &crate::debug::MAX_DEPTH.to_string())
+        .replace("FLOW_DEBUG_WIDTH", &crate::debug::MAX_ITEMS.to_string())
+        .replace("FLOW_DEBUG_TEXT", "256")
+        .replace("FLOW_DEBUG_KEY", "128")
+}
+
 macro_rules! runtime {
     ($lang:literal,$debug:expr) => {{
         let mut sdk = template!($lang, ".tpl").replace(
@@ -182,9 +193,9 @@ macro_rules! runtime {
             template!($lang, ".interrupt.tpl"),
         );
         let hook = if $debug {
-            template!($lang, ".debug.tpl")
+            debug_hook(template!($lang, ".debug.tpl"))
         } else {
-            ""
+            String::new()
         };
         if $lang == "python" {
             sdk = sdk.replace(
@@ -196,7 +207,7 @@ macro_rules! runtime {
             );
         } else if $debug {
             sdk.push('\n');
-            sdk.push_str(hook);
+            sdk.push_str(&hook);
         }
         (sdk, template!($lang, ".toml"))
     }};

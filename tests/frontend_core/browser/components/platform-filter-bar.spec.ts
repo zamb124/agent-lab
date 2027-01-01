@@ -1,10 +1,28 @@
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { ensureTokensLoaded } from '../helpers/dom.js';
+import '@platform/lib/components/platform-modal-search-field.js';
 import { PlatformFilterBar } from '@platform/lib/components/platform-filter-bar.js';
 
 describe('platform-filter-bar', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
+
+    it('aligns the filter toggle with search at every input density', async () => {
+        await ensureTokensLoaded();
+        const bar = await fixture<PlatformFilterBar>(html`
+            <platform-filter-bar style="width:320px">
+                <platform-modal-search-field slot="search" layout="fill"></platform-modal-search-field>
+                <input>
+            </platform-filter-bar>
+        `);
+        await elementUpdated(bar);
+        const toggle = bar.shadowRoot!.querySelector('button')!.getBoundingClientRect();
+        const search = bar.querySelector('[slot="search"]')!.getBoundingClientRect();
+        expect(toggle.height).to.be.greaterThan(0);
+        expect(toggle.height).to.be.closeTo(search.height, 0.5);
+        expect(toggle.width).to.be.closeTo(toggle.height, 0.5);
+        expect(toggle.y).to.be.closeTo(search.y, 0.5);
+    });
 
     it('keeps pinned filters available without a toggle on a narrow screen', async () => {
         await ensureTokensLoaded();

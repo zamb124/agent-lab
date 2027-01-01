@@ -242,10 +242,16 @@ export class GlassModal extends PlatformElement {
                 flex-shrink: 0;
             }
 
+            .header-buttons > platform-button[icon-only] {
+                --platform-button-icon-size: var(--toolbar-action-height);
+            }
+
             .header-btn {
                 -webkit-tap-highlight-color: transparent;
-                width: var(--control-height-compact);
-                height: var(--control-height-compact);
+                box-sizing: border-box;
+                padding: 0;
+                width: var(--toolbar-action-height);
+                height: var(--toolbar-action-height);
                 display: flex;
                 align-items: center;
                 justify-content: center;
@@ -259,19 +265,6 @@ export class GlassModal extends PlatformElement {
                 flex-shrink: 0;
             }
 
-            @media (max-width: 767px), (pointer: coarse), (hover: none) {
-                .header-btn {
-                    width: var(--control-height);
-                    height: var(--control-height);
-                }
-            }
-
-            @media (pointer: coarse), (hover: none) {
-                .header-btn {
-                    min-width: var(--control-min-tap-target);
-                    min-height: var(--control-min-tap-target);
-                }
-            }
             .header-btn platform-icon { display: flex; }
             .header-btn.fullscreen-btn { background: transparent; }
             .header-btn.fullscreen-btn[aria-pressed="true"] { color: var(--accent); }

@@ -290,6 +290,7 @@ describe('tag-input', () => {
         const el = await fixture<TestEl>(html`<tag-input .tags=${['q4-plan', 'Mobile']}></tag-input>`);
         const root = shadow(el);
         const remove = qs(root, '.tag-remove');
+        expect(getComputedStyle(qs(root, '.tag'), '::before').borderRadius).to.equal(getComputedStyle(remove).borderRadius);
         const icon = qs(remove, 'platform-icon');
         const box = remove.getBoundingClientRect();
         const style = getComputedStyle(icon);

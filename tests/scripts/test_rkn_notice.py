@@ -10,6 +10,7 @@ def test_notice_uses_only_public_operator_details() -> None:
         "legal_address_ru": "Office </script><script>unexpected()</script>",
     })
     html = worksheet(legal)
+    assert f"{legal.cloud_provider} · {legal.cloud_region}" in html
     assert legal.inn in html and legal.ogrn in html and legal.kpp in html
     assert "NEVER_INCLUDE_BANK_ACCOUNT" not in html
     assert "RKN_OPERATOR_RECORD" not in html

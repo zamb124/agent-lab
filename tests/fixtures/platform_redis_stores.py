@@ -113,9 +113,10 @@ async def free_catalog() -> AsyncIterator[FreeCatalog]:
 async def platform_free_cache_key(
     unique_id: str, monkeypatch: pytest.MonkeyPatch, platform_redis_client: RedisClient,
 ) -> AsyncIterator[str]:
-    """One isolated catalog shared by the real refresher, resolver and admission service."""
+    """Isolate the catalog and its shared provider quotas for each test across replicas."""
     key = f"llm:platform:free_models:test:{unique_id}"
     monkeypatch.setattr("core.ai.free_pool.PLATFORM_FREE_MODELS_CACHE_KEY", key)
+    monkeypatch.setattr("core.ai.free_quota.FREE_QUOTA_PREFIX", key + ":quota")
     try:
         yield key
     finally:

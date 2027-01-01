@@ -200,7 +200,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             .card {
                 background: var(--glass-solid-strong);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 padding: var(--space-4);
                 display: flex;
                 flex-direction: column;
@@ -225,7 +225,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             .pron-card {
                 background: var(--glass-solid-strong);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 padding: var(--space-5);
                 margin-bottom: var(--space-4);
             }

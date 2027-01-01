@@ -1,5 +1,6 @@
+import { dispatchTouch } from '../helpers/pointer.js';
 import { fixture, html, expect, elementUpdated, aTimeout, waitUntil } from '../helpers/render.js';
-import { qs } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs } from '../helpers/dom.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { geoAddressSuggestOp, geoAddressNearestOp } from '@platform/lib/events/resources/geo-addresses.resource.js';
 import { geoRouteOp } from '@platform/lib/events/resources/geo-route.resource.js';
@@ -193,11 +194,29 @@ describe('platform-map', function () {
         expect(chip!.getBoundingClientRect().bottom).to.be.at.most(sources.getBoundingClientRect().top);
         expect(el._routeInfo?.distanceM, 'дистанция из ответа').to.equal(900);
         expect(routes.length, 'pm-route эмитнут').to.equal(1);
-        el.style.width = '304px';
+        await ensureTokensLoaded();
         const modes = qs(el.shadowRoot, '.pm-route-modes');
+        const size = matchMedia('(max-width: 767px), (pointer: coarse), (hover: none)').matches ? 48 : 36;
+        for (const width of [640, 304]) {
+            el.style.width = `${width}px`;
+            const zoom = qs(el.shadowRoot, '.pm-zoom').getBoundingClientRect();
+            expect(Math.min(zoom.width, zoom.height)).to.equal(size);
+            const panel = chip!.getBoundingClientRect();
+            const bounds = el.getBoundingClientRect();
+            expect(panel.left).to.be.at.least(bounds.left);
+            expect(panel.right).to.be.at.most(bounds.right);
+            expect(chip!.scrollWidth).to.be.at.most(chip!.clientWidth);
+            expect(getComputedStyle(chip!).borderRadius).to.equal(width === 304 ? '20px' : '9999px');
+            for (const button of chip!.querySelectorAll('button')) {
+                const rect = button.getBoundingClientRect();
+                expect(rect.width).to.equal(size);
+                expect(rect.height).to.equal(size);
+                expect(getComputedStyle(button).borderRadius).to.equal('9999px');
+            }
+        }
+        expect(getComputedStyle(modes).borderRadius).to.equal('9999px');
         const scooter = qs(modes, '[data-mode="scooter"]');
         expect(scooter.getBoundingClientRect().right).to.be.at.most(modes.getBoundingClientRect().right);
-        expect(chip!.scrollWidth).to.be.at.most(chip!.clientWidth);
     });
 
     it('route: build-режим → два клика ставят A/B и строят линию', async () => {
@@ -552,24 +571,17 @@ describe('platform-map', function () {
     });
 
     it('long-press ≥600мс → контекстное меню на таче', async () => {
+        await ensureTokensLoaded();
         const el = await mapEl({ interactive: true, layers: { fetch: false }, contextMenu: true });
         const canvas = el.getMap()!.getCanvas();
         const rect = canvas.getBoundingClientRect();
-        const touch = new Touch({
-            identifier: 1,
-            target: canvas,
-            clientX: rect.left + 80,
-            clientY: rect.top + 80,
-        });
-        canvas.dispatchEvent(
-            new TouchEvent('touchstart', { touches: [touch], bubbles: true, composed: true }),
-        );
+        dispatchTouch(canvas, 'touchstart', rect.left + 80, rect.top + 80);
         await aTimeout(700);
         await elementUpdated(el);
-        expect(el.shadowRoot.querySelector('.pm-menu'), 'меню после долгого тапа').to.exist;
-        canvas.dispatchEvent(
-            new TouchEvent('touchend', { touches: [], bubbles: true, composed: true }),
-        );
+        const menu = qs(el.shadowRoot, '.pm-menu');
+        expect(getComputedStyle(menu).borderRadius).to.equal('16px');
+        expect(getComputedStyle(qs(menu, 'button')).borderRadius).to.equal('8px');
+        dispatchTouch(canvas, 'touchend', rect.left + 80, rect.top + 80);
     });
 
     it('statusbar → bearing в строке состояния после поворота', async () => {

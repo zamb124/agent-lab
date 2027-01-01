@@ -194,7 +194,9 @@ class AIModelRecord(PlatformModel):
         )
 
     @classmethod
-    async def publish_catalog(cls, provider: str, records: list[Self], *, authoritative: bool) -> int:
+    async def publish_catalog(
+        cls, provider: str, records: list[Self], *, authoritative: bool, chat_only: bool = False,
+    ) -> int:
         """Publish a validated provider response in one transaction, including withdrawals."""
         if not records and not authoritative:
             raise RuntimeError(f"provider {provider} did not return models")
@@ -204,9 +206,17 @@ class AIModelRecord(PlatformModel):
         if len(ids) != len(records):
             raise ValueError("Duplicate model ID in provider catalog")
         async with atomic(using="shared"):
+            existing = await cls.catalog_entries_asc([provider]) if authoritative or chat_only else []
+            if chat_only:
+                # A pricing refresh must withdraw previous chat support when it disappears,
+                # while leaving independent embedding probes and other catalog entries alone.
+                existing = [row for row in existing if AICapability.LLM_CHAT in row.capabilities]
+                previous = {row.model_id for row in existing}
+                records = [row for row in records if AICapability.LLM_CHAT in row.capabilities or row.model_id in previous]
+                ids = {row.model_id for row in records}
             if authoritative:
                 missing = [
-                    row.model_id for row in await cls.catalog_entries_asc([provider])
+                    row.model_id for row in existing
                     if row.model_id not in ids and row.capabilities
                 ]
                 if missing:

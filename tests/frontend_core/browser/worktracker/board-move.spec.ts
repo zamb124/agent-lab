@@ -1,7 +1,7 @@
 import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { workItem } from '../../helpers/work-item.js';
 import { resetPlatformState } from '../helpers/reset.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 import { bootstrapPlatformBus, collectFactories, getPlatformBus } from '@platform/lib/events/index.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
@@ -22,6 +22,7 @@ describe('Worktracker board move', () => {
     });
 
     it('projects a drop once, rolls back locally, retries and accepts a later server move', async () => {
+        await ensureTokensLoaded();
         const bus = getPlatformBus();
         const page = await fixture<TestEl>(html`<worktracker-board-page></worktracker-board-page>`);
         const root = shadow(page);
@@ -37,6 +38,13 @@ describe('Worktracker board move', () => {
         };
         bus.dispatch(workItemsResource.events.LIST_LOADED, { items: [card] });
         await elementUpdated(page);
+        const item = qs(root, 'worktracker-work-item-card');
+        await elementUpdated(item);
+        const trigger = qs(shadow(item), '.menu-trigger');
+        const size = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 32;
+        expect(trigger.offsetWidth).to.equal(size);
+        expect(trigger.offsetHeight).to.equal(size);
+        expect(getComputedStyle(trigger).borderRadius).to.equal('9999px');
         const column = (name: string) => {
             const found = Array.from(root.querySelectorAll('.column')).find(node =>
                 node.querySelector('.column-head-left')?.textContent?.trim() === name);

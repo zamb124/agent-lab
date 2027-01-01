@@ -148,6 +148,38 @@ describe('platform-calendar-modal', () => {
         expect(prompts()).to.be.false;
     });
 
+    it('keeps event fields and footer actions aligned across breakpoints', async () => {
+        modal._fillFormFromEvent({
+            event_id: 'edit', source: 'platform', title: 'Review', kind: 'event', timezone: 'UTC',
+            start_at: '2026-12-16T10:00:00Z', end_at: '2026-12-16T11:00:00Z',
+        });
+        await elementUpdated(modal);
+        const root = shadow(modal);
+        const target = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 44;
+        for (const width of [1280, 900, 320]) {
+            await setViewport({ width, height: 680 });
+            const footer = qs(root, '.event-compose-footer');
+            const controls = ['.event-compose-title-input', '.event-compose-select', '.event-compose-footer .btn-danger', '.event-compose-submit-btn'];
+            for (const selector of controls) {
+                const control = qs(root, selector);
+                expect(control.offsetHeight, selector).to.equal(target);
+                expect(getComputedStyle(control).borderRadius, selector).to.equal('10px');
+            }
+            const remove = qs(footer, '.btn-danger');
+            const save = qs(footer, '.event-compose-submit-btn');
+            expect(remove.offsetWidth).to.equal(save.offsetWidth);
+            expect(remove.offsetTop).to.equal(save.offsetTop);
+            expect(footer.scrollWidth).to.equal(footer.clientWidth);
+            if (width === 320) {
+                const suffix = document.createTextNode(' изменения встречи');
+                save.append(suffix);
+                expect(save.scrollWidth).to.equal(save.clientWidth);
+                expect(remove.offsetHeight).to.equal(save.offsetHeight);
+                suffix.remove();
+            }
+        }
+    });
+
     it('preserves the open editor on unrelated calendar updates', async () => {
         const root = shadow(modal);
         modal._openCreateEventDialog();
@@ -217,6 +249,12 @@ describe('platform-calendar-modal', () => {
         await setViewport({ width: 920, height: 700 });
         const root = shadow(modal);
         await waitUntil(() => !!root.querySelector('.view-segment'));
+        const segment = qs(root, '.view-segment');
+        expect(getComputedStyle(segment).borderRadius).to.equal('9999px');
+        expect(segment.querySelectorAll('button[aria-pressed="true"]')).to.have.length(1);
+        for (const button of segment.querySelectorAll('button')) {
+            expect(getComputedStyle(button).borderRadius).to.equal('9999px');
+        }
         modal._view = 'month';
         modal._anchorDate = '2026-12-01';
         loadMeetings(5);

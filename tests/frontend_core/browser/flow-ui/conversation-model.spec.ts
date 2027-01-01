@@ -53,6 +53,14 @@ describe('Модель и контекст в общем чате', function () 
         const before = rates();
         expect(before).to.have.lengthOf(3);
         expect(model()).to.equal('free');
+        const trigger = qs(shadow(qs(ui, 'flow-ui-model-picker')), '.trigger');
+        const send = qs(ui, '.composer .send');
+        const rect = send.getBoundingClientRect();
+        const picker = trigger.getBoundingClientRect();
+        expect(rect.width).to.equal(rect.height);
+        expect(rect.height).to.equal(picker.height);
+        expect(rect.top).to.be.closeTo(picker.top, 0.5);
+        expect(getComputedStyle(send).borderRadius).to.equal(getComputedStyle(trigger).borderRadius);
         host.selectLlm(own);
         root.requestUpdate();
         await elementUpdated(root);

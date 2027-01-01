@@ -65,7 +65,7 @@ from core.capabilities import (
     CodeExecutionKind,
     match_capability_language,
 )
-from core.capabilities.debug import DebugChannel, DebugCommand, DebugStatus
+from core.capabilities.debug import DebugChannel, DebugCommand, DebugStatus, StaleDebugCommand
 from core.code_contract import CodeContractAnalyzeRequest, CodeContractAnalyzeResponse
 from core.context import get_context
 from core.context.scope import require_active_company_id
@@ -750,7 +750,12 @@ def _debug_channel(di: Di, user: User, session_id: uuid.UUID) -> DebugChannel:
 
 async def op_flows_code_debug(payload: DebugCommand, *, user: User, di: Di) -> DebugStatus:
     _ = await require_company_member(di)
-    return await _debug_channel(di, user, payload.session_id).control(payload)
+    channel = _debug_channel(di, user, payload.session_id)
+    try:
+        return await channel.control(payload)
+    except StaleDebugCommand:
+        current = await channel.control(DebugCommand(session_id=payload.session_id))
+        return DebugStatus(stale=True, pause=current.pause)
 
 
 async def op_flows_code_execute(

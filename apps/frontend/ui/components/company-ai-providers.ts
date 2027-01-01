@@ -142,7 +142,7 @@ export class CompanyAiProviders extends PlatformElement {
                 padding: var(--space-3);
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-lg);
                 font-size: var(--text-xs);
             }
             .custom-provider-card .meta { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }

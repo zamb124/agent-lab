@@ -494,7 +494,6 @@ export class FlowsNodeRunResultModal extends PlatformModal {
             <platform-button
                 variant="ghost"
                 icon-only
-                density="dense"
                 title=${this.t('node_run_result_modal.copy')}
                 aria-label=${this.t('node_run_result_modal.copy_aria')}
                 @click=${() => this._copySelected()}

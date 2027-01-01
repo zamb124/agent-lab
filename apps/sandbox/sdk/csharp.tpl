@@ -59,7 +59,7 @@ public sealed partial class UserCode
         {
             Send.WriteLine(JsonSerializer.Serialize(new Dictionary<string, object?>
             {
-                ["name"] = name, ["kwargs"] = kwargs, ["state"] = Current
+                ["name"] = name, ["kwargs"] = kwargs, ["state"] = name == "debug.line" ? new Dictionary<string,object?>() : Current
             }, Wire));
             using var document = JsonDocument.Parse(Receive.ReadLine()!);
             var reply = document.RootElement;

@@ -4,7 +4,7 @@ from core.capabilities.error_response import (
     code_execution_failed_response,
     code_validation_failed_response,
 )
-from core.capabilities.lsp_workspace import build_lsp_workspace
+from core.capabilities.lsp_workspace import LanguageSdk, build_lsp_workspace
 from core.capabilities.models import (
     CAPABILITY_LANGUAGE_SET,
     CAPABILITY_LANGUAGES,
@@ -100,6 +100,7 @@ __all__ = [
     "CodeSandboxResourceLimits",
     "CodeValidationRequest",
     "CodeValidationResponse",
+    "LanguageSdk",
     "LspWorkspace",
     "LspWorkspaceFile",
     "PlatformEffect",

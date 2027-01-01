@@ -16,7 +16,7 @@ CHAT_PARAMETERS = (
     "frequency_penalty", "presence_penalty", "seed", "stop", "max_tokens",
 )
 
-type Purpose = Literal["execute", "discovery", "probe", "warmup", "cache", "balance"]
+type Purpose = Literal["execute", "discovery", "probe", "warmup", "cache", "balance", "free_limits"]
 type Method = Literal["chat/completions", "embeddings", "rerank", "audio/speech", "audio/transcriptions", "audio/vad", "audio/vad/stream", "models", "balance"]
 KINDS: dict[Method, InferenceModelKind] = {
     "chat/completions": "chat",

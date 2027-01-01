@@ -14,7 +14,7 @@ export const flowUIEditorChromeTokens = css`
     }
     .selection .align { display: inline-flex; align-items: center; gap: 2px; pointer-events: auto; }
     .selection .align button {
-        width: 18px; height: 16px; padding: 2px; border: 0; border-radius: var(--radius-full); background: transparent;
+        box-sizing: border-box; width: 18px; aspect-ratio: 1; padding: 2px; border: 0; border-radius: var(--radius-full); background: transparent;
         color: inherit; cursor: pointer; display: grid; gap: 2px; align-content: center;
     }
     .selection .align button[aria-pressed='true'] { background: color-mix(in srgb, #fff 28%, transparent); }

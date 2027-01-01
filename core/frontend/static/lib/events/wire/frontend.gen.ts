@@ -1421,9 +1421,26 @@ export interface FlowUIConversationSettings {
 }
 
 /**
+ * FreeModelAccess
+ */
+export interface FreeModelAccess {
+    "origin": "local" | "zero_price" | "account" | "manual";
+    "context_length": number | null;
+    "restrictions": RankingBlock[];
+    [key: string]: unknown;
+}
+
+/**
  * FreeProviderDiagnostics
  */
 export interface FreeProviderDiagnostics {
+    "version": string;
+    "managed": boolean;
+    "key_count": number;
+    "valid_until": string | null;
+    "quota": FreeProviderQuota | null;
+    "quota_required": boolean;
+    "quota_managed": boolean;
     "spend": SpendStatus;
     "route": FreeRoute;
     "eligible": number;
@@ -1434,7 +1451,37 @@ export interface FreeProviderDiagnostics {
     [key: string]: unknown;
 }
 
+/**
+ * One account across all its API keys. Windows slide on Redis time.
+ */
+export interface FreeProviderQuota {
+    "requests_per_minute": number;
+    "requests_per_day": number;
+    "project_requests_per_minute": number;
+    [key: string]: unknown;
+}
+
 export type FreeRoute = RouteAvailability | "not_configured";
+
+/**
+ * FreeSpendConfirmation
+ */
+export interface FreeSpendConfirmation {
+    "hard_limit_verified": boolean;
+    "valid_until": string;
+    "quota"?: FreeProviderQuota | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * FreeSpendDecision
+ */
+export interface FreeSpendDecision {
+    "provider": string;
+    "version": string;
+    "confirmation": FreeSpendConfirmation | null;
+    [key: string]: unknown;
+}
 
 /**
  * InviteGeneratePayload
@@ -1576,6 +1623,8 @@ export interface LLMModelScoreItem {
     "http_status"?: number | null | undefined;
     "capability": "llm_chat";
     "score": number;
+    "access": FreeModelAccess;
+    "in_auto": boolean;
     "enabled": boolean;
     "editorial_prior"?: number | undefined;
     "note"?: string | null | undefined;
@@ -2399,6 +2448,8 @@ export interface PreviewInviteRequest {
     [key: string]: unknown;
 }
 
+export type PriceBlock = "charge_review" | "price_expired" | "price_unverified";
+
 export type PriceKey = "room" | "recording" | "capture" | "stt" | "tts" | "vad" | "embedding" | "rerank" | "input" | "output" | "cache_read" | "cache_write" | "cache_write_5m" | "cache_write_1h" | "cache_write_30m" | "cache_write_12h" | "usd" | "sandbox" | "tinyfish" | "linkup" | "serper" | "tavily";
 
 /**
@@ -2439,6 +2490,8 @@ export interface ProviderBalances {
 }
 
 export type ProviderEgress = "direct" | "proxy" | "direct_then_proxy" | "proxy_then_direct" | "blocked";
+
+export type RankingBlock = PriceBlock | "pool_disabled" | "model_unavailable" | "window_missing" | "privacy_blocked" | "route_not_configured" | "route_blocked" | "route_no_proxy" | "spend_unconfirmed" | "spend_expired" | "spend_changed" | "spend_quota_missing" | "quota_wait" | "outside_selection" | "awaiting_refresh" | "local_unavailable";
 
 /**
  * RetrievalStages
@@ -3223,6 +3276,7 @@ export interface FrontendCommandMap {
     "frontend/embed_configs/update_requested": { payload: EmbedConfigUpdatePayload; result: EmbedConfig },
     "frontend/invites/generate_requested": { payload: InviteGeneratePayload; result: InviteGenerated },
     "frontend/lead_requests/list_requested": { payload: LeadRequestsListPayload; result: CursorPage_LeadRequest_ },
+    "frontend/llm_model_scores/decide_spend_requested": { payload: FreeSpendDecision; result: Record<string, JsonValue> },
     "frontend/llm_model_scores/delete_requested": { payload: LLMModelScoreDeletePayload; result: LLMModelScoreDeleteResponse },
     "frontend/llm_model_scores/list_requested": { payload: EmptyPayload; result: LLMModelScoreListResponse },
     "frontend/llm_model_scores/probe_providers_requested": { payload: EmptyPayload; result: LLMModelScoreListResponse },
@@ -3447,6 +3501,9 @@ export interface FrontendEventMap {
     "frontend/lead_requests/list_failed": PlatformCommandEventPayload,
     "frontend/lead_requests/list_requested": PlatformCommandEventPayload,
     "frontend/lead_requests/list_succeeded": PlatformCommandEventPayload,
+    "frontend/llm_model_scores/decide_spend_failed": PlatformCommandEventPayload,
+    "frontend/llm_model_scores/decide_spend_requested": PlatformCommandEventPayload,
+    "frontend/llm_model_scores/decide_spend_succeeded": PlatformCommandEventPayload,
     "frontend/llm_model_scores/delete_failed": PlatformCommandEventPayload,
     "frontend/llm_model_scores/delete_requested": PlatformCommandEventPayload,
     "frontend/llm_model_scores/delete_succeeded": PlatformCommandEventPayload,

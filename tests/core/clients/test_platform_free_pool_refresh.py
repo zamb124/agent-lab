@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi import FastAPI, Request
+from oxyde import atomic
 
 from core.ai.free_pool import (
     PlatformFreeModelRecord,
@@ -17,15 +18,65 @@ from core.ai.free_pool import (
     serialize_platform_free_models,
 )
 from core.ai.free_quota import free_quota_wait
-from core.ai.models import AIModelRecord
+from core.ai.free_spend import (
+    FreeSpendConfirmation,
+    FreeSpendDecision,
+    change_free_spend,
+    free_spend_policies,
+    lock_free_spend_policy,
+)
+from core.ai.models import AIModelRecord, FreeProviderApproval
 from core.ai.providers import PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER, AICapability
 from core.ai.scoring import PlatformModelScoreOverlay
 from core.clients.redis_client import RedisClient
 from core.config import BaseSettings, get_settings
-from core.config.models import FreeProviderQuota, GroqProviderConfig, OpenRouterProviderConfig
+from core.config.models import (
+    FreeProviderQuota,
+    GroqProviderConfig,
+    LLMConfig,
+    OpenRouterProviderConfig,
+)
+from core.db.advisory_lock import session_advisory_lock
 from core.utils.time import utcnow
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.llm_runtime import confirm_emulated_free, emulated_model_policy
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER)
+async def test_operator_decision_at_admission(provider: str, unique_id: str) -> None:
+    """The selecting process and Router must agree, including after a revocation."""
+    settings = get_settings()
+    llm = LLMConfig.model_validate({provider: {"api_key": unique_id, "api_keys": [unique_id + "-second"]}})
+    replica = llm.model_copy(deep=True)
+    async with session_advisory_lock(settings.database.shared_url, "tests:free_spend", provider, wait_timeout=60):
+        assert await FreeProviderApproval.get(provider) is None
+        initial = (await free_spend_policies(llm))[provider]
+        assert initial.spend == "unconfirmed" and initial.key_count == 2
+        quota = FreeProviderQuota(
+            requests_per_minute=8, requests_per_day=50, project_requests_per_minute=4,
+        ) if initial.quota_required else None
+        decision = FreeSpendDecision(
+            provider=provider, version=initial.version,
+            confirmation=FreeSpendConfirmation(
+                hard_limit_verified=True, valid_until=utcnow() + timedelta(hours=1), quota=quota,
+            ),
+        )
+        try:
+            await change_free_spend(llm, decision, actor_id=unique_id)
+            selected = (await free_spend_policies(llm))[provider]
+            assert selected.spend == "confirmed" and selected.quota == quota
+            async with atomic(using="shared"):
+                assert await lock_free_spend_policy(replica, provider) == selected
+            single_key = LLMConfig.model_validate({provider: {"api_key": unique_id}})
+            async with atomic(using="shared"):
+                assert (await lock_free_spend_policy(single_key, provider)).spend == "changed"
+            revoke = FreeSpendDecision(provider=provider, version=selected.version, confirmation=None)
+            await change_free_spend(llm, revoke, actor_id=unique_id)
+            async with atomic(using="shared"):
+                assert (await lock_free_spend_policy(replica, provider)).spend == "unconfirmed"
+        finally:
+            _ = await FreeProviderApproval.delete_by_id(provider)
 
 
 def _free_record(*, unique_id: str) -> PlatformFreeModelRecord:

@@ -26,6 +26,8 @@ struct Grant {
     cost_origin: Payer,
     #[serde(default)]
     free_pool: bool,
+    #[serde(default)]
+    zero_price_only: bool,
     reservation_id: Option<String>,
     #[serde(default)]
     can_replace_proxy: bool,
@@ -59,6 +61,7 @@ pub fn fields(data: &Value) -> Option<Vec<&String>> {
                 | "headers"
                 | "cost_origin"
                 | "free_pool"
+                | "zero_price_only"
                 | "authorization"
                 | "proxy"
                 | "egress"
@@ -121,6 +124,14 @@ impl Route {
             &grant.provider_model,
             data,
         )?;
+        if grant.zero_price_only {
+            if !grant.free_pool || !matches!(grant.adapter, Adapter::Openrouter)
+                || grant.endpoint != "https://openrouter.ai/api/v1"
+            {
+                return None;
+            }
+            crate::providers::openrouter::guard_free_chat(data)?;
+        }
         Some(Self {
             adapter: grant.adapter,
             url: format!("{}/{}", grant.endpoint.trim_end_matches('/'), upstream_path),

@@ -1,4 +1,5 @@
 import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { expectToolbarGeometry } from '../helpers/control-geometry.js';
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { sendKeys, setViewport } from '@web/test-runner-commands';
@@ -83,6 +84,19 @@ describe('platform mail-navigation', function () {
         stop();
         expect(actions).to.have.length(2);
         expect(modal._mobilePane).to.equal('thread');
+        bus.dispatch(MAIL_EVENTS.THREAD_LOADED, { thread: { items } });
+        await elementUpdated(modal);
+        const header = qs(shadow(modal), '.mail-thread-header');
+        const commands = [...header.querySelectorAll('platform-button')]
+            .map(btn => qs(shadow(btn), 'button')).filter(btn => btn.offsetWidth > 0);
+        expectToolbarGeometry(commands);
+        expect(commands.at(-1)!.getBoundingClientRect().top)
+            .to.be.closeTo(commands[0]!.getBoundingClientRect().top, 0.5);
+        const bar = qs(shadow(modal), '.reply-bar');
+        expectToolbarGeometry([
+            qs(bar, 'input'),
+            ...[...bar.querySelectorAll('platform-button')].map(btn => qs(shadow(btn), 'button')),
+        ]);
         modal.close();
         await waitUntil(() => !modal.isConnected);
     });

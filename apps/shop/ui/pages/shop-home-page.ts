@@ -237,24 +237,24 @@ export class ShopHomePage extends PlatformPage {
                                             ? html`<a class="hint" href="/shop/api/v1/public/s/${encodeURIComponent(String(shop.slug))}" target="_blank" rel="noopener">${this.t('home.published_open')} →</a>`
                                             : nothing}
                                         <div class="actions">
-                                            <platform-button class="primary" block density="compact" variant="primary" @click=${() => this.navigate('shop_menu', { shopId })}>
+                                            <platform-button toolbar class="primary" block density="compact" variant="primary" @click=${() => this.navigate('shop_menu', { shopId })}>
                                                 <platform-icon name="book-open" size="14"></platform-icon> ${this.t('home.open_menu')}
                                             </platform-button>
                                             ${(!shop.description || !shop.cover_file_id)
-                                                ? html`<platform-button density="compact" variant="accent" ?loading=${this._autofillOp.busy} @click=${() => this._autofill(shopId)}>
+                                                ? html`<platform-button toolbar density="compact" variant="accent" ?loading=${this._autofillOp.busy} @click=${() => this._autofill(shopId)}>
                                                       <platform-icon name="sparkle" size="14"></platform-icon> ${this.t('home.ai_autofill')}
                                                   </platform-button>`
                                                 : nothing}
                                             <span class="nav-ops">
-                                                <platform-button icon-only density="compact" variant="secondary"
+                                                <platform-button toolbar icon-only density="compact" variant="secondary"
                                                     title=${this.t('home.open_builder')}
                                                     @click=${() => this.navigate('shop_builder', { shopId })}
                                                 ><platform-icon name="edit" size="14"></platform-icon></platform-button>
-                                                <platform-button icon-only density="compact" variant="secondary"
+                                                <platform-button toolbar icon-only density="compact" variant="secondary"
                                                     title=${this.t('home.open_orders')}
                                                     @click=${() => this.navigate('shop_orders', { shopId })}
                                                 ><platform-icon name="scroll-text" size="14"></platform-icon></platform-button>
-                                                <platform-button icon-only density="compact" variant="secondary"
+                                                <platform-button toolbar icon-only density="compact" variant="secondary"
                                                     title=${this.t('home.open_settings')}
                                                     @click=${() => this.navigate('shop_settings', { shopId })}
                                                 ><platform-icon name="settings" size="14"></platform-icon></platform-button>

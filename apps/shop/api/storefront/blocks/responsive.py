@@ -35,7 +35,7 @@ body[data-preset=menu] .cchunk>.cat,body[data-preset=compact] .cchunk>.cat{grid-
 body[data-preset=grid] .grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
 .gcard{transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease}
 .gcard:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));box-shadow:var(--shadow-lg)}
-.item{border-radius:var(--radius-md);padding-left:12px;padding-right:12px;margin-left:-12px;margin-right:-12px;transition:background .15s ease}
+.item{padding-left:12px;padding-right:12px;margin-left:-12px;margin-right:-12px;transition:background .15s ease}
 body[data-preset=compact] .item{padding-left:12px;padding-right:12px}
 .item:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
 .cart{left:auto;right:32px;transform:none;width:min(360px,30vw);bottom:28px}

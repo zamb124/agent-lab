@@ -138,7 +138,7 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 width: 84px;
                 height: 84px;
                 border: 1.5px dashed var(--border-strong, var(--border-default));
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-sm);
                 background: var(--bg-surface);
                 color: var(--text-secondary);
                 font-size: var(--text-xs);
@@ -149,7 +149,7 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 position: relative;
                 width: 84px;
                 height: 84px;
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-sm);
                 overflow: hidden;
                 border: 1px solid var(--border-default);
                 background: var(--bg-subtle, var(--bg-surface));

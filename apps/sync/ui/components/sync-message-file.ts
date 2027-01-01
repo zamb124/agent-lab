@@ -31,8 +31,7 @@ export class SyncMessageFile extends PlatformElement {
             gap: var(--space-2);
             border: 0;
             padding: var(--space-2);
-            border-radius: inherit;
-            min-height: 44px;
+            min-height: var(--control-height);
             box-sizing: border-box;
             background: transparent;
             cursor: pointer;
@@ -40,8 +39,8 @@ export class SyncMessageFile extends PlatformElement {
             color: inherit;
             text-decoration: none;
         }
-        button { flex: 1; min-width: 0; text-align: start; justify-content: flex-start; }
-        a { flex: none; width: 44px; }
+        button { flex: 1; min-width: 0; border-radius: inherit; text-align: start; justify-content: flex-start; }
+        a { flex: none; width: var(--control-height); border-radius: var(--radius-full); }
         button:hover, a:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
         :focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
         platform-icon { flex-shrink: 0; }

@@ -16,6 +16,7 @@ import { css, html, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 
+import { menuItem } from '../styles/shared/action-menu.styles.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
@@ -87,25 +88,15 @@ export class PlatformMenu extends PlatformElement {
             }
 
             .item {
-                display: flex;
-                align-items: center;
+                ${menuItem}
                 gap: var(--space-3);
-                width: 100%;
-                box-sizing: border-box;
-                padding: var(--space-2) var(--space-3);
-                border: none;
-                border-radius: var(--radius-sm);
-                background: transparent;
-                color: var(--text-primary);
                 font-family: inherit;
-                font-size: var(--text-sm);
-                text-align: left;
-                cursor: pointer;
                 --_surface-hover: var(--glass-tint-medium);
                 transition: var(--motion-transition-colors);
             }
 
             :host([compact]) .item {
+                min-height: var(--control-height-dense);
                 padding: var(--space-1) var(--space-2);
             }
 

@@ -74,11 +74,13 @@ export class FlowsAgentSkillPickerModal extends PlatformModal {
                 display: flex;
                 flex-wrap: wrap;
                 justify-content: space-between;
+                align-items: center;
                 gap: var(--space-2);
                 width: 100%;
             }
             .footer-actions {
                 display: flex;
+                flex-wrap: wrap;
                 gap: var(--space-2);
             }
         `,
@@ -246,7 +248,7 @@ export class FlowsAgentSkillPickerModal extends PlatformModal {
     override renderFooter() {
         return html`
             <div class="footer-row">
-                <platform-button variant="ghost" density="compact" @click=${this._openLibrary}>
+                <platform-button variant="ghost" @click=${this._openLibrary}>
                     <platform-icon name="external-link" size="14"></platform-icon>
                     ${this.t('agent_skill_picker_modal.open_library')}
                 </platform-button>

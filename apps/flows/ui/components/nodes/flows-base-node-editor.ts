@@ -15,6 +15,7 @@
  * уже ресурс, вложенные закрепления с той же ноды не редактируются.
  */
 
+import type { DebugRun } from '../../_helpers/node-test-run-registry.js';
 import type { DebugSession } from '@platform/lib/events/wire/flows.gen.js';
 import { renderAttachmentField } from '@platform/lib/components/fields/attachment-field.js';
 import type { OpController, ResourceController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -500,7 +501,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         this.addEventListener('debug-run', (event: Event) => {
             if (!(event instanceof CustomEvent)) return;
             event.stopPropagation();
-            const detail: { session: DebugSession; execution?: Promise<void> } = event.detail;
+            const detail: DebugRun = event.detail;
             detail.execution = this._runNodeTest(detail.session);
         });
         this._onNodeRunFired = () => { void this._runNodeTest(); };
@@ -724,6 +725,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
             }
             return;
         }
+        el.toolbar = target === hostFromStudio;
         if (el.parentElement !== target) {
             target.appendChild(el);
         }
@@ -751,7 +753,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         if (!op) {
             throw new Error(`flows-base-node-editor: op ${handler.opName} not bound in constructor`);
         }
-        await handler.run({
+        return handler.run({
             debug,
             host: this,
             op,

@@ -198,12 +198,12 @@ export class WorkspaceDocument {
                     ${labels[file.mode === 'preview' ? 'view_raw' : 'view_preview']}</button>` : nothing}
                 ${download ? html`<a href=${download} download=${file.name} aria-label=${labels['download']}
                     title=${labels['download']}>${flowUIGlyph('download')}</a>` : nothing}
-                ${compact ? nothing : html`<platform-button class="document-layout" variant="ghost" density="compact" icon-only
+                ${compact ? nothing : html`<platform-button class="document-layout" variant="ghost" toolbar density="compact" icon-only
                     aria-label=${labels[this.wide ? 'show_chat' : 'restore']}
                     title=${labels[this.wide ? 'show_chat' : 'restore']}
                     @click=${() => { this.wide = !this.wide; this.host.requestUpdate(); }}>
                     ${flowUIGlyph(this.wide ? 'minimize' : 'expand')}</platform-button>`}
-                ${pending ? html`<platform-button class="document-save-close" variant="primary" density="compact"
+                ${pending ? html`<platform-button class="document-save-close" variant="primary" toolbar density="compact"
                     ?disabled=${this.syncing} @click=${() => this.close()}>${labels['save_close']}</platform-button>` : nothing}
                 <button class="document-close" aria-label=${labels['close']} title=${labels['close']}
                     ?disabled=${this.syncing} @click=${() => this.close()}>${flowUIGlyph('close', 19)}</button>

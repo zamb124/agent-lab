@@ -140,7 +140,10 @@ describe('Sync media bubbles', () => {
         expect(download.getAttribute('href')).to.equal(clip.data.url);
         expect(media.controls).to.equal(false);
         expect(media.playsInline).to.equal(true);
-        expect(qs(player, '.tools button').getAttribute('aria-label')).to.equal('Расшифровать');
+        const transcribe = qs(player, '.tools button');
+        expect(transcribe.getAttribute('aria-label')).to.equal('Расшифровать');
+        expect(getComputedStyle(transcribe).borderStartEndRadius).to.equal('0px');
+        expect(getComputedStyle(transcribe).borderStartStartRadius).to.equal(getComputedStyle(download).borderStartStartRadius);
         expect(q(shadow(qs(root, 'sync-message-video + sync-message-video')), '.tools button')).to.equal(null);
         await waitUntil(() => !!q(player, '.stamp'), 'duration available');
         await executeServerCommand('activate-button', {

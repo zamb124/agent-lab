@@ -107,6 +107,8 @@ describe('Отраслевые решения', function () {
                 const selector = `a[href="${prefix}/solutions/${slug}"]`;
                 expect(root.querySelectorAll(selector)).to.have.length(owner === 'shop' ? 1 : 0);
                 expect(agentsRoot.querySelectorAll(selector)).to.have.length(owner === 'agents' ? 1 : 0);
+                const card = qs(owner === 'shop' ? root : agentsRoot, selector);
+                expect(getComputedStyle(card).borderRadius).to.equal('16px');
                 const links = header.querySelectorAll<HTMLAnchorElement>(selector);
                 expect(links).to.have.length(2);
                 for (const link of links) {

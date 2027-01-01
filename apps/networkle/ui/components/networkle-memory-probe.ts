@@ -189,7 +189,7 @@ export class NetworkleMemoryProbe extends PlatformElement {
                         event.stopPropagation();
                         void this.submit();
                     }}></platform-field>
-                <platform-button class="probe-button" density="compact" .loading=${this.pending}
+                <platform-button class="probe-button" .loading=${this.pending}
                     .disabled=${this.pending || !this.query.trim()} @click=${this.submit}>
                     ${this.t('memory_probe.run')}
                 </platform-button>

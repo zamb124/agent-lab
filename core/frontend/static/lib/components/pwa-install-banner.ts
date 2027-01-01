@@ -61,7 +61,6 @@ export class PWAInstallBanner extends PlatformElement {
             .description { margin-top: var(--space-1); font-weight: 400; color: var(--text-secondary); }
             img { border-radius: var(--radius-md); }
             .btn { min-height: 44px; padding-inline: var(--space-3); text-decoration: none; white-space: nowrap; }
-            .close { min-width: 44px; padding: 0; }
             @media (max-width: 360px) {
                 .content { gap: var(--space-1); }
                 .btn { padding-inline: var(--space-2); }
@@ -121,7 +120,7 @@ export class PWAInstallBanner extends PlatformElement {
                     <img src=${'/static/core/assets/service_logos/' + product.icon + '.svg'} width="40" height="40" alt="">
                     <span class="text">${this.meta?.dataset.name}</span>
                     <a class="btn btn-primary" href=${href} referrerpolicy="no-referrer">${label}</a>
-                    <button class="btn btn-secondary close" aria-label=${this.t('common.close')} @click=${() => this.dismiss(key)}>
+                    <button class="btn btn-secondary icon-only close" aria-label=${this.t('common.close')} @click=${() => this.dismiss(key)}>
                         <platform-icon name="close" size="18"></platform-icon>
                     </button>
                 </div></div>`;

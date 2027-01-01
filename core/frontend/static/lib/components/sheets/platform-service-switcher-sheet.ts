@@ -69,7 +69,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
 
             .user-card {
                 padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 background: var(--glass-tint-medium);
                 border: 1px solid var(--glass-border-subtle);
             }

@@ -8624,6 +8624,18 @@
                 "type": "null"
               }
             ]
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
           }
         },
         "additionalProperties": false,
@@ -8632,6 +8644,115 @@
           "session_id"
         ],
         "title": "DebugCommand"
+      },
+      "DebugPage": {
+        "properties": {
+          "pause_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Pause Id"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/DebugPageEntry"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Values"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pause_id",
+          "values"
+        ],
+        "title": "DebugPage"
+      },
+      "DebugPageEntry": {
+        "properties": {
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Path"
+          },
+          "type_name": {
+            "type": "string",
+            "title": "Type Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "value",
+              "unassigned",
+              "undefined",
+              "masked",
+              "partial",
+              "unavailable",
+              "numeric"
+            ],
+            "title": "Status"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "type_name",
+          "status",
+          "data"
+        ],
+        "title": "DebugPageEntry"
       },
       "DebugPause": {
         "properties": {
@@ -8654,6 +8775,27 @@
             "type": "object",
             "title": "Variables"
           },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/DebugValueInfo"
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "call_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Call Id"
+          },
+          "remaining_ms": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Remaining Ms"
+          },
           "pause_id": {
             "type": "string",
             "format": "uuid",
@@ -8666,6 +8808,10 @@
           "line",
           "stack",
           "variables",
+          "values",
+          "truncated",
+          "call_id",
+          "remaining_ms",
           "pause_id"
         ],
         "title": "DebugPause"
@@ -8695,10 +8841,25 @@
       },
       "DebugStatus": {
         "properties": {
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "default": false
+          },
           "pause": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/DebugPause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DebugPage"
               },
               {
                 "type": "null"
@@ -8709,6 +8870,74 @@
         "additionalProperties": false,
         "type": "object",
         "title": "DebugStatus"
+      },
+      "DebugValueInfo": {
+        "properties": {
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Path"
+          },
+          "type_name": {
+            "type": "string",
+            "title": "Type Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "value",
+              "unassigned",
+              "undefined",
+              "masked",
+              "partial",
+              "unavailable",
+              "numeric"
+            ],
+            "title": "Status"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "type_name",
+          "status"
+        ],
+        "title": "DebugValueInfo"
       },
       "DeliveryRequirement": {
         "properties": {
@@ -30073,7 +30302,7 @@
           "cloud_provider": {
             "type": "string",
             "title": "Cloud Provider",
-            "default": "Yandex Cloud"
+            "default": "HOSTKEY"
           },
           "cloud_region": {
             "type": "string",

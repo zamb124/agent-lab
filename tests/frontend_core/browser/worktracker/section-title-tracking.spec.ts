@@ -115,6 +115,9 @@ describe('worktracker section title tracking', function () {
         const selected = document.querySelector('.wt-list-row[selected]');
         if (!(selected instanceof HTMLElement)) throw new Error('selected task row required');
         expect(getComputedStyle(selected).boxShadow).to.contain('rgb');
+        for (const row of document.querySelectorAll('.wt-list-row')) {
+            expect(getComputedStyle(row).borderRadius).to.equal('12px');
+        }
         await shoot(SHOT_FILLED);
 
         const assigned = sections()[0];

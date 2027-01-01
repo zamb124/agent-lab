@@ -26,8 +26,10 @@ from core.ai.router_control import RouterControl
 from core.ai.router_flow import ProxyScope, ProxyTurn
 from core.ai.router_routes import FlowPoolGrant, RouterDeployment
 from core.ai.runtime import LLMRuntime
-from core.clients.llm.candidate_cooldown import CandidateCooldownStore
+from core.clients.llm.candidate_cooldown import CandidateCooldownStore, cooldown_redis_key
 from core.clients.llm.messages import normalize_messages
+from core.clients.llm.platform_pool import llm_call_configs_for_provider_model
+from core.clients.llm.provider_runtime_status import LLMModelAvailability, LLMRuntimeStatusService
 from core.clients.llm.runtime import LLMClientFactory
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
@@ -95,7 +97,6 @@ async def test_local_auto(
         await free_catalog.seed(provider)
         assert await platform_redis_client.set(platform_free_cache_key, serialize_platform_free_models([provider]), ttl=120)
 
-    monkeypatch.setattr("core.ai.free_quota.FREE_QUOTA_PREFIX", platform_free_cache_key + ":quota")
     llm.platform_free_pool.local_fallback = entry.api_model_id
     llm.platform_free_pool.quotas["inference"] = FreeProviderQuota(
         requests_per_minute=4, requests_per_day=4, project_requests_per_minute=4,
@@ -106,7 +107,8 @@ async def test_local_auto(
     monkeypatch.setattr(settings, "llm", llm)
     monkeypatch.setattr(settings.proxy, "router", control.egress.policy)
     cache = PlatformFreeModelsCache(platform_redis_client, settings)
-    factory = LLMClientFactory(CandidateCooldownStore(platform_redis_client), cache, llm, platform.server)
+    cooldowns = CandidateCooldownStore(platform_redis_client)
+    factory = LLMClientFactory(cooldowns, cache, llm, platform.server)
     monkeypatch.setattr(di.llm_runtime, "_client_factory", factory)
     monkeypatch.setattr(flow_settings(), "llm_proxy_use_mock_auto", False)
     deployment = RouterDeployment(
@@ -148,6 +150,24 @@ async def test_local_auto(
     assert await InferenceModel.set(row)
     try:
         records = await cache.available_records(llm)
+        ranking = await cache.ranking({})
+        [local] = [item for item in ranking.models if item.access.origin == "local"]
+        assert local.catalog.model_id == entry.api_model_id
+        assert local.access.context_length == 8192
+        assert local.access.restrictions == []
+        assert ranking.local == records[-1]
+        [candidate] = llm_call_configs_for_provider_model(
+            provider="inference", model_id=entry.api_model_id, settings=settings, local=ranking.local,
+        )
+        status_service = LLMRuntimeStatusService(platform_redis_client, cooldowns, llm, platform.server)
+        try:
+            await cooldowns.set_cooldown(candidate, 30)
+            statuses, _ = await status_service.collect_free_pool_runtime_status(
+                [("inference", entry.api_model_id, True)], local=ranking.local,
+            )
+            assert statuses["inference", entry.api_model_id].availability == LLMModelAvailability.COOLDOWN
+        finally:
+            _ = await platform_redis_client.delete(cooldown_redis_key(candidate))
         assert [r.id for r in records] == (["upstream"] if with_refusal else []) + [entry.api_model_id]
         async with runtime.serving(), serve_http(replica, unused_tcp_port_factory()) as origin, serve_router_control(
             router_executable, emulator_server, access, replica=origin,
@@ -198,5 +218,9 @@ async def test_local_auto(
             assert usage.cost == 0 and usage.metadata["tariff"] == {"source": "platform_free", "provider": "inference"}
         assert row.generation and await InferenceModel.fail_placement(row.api_model_id, row.generation, "engine_stopped")
         assert all(r.id != entry.api_model_id for r in await cache.available_records(llm))
+        offline = await cache.ranking({})
+        assert offline.local is None
+        [unavailable] = [item for item in offline.models if item.access.origin == "local"]
+        assert unavailable.access.restrictions == ["local_unavailable"]
     finally:
         _ = await row.delete()

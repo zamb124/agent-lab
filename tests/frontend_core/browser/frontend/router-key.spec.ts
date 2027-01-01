@@ -1200,11 +1200,18 @@ describe('Router application grants', function () {
             const guide = qs<HTMLDetailsElement>(shadow(page), '.secret-banner .quickstart');
             const guideToggle = qs<HTMLElement>(guide, 'summary');
             const keyBox = qs(shadow(page), '.secret code').getBoundingClientRect();
-            const copyBox = qs(shadow(page), '.secret .btn').getBoundingClientRect();
+            const copySecret = qs(shadow(page), '.secret .btn');
+            const copyBox = copySecret.getBoundingClientRect();
             expect(copyBox.right).to.be.at.most(width);
             expect(qs(shadow(page), '.secret code').textContent).to.equal(issuedSecret);
             expect(copyBox.left - keyBox.right).to.be.at.least(8);
-            expect(Math.abs(copyBox.height - keyBox.height)).to.be.below(1);
+            if (getComputedStyle(qs(copySecret, 'span')).display === 'none') {
+                expect(copyBox.height).to.be.closeTo(copyBox.width, 0.5);
+                expect(getComputedStyle(copySecret).borderRadius).to.equal('9999px');
+                expect(copyBox.top + copyBox.height / 2).to.be.closeTo(keyBox.top + keyBox.height / 2, 0.5);
+            } else {
+                expect(copyBox.height).to.be.closeTo(keyBox.height, 0.5);
+            }
             expect(guideToggle.getBoundingClientRect().top - keyBox.bottom).to.be.at.least(16);
             expect(guideToggle.getBoundingClientRect().height).to.be.at.least(44);
             expect(getComputedStyle(guideToggle).listStyleType).to.equal('none');

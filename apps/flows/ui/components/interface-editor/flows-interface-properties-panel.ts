@@ -135,7 +135,7 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
         }
         .align-picker platform-button { width: 100%; min-width: 0; color: var(--text-secondary); }
         .align-picker platform-button[aria-pressed='true'] {
-            background: var(--accent-subtle); color: var(--accent); border-radius: var(--radius-full);
+            background: var(--accent-subtle); color: var(--accent);
             box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
         }
         .align-glyph { width: 16px; height: 14px; display: grid; gap: 2px; pointer-events: none; }
@@ -544,7 +544,7 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
         return html`<div class="align-field" data-align-axis=${axis}>
             <div class="align-label">${this._label(axis)}</div>
             <div class="align-picker" role="group" aria-label=${this._label(axis)}>
-                ${items.map((item) => html`<platform-button ghost density="compact" data-value=${item.value}
+                ${items.map((item) => html`<platform-button toolbar ghost density="compact" data-value=${item.value}
                     aria-pressed=${current === item.value ? 'true' : 'false'}
                     aria-label=${item.title} title=${item.title}
                     @click=${() => this._change(axis, item.value)}>

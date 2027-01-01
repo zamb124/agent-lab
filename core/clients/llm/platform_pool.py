@@ -54,7 +54,10 @@ def llm_call_configs_for_provider_model(
     provider: str,
     model_id: str,
     settings: LlmDeployment,
+    local: PlatformFreeModelRecord | None = None,
 ) -> list[LLMCallConfig]:
+    if local and (provider, model_id) == (PROVIDER_INFERENCE, local.id):
+        return _bind_pool_connections(_candidate_from_platform_free_record(local, pool_slot=0, automatic=True), settings)
     return _bind_pool_connections(FreeCandidate(provider=provider, model=model_id), settings)
 
 

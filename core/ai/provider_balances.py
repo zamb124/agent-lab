@@ -14,6 +14,7 @@ from core.ai.inference import invoke
 from core.ai.llm_config import router_connection_id
 from core.ai.providers import (
     LLM_PROVIDER_DEFAULT_BASE_URLS,
+    LLM_PROVIDER_DEFAULT_MODELS_URLS,
     OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
     provider_display_name,
 )
@@ -23,6 +24,7 @@ from core.config.llm_openai_compat import (
     collect_provider_api_keys,
     llm_provider_block,
     normalize_llm_api_key,
+    provider_catalog_urls,
 )
 from core.config.models import (
     CailaProviderConfig,
@@ -55,6 +57,16 @@ class BalanceConnection:
     @property
     def revision(self) -> str:
         return router_connection_id(self.endpoint, self.key)
+
+
+def free_limit_connections(llm: LLMConfig) -> list[BalanceConnection]:
+    """Only platform inference keys on the canonical account and catalog origins."""
+    provider = "openrouter"
+    cfg = llm.openrouter
+    base = LLM_PROVIDER_DEFAULT_BASE_URLS[provider]
+    if cfg is None or provider_catalog_urls(provider, cfg) != (base, LLM_PROVIDER_DEFAULT_MODELS_URLS[provider]):
+        return []
+    return [BalanceConnection(f"{base}/key", key) for key in collect_provider_api_keys(cfg)]
 
 
 def balance_connection(
@@ -135,6 +147,14 @@ def _source(
                 byok=scope is not None, balance_scope=scope, timeout=95),
         partial(_amount, provider),
     )
+
+
+def manual_balance_statuses(llm: LLMConfig) -> dict[str, InactiveSource]:
+    """Only Router control has the complete key inventory for accounts with no billing API."""
+    return {
+        provider: status for provider in OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
+        if provider not in BALANCE_ENDPOINTS and isinstance(status := balance_connection(llm, provider), str)
+    }
 
 
 def ai_sources(llm: LLMConfig, proxy: ProxyConfig) -> dict[str, Source]:

@@ -19,6 +19,7 @@
  * pm-draw-change, pm-layer-toggle, pm-locate, pm-address-hover.
  */
 
+import { menuItem, menuSurface } from '../styles/shared/action-menu.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { CoreEvents } from '../events/contract.js';
@@ -675,7 +676,7 @@ export class PlatformMapEl extends PlatformElement {
         const info = this._routeInfo;
         const pts = this._routePoints();
         const modes: PlatformMapRouteMode[] = ['car', 'foot', 'bike', 'scooter'];
-        const modeIcons: Record<PlatformMapRouteMode, string> = { car: '🚗', foot: '🚶', bike: '🚲', scooter: '🛴' };
+        const modeIcons: Record<PlatformMapRouteMode, string> = { car: 'route-car', foot: 'route-walk', bike: 'route-bike', scooter: 'route-scooter' };
         const cur = cfg.mode ?? 'car';
         const showPanel = cfg.panel !== false;
         const building = this._mode === 'route';
@@ -695,44 +696,46 @@ export class PlatformMapEl extends PlatformElement {
                                   title=${this.t(`map.mode_${m}`)}
                                   @click=${() => this._setRouteMode(m)}
                               >
-                                  ${modeIcons[m]}
+                                  <platform-icon name=${modeIcons[m]} size="18"></platform-icon>
                               </button>`,
                           )}
                       </span>`
                     : nothing}
-                ${this._routeBusy
-                    ? html`<span class="pm-route-busy"></span>`
-                    : info
-                      ? html`<span class="pm-route-text">${this._fmtDist(info.distanceM)} · ${this._fmtDuration(info.durationS)}</span>`
-                      : building
-                        ? html`<span class="pm-route-hint">${this.t(this._routeBuildPts.length === 0 ? 'map.route_hint_a' : 'map.route_hint_b')}</span>`
+                <div class="pm-route-summary">
+                    ${this._routeBusy
+                        ? html`<span class="pm-route-busy"></span>`
+                        : info
+                          ? html`<span class="pm-route-text">${this._fmtDist(info.distanceM)} · ${this._fmtDuration(info.durationS)}</span>`
+                          : building
+                            ? html`<span class="pm-route-hint">${this.t(this._routeBuildPts.length === 0 ? 'map.route_hint_a' : 'map.route_hint_b')}</span>`
+                            : nothing}
+                    ${pts.length >= 2
+                        ? html`<button type="button" class="pm-route-clear" data-action="route-swap" aria-label=${this.t('map.route_swap')} title=${this.t('map.route_swap')} @click=${this._swapRoute}><platform-icon name="swap-horiz" size="16"></platform-icon></button>`
                         : nothing}
-                ${pts.length >= 2
-                    ? html`<button type="button" class="pm-route-clear" data-action="route-swap" aria-label=${this.t('map.route_swap')} title=${this.t('map.route_swap')} @click=${this._swapRoute}>⇅</button>`
+                    ${info && info.legs.length > 1
+                        ? html`<button
+                              type="button"
+                              class="pm-route-clear"
+                              data-action="route-legs"
+                              aria-label=${this.t('map.route_legs')} title=${this.t('map.route_legs')}
+                              @click=${() => {
+                                  this._routeLegsOpen = !this._routeLegsOpen;
+                              }}
+                              ><platform-icon name="more-vert" size="16"></platform-icon></button>`
+                        : nothing}
+                    <button type="button" class="pm-route-clear" data-action="route-clear" aria-label=${this.t('map.route_clear')} title=${this.t('map.route_clear')} @click=${this.clearRoute}><platform-icon name="close" size="16"></platform-icon></button>
+                </div>
+                ${info && this._routeLegsOpen && info.legs.length > 1
+                    ? html`<div class="pm-route-legs">
+                          ${info.legs.map(
+                              (leg, i) => html`<div class="pm-route-leg">
+                                  <span class="pm-route-leg-pts">${String.fromCharCode(65 + i)} → ${String.fromCharCode(66 + i)}</span>
+                                  <span class="pm-route-leg-m">${this._fmtDist(leg.distanceM)} · ${this._fmtDuration(leg.durationS)}</span>
+                              </div>`,
+                          )}
+                      </div>`
                     : nothing}
-                ${info && info.legs.length > 1
-                    ? html`<button
-                          type="button"
-                          class="pm-route-clear"
-                          data-action="route-legs"
-                          aria-label=${this.t('map.route_legs')} title=${this.t('map.route_legs')}
-                          @click=${() => {
-                              this._routeLegsOpen = !this._routeLegsOpen;
-                          }}
-                          >⋮</button>`
-                    : nothing}
-                <button type="button" class="pm-route-clear" data-action="route-clear" aria-label=${this.t('map.route_clear')} title=${this.t('map.route_clear')} @click=${this.clearRoute}>×</button>
             </div>
-            ${info && this._routeLegsOpen && info.legs.length > 1
-                ? html`<div class="pm-route-legs">
-                      ${info.legs.map(
-                          (leg, i) => html`<div class="pm-route-leg">
-                              <span class="pm-route-leg-pts">${String.fromCharCode(65 + i)} → ${String.fromCharCode(66 + i)}</span>
-                              <span class="pm-route-leg-m">${this._fmtDist(leg.distanceM)} · ${this._fmtDuration(leg.durationS)}</span>
-                          </div>`,
-                      )}
-                  </div>`
-                : nothing}
         `;
     }
 
@@ -2868,6 +2871,9 @@ export class PlatformMapEl extends PlatformElement {
             z-index: 5;
             pointer-events: none;
         }
+        @media (max-width: ${MOBILE_MAX_WIDTH_PX}px), (pointer: coarse), (hover: none) {
+            .pm-wrap { --platform-button-icon-size: var(--control-min-tap-target); }
+        }
         .pm-wrap:has(.pm-route-chip) {
             --pm-control-inset: calc(var(--pm-footer-space) + 64px);
         }
@@ -2891,10 +2897,15 @@ export class PlatformMapEl extends PlatformElement {
             overflow: hidden;
         }
         .pm-zoom {
+            border: none;
+            box-shadow: inset 0 0 0 1px var(--border-default), var(--glass-shadow-subtle);
             display: flex;
             flex-direction: column;
         }
-        .pm-zoom button, .pm-icon-btn {
+        .pm-zoom button, .pm-icon-btn, .pm-route-modes button, .pm-route-clear {
+            width: var(--platform-button-icon-size, 36px);
+            height: var(--platform-button-icon-size, 36px);
+            flex: none;
             display: grid;
             place-items: center;
             box-sizing: border-box;
@@ -2902,8 +2913,6 @@ export class PlatformMapEl extends PlatformElement {
             transition: var(--motion-transition-interactive);
         }
         .pm-zoom button {
-            width: var(--platform-button-icon-size, 36px);
-            height: var(--platform-button-icon-size, 36px);
             border: 0;
             background: transparent;
             font-size: var(--icon-size-sm);
@@ -2918,8 +2927,6 @@ export class PlatformMapEl extends PlatformElement {
         }
         .pm-icon-btn {
             border-radius: var(--radius-full);
-            width: var(--platform-button-icon-size, 36px);
-            height: var(--platform-button-icon-size, 36px);
             font-size: var(--icon-size-sm);
             cursor: pointer;
             color: var(--text-primary);
@@ -3286,18 +3293,14 @@ export class PlatformMapEl extends PlatformElement {
                 padding: var(--space-2);
                 gap: var(--space-1) var(--space-2);
             }
-            .pm-wrap .pm-route-chip {
-                max-width: calc(100% - 2 * var(--space-2));
-                box-sizing: border-box;
-                overflow-x: auto;
-                padding: var(--space-1);
-                gap: var(--space-1);
+        }
+        @container (max-width: 480px) {
+            .pm-wrap .pm-route-chip:has(.pm-route-modes) {
+                flex-direction: column;
+                border-radius: var(--radius-xl);
             }
-            .pm-wrap .pm-route-modes button, .pm-wrap .pm-route-clear {
-                padding: 0;
-                width: var(--control-height-dense);
-                height: var(--control-height-dense);
-                flex: none;
+            .pm-wrap:has(.pm-route-modes) > :is(.pm-controls, .pm-stats, .pm-panel) {
+                --pm-control-inset: calc(var(--pm-footer-space) + 2 * var(--platform-button-icon-size, 36px) + 24px);
             }
         }
         /* На низких картах инструменты делят верхнюю строку с поиском. */
@@ -3352,7 +3355,6 @@ export class PlatformMapEl extends PlatformElement {
         @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
             /* iOS увеличивает страницу при фокусе на мелком тексте. */
             .pm-search-input { font-size: max(16px, var(--text-sm)); min-height: var(--platform-bottom-nav-tap-target); }
-            .pm-wrap { --platform-button-icon-size: var(--platform-bottom-nav-tap-target); }
             .pm-search:not(.with-panel) {
                 width: min(320px, calc(100% - var(--platform-bottom-nav-tap-target) - 3 * var(--space-3)));
             }
@@ -3457,32 +3459,16 @@ export class PlatformMapEl extends PlatformElement {
         .pm-menu {
             position: absolute;
             min-width: 180px;
-            border-radius: var(--radius-lg);
-            border: 1px solid var(--border-default);
-            background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
-            backdrop-filter: blur(var(--glass-blur-subtle));
-            -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
-            box-shadow: 0 8px 28px rgba(15, 23, 42, 0.2);
+            ${menuSurface}
             overflow: hidden;
             z-index: 20;
         }
         .pm-menu button {
-            display: block;
-            width: 100%;
-            padding: 9px 14px;
-            border: 0;
-            background: transparent;
-            text-align: left;
-            font-size: var(--text-sm);
-            color: var(--text-primary);
-            cursor: pointer;
-            transition: background 0.12s ease;
+            ${menuItem}
+            transition: var(--motion-transition-colors);
         }
         .pm-menu button:hover {
-            background: var(--bg-secondary);
-        }
-        .pm-menu button + button {
-            border-top: 1px solid color-mix(in srgb, var(--border-default) 60%, transparent);
+            background: var(--glass-tint-medium);
         }
         .pm-route-chip {
             position: absolute;
@@ -3491,18 +3477,32 @@ export class PlatformMapEl extends PlatformElement {
             transform: translateX(-50%);
             display: flex;
             align-items: center;
-            gap: 10px;
-            padding: 7px 8px 7px 12px;
+            width: max-content;
+            max-width: calc(100% - 2 * var(--space-2));
+            box-sizing: border-box;
+            gap: var(--space-1);
+            padding: var(--space-1);
             border-radius: var(--radius-full);
             border: 1px solid var(--border-default);
-            background: color-mix(in srgb, var(--bg-surface) 90%, transparent);
-            backdrop-filter: blur(var(--glass-blur-subtle));
-            -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
-            box-shadow: 0 4px 18px rgba(15, 23, 42, 0.16);
+            background: var(--glass-solid-strong);
+            box-shadow: var(--glass-shadow-medium);
+            font-family: var(--font-sans);
             font-size: var(--text-sm);
             color: var(--text-primary);
             z-index: 15;
             white-space: nowrap;
+        }
+        .pm-route-summary {
+            display: flex;
+            align-items: center;
+            max-width: 100%;
+            min-width: 0;
+            gap: var(--space-1);
+        }
+        .pm-route-text, .pm-route-hint {
+            padding-inline: var(--space-2);
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
         .pm-route-modes {
             display: flex;
@@ -3513,12 +3513,16 @@ export class PlatformMapEl extends PlatformElement {
         }
         .pm-route-modes button {
             border: 0;
+            border-radius: inherit;
             background: transparent;
-            padding: 4px 9px;
             font-size: 14px;
             cursor: pointer;
             color: var(--text-primary);
             transition: var(--motion-transition-interactive);
+        }
+        .pm-route-modes button:focus-visible {
+            outline: var(--focus-outline);
+            outline-offset: -2px;
         }
         .pm-route-modes button:hover {
             background: var(--glass-tint-medium);
@@ -3548,7 +3552,6 @@ export class PlatformMapEl extends PlatformElement {
             line-height: 1;
             color: var(--text-secondary);
             cursor: pointer;
-            padding: 3px 6px;
             border-radius: var(--radius-full);
         }
         .pm-route-clear:hover {
@@ -3558,13 +3561,13 @@ export class PlatformMapEl extends PlatformElement {
         .pm-route-legs {
             position: absolute;
             left: 50%;
-            bottom: 56px;
+            bottom: calc(100% + var(--space-2));
             transform: translateX(-50%);
             display: flex;
             flex-direction: column;
             gap: 2px;
             padding: 8px 10px;
-            border-radius: var(--radius-md);
+            border-radius: var(--radius-lg);
             border: 1px solid var(--border-default);
             background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
             backdrop-filter: blur(var(--glass-blur-subtle));

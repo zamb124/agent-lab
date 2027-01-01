@@ -53,14 +53,20 @@ export class SyncMessageContextMenu extends PlatformElement {
             padding: var(--space-2) var(--space-3);
             border-bottom: 1px solid var(--glass-border-subtle);
         }
-        .reactions span {
+        .reactions button {
+            display: grid;
+            place-items: center;
             cursor: pointer;
             font-size: var(--text-lg);
-            padding: 4px;
-            border-radius: var(--radius-sm);
+            width: var(--control-height-dense);
+            aspect-ratio: 1;
+            padding: 0;
+            border: none;
+            background: transparent;
+            border-radius: var(--radius-full);
             line-height: 1;
         }
-        .reactions span:hover { background: var(--glass-tint-medium); }
+        .reactions button:hover { background: var(--glass-tint-medium); }
     `;
     private _messagesStore: ControllerFor<'sync/messages_store'>;
     private _chatUi: ControllerFor<'sync/chat_ui'>;
@@ -323,7 +329,7 @@ export class SyncMessageContextMenu extends PlatformElement {
             <div class="menu">
                 <div class="reactions">
                     ${QUICK_REACTIONS.map((emoji) => html`
-                        <span @click=${() => this._onReact(emoji)}>${emoji}</span>
+                        <button type="button" @click=${() => this._onReact(emoji)}>${emoji}</button>
                     `)}
                 </div>
                 <platform-menu

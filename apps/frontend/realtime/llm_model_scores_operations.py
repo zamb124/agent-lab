@@ -2,22 +2,23 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import ClassVar, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.frontend.di import Di
-from core.ai.free_pool import FreeProviderDiagnostics, PlatformFreeModelsCache
+from core.ai.free_pool import FreeModelAccess, PlatformFreeModelsCache, RankedModel
+from core.ai.free_spend import FreeSpendDecision, FreeSpendError, change_free_spend
 from core.ai.models import EDITORIAL_PRIOR_CAP, AIModelRecord, LLMModelScore
-from core.ai.providers import AICapability
+from core.ai.providers import PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS, AICapability
 from core.ai.scoring import (
     PlatformModelScoreOverlay,
     compute_platform_model_score,
     platform_model_score_overlays,
 )
 from core.clients.llm.provider_runtime_status import (
+    LLMModelAvailability,
     LLMModelRuntimeStatus,
     LLMProviderRuntimeStatus,
     LLMRuntimeStatusService,
@@ -37,6 +38,8 @@ logger = get_logger(__name__)
 class LLMModelScoreItem(LLMModelRuntimeStatus):
     capability: Literal[AICapability.LLM_CHAT]
     score: float
+    access: FreeModelAccess
+    in_auto: bool
     enabled: bool
     editorial_prior: float = 0.0
     note: str | None = None
@@ -48,13 +51,6 @@ class LLMModelScoreItem(LLMModelRuntimeStatus):
     updated_by_user_id: str | None = None
     created_at: Instant | None = None
     updated_at: Instant | None = None
-
-
-@dataclass(frozen=True)
-class _ScoreCatalogRow:
-    catalog_record: AIModelRecord
-    overlay: PlatformModelScoreOverlay | None
-    overlay_row: LLMModelScore | None
 
 
 class LLMModelScoreListResponse(BaseModel):
@@ -100,12 +96,13 @@ class LLMModelScoreDeletePayload(StrictBaseModel):
 
 
 def _item_from_catalog(
-    catalog_record: AIModelRecord,
+    model: RankedModel,
     *,
     overlay: PlatformModelScoreOverlay | None,
     overlay_row: LLMModelScore | None,
     runtime: LLMModelRuntimeStatus,
 ) -> LLMModelScoreItem:
+    catalog_record = model.catalog
     computed = compute_platform_model_score(
         catalog_record,
         AICapability.LLM_CHAT,
@@ -117,14 +114,16 @@ def _item_from_catalog(
         provider=runtime.provider,
         model_id=runtime.model_id,
         availability=runtime.availability,
-        cooldown_seconds=runtime.cooldown_seconds,
-        error_class=runtime.error_class,
-        error_text=runtime.error_text,
-        http_status=runtime.http_status,
         chat_health=runtime.chat_health,
         chat_samples=runtime.chat_samples,
         chat_failures=runtime.chat_failures,
         chat_p90_ms=runtime.chat_p90_ms,
+        cooldown_seconds=runtime.cooldown_seconds,
+        error_class=runtime.error_class,
+        error_text=runtime.error_text,
+        http_status=runtime.http_status,
+        access=model.access,
+        in_auto=runtime.availability == LLMModelAvailability.AVAILABLE and not model.access.restrictions,
         capability=AICapability.LLM_CHAT,
         score=computed.score,
         enabled=enabled,
@@ -141,84 +140,28 @@ def _item_from_catalog(
     )
 
 
-async def _build_score_catalog_rows(
-    cache: PlatformFreeModelsCache,
-) -> tuple[list[_ScoreCatalogRow], dict[str, FreeProviderDiagnostics]]:
-    capability = AICapability.LLM_CHAT
-    score_rows = await LLMModelScore.list_unordered_for_capability(capability)
-    overlays = platform_model_score_overlays(score_rows)
-    db_rows = {(row.provider, row.model_id): row for row in score_rows}
-    snapshot = await cache.scored_catalog(overlays)
-    seen: set[tuple[str, str]] = set()
-    rows: list[_ScoreCatalogRow] = []
-
-    for pool_record in snapshot.records:
-        key = (pool_record.provider, pool_record.id)
-        seen.add(key)
-        catalog_record = snapshot.catalog.get(key)
-        if catalog_record is None:
-            raise ValueError(f"free-pool record {pool_record.provider}:{pool_record.id} is missing from the catalog")
-        rows.append(
-            _ScoreCatalogRow(
-                catalog_record=catalog_record,
-                overlay=overlays.get(key),
-                overlay_row=db_rows.get(key),
-            )
-        )
-
-    for key, row in sorted(db_rows.items()):
-        if key in seen:
-            continue
-        catalog_record = snapshot.catalog.get(key)
-        if catalog_record is None:
-            continue
-        rows.append(
-            _ScoreCatalogRow(
-                catalog_record=catalog_record,
-                overlay=overlays.get(key),
-                overlay_row=row,
-            )
-        )
-    return rows, await cache.diagnostics(snapshot)
-
-
-def _overlay_enabled(overlay: PlatformModelScoreOverlay | None) -> bool:
-    if overlay is None:
-        return True
-    return overlay.enabled
-
-
 async def _score_list_response(
     status_service: LLMRuntimeStatusService, cache: PlatformFreeModelsCache,
 ) -> LLMModelScoreListResponse:
-    rows, diagnostics = await _build_score_catalog_rows(cache)
-    status_by_key, providers = await status_service.collect_free_pool_runtime_status(
-        [
-            (
-                row.catalog_record.provider,
-                row.catalog_record.model_id,
-                _overlay_enabled(row.overlay),
-            )
-            for row in rows
-        ],
+    scores = await LLMModelScore.list_unordered_for_capability(AICapability.LLM_CHAT)
+    saved = {(row.provider, row.model_id): row for row in scores
+             if row.provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS}
+    overlays = platform_model_score_overlays(saved.values())
+    ranking = await cache.ranking(overlays)
+    rows = {(m.catalog.provider, m.catalog.model_id): m for m in ranking.models}
+    statuses, providers = await status_service.collect_free_pool_runtime_status(
+        [(*key, key not in overlays or overlays[key].enabled) for key in rows],
+        local=ranking.local,
     )
-    items: list[LLMModelScoreItem] = []
-    for row in rows:
-        status = status_by_key.get((row.catalog_record.provider, row.catalog_record.model_id))
-        if status is None:
-            raise ValueError(
-                f"runtime status is missing for {row.catalog_record.provider}:{row.catalog_record.model_id}"
-            )
-        items.append(
-            _item_from_catalog(
-                row.catalog_record,
-                overlay=row.overlay,
-                overlay_row=row.overlay_row,
-                runtime=status,
-            )
-        )
+    items = [
+        _item_from_catalog(model, overlay=overlays.get(key), overlay_row=saved.get(key), runtime=statuses[key])
+        for key, model in rows.items()
+    ]
+    items.sort(key=lambda item: (
+        not item.in_auto, not item.in_auto and item.access.origin == "account", -item.score, item.provider, item.model_id,
+    ))
     for provider in providers:
-        provider.diagnostics = diagnostics[provider.provider]
+        provider.diagnostics = ranking.providers[provider.provider]
     return LLMModelScoreListResponse(items=items, providers=providers)
 
 
@@ -237,6 +180,8 @@ async def op_llm_model_scores_upsert(
     payload: LLMModelScoreUpsertRequest, *, user: User, di: Di
 ) -> LLMModelScoreMutationResponse:
     _ = await require_system_admin(di.authz_service)
+    if payload.provider not in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
+        raise_invalid(ValueError("provider does not support free pool adjustments"))
     catalog_record = await AIModelRecord.by_provider_and_model_id(
         payload.provider, payload.model_id
     )
@@ -254,18 +199,10 @@ async def op_llm_model_scores_upsert(
         updated_by_user_id=user.user_id,
     )
     cache_rescore = await di.platform_free_models_cache.rescore()
-    overlay = PlatformModelScoreOverlay(
-        enabled=bool(result.row.enabled),
-        editorial_prior=float(result.row.editorial_prior),
-        note=result.row.note,
-    )
-    status_by_key, _providers = await di.llm_runtime_status_service.collect_free_pool_runtime_status(
-        [(payload.provider, payload.model_id, payload.enabled)],
-    )
-    runtime = status_by_key.get((payload.provider, payload.model_id))
-    if runtime is None:
-        raise ValueError(f"runtime status is missing for {payload.provider}:{payload.model_id}")
-    item = _item_from_catalog(catalog_record, overlay=overlay, overlay_row=result.row, runtime=runtime)
+    ranking = await _score_list_response(di.llm_runtime_status_service, di.platform_free_models_cache)
+    item = next((row for row in ranking.items if row.provider == payload.provider and row.model_id == payload.model_id), None)
+    if item is None:
+        raise_invalid(ValueError("model removed from catalog"))
     logger.info(
         "frontend.llm_model_score_upserted",
         provider=result.row.provider,
@@ -295,12 +232,23 @@ async def op_llm_model_scores_delete(
     return LLMModelScoreDeleteResponse(deleted=deleted, cache_rescore=cache_rescore)
 
 
+async def op_llm_model_scores_decide_spend(
+    payload: FreeSpendDecision, *, user: User, di: Di
+) -> JsonObject:
+    _ = await require_system_admin(di.authz_service)
+    try:
+        await change_free_spend(di.llm, payload, actor_id=user.user_id)
+    except FreeSpendError as exc:
+        raise_invalid(exc)
+    return await di.platform_free_models_cache.rescore()
+
+
 async def op_llm_model_scores_refresh_cache(
     payload: EmptyPayload, *, user: User, di: Di
 ) -> JsonObject:
     _ = payload
     _ = await require_system_admin(di.authz_service)
-    result = await di.platform_free_models_cache.refresh()
+    result = await di.llm_models_service.refresh_free_pool()
     logger.info(
         "frontend.llm_model_score_cache_refreshed",
         actor_user_id=user.user_id,

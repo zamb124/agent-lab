@@ -6,6 +6,7 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { OfficeEntryActionsMenu } from './office-entry-actions-menu.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -77,17 +78,10 @@ export class OfficeExplorerTree extends PlatformElement {
                 display: inline-flex;
                 gap: var(--space-1);
             }
-            .head-btn, .mini-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: var(--space-8);
-                height: var(--space-8);
+            .head-btn, .mini-btn, .toggle { ${menuTrigger} }
+            .head-btn {
                 border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-full);
                 background: var(--glass-solid-subtle);
-                color: var(--text-secondary);
-                cursor: pointer;
             }
             .list {
                 flex: 1;
@@ -102,18 +96,7 @@ export class OfficeExplorerTree extends PlatformElement {
                 width: 100%;
                 margin-bottom: var(--space-1);
             }
-            .toggle {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: var(--space-6);
-                height: var(--space-8);
-                border: none;
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                flex-shrink: 0;
-            }
+            .toggle { color: var(--text-tertiary); }
             .toggle:disabled {
                 visibility: hidden;
                 cursor: default;
@@ -127,9 +110,9 @@ export class OfficeExplorerTree extends PlatformElement {
                 gap: var(--space-1);
                 flex: 1;
                 min-width: 0;
-                padding: var(--space-2) var(--space-3);
+                padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
                 border: 1px solid transparent;
-                border-radius: var(--radius-lg);
+                border-radius: var(--radius-md);
                 background: transparent;
                 color: var(--text-primary);
                 font-size: var(--text-sm);
@@ -152,6 +135,7 @@ export class OfficeExplorerTree extends PlatformElement {
                 gap: var(--space-2);
                 flex: 1;
                 min-width: 0;
+                min-height: var(--dense-action-size);
                 padding: 0;
                 border: none;
                 background: transparent;

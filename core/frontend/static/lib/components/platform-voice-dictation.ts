@@ -58,8 +58,8 @@ export class PlatformVoiceDictation extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 32px;
-                height: 32px;
+                width: var(--dictation-size, var(--control-height-dense));
+                height: var(--dictation-size, var(--control-height-dense));
                 padding: 0;
                 border: none;
                 border-radius: var(--radius-full);
@@ -69,7 +69,7 @@ export class PlatformVoiceDictation extends PlatformElement {
                 transition: var(--motion-transition-interactive);
             }
 
-            .price-action { --price-target: 28px; }
+            .price-action { --price-target: var(--dictation-size, 28px); }
             :host([density='dense']) button {
                 width: 28px;
                 height: 28px;

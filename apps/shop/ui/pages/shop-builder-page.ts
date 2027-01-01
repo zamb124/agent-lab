@@ -261,7 +261,7 @@ export class ShopBuilderPage extends PlatformPage {
             .loyprog .lseg { display: flex; gap: 4px; padding: 3px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
             .loyprog .lseg button {
                 border: 0; background: transparent; color: var(--text-tertiary);
-                min-width: 34px; height: 30px; border-radius: var(--radius-full);
+                min-width: 34px; height: 30px; border-radius: inherit;
                 font-size: var(--text-sm); font-weight: var(--font-semibold); cursor: pointer;
             }
             .loyprog .lseg button.on { background: var(--accent); color: var(--text-on-accent); }
@@ -312,6 +312,8 @@ export class ShopBuilderPage extends PlatformPage {
             .preview-bar {
                 position: absolute;
                 top: var(--space-3);
+                box-sizing: border-box;
+                max-width: calc(100% - 2 * var(--space-3));
                 z-index: 2;
                 display: flex;
                 align-items: center;
@@ -323,6 +325,9 @@ export class ShopBuilderPage extends PlatformPage {
                 backdrop-filter: blur(10px);
             }
             .preview-url {
+                overflow: hidden;
+                white-space: nowrap;
+                text-overflow: ellipsis;
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
             }
@@ -332,8 +337,11 @@ export class ShopBuilderPage extends PlatformPage {
                 background: var(--bg-surface);
                 color: var(--text-tertiary);
                 border-radius: var(--radius-full);
-                width: 30px;
-                height: 26px;
+                box-sizing: border-box;
+                width: var(--toolbar-action-height);
+                aspect-ratio: 1;
+                flex: none;
+                padding: 0;
                 cursor: pointer;
                 display: inline-flex;
                 align-items: center;
@@ -891,7 +899,7 @@ export class ShopBuilderPage extends PlatformPage {
                     <div class="preview-bar">
                         <div class="devices">
                             ${DEVICES.map((d) => html`
-                                <button class=${this._device === d ? 'active' : ''} title=${this.t(`builder.device_${d}`)}
+                                <button type="button" aria-pressed=${this._device === d} class=${this._device === d ? 'active' : ''} title=${this.t(`builder.device_${d}`)}
                                     @click=${() => { this._device = d; }}
                                 ><platform-icon name=${DEVICE_ICONS[d]} size="14"></platform-icon></button>
                             `)}

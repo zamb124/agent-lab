@@ -19,6 +19,7 @@ export class PlatformButton extends PlatformElement {
 
         :host([icon-only]) {
             flex: 0 0 auto;
+            border-radius: var(--radius-full);
         }
 
         button.ghost[aria-expanded="true"]:not(:active) {
@@ -129,7 +130,7 @@ export class PlatformButton extends PlatformElement {
             min-width: var(--platform-button-icon-size, 36px);
             height: var(--platform-button-icon-size, 36px);
             padding: 0;
-            border-radius: var(--platform-button-icon-radius, var(--radius-full));
+            border-radius: inherit;
             line-height: 1;
         }
 
@@ -177,8 +178,8 @@ export class PlatformButton extends PlatformElement {
             -webkit-text-fill-color: currentColor;
         }
 
+        :host([toolbar][density="compact"]) { --button-height: var(--toolbar-action-height); }
         @media (max-width: 767px) {
-            :host([toolbar][density="compact"]) { --button-height: var(--control-height); }
             :host([icon-only][density="default"]) {
                 --platform-button-icon-size: var(--control-height);
             }

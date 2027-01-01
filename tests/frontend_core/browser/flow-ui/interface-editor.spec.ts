@@ -562,10 +562,21 @@ describe('flows-interface-editor', () => {
     it('aligns the selected block from the selection chrome', async () => {
         const element = await mountEditor();
         const canvas = qs(element.renderRoot, 'platform-flow-ui');
-        (blockElement(canvas, 'title') as TestEl)!.click();
+        const title = blockElement(canvas, 'title') as TestEl;
+        const radius = getComputedStyle(title).borderRadius;
+        expect(radius).to.equal('8px');
+        title.click();
         await elementUpdated(element);
         await waitUntil(() => q(element.renderRoot, '.selection .align') !== null, 'selection chrome did not render');
-        qs(element.renderRoot, '.selection .align [data-align="center"]').click();
+        expect(getComputedStyle(blockElement(canvas, 'title')!).borderRadius).to.equal(radius);
+        const alignment = qs(element.renderRoot, '.selection .align');
+        for (const button of alignment.querySelectorAll('button')) {
+            const rect = button.getBoundingClientRect();
+            expect(rect.width).to.be.greaterThan(0);
+            expect(rect.height).to.be.closeTo(rect.width, 0.5);
+            expect(getComputedStyle(button).borderRadius).to.equal('9999px');
+        }
+        qs(alignment, '[data-align="center"]').click();
         await waitUntil(() => editorState().history.present.pages[0]!.blocks[0]!.align === 'center', 'align did not commit');
         await waitUntil(() => (blockElement(canvas, 'title') as TestEl)?.dataset.align === 'center', 'canvas did not apply align');
         expect(q(element.renderRoot, '.resize-e')).to.not.equal(null);

@@ -356,6 +356,14 @@ async def test_public_documents(frontend_ui: AppUI, ui_page_anonymous: Page, rou
         await _view(page, width)
         await _screen(page, route.replace("/", "-"), doc.locator(".marketing-content"))
         assert await doc.locator(".marketing-prose").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        if route == "policy":
+            host = doc.locator(".marketing-prose li").filter(has_text="HOSTKEY")
+            await expect(host).to_have_count(1)
+            await expect(host).to_contain_text("Резервные копии")
+            await expect(doc).not_to_contain_text("Yandex Cloud")
+            await host.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+            await _screen(page, "policy-hosting", doc.locator(".marketing-content"))
+            await page.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
     namespace = {"policy": "privacy", "consent/cookies": "cookie_consent"}.get(route, route)
     canonical = document_copy(resolve_brand(frontend_ui.domain), Language.RU, namespace)
     visible = await doc.locator(".marketing-content").evaluate("""root =>

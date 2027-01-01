@@ -321,7 +321,6 @@ export class PlatformFilePickerModal extends PlatformModal {
                     + var(--field-pill-gap)
                     + (var(--field-pill-input-size) * var(--field-pill-input-line))
                 );
-                --platform-button-icon-radius: var(--radius-full);
             }
             .grid {
                 display: grid;

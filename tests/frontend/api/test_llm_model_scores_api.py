@@ -114,11 +114,14 @@ async def test_llm_model_scores_api_upserts_lists_and_deletes_real_shared_row(
     )
     for item in list_body["providers"]:
         diagnostics = item["diagnostics"]
-        assert set(diagnostics) == {"route", "spend", "eligible", "expired", "privacy_blocked", "charge_review", "quota_wait_seconds"}
+        assert set(diagnostics) == {
+            "route", "spend", "eligible", "expired", "privacy_blocked", "charge_review", "quota_wait_seconds",
+            "managed", "key_count", "version", "valid_until", "quota", "quota_managed", "quota_required",
+        }
         assert diagnostics["route"] in {"not_configured", "blocked", "no_proxy", "direct", "direct_then_proxy", "proxy_then_direct", "proxy"}
         assert diagnostics["eligible"] >= 0 and diagnostics["quota_wait_seconds"] >= 0
     route = next(item["diagnostics"] for item in list_body["providers"] if item["provider"] == provider)
-    assert route["route"] == "blocked" and route["eligible"] == 0
+    assert route["route"] == "no_proxy" and route["eligible"] == 0
     assert any(
         row["provider"] == provider and row["model_id"] == model_id and row["capability"] == "llm_chat"
         for row in list_body["items"]
@@ -129,6 +132,17 @@ async def test_llm_model_scores_api_upserts_lists_and_deletes_real_shared_row(
         if row["provider"] == provider and row["model_id"] == model_id
     )
     assert scored["availability"] in {"available", "cooldown", "disabled", "not_configured"}
+
+    assert scored["access"]["context_length"] == 262144
+    assert "route_no_proxy" in scored["access"]["restrictions"]
+    assert scored["in_auto"] is False
+    assert body["item"]["access"] == scored["access"]
+    disabled = await frontend_client.put(
+        "/frontend/api/platform/llm-model-scores", headers=auth_headers_system, json={**payload, "enabled": False},
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["item"]["availability"] == "disabled"
+    assert disabled.json()["item"]["in_auto"] is False
 
     delete_response = await frontend_client.delete(
         f"/frontend/api/platform/llm-model-scores/llm_chat/{provider}/{model_id}",
@@ -141,6 +155,48 @@ async def test_llm_model_scores_api_upserts_lists_and_deletes_real_shared_row(
         model_id=model_id,
         capability="llm_chat",
     ) is None
+    response = await frontend_client.get("/frontend/api/platform/llm-model-scores", headers=auth_headers_system)
+    [restored] = [item for item in response.json()["items"] if item["model_id"] == model_id]
+    assert restored["enabled"] and not restored["has_overlay_row"]
+    assert restored["access"] == scored["access"] and not restored["in_auto"]
+
+
+@pytest.mark.asyncio
+async def test_ranking_shows_unpublished_free_text_models_without_manual_scores(
+    frontend_client: AsyncClient, auth_headers_system, unique_id: str,
+) -> None:
+    def model(name: str, *, free: bool = True, output: str = "text") -> AIModelRecord:
+        return AIModelRecord(
+            provider="openrouter", model_id=f"{name}/{unique_id}", capabilities=(AICapability.LLM_CHAT,),
+            input_modalities=("text",), output_modalities=(output,), is_free=free, last_seen_at=None,
+            context_length=None, supported_parameters=(),
+        )
+
+    base, paid, audio = model("unpublished"), model("paid", free=False), model("audio", output="audio")
+    path = "/frontend/api/platform/llm-model-scores"
+    try:
+        for record in (base, paid, audio):
+            await AIModelRecord.set(record)
+        stored = await AIModelRecord.get_many([r.ai_model_id for r in (base, paid, audio)])
+        assert len(stored) == 3 and stored[base.ai_model_id].is_free
+        response = await frontend_client.get(path, headers=auth_headers_system)
+        assert response.status_code == 200
+        items = [item for item in response.json()["items"] if item["model_id"].endswith(f"/{unique_id}")]
+        [item] = items
+        assert item["model_id"] == base.model_id
+        assert not item["has_overlay_row"] and not item["in_auto"]
+        assert item["access"]["origin"] == "zero_price"
+        assert item["access"]["context_length"] is None
+        assert {"window_missing", "price_expired"} <= set(item["access"]["restrictions"])
+        local = await frontend_client.put(path, headers=auth_headers_system, json={
+            "provider": "inference", "model_id": base.model_id, "capability": "llm_chat",
+            "enabled": False, "editorial_prior": 0.0,
+        })
+        assert local.status_code == 400
+    finally:
+        _ = await AIModelRecord.objects.filter(
+            ai_model_id__in=[r.ai_model_id for r in (base, paid, audio)]
+        ).delete()
 
 
 @pytest.mark.asyncio

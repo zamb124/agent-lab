@@ -527,7 +527,7 @@ export class SyncSupportInbox extends PlatformPage {
     }
 
     private viewButton(value: InboxView) {
-        return html`<platform-button variant=${this.filter === value ? 'primary' : 'ghost'}
+        return html`<platform-button toolbar density="compact" variant=${this.filter === value ? 'primary' : 'ghost'}
             aria-pressed=${String(this.filter === value)} @click=${() => this.chooseView(value)}>
             ${this.t('support.show_' + value)}
         </platform-button>`;
@@ -555,22 +555,22 @@ export class SyncSupportInbox extends PlatformPage {
             ${searching ? this.lookup.results(() => this.channels.load()) : html`
             ${queue ? html`<div class="actions filters">
                 ${quickViews.map(value => this.viewButton(value))}
-                <platform-button class="toggle" icon="filter" icon-only variant=${this.showFilters ? 'secondary' : 'ghost'}
+                <platform-button toolbar density="compact" class="toggle" icon="filter" icon-only variant=${this.showFilters ? 'secondary' : 'ghost'}
                     aria-label=${this.t('support.more_filters')} title=${this.t('support.more_filters')}
                     aria-expanded=${String(this.showFilters)}
                     @click=${() => { this.showFilters = !this.showFilters; this.requestUpdate(); }}></platform-button>
                 ${this.showFilters ? html`<div class="extra">${responseViews.map(value => this.viewButton(value))}</div>`
                     : responseViews.map(value => value === this.filter ? html`
-                        <platform-button class="current" variant="secondary" @click=${() => this.chooseView('all')}
+                        <platform-button toolbar density="compact" class="current" variant="secondary" @click=${() => this.chooseView('all')}
                             aria-label=${this.t('support.show_' + value) + ' · ' + this.t('support.reset_filters')}>
                             ${this.t('support.show_' + value)}<platform-icon name="x" size="16"></platform-icon>
                         </platform-button>
                     ` : nothing)}
                 ${total > this.pageSize ? html`
-                    <platform-button variant="ghost" ?disabled=${busy || !this.offset}
+                    <platform-button toolbar density="compact" variant="ghost" ?disabled=${busy || !this.offset}
                         @click=${() => this.load(this.offset - this.pageSize)}>${this.t('support.previous')}</platform-button>
                     <span aria-live="polite">${this.offset + 1}–${Math.min(this.offset + this.pageSize, total)} / ${total}</span>
-                    <platform-button variant="ghost" ?disabled=${busy || this.offset + this.pageSize >= total}
+                    <platform-button toolbar density="compact" variant="ghost" ?disabled=${busy || this.offset + this.pageSize >= total}
                         @click=${() => this.load(this.offset + this.pageSize)}>${this.t('support.next')}</platform-button>
                 ` : nothing}
             </div>` : nothing}

@@ -49,7 +49,7 @@ export class LinnexLocalModelsPage extends PlatformPage {
             .add-card, .model-card {
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 box-shadow: var(--glass-shadow-subtle);
                 padding: var(--space-4);
             }

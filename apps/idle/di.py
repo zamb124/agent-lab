@@ -3,7 +3,6 @@
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from core.ai.free_pool import PlatformFreeModelsCache
 from core.ai.llm_models_service import LLMModelsService
 from core.billing.span_billing_settlement import SpanBillingSettlement
 from core.clients.redis_client import BrokerRedisClient
@@ -50,7 +49,6 @@ class IdleDi(PlatformDi, recipes=(work_queue_access, broker_redis_client,)):
     payment_service: PaymentService
     payment_sync_service: PaymentSyncService
     llm_models_service: LLMModelsService
-    platform_free_models_cache: PlatformFreeModelsCache
     platform_schedules_gc_service: PlatformSchedulesGcService
     redis_inventory_service: RedisInventoryService
     work_items: WorkItemService

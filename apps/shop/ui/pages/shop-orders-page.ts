@@ -141,7 +141,7 @@ export class ShopOrdersPage extends PlatformPage {
             .card {
                 background: var(--bg-surface);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-lg);
                 padding: var(--space-3);
                 display: flex;
                 flex-direction: column;

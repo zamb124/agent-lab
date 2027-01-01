@@ -40,7 +40,7 @@ button.big:disabled{opacity:.45;cursor:default}
 .zstat svg{width:16px;height:16px;fill:currentColor;flex-shrink:0}
 .aaddr{display:flex;gap:8px;align-items:stretch;margin:6px 0}
 .aaddr input.f{margin:0;flex:1;min-width:0}
-.amapbtn{flex-shrink:0;width:54px;border-radius:var(--radius-lg);border:1px solid var(--line);background:var(--card2);color:var(--text);cursor:pointer;display:grid;place-items:center;transition:border-color .15s,color .15s}
+.amapbtn{flex-shrink:0;width:var(--control-height);height:var(--control-height);padding:0;border-radius:var(--radius-full);border:1px solid var(--line);background:var(--card2);color:var(--text);cursor:pointer;display:grid;place-items:center;transition:border-color .15s,color .15s}
 .amapbtn svg{width:20px;height:20px;fill:currentColor}
 .amapbtn:hover{border-color:var(--afg);color:var(--afg)}
 .dgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}

@@ -5,6 +5,8 @@
  */
 
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
+import { expectToolbarGeometry } from '../helpers/control-geometry.js';
+import { ensureTokensLoaded } from '../helpers/dom.js';
 import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import {
@@ -164,6 +166,24 @@ describe('shop-page-head: интеграция на страницах', () => {
         expect(crumbLabels(head)).to.deep.equal(['Магазины', 'МОЙ МАГАЗ', 'Заказы']);
     });
 
+    it('keeps promotion commands together on a narrow card', async () => {
+        await ensureTokensLoaded();
+        seedRouter('shop_promos');
+        const el = await fixture<TestEl>(html`<shop-promos-page style="display:block;width:320px" shop-id="shop_test"></shop-promos-page>`);
+        el._promos = () => [{
+            name: 'Бесплатная доставка', action: { type: 'free_delivery' }, condition: {},
+            window: { from: '10:00' }, is_active: false, stacking: 'exclusive',
+        }];
+        seedShop(PUBLISHED);
+        await elementUpdated(el);
+        const card = shadow(el).querySelector<HTMLElement>('.promo')!;
+        const controls = [...card.querySelectorAll('platform-button')].map(btn => btn.shadowRoot!.querySelector('button')!);
+        expectToolbarGeometry(controls);
+        expect(controls[0]!.getBoundingClientRect().y).to.equal(controls[1]!.getBoundingClientRect().y);
+        expect(card.scrollWidth).to.be.at.most(card.clientWidth);
+        expect(getComputedStyle(card).flexDirection).to.equal('row');
+    });
+
     it('promos: шапка показывает имя текущего магазина и раздел', async () => {
         seedRouter('shop_promos');
         const el = await fixture<TestEl>(html`<shop-promos-page shop-id="shop_test"></shop-promos-page>`);
@@ -177,6 +197,7 @@ describe('shop-page-head: интеграция на страницах', () => {
     });
 
     it('home: «Меню» — primary, разделы магазина — icon-only secondary', async () => {
+        await ensureTokensLoaded();
         seedRouter('shop_home');
         const el = await fixture<TestEl>(html`<shop-home-page></shop-home-page>`);
         seedShop(DRAFT);
@@ -185,6 +206,7 @@ describe('shop-page-head: интеграция на страницах', () => {
         expect(primary, 'primary-кнопка меню').to.exist;
         expect(primary.getAttribute('variant')).to.equal('primary');
         const navOps = [...shadow(el).querySelectorAll('.nav-ops platform-button')] as TestEl[];
+        expectToolbarGeometry([primary, ...navOps].map(btn => shadow(btn).querySelector('button')!));
         expect(navOps.length).to.equal(3);
         for (const btn of navOps) {
             expect(btn.getAttribute('variant')).to.equal('secondary');

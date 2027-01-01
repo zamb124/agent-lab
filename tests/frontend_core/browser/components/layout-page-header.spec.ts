@@ -6,14 +6,28 @@
 import { setViewport } from '@web/test-runner-commands';
 import '@platform/lib/components/layout/platform-island.js';
 import { fixture, html, expect, waitUntil, nextFrame } from '../helpers/render.js';
+import { expectToolbarGeometry } from '../helpers/control-geometry.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-button.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('page-header', function () {
+    const actionSize = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 32;
     this.timeout(15_000);
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
+
+    it('aligns mixed action densities in wide headers', async () => {
+        await ensureTokensLoaded();
+        const el = await fixture<TestEl>(html`
+            <page-header title="Задачи" style="width:1100px">
+                <platform-button slot="actions" icon="plus" aria-label="Создать"></platform-button>
+                <platform-button slot="actions" icon-only density="compact" icon="list" aria-label="Список"></platform-button>
+            </page-header>
+        `);
+        await nextFrame();
+        expectToolbarGeometry([...el.querySelectorAll('platform-button')].map(btn => qs(shadow(btn), 'button')));
+    });
 
     it('aligns header, subtitle and content to a single inset at each width', async () => {
         await ensureTokensLoaded();
@@ -155,8 +169,8 @@ describe('page-header', function () {
         const button = qs(el, 'button:nth-child(2)');
         await waitUntil(() => !trigger.hidden, 'overflow trigger visible');
         expect(button.slot).to.equal('overflow');
-        expect(trigger.offsetWidth).to.equal(32);
-        expect(trigger.offsetHeight).to.equal(32);
+        expect(trigger.offsetWidth).to.equal(actionSize);
+        expect(trigger.offsetHeight).to.equal(actionSize);
         expect(qs(el, 'button:first-child').offsetHeight).to.equal(trigger.offsetHeight);
         expect(actions.offsetWidth).to.be.at.most(el.clientWidth / 2);
         const label = title.getBoundingClientRect();
@@ -196,14 +210,14 @@ describe('page-header', function () {
         const extra = qs(el, 'button');
         await waitUntil(() => extra.slot === 'overflow');
         expect(create.slot).to.equal('actions');
-        expect(command.offsetWidth).to.equal(32);
-        expect(command.offsetHeight).to.equal(32);
+        expect(command.offsetWidth).to.equal(actionSize);
+        expect(command.offsetHeight).to.equal(actionSize);
         expect(label.offsetWidth).to.equal(0);
         expect(command.getAttribute('aria-label')).to.equal('Создать навык');
         expect(command.title).to.equal('Создать навык');
         create.loading = true;
         await create.updateComplete;
-        expect(command.offsetWidth).to.equal(32);
+        expect(command.offsetWidth).to.equal(actionSize);
         expect(command.disabled).to.equal(true);
         create.loading = false;
         await create.updateComplete;
@@ -215,7 +229,7 @@ describe('page-header', function () {
         await nextFrame();
         observer.disconnect();
         expect(moves).to.have.length(0);
-        el.style.width = '168px';
+        el.style.width = actionSize === 48 ? '224px' : '168px';
         const upload = qs(el, '[icon="upload"]');
         await waitUntil(() => upload.slot === 'overflow');
         more.click();
@@ -246,7 +260,8 @@ describe('page-header', function () {
         trigger.click();
         const command = qs(shadow(copy), 'button');
         const refresh = qs(shadow(qs(el, '[icon="refresh"]')), 'button');
-        await waitUntil(() => command.offsetWidth > 0 && command.matches(':focus'));
+        const first = qs(shadow(qs(el, 'platform-button[slot="overflow"]:not([disabled])')), 'button');
+        await waitUntil(() => command.offsetWidth > 0 && first.matches(':focus'));
         await nextFrame();
         await nextFrame();
         const rect = command.getBoundingClientRect();

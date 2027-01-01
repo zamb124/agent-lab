@@ -507,7 +507,7 @@ export class StockTsdRun extends PlatformElement {
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 background: var(--text-inverse);
                 color: var(--tsd-ok);
                 box-shadow: 0 4px 14px color-mix(in srgb, black 28%, transparent);

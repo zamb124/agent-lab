@@ -14,6 +14,7 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 import { getBlankCodeNodeConfig } from '../../../../apps/flows/ui/_helpers/code-node-defaults.js';
 import { fixture, fixtureSync, fixtureCleanup, html, expect, elementUpdated, waitUntil, oneEvent } from '../helpers/render.js';
+import { expectToolbarGeometry } from '../helpers/control-geometry.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { registerFactory, collectFactories, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
@@ -536,11 +537,17 @@ describe('node editors — top-level NodeConfig contract', () => {
     it('сохраняет независимые имена функций и исходники входа и проверки', async () => {
         const input = { type: 'inline_code', language: 'python', entrypoint: 'ask', source: '\ndef ask(): return "hello"\n' };
         const check = { type: 'code', language: 'javascript', entrypoint: 'grade', source: 'function grade() { return true; }\n' };
+        await ensureTokensLoaded();
         const testCase = { case_id: 'functions', turns: [{ input, checks: [check] }] };
         const el = await fixture<TestEl>(html`
-            <flows-evaluation-case-editor .testCase=${testCase}></flows-evaluation-case-editor>
+            <flows-evaluation-case-editor .suite=${{ suite_id: "example" }} .testCase=${testCase}></flows-evaluation-case-editor>
         `);
         await elementUpdated(el);
+        const group = qs(shadow(el), '.turn-scroll').parentElement!;
+        expectToolbarGeometry([
+            qs(shadow(qs(group, 'platform-segmented-control')), '.root'),
+            ...[...group.querySelectorAll('platform-button')].map(btn => qs(shadow(btn), 'button')),
+        ]);
         const turn = el._activeTurn();
         expect(el._buildInput(turn)).to.deep.equal(input);
         expect(el._buildCheck(turn)).to.deep.equal(check);
@@ -1024,7 +1031,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(Math.abs(flowRowHeight - codeRowHeight)).to.be.at.most(2);
         const bounds = innerModeButton.getBoundingClientRect();
         const row = rows[0]!.getBoundingClientRect();
-        expect(bounds.height).to.equal(32);
+        expect(bounds.height).to.equal(matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 32);
         expect(bounds.top).to.be.at.least(row.top);
         expect(bounds.bottom).to.be.at.most(row.bottom);
         expect(bounds.right).to.be.at.most(row.right);

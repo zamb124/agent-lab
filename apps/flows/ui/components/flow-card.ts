@@ -40,7 +40,7 @@ export class FlowCard extends PlatformElement {
             }
 
             .flow-card {
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 background: transparent;
                 border: 1px solid transparent;
                 transition: var(--motion-transition-interactive);
@@ -197,7 +197,6 @@ export class FlowCard extends PlatformElement {
             }
 
             :host([collapsed]) .flow-card {
-                border-radius: var(--radius-lg);
                 box-sizing: border-box;
                 width: 100%;
                 max-width: calc(var(--platform-bottom-nav-tap-target) + 2px);

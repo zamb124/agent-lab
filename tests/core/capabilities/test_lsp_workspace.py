@@ -1,6 +1,8 @@
+from time import perf_counter
+
 import pytest
 
-from core.capabilities.lsp_workspace import build_lsp_workspace
+from core.capabilities.lsp_workspace import LanguageSdk, build_lsp_workspace
 from core.capabilities.models import (
     CAPABILITY_LANGUAGES,
     CapabilityDocumentation,
@@ -12,6 +14,7 @@ from core.capabilities.models import (
 )
 from tests.capabilities.capability_language_helpers import SDK_POLICY
 from tests.capabilities.code_lsp_helpers import session_request
+from tests.sandbox.debug_samples import record_latency
 
 
 def _documentation(language: CapabilityLanguage, *, method: str) -> CapabilityDocumentation:
@@ -80,7 +83,7 @@ def _documentation(language: CapabilityLanguage, *, method: str) -> CapabilityDo
 
 def _files(language: CapabilityLanguage, *, method: str = "create") -> dict[str, str]:
     workspace = build_lsp_workspace(
-        _documentation(language, method=method),
+        LanguageSdk(documentation=_documentation(language, method=method)),
         CodeLspSessionCreateRequest(
             language=language,
             source="pass" if language == "python" else "// source",
@@ -172,7 +175,7 @@ async def test_live_gateway_documentation_methods_appear_in_stubs(
 ) -> None:
     variable_key = f"var_{unique_id}"
     request = session_request(language, unique_id)
-    workspace = build_lsp_workspace(sdk_documentation, request)
+    workspace = build_lsp_workspace(LanguageSdk(documentation=sdk_documentation), request)
     files = {item.path: item.content for item in workspace.files}
     stub = _sdk_stub_blob(files, language)
     assert sdk_documentation.capabilities, f"{language}: empty live documentation"
@@ -188,3 +191,40 @@ async def test_live_gateway_documentation_methods_appear_in_stubs(
         sdk = files["types/sdk.d.ts"]
         assert "file_id: string" in sdk
         assert f"{variable_key}?: unknown" in sdk
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+def test_sdk_reuses_public_files_only(language: CapabilityLanguage, sdk_documentation: CapabilityDocumentation) -> None:
+    sdk = LanguageSdk(documentation=sdk_documentation)
+    catalog = sdk.model_dump_json()
+    shared = sdk.stubs
+    times: list[float] = []
+    for index in range(40):
+        key = f"private_key_{index:03d}"
+        marker = f"source_{index:03d}"
+        request = CodeLspSessionCreateRequest(
+            language=language, source=marker, variable_keys=[key],
+            parameters_schema={"properties": {f"arg_{index:03d}": {"type": "string"}}},
+        )
+        start = perf_counter()
+        workspace = build_lsp_workspace(sdk, request)
+        wire = workspace.model_dump_json()
+        times.append(perf_counter() - start)
+        assert sdk.stubs is shared
+        assert marker in wire
+        assert f"source_{index - 1:03d}" not in wire
+        if language in {"python", "javascript", "typescript"}:
+            assert key in wire and f"arg_{index:03d}" in wire
+            assert f"private_key_{index - 1:03d}" not in wire
+            assert f"arg_{index - 1:03d}" not in wire
+        assert "edited_local_workspace" not in wire
+        for file in workspace.files:
+            file.content = "edited_local_workspace"
+    assert sdk.model_dump_json() == catalog
+    assert all("private_key_" not in content and "source_039" not in content for content in shared.values())
+    p95 = sorted(times)[37]
+    record_latency(language, workspace_p95=p95)
+    assert p95 < 0.010, (language, times)
+    other = "python" if language != "python" else "go"
+    with pytest.raises(ValueError, match="SDK language mismatch"):
+        _ = build_lsp_workspace(sdk, CodeLspSessionCreateRequest(language=other, source="pass"))

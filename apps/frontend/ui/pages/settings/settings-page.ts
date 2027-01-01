@@ -17,6 +17,7 @@ import { formatDurationSeconds } from '@platform/lib/utils/format-duration.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-button.js';
+import type { LLMModelScoreItem as RankedModel } from '@platform/lib/events/wire/frontend.gen.js';
 import { modelRankingStyles } from './model-ranking.styles.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '../../components/company-storage-settings.js';
@@ -31,6 +32,7 @@ const SEARCH_PROVIDER_CATALOG = Object.freeze({
 });
 import '@platform/lib/components/platform-help-hint.js';
 import {
+    LlmProviderStatusStrip,
     llmProviderErrorClassIsBlocking,
     llmProviderErrorClassLabel,
 } from '../../components/llm-provider-status-strip.js';
@@ -101,18 +103,6 @@ function scoreField(row: Record<string, unknown>, field: string): string {
         throw new Error(`model scoring: ${field} must be a string`);
     }
     return value;
-}
-
-function scoreRows(value: unknown): Record<string, unknown>[] {
-    if (!Array.isArray(value)) {
-        throw new Error('model scoring: items must be an array');
-    }
-    return value.map((row, index) => {
-        if (!isPlainRecord(row)) {
-            throw new Error(`model scoring: item ${index} must be an object`);
-        }
-        return row;
-    });
 }
 
 function searchProviderDraftFrom(provider: Record<string, unknown>): SearchProviderDraft {
@@ -248,7 +238,7 @@ export class FrontendSettingsPage extends PlatformPage {
                 padding: var(--space-3);
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-lg);
                 display: flex; flex-direction: column; gap: var(--space-1);
             }
             .integration-card .integration-name { color: var(--text-primary); font-weight: var(--font-semibold); font-size: var(--text-sm); }
@@ -315,7 +305,7 @@ export class FrontendSettingsPage extends PlatformPage {
                 min-width: 0;
                 padding: var(--space-3);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-lg);
                 background: var(--glass-solid-subtle);
                 display: flex;
                 flex-direction: column;
@@ -509,10 +499,8 @@ export class FrontendSettingsPage extends PlatformPage {
         this._searchProviderPut = this.useOp('search/provider_update');
         this._searchProviderOrderPut = this.useOp('search/provider_order_update');
         this._searchProviderDelete = this.useOp('search/provider_reset');
-        this._scoreLoad = this.useOp('frontend/llm_model_scores_load');
         this._scoreUpsert = this.useOp('frontend/llm_model_score_upsert');
         this._scoreDelete = this.useOp('frontend/llm_model_score_delete');
-        this._scoreRefreshCache = this.useOp('frontend/llm_model_scores_refresh_cache');
         this._scoreProbe = this.useOp('frontend/llm_model_scores_probe_providers');
         this._loaded = false;
         this._searchLoaded = false;
@@ -547,10 +535,10 @@ export class FrontendSettingsPage extends PlatformPage {
     private _searchProviderPut: OpController;
     private _searchProviderOrderPut: OpController;
     private _searchProviderDelete: OpController;
-    private _scoreLoad: OpController;
+    private readonly _scoreLoad = this.useOp('frontend/llm_model_scores_load');
     private _scoreUpsert: OpController;
     private _scoreDelete: OpController;
-    private _scoreRefreshCache: OpController;
+    private readonly _scoreRefreshCache = this.useOp('frontend/llm_model_scores_refresh_cache');
     private _scoreProbe: OpController;
     private _loaded: boolean;
     private _searchLoaded: boolean;
@@ -1219,7 +1207,30 @@ export class FrontendSettingsPage extends PlatformPage {
         }
     }
 
-    private _rankStatus(row: Record<string, unknown>) {
+    private _refreshFeedback(refreshing: boolean) {
+        if (refreshing) return html`<p role="status" class="muted">${this._rankText('refreshing')}</p>`;
+        if (this._scoreRefreshCache.error) return html`<p role="alert" class="rank-error">${this._rankText('refresh_failed')}</p>`;
+        const failed = this._scoreRefreshCache.lastResult;
+        if (!failed) return nothing;
+        return failed.length
+            ? html`<p role="status" class="rank-reasons">${this.t('settings_page.model_scoring.refresh_partial', { providers: failed.join(', ') })}</p>`
+            : html`<p role="status" class="muted">${this._rankText('refreshed')}</p>`;
+    }
+
+    private _openProviderAccess(provider: string) {
+        const panel = this.renderRoot.querySelector<HTMLDetailsElement>('.rank-providers');
+        const strip = panel?.querySelector('llm-provider-status-strip');
+        if (!panel || !(strip instanceof LlmProviderStatusStrip)) throw new Error('Missing provider controls');
+        panel.toggleAttribute('open', true);
+        void strip.openProvider(provider);
+    }
+
+    private _rankStatus(row: RankedModel) {
+        const reason = row.access.restrictions[0];
+        if (row.enabled && reason) {
+            const label = reason === 'spend_unconfirmed' ? 'status_unconfirmed' : reason === 'quota_wait' ? 'status_quota' : reason;
+            return html`<span class="rank-state" data-tone="restricted" title=${this._rankText('hint_' + reason)}>${this._rankText(label)}</span>`;
+        }
         const health = row.availability === 'available' ? row.chat_health : null;
         const tone = health === 'degraded' || health === 'insufficient' ? health
             : row.availability === 'cooldown' && typeof row.error_class === 'string' && llmProviderErrorClassIsBlocking(row.error_class)
@@ -1233,7 +1244,13 @@ export class FrontendSettingsPage extends PlatformPage {
             ? Math.ceil(row.chat_p90_ms) + ' ' + this.t('settings_page.model_scoring.ms') : '—';
     }
 
-    private _rankEditor(items: Record<string, unknown>[], row?: Record<string, unknown>) {
+    private _rankContext(row: RankedModel) {
+        const tokens = row.access.context_length;
+        return tokens === null ? this._rankText('window_missing')
+            : new Intl.NumberFormat(this.platformLocale).format(tokens) + ' ' + this._rankText('tokens');
+    }
+
+    private _rankEditor(items: RankedModel[], row?: RankedModel) {
         const draft = row ? this._modelScoreDraft(row) : this._modelScoreNew;
         const busy = this._scoreUpsert.busy || this._scoreDelete.busy;
         const update = (patch: Partial<ModelScoreDraft>) => {
@@ -1259,17 +1276,29 @@ export class FrontendSettingsPage extends PlatformPage {
         return html`<aside class="inspector" aria-label=${row ? draft.model_id : this.t('settings_page.model_scoring.add_title')}>
             ${row ? html`
                 <div>
-                    <div class="between"><span class="muted">${draft.provider}</span>${this._rankStatus(row)}</div>
+                    <div class="between"><span class="muted">${row.access.origin === 'local' ? this._rankText('origin_local') : draft.provider}</span>${this._rankStatus(row)}</div>
                     <h3>${draft.model_id}</h3>
+                    <p class="rank-origin">${row.access.origin === 'local' ? nothing : this._rankText('origin_' + row.access.origin) + ' · '}${this._rankContext(row)}</p>
                 </div>
+                ${row.access.restrictions.length ? html`
+                    <div class="rank-reasons">
+                        <strong>${this._rankText('excluded')}</strong>
+                        <ul>${row.access.restrictions.map(reason => html`<li>${this._rankText('hint_' + reason)}</li>`)}</ul>
+                        ${row.access.restrictions.some(reason => reason.startsWith('spend_')) ? html`
+                            <platform-button variant="ghost" data-action="provider-access"
+                                @click=${() => this._openProviderAccess(row.provider)}>${this._rankText('review_spend')}</platform-button>
+                        ` : nothing}
+                    </div>` : nothing}
                 ${error ? html`<p role="status">${error}</p>` : nothing}
                 <div class="rank-metrics">
+                    <small>${this._rankText('window')}</small>
                     <div><span class="muted">${this.t('settings_page.model_scoring.samples')}</span><strong>${row.chat_samples ?? '—'}</strong></div>
                     <div><span class="muted">${this.t('settings_page.model_scoring.failures')}</span><strong>${row.chat_failures ?? '—'}</strong></div>
                     <div><span class="muted">${this.t('settings_page.model_scoring.p90')}</span><strong>${this._latency(row)}</strong></div>
                 </div>
                 ${this._renderScore(row, Number(row.score))}
             ` : html`<h3>${this.t('settings_page.model_scoring.add_title')}</h3>${field('provider','col_provider')}${field('model_id','col_model')}`}
+            ${row?.access.origin === 'local' ? html`<p class="muted">${this._rankText('local_hint')}</p>` : html`
             ${duplicate ? html`<platform-button variant="secondary" data-action="open-existing" @click=${() => {
                 this._rankQuery = '';
                 this._scoreStatusFilter = 'all';
@@ -1296,42 +1325,69 @@ export class FrontendSettingsPage extends PlatformPage {
                     <platform-button data-action="save-score" .loading=${this._scoreUpsert.busy}
                         ?disabled=${busy || !changed || !valid} @click=${() => this._submitRank(row)}>${this._rankText(row ? 'save' : 'add')}</platform-button>
                 </div>`}
+            `}
         </aside>`;
     }
 
     _renderModelScoringTab() {
         const result = this._scoreLoad.lastResult;
         if (!result) return this._scoreLoad.error
-            ? html`<platform-button @click=${() => this._scoreLoad.run()}>${this.t('settings_page.model_scoring.retry')}</platform-button>`
+            ? html`<div role="alert" class="ranking">
+                <p class="rank-error">${this._rankText('load_failed')}</p>
+                <platform-button @click=${() => this._scoreLoad.run()}>${this.t('settings_page.model_scoring.retry')}</platform-button>
+            </div>`
             : html`<platform-empty-state loading></platform-empty-state>`;
-        if (!isPlainRecord(result) || !Array.isArray(result.providers)) throw new Error('Invalid model ranking');
-        const items = scoreRows(result.items);
-        const problems = items.filter(row => row.availability === 'cooldown' || row.availability === 'not_configured'
-            || row.chat_health === 'degraded');
-        const available = items.filter(row => row.availability === 'available').length;
+        const items = result.items;
         const query = this._rankQuery.trim().toLowerCase();
-        const visible = (this._scoreStatusFilter === 'all' ? items : problems)
-            .filter(row => (!query || [row.provider, row.model_id].join(' ').toLowerCase().includes(query)));
+        const matches = items.filter(row => !query || [row.provider, row.model_id, this._rankText('origin_' + row.access.origin)]
+            .join(' ').toLowerCase().includes(query));
+        const filters = [
+            { key: 'all', rows: matches },
+            { key: 'price', rows: matches.filter(row => row.access.origin === 'zero_price') },
+            { key: 'auto', rows: matches.filter(row => row.in_auto) },
+            { key: 'blocked', rows: matches.filter(row => !row.in_auto || row.chat_health === 'degraded') },
+        ];
+        const visible = filters.find(filter => filter.key === this._scoreStatusFilter)?.rows;
+        if (!visible) throw new Error('Invalid ranking filter');
+        const emptyLabel = query ? 'no_matches' : !items.length ? 'empty' : 'empty_' + this._scoreStatusFilter;
+        const available = items.filter(row => row.in_auto).length;
+        const observed = items.filter(row => row.access.origin === 'zero_price').length;
+        const pending = result.providers.filter(({ diagnostics: d }) =>
+            d && d.key_count > 0 && !d.managed && d.spend !== 'confirmed',
+        ).length;
         const creating = this._rankingKey === 'new';
         const selected = visible.find(row => this._modelScoreKey(row) === this._rankingKey) ?? visible[0];
         const maximum = Math.max(1, ...items.map(row => Number(row.score)));
         const fmt = new Intl.NumberFormat(this.platformLocale, { maximumFractionDigits: 1 });
+        const refreshing = this._scoreRefreshCache.busy || this._scoreLoad.busy;
         return html`<section class="ranking">
             <div class="between rank-title">
                 <div>
                     <h2>${this.t('settings_page.model_scoring.title')}</h2>
-                    <p class="muted">${this.t('settings_page.model_scoring.ready')} ${available} / ${items.length} · ${this.t('settings_page.model_scoring.window')}</p>
+                    <p class="muted rank-summary" role="status">
+                        <span>${this._rankText('found')} <b>${items.length}</b></span>
+                        <span>${this._rankText('origin_zero_price')} <b>${observed}</b></span>
+                        <span>${this._rankText('ready')} <b>${available}</b></span>
+                    </p>
                 </div>
                 <div class="cluster">
                     <platform-button toolbar variant="secondary" .loading=${this._scoreProbe.busy} @click=${() => this._scoreProbe.run()}>${this.t('settings_page.model_scoring.probe_now')}</platform-button>
                     <platform-button toolbar variant="secondary" icon="refresh" aria-label=${this.t('settings_page.model_scoring.refresh_cache')}
-                        .loading=${this._scoreRefreshCache.busy}
+                        .loading=${refreshing}
                         @click=${() => this._scoreRefreshCache.run()}>${this.t('settings_page.model_scoring.refresh_cache')}</platform-button>
                     <platform-button toolbar data-action="new-score" icon="plus" aria-label=${this.t('settings_page.model_scoring.add')} @click=${() => this._chooseRank('new')}>${this.t('settings_page.model_scoring.add')}</platform-button>
                 </div>
             </div>
-            ${result.providers.length ? html`<llm-provider-status-strip .providers=${result.providers}></llm-provider-status-strip>` : nothing}
-            <div class="workbench" ?data-creating=${creating}
+            ${this._refreshFeedback(refreshing)}
+            ${result.providers.length ? html`
+                <details class="rank-providers">
+                    <summary>
+                        <span>${this._rankText('connections')} <b>${result.providers.length}</b></span>
+                        ${pending ? html`<span class="rank-review">${this._rankText('pending_review')} · ${pending}</span>` : nothing}
+                    </summary>
+                    <llm-provider-status-strip .providers=${result.providers}></llm-provider-status-strip>
+                </details>` : nothing}
+            <div class="workbench" ?data-empty=${!visible.length && !creating} ?data-creating=${creating}
                 ?data-expanded=${creating || visible.some(row => this._modelScoreKey(row) === this._rankingKey)}>
                 <div class="pool">
                     <div class="between rank-toolbar">
@@ -1341,9 +1397,9 @@ export class FrontendSettingsPage extends PlatformPage {
                                 this._chooseRank('');
                             }}></platform-field>
                         <div class="score-filter">
-                            ${['all','blocked'].map(key => html`<button type="button" aria-pressed=${String(key === this._scoreStatusFilter)}
+                            ${filters.map(({ key, rows }) => html`<button type="button" aria-pressed=${String(key === this._scoreStatusFilter)}
                                 @click=${() => { this._scoreStatusFilter = key; this._chooseRank(''); }}>
-                                ${this._rankText('filter_' + key)} <b>${key === 'all' ? items.length : problems.length}</b>
+                                ${this._rankText('filter_' + key)} <b>${rows.length}</b>
                             </button>`)}
                         </div>
                     </div>
@@ -1358,14 +1414,15 @@ export class FrontendSettingsPage extends PlatformPage {
                             @click=${() => this._chooseRank(this._rankingKey === key && this.clientWidth <= 980 ? '' : key)}>
                             <span class="rank-name">
                                 <span aria-hidden="true" class="monogram">${name.split('/').at(-1)?.slice(0, 2).toUpperCase()}</span>
-                                <span><strong>${name}</strong><small>${row.provider}${this._modelScoreDrafts[key] ? ' · ' + this.t('settings_page.model_scoring.draft') : ''}</small></span>
+                                <span><strong>${name}</strong><small>${row.access.origin === 'local' ? this._rankText('origin_local') : row.provider}
+                                    ${row.access.context_length === null ? nothing : ' · ' + this._rankContext(row)}${this._modelScoreDrafts[key] ? ' · ' + this.t('settings_page.model_scoring.draft') : ''}</small></span>
                             </span>
                             ${this._rankStatus(row)}
                             <span class="rank-score">${fmt.format(Number(row.score))}<meter aria-hidden="true" min="0" max=${maximum} value=${row.score}></meter></span>
                             <span><span class="mobile-latency">p90 · </span>${this._latency(row)}</span>
                         </button>`;
                     })}
-                    ${visible.length ? nothing : html`<div class="rank-empty" role="status">${this._rankText(query ? 'no_matches' : items.length ? 'empty_blocked' : 'empty')}</div>`}
+                    ${visible.length ? nothing : html`<div class="rank-empty" role="status">${this._rankText(emptyLabel)}</div>`}
                 </div>
                 ${creating || selected ? this._rankEditor(items, creating ? undefined : selected) : nothing}
             </div>

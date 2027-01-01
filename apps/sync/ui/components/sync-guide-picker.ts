@@ -88,15 +88,19 @@ export class SyncGuidePicker extends PlatformElement {
         }
     }
 
+    private closeButton() {
+        return html`<platform-button toolbar density="compact" variant="ghost" icon="x" icon-only
+            aria-label=${this.t('chat_view.cancel')} class="close" @click=${this.close}></platform-button>`;
+    }
+
     private preview({title, url}: {title:string; url:string}) {
         return html`
             <header>
-                <platform-button variant="ghost" class="back" @click=${() => {
+                <platform-button toolbar density="compact" variant="ghost" class="back" @click=${() => {
                     this.selected = undefined;
                     this.focusAfterUpdate('platform-modal-search-field');
                 }}>${this.t('support.guide_back')}</platform-button>
-                <platform-button variant="ghost" icon="x" icon-only aria-label=${this.t('chat_view.cancel')}
-                    class="close" @click=${this.close}></platform-button>
+                ${this.closeButton()}
             </header>
             <a href=${url} target="_blank" rel="noopener noreferrer">${title}</a>
             <div class="actions">
@@ -133,8 +137,7 @@ export class SyncGuidePicker extends PlatformElement {
                         this.query = event.detail.value;
                         this.requestUpdate();
                     }}></platform-modal-search-field>
-                <platform-button variant="ghost" icon="x" icon-only aria-label=${this.t('chat_view.cancel')}
-                    class="close" @click=${this.close}></platform-button>
+                ${this.closeButton()}
             </header>
             ${this.error ? html`<p role="alert">${this.t('support.guide_unavailable')}
                 <platform-button class="retry" variant="ghost" @click=${() => this.load()}>${this.t('support.retry')}</platform-button>

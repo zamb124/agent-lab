@@ -3,7 +3,8 @@ import {platformWs} from '@platform/lib/events/effects/ws.effect.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import {bootstrapLocalizedTestBus} from '../helpers/reset.js';
 import {fixture, fixtureCleanup, html, expect, waitUntil} from '../helpers/render.js';
-import {searchControl, shadow, type TestEl} from '../helpers/dom.js';
+import {expectToolbarGeometry} from '../helpers/control-geometry.js';
+import {ensureTokensLoaded, qs, searchControl, shadow, type TestEl} from '../helpers/dom.js';
 import '../../../../apps/sync/ui/components/sync-guide-picker.js';
 
 describe('Support guide picker', () => {
@@ -43,7 +44,12 @@ describe('Support guide picker', () => {
     }
 
     it('keeps queries local and verifies the selected page before inserting a draft link', async () => {
+        await ensureTokensLoaded();
         const {links,root,click,calls} = await mount();
+        const search = qs(root, 'platform-modal-search-field').getBoundingClientRect();
+        const close = qs(shadow(qs(root, '.close')), 'button').getBoundingClientRect();
+        expect(close.height).to.be.closeTo(search.height, 0.5);
+        expect(close.width).to.equal(close.height);
         const input = searchControl(root.querySelector('platform-modal-search-field'))!;
         input.value = 'worktracker задачу';
         input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -51,6 +57,7 @@ describe('Support guide picker', () => {
         expect(calls).to.deep.equal(['/documentation/search.json']);
         click('.results button');
         await waitUntil(() => !!root.querySelector('.add-link'));
+        expectToolbarGeometry([...root.querySelectorAll('header platform-button')].map(btn => qs(shadow(btn), 'button')));
         expect(links).to.have.length(0);
         click('.add-link');
         await waitUntil(() => !!root.querySelector('.open'));

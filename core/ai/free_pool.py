@@ -7,7 +7,6 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
-from hashlib import sha256
 from typing import Literal
 
 from pydantic import BaseModel, ValidationError
@@ -16,6 +15,7 @@ from core.ai.adapters.catalog_base import AIProviderAdapterError, catalog_error_
 from core.ai.adapters.model_catalog import create_model_catalog_adapter_registry
 from core.ai.adapters.openrouter import OpenRouterModelCatalogAdapter
 from core.ai.free_quota import FreeQuotaExceeded, free_quota_wait
+from core.ai.free_spend import FreeSpendPolicy, free_spend_policies
 from core.ai.inference_contracts import CHAT_PARAMETERS
 from core.ai.llm_config import router_connection_id
 from core.ai.model_limits import ModelTokenLimits, positive_tokens
@@ -45,14 +45,13 @@ from core.ai.scoring import (
 from core.clients.redis_client import RedisClient
 from core.config.base import BaseSettings
 from core.config.llm_openai_compat import (
-    llm_provider_block,
-    resolve_provider_api_keys,
-    resolve_provider_openai_v1_base_url,
-)
-from core.config.llm_openai_compat import (
     provider_is_configured_for_free_pool as llm_provider_is_configured_for_free_pool,
 )
+from core.config.llm_openai_compat import (
+    resolve_provider_openai_v1_base_url,
+)
 from core.config.models import (
+    FreeProviderQuota,
     InferenceChatModelEntry,
     LLMConfig,
     PlatformFreePoolConfig,
@@ -206,38 +205,7 @@ def _catalog_record_map(
 type FreeRoute = RouteAvailability | Literal["not_configured"]
 
 
-type SpendStatus = Literal["unconfirmed", "expired", "changed", "quota_missing", "confirmed"]
-
-
-def free_connection_revision(llm: LLMConfig, provider: str) -> str:
-    """Bind the attestation to both origins and the complete set of Router connections."""
-    block = llm_provider_block(llm, provider)
-    if block is None:
-        raise ValueError("Missing Free provider")
-    identity = [
-        provider, resolve_provider_openai_v1_base_url(llm, provider),
-        block.model_dump(include={"models_url"}).get("models_url"),
-        sorted(router_connection_id(provider, key) for key in resolve_provider_api_keys(llm, provider)),
-    ]
-    return sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
-
-
-def _spend_status(llm: LLMConfig, provider: str) -> SpendStatus:
-    pool = llm.platform_free_pool
-    approval = pool.zero_spend.get(provider)
-    if approval is None or not llm_provider_is_configured_for_free_pool(llm, provider):
-        return "unconfirmed"
-    if approval.valid_until <= utcnow():
-        return "expired"
-    if approval.revision != free_connection_revision(llm, provider):
-        return "changed"
-    if provider in ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS and provider not in pool.quotas:
-        return "quota_missing"
-    return "confirmed"
-
-
-class FreeProviderDiagnostics(BaseModel):
-    spend: SpendStatus
+class FreeProviderDiagnostics(FreeSpendPolicy):
     route: FreeRoute
     eligible: int
     charge_review: int
@@ -253,10 +221,10 @@ def _pool_route(llm: LLMConfig, proxy: ProxyConfig, provider: str) -> FreeRoute:
     return available_route(proxy, provider, endpoint)
 
 
-def eligible_for_free_pool(llm: LLMConfig, proxy: ProxyConfig, provider: str) -> bool:
+def eligible_for_free_pool(llm: LLMConfig, proxy: ProxyConfig, provider: str, policy: FreeSpendPolicy) -> bool:
     return (
-        _pool_route(llm, proxy, provider) in ("direct", "direct_then_proxy", "proxy_then_direct", "proxy")
-        and _spend_status(llm, provider) == "confirmed"
+        llm.platform_free_pool.enabled and _pool_route(llm, proxy, provider) in ("direct", "direct_then_proxy", "proxy_then_direct", "proxy")
+        and policy.spend == "confirmed"
     )
 
 
@@ -332,15 +300,10 @@ def platform_free_model_policy_for_provider(provider: str) -> str:
 
 
 def _text_chat_record(record: AIModelRecord) -> bool:
-    if AICapability.LLM_CHAT not in record.capabilities or positive_tokens(record.context_length) is None:
-        return False
-    input_modalities = {value.lower() for value in record.input_modalities}
-    output_modalities = {value.lower() for value in record.output_modalities}
-    if input_modalities and "text" not in input_modalities:
-        return False
-    if output_modalities and "text" not in output_modalities:
-        return False
-    return True
+    return AICapability.LLM_CHAT in record.capabilities and all(
+        not modalities or any(value.lower() == "text" for value in modalities)
+        for modalities in (record.input_modalities, record.output_modalities)
+    )
 
 
 def platform_free_record_from_model_record(
@@ -377,15 +340,28 @@ def _price_expired(record: AIModelRecord | CatalogEntry, now: datetime, pool: Pl
     return record.last_seen_at is None or not 0 <= (now - record.last_seen_at).total_seconds() < pool.cache_ttl_seconds
 
 
+type PriceBlock = Literal["charge_review", "price_expired", "price_unverified"]
+
+
+def _price_block(
+    record: AIModelRecord | CatalogEntry, *, now: datetime, pool: PlatformFreePoolConfig,
+) -> PriceBlock | None:
+    if record.free_policy == "charge_review":
+        return "charge_review"
+    if record.provider == "requesty" and record.model_id.startswith("policy/"):
+        return "price_unverified"
+    # A quota does not turn an explicitly priced or conflicting tariff into a free one.
+    if record.provider in ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS:
+        return "price_unverified" if record.is_free is False else None
+    if record.is_free is not True:
+        return "price_unverified"
+    return "price_expired" if _price_expired(record, now, pool) else None
+
+
 def _current_price(
     record: AIModelRecord | CatalogEntry, *, now: datetime, pool: PlatformFreePoolConfig,
 ) -> bool:
-    if record.free_policy == "charge_review" or (record.provider == "requesty" and record.model_id.startswith("policy/")):
-        return False
-    # A quota does not turn an explicitly priced or conflicting tariff into a free one.
-    if record.provider in ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS:
-        return record.is_free is not False
-    return record.is_free is True and not _price_expired(record, now, pool)
+    return _price_block(record, now=now, pool=pool) is None
 
 
 def _free_reason_for_catalog_record(
@@ -396,7 +372,7 @@ def _free_reason_for_catalog_record(
     reason = _pool_reason(record.provider)
     if reason is None or model_is_blocked(record.availability_status) or not _text_chat_record(record):
         return None
-    if not _permits_data_use(settings.llm.platform_free_pool, record.payload):
+    if positive_tokens(record.context_length) is None or not _permits_data_use(settings.llm.platform_free_pool, record.payload):
         return None
     if reason == "account_free_tier":
         if record.is_free is False or not llm_provider_is_configured_for_free_pool(settings.llm, record.provider):
@@ -459,6 +435,7 @@ async def persist_catalog_artificial_analysis(
 class FreePoolSnapshot:
     catalog: dict[tuple[str, str], AIModelRecord]
     records: list[PlatformFreeModelRecord]
+    policies: dict[str, FreeSpendPolicy]
 
 
 async def fetch_platform_free_pool(
@@ -474,8 +451,9 @@ async def fetch_platform_free_pool(
     pool_config = settings.llm.platform_free_pool
     all_records: list[PlatformFreeModelRecord] = []
     proxy = await scoped_proxy(settings.proxy)
+    policies = await free_spend_policies(settings.llm)
     for provider_slug in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
-        active = eligible_for_free_pool(settings.llm, proxy, provider_slug)
+        active = eligible_for_free_pool(settings.llm, proxy, provider_slug, policies[provider_slug])
         if not active and not include_inactive_catalog:
             logger.info("platform_free_models.provider_excluded", provider=provider_slug)
             continue
@@ -517,7 +495,7 @@ async def fetch_platform_free_pool(
             count=len(provider_records),
         )
         all_records.extend(provider_records)
-    return FreePoolSnapshot(catalog, sort_platform_free_records(all_records, max_candidates=0))
+    return FreePoolSnapshot(catalog, sort_platform_free_records(all_records, max_candidates=0), policies)
 
 
 def serialize_platform_free_models(records: Sequence[PlatformFreeModelRecord]) -> str:
@@ -692,6 +670,60 @@ def _cache_result_payload(
     }
 
 
+type RankingBlock = PriceBlock | Literal[
+    "pool_disabled", "model_unavailable", "window_missing", "privacy_blocked",
+    "route_not_configured", "route_blocked", "route_no_proxy",
+    "spend_unconfirmed", "spend_expired", "spend_changed", "spend_quota_missing",
+    "quota_wait", "outside_selection", "awaiting_refresh", "local_unavailable",
+]
+
+
+class FreeModelAccess(BaseModel):
+    origin: Literal["local", "zero_price", "account", "manual"]
+    context_length: int | None
+    restrictions: list[RankingBlock]
+
+
+@dataclass(frozen=True, slots=True)
+class RankedModel:
+    catalog: AIModelRecord
+    access: FreeModelAccess
+
+
+@dataclass(frozen=True, slots=True)
+class FreeModelRanking:
+    models: list[RankedModel]
+    providers: dict[str, FreeProviderDiagnostics]
+    local: PlatformFreeModelRecord | None
+
+
+def _connection_blocks(diagnostics: FreeProviderDiagnostics) -> list[RankingBlock]:
+    blocks: list[RankingBlock] = []
+    match diagnostics.route:
+        case "not_configured":
+            blocks.append("route_not_configured")
+        case "blocked":
+            blocks.append("route_blocked")
+        case "no_proxy":
+            blocks.append("route_no_proxy")
+        case "direct" | "direct_then_proxy" | "proxy_then_direct" | "proxy":
+            pass
+    match diagnostics.spend:
+        case "unconfirmed":
+            blocks.append("spend_unconfirmed")
+        case "changed":
+            blocks.append("spend_changed")
+        case "expired":
+            blocks.append("spend_expired")
+        case "quota_missing":
+            blocks.append("spend_quota_missing")
+        case "confirmed":
+            pass
+    if diagnostics.quota_wait_seconds:
+        blocks.append("quota_wait")
+    return blocks
+
+
 class _SnapshotChanged(RuntimeError):
     """Конкурент уже опубликовал более свежий снимок."""
 
@@ -704,9 +736,8 @@ class PlatformFreeModelsCache:
         self._settings: BaseSettings = settings
 
     async def reserve_quota(
-        self, llm: LLMConfig, provider: str, company_id: str, project_id: str, operation_id: str,
+        self, quota: FreeProviderQuota | None, provider: str, company_id: str, project_id: str, operation_id: str,
     ) -> None:
-        quota = llm.platform_free_pool.quotas.get(provider)
         if quota is not None:
             wait = await free_quota_wait(
                 self._redis, provider, quota, project=(company_id, project_id), operation_id=operation_id,
@@ -714,7 +745,7 @@ class PlatformFreeModelsCache:
             if wait:
                 raise FreeQuotaExceeded(wait)
 
-    async def diagnostics(self, snapshot: FreePoolSnapshot) -> dict[str, FreeProviderDiagnostics]:
+    async def _diagnostics(self, snapshot: FreePoolSnapshot) -> dict[str, FreeProviderDiagnostics]:
         """System-only summary of the actual selection. No network probes or credentials."""
         llm = self._settings.llm
         pool = llm.platform_free_pool
@@ -723,17 +754,17 @@ class PlatformFreeModelsCache:
         proxy = await scoped_proxy(self._settings.proxy)
         for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
             route = _pool_route(llm, proxy, provider)
-            quota = pool.quotas.get(provider)
+            policy = snapshot.policies[provider]
+            quota = policy.quota
             wait = await free_quota_wait(self._redis, provider, quota) if quota and route != "not_configured" else 0
             records = [row for (name, _), row in snapshot.catalog.items() if name == provider]
             result[provider] = FreeProviderDiagnostics(
-                route=route, quota_wait_seconds=wait, spend=_spend_status(llm, provider),
+                version=policy.version, managed=policy.managed, key_count=policy.key_count, spend=policy.spend,
+                valid_until=policy.valid_until, quota=policy.quota, quota_required=policy.quota_required,
+                quota_managed=policy.quota_managed, route=route, quota_wait_seconds=wait,
                 eligible=sum(row.provider == provider for row in snapshot.records) if pool.enabled else 0,
                 charge_review=sum(row.free_policy == "charge_review" for row in records),
-                expired=sum(
-                    row.is_free is True and row.free_policy != "charge_review" and _price_expired(row, now, pool)
-                    for row in records
-                ),
+                expired=sum(_price_block(row, now=now, pool=pool) == "price_expired" for row in records),
                 privacy_blocked=sum(
                     _current_price(row, now=now, pool=pool) and not _permits_data_use(pool, row.payload)
                     for row in records
@@ -744,6 +775,11 @@ class PlatformFreeModelsCache:
     async def read_records(
         self, llm: LLMConfig, *, proxy: ProxyConfig | None = None,
     ) -> list[PlatformFreeModelRecord]:
+        return await self._read_records(llm, await free_spend_policies(llm), proxy=proxy)
+
+    async def _read_records(
+        self, llm: LLMConfig, policies: Mapping[str, FreeSpendPolicy], *, proxy: ProxyConfig | None = None,
+    ) -> list[PlatformFreeModelRecord]:
         """Apply the consuming process's current policy even to an older Redis snapshot."""
         if not llm.platform_free_pool.enabled:
             return []
@@ -753,7 +789,7 @@ class PlatformFreeModelsCache:
             proxy = await scoped_proxy(self._settings.proxy, company_id)
         active = {
             provider for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
-            if eligible_for_free_pool(llm, proxy, provider)
+            if eligible_for_free_pool(llm, proxy, provider, policies[provider])
         }
         local = await local_chat(llm.platform_free_pool)
         if not active:
@@ -793,10 +829,11 @@ class PlatformFreeModelsCache:
 
     async def available_records(self, llm: LLMConfig) -> list[PlatformFreeModelRecord]:
         """Skip exhausted accounts during selection. Router reserves atomically at admission."""
-        records = await self.read_records(llm)
+        policies = await free_spend_policies(llm)
+        records = await self._read_records(llm, policies)
         exhausted: set[str] = set()
         for provider in {row.provider for row in records}:
-            quota = llm.platform_free_pool.quotas.get(provider)
+            quota = llm.platform_free_pool.quotas.get(provider) if provider == PROVIDER_INFERENCE else policies[provider].quota
             if quota and await free_quota_wait(self._redis, provider, quota):
                 exhausted.add(provider)
         return [row for row in records if row.provider not in exhausted]
@@ -804,10 +841,67 @@ class PlatformFreeModelsCache:
     async def read_linnex_llms_model_options(self) -> list[JsonObject]:
         return linnex_llms_model_options_from_records(await self.available_records(self._settings.llm))
 
-    async def scored_catalog(
-        self, overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay],
-    ) -> FreePoolSnapshot:
-        return await fetch_platform_free_pool(self._settings, overlays=overlays, include_inactive_catalog=True)
+    async def ranking(self, overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay]) -> FreeModelRanking:
+        """Explain discovery without granting access or publishing candidates."""
+        llm = self._settings.llm
+        pool = llm.platform_free_pool
+        snapshot = await fetch_platform_free_pool(self._settings, overlays=overlays, include_inactive_catalog=True)
+        diagnostics = await self._diagnostics(snapshot)
+        selected = {(r.provider, r.id) for r in snapshot.records}
+        published = {(r.provider, r.id): r for r in await self._read_records(llm, snapshot.policies)}
+        now = utcnow()
+        models: list[RankedModel] = []
+        for key, record in snapshot.catalog.items():
+            account = record.provider in ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS and record.is_free is not False
+            chat = _text_chat_record(record)
+            candidate = chat and (record.is_free is True or account or record.free_policy == "charge_review")
+            if not candidate and key not in overlays:
+                continue
+            blocks: list[RankingBlock] = []
+            window = positive_tokens(record.context_length)
+            if not pool.enabled:
+                blocks.append("pool_disabled")
+            if model_is_blocked(record.availability_status) or not chat:
+                blocks.append("model_unavailable")
+            if window is None:
+                blocks.append("window_missing")
+            if price := _price_block(record, now=now, pool=pool):
+                blocks.append(price)
+            if not _permits_data_use(pool, record.payload):
+                blocks.append("privacy_blocked")
+            blocks.extend(_connection_blocks(diagnostics[record.provider]))
+            if not blocks and (key not in overlays or overlays[key].enabled):
+                if key not in selected:
+                    blocks.append("outside_selection")
+                elif key not in published:
+                    blocks.append("awaiting_refresh")
+            models.append(RankedModel(record, FreeModelAccess(
+                origin="account" if account else "zero_price" if record.is_free is True else "manual",
+                context_length=window, restrictions=blocks,
+            )))
+
+        local = None
+        if pool.local_fallback:
+            local = published.get((PROVIDER_INFERENCE, pool.local_fallback))
+            local_blocks: list[RankingBlock] = []
+            if not pool.enabled:
+                local_blocks.append("pool_disabled")
+            elif local is None:
+                local_blocks.append("local_unavailable")
+            elif (quota := pool.quotas.get(PROVIDER_INFERENCE)) and await free_quota_wait(
+                self._redis, PROVIDER_INFERENCE, quota,
+            ):
+                local_blocks.append("quota_wait")
+            # Use the verified placement's window, even before the next SQL catalog sync.
+            profile = AIModelRecord(
+                provider=PROVIDER_INFERENCE, model_id=pool.local_fallback, capabilities=(AICapability.LLM_CHAT,),
+                input_modalities=("text",), output_modalities=("text",), supported_parameters=CHAT_PARAMETERS,
+                context_length=local.context_length if local else None, is_free=True,
+            )
+            models.append(RankedModel(profile, FreeModelAccess(
+                origin="local", context_length=profile.context_length, restrictions=local_blocks,
+            )))
+        return FreeModelRanking(models, diagnostics, local)
 
     async def _write(self, records: Sequence[PlatformFreeModelRecord], *, expected: str | None) -> None:
         # Empty is an authoritative withdrawal. Exceptions during assembly never reach publication.
@@ -882,9 +976,11 @@ __all__ = [
     "PLATFORM_FREE_MODELS_CACHE_KEY",
     "PlatformFreeModelRecord",
     "PlatformFreeModelsCache",
+    "FreeModelAccess",
+    "FreeModelRanking",
+    "RankedModel",
     "FreePoolSnapshot",
     "FreeProviderDiagnostics",
-    "free_connection_revision",
     "eligible_for_free_pool",
     "compute_platform_free_record_scores",
     "fetch_artificial_analysis_indices",

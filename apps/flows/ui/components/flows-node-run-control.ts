@@ -17,12 +17,14 @@ export class FlowsNodeRunControl extends PlatformElement {
     static override properties: PropertyDeclarations = {
         viewModel: { type: Object },
         busy: { type: Boolean },
+        toolbar: { type: Boolean },
         /** Совпадает с flows-base-node-editor._testRunClientId — чей запрос, тот пузырь. */
         requestClientId: { type: String },
         _bubbleOpen: { state: true },
     }
     declare viewModel: Record<string, unknown> | null;
     declare busy: boolean;
+    declare toolbar: boolean;
     declare requestClientId: string;
     declare _bubbleOpen: boolean;
 
@@ -56,6 +58,7 @@ export class FlowsNodeRunControl extends PlatformElement {
         super();
         this.viewModel = null;
         this.busy = false;
+        this.toolbar = false;
         this.requestClientId = '';
         this._bubbleOpen = false;
     }
@@ -111,7 +114,8 @@ export class FlowsNodeRunControl extends PlatformElement {
                 <platform-button
                     variant="primary"
                     icon-only
-                    density="dense"
+                    ?toolbar=${this.toolbar}
+                    density=${this.toolbar ? 'compact' : 'dense'}
                     title=${title}
                     aria-label=${title}
                     ?disabled=${this.busy}

@@ -189,9 +189,19 @@ describe('Editing steps and inspecting results', () => {
     });
 
     it('loads the skill catalog and explains when no skills are available', async () => {
+        await ensureTokensLoaded();
         const dialog = await openDialog('agent_skill_picker', { excludeIds: [] });
         await waitUntil(() => calls.includes('flows/agent_skills/list_requested')
             && !!dialog.shadowRoot?.querySelector('platform-empty-state[icon="agent"]'), 'empty skills');
+        const buttons = qsa(shadow(dialog), '.footer-row platform-button');
+        expect(buttons.length).to.equal(3);
+        const sizes = buttons.map(button => {
+            const control = qs(shadow(button), 'button');
+            return [control.offsetHeight, getComputedStyle(control).borderRadius];
+        });
+        expect(sizes[0]).to.deep.equal([matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 44, '10px']);
+        expect(sizes[1]).to.deep.equal(sizes[0]);
+        expect(sizes[2]).to.deep.equal(sizes[0]);
     });
 
     it('keeps personal accounts separate from the company connection', async () => {

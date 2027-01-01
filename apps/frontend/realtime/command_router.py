@@ -146,6 +146,7 @@ from apps.frontend.realtime.leads_operations import LeadRequestsListPayload, op_
 from apps.frontend.realtime.llm_model_scores_operations import (
     LLMModelScoreDeletePayload,
     LLMModelScoreUpsertRequest,
+    op_llm_model_scores_decide_spend,
     op_llm_model_scores_delete,
     op_llm_model_scores_list,
     op_llm_model_scores_probe_providers,
@@ -200,6 +201,7 @@ from apps.frontend.realtime.platform_tracing_operations import (
     op_platform_tracing_spans,
     op_platform_tracing_trace_tree,
 )
+from core.ai.free_spend import FreeSpendDecision
 from core.authz.explorer import AuthzExplorerRevokeRequest
 from core.billing.router import RouterProjectLimits
 from core.identity.agreements import Offer
@@ -414,6 +416,9 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     ),
     "frontend/llm_model_scores/delete_requested": Operation(
         payload_model=LLMModelScoreDeletePayload, fn=op_llm_model_scores_delete
+    ),
+    "frontend/llm_model_scores/decide_spend_requested": Operation(
+        payload_model=FreeSpendDecision, fn=op_llm_model_scores_decide_spend
     ),
     "frontend/llm_model_scores/refresh_cache_requested": Operation(
         payload_model=EmptyPayload, fn=op_llm_model_scores_refresh_cache

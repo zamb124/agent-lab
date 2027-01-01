@@ -271,13 +271,18 @@ class ProviderBalanceStore:
             row.measured_at = None
         return row
 
-    async def snapshot(self) -> ProviderBalances:
+    async def snapshot(
+        self, *, manual_ai: Mapping[str, InactiveSource] | None = None,
+    ) -> ProviderBalances:
         rows: list[ProviderBalance] = []
         now = utcnow()
         for group, accounts in _ACCOUNTS.items():
             raw = await self._redis.get(f"platform:provider_balances:{group}")
             observations = _Batch.model_validate_json(raw).observations if raw else {}
             for provider in accounts:
+                if group == "ai" and manual_ai is not None and provider in manual_ai:
+                    rows.append(self._row(group, provider, manual_ai[provider]))
+                    continue
                 observation = observations.get(provider)
                 if observation is None:
                     rows.append(self._row(group, provider, "pending"))

@@ -25,11 +25,18 @@
  * Tab в фокусе редактора вставляет четыре пробела (без ухода фокуса в форму).
  */
 
+import type { Compartment as CodeMirrorCompartment, EditorState } from '@codemirror/state';
+import type { EditorView as CodeMirrorEditorView } from '@codemirror/view';
+import type { LSPClient as LspClient, Transport as LspTransport } from '@codemirror/lsp-client';
+import { loadCodeMirrorChunk, type CodeMirrorModule } from '@platform/lib/codemirror/load.js';
 import { randomUuid } from '@platform/lib/utils/uuid.js';
-import type { DebugSession, DebugPause, DebugAction } from '@platform/lib/events/wire/flows.gen.js';
+import { isFlowCodeLanguage } from '../../_helpers/flows-code-languages.js';
+import { DebugSnapshot } from './flows-debug-inspector.js';
+import type { DebugRun, DebugOutcome } from '../../_helpers/node-test-run-registry.js';
+import type { DebugAction } from '@platform/lib/events/wire/flows.gen.js';
 import { EditorFullscreenController, editorFullscreenStyles } from '@platform/lib/codemirror/editor-fullscreen.js';
 import { EditorThemeController } from '@platform/lib/codemirror/editor-theme.js';
-import type { OpController } from '@platform/lib/base/use-resource.js';
+import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-button.js';
@@ -39,120 +46,11 @@ import { editorBodyPortalZIndex } from '@platform/lib/utils/modal-z-stack.js';
 import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 
-const LSP_LANGUAGES = new Set(['python', 'javascript', 'typescript', 'go', 'csharp']);
-
-interface CodeMirrorDoc {
-    toString(): string;
-    length: number;
-}
-
-interface CodeMirrorEditorSelection {
-    main: { from: number; to: number };
-}
-
-interface CodeMirrorEditorStateView {
-    doc: CodeMirrorDoc;
-    readOnly: boolean;
-    selection: CodeMirrorEditorSelection;
-    replaceSelection(text: string): unknown;
-}
-
-interface CodeMirrorEditorView {
-    state: CodeMirrorEditorStateView;
-    dispatch(spec: unknown): void;
-    destroy(): void;
-    requestMeasure(): void;
-    focus(): void;
-}
-
-interface CodeMirrorUpdate {
-    docChanged: boolean;
-    state: { doc: CodeMirrorDoc };
-}
-
-interface CodeMirrorCompartment {
-    of(extension: unknown): unknown;
-    reconfigure(extension: unknown): unknown;
-}
-
-interface CodeMirrorFacet<T> {
-    of(value: T): unknown;
-}
-
-interface CodeMirrorEditorStateApi {
-    readOnly: CodeMirrorFacet<boolean>;
-    tabSize: CodeMirrorFacet<number>;
-    create(config: { doc: string; extensions: unknown[] }): unknown;
-}
-
-interface CodeMirrorEditorViewApi {
-    new (config: { state: unknown; parent: HTMLElement }): CodeMirrorEditorView;
-    updateListener: { of(handler: (update: CodeMirrorUpdate) => void): unknown };
-    theme(spec: Record<string, unknown>): unknown;
-    lineWrapping: unknown;
-}
-
-interface CodeMirrorKeymapApi {
-    of(bindings: readonly unknown[]): unknown;
-}
-
-interface LspClient {
-    disconnect(): void;
-    connect(transport: LspTransport): void;
-    plugin(documentUri: string, languageId: string): unknown;
-}
-
-interface LspTransport {
-    send(message: string): void;
-    subscribe(handler: (data: unknown) => void): void;
-    unsubscribe(handler: (data: unknown) => void): void;
-}
-
-interface CodeMirrorModule {
-    Compartment: new () => CodeMirrorCompartment;
-    EditorState: CodeMirrorEditorStateApi;
-    EditorView: CodeMirrorEditorViewApi;
-    history(): unknown;
-    lineNumbers(): unknown;
-    debugGutter(doc: CodeMirrorDoc, points: number[], active: number, toggle: (line: number) => void): unknown;
-    revealDebugLine(doc: CodeMirrorDoc, line: number): unknown;
-    tooltips(options: { parent: HTMLElement; position: 'absolute' }): unknown;
-    keymap: CodeMirrorKeymapApi;
-    defaultKeymap: readonly unknown[];
-    historyKeymap: readonly unknown[];
-    python?(): unknown;
-    javascript?(options: { typescript: boolean }): unknown;
-    go?(): unknown;
-    csharp?(): unknown;
-    json?(): unknown;
-    oneDark?: unknown;
-    syntaxHighlighting(style: unknown, options: { fallback: boolean }): unknown;
-    defaultHighlightStyle: unknown;
-    LSPClient?: new (options: { rootUri: string; timeout: number; extensions: unknown }) => LspClient;
-    languageServerExtensions?(): unknown;
-}
-
 interface LspSession {
     wsPath: string;
     documentUri: string;
     rootUri: string;
     languageId: string;
-}
-
-function isCodeMirrorModule(value: unknown): value is CodeMirrorModule {
-    if (!isPlainObject(value)) {
-        return false;
-    }
-    if (typeof value.Compartment !== 'function' || typeof value.EditorView !== 'function' || typeof value.EditorState !== 'function') {
-        return false;
-    }
-    if (typeof value.history !== 'function' || typeof value.lineNumbers !== 'function' || typeof value.tooltips !== 'function') {
-        return false;
-    }
-    if (typeof value.syntaxHighlighting !== 'function' || !isPlainObject(value.keymap) || typeof value.keymap.of !== 'function') {
-        return false;
-    }
-    return Array.isArray(value.defaultKeymap) && Array.isArray(value.historyKeymap);
 }
 
 function lspSession(value: Record<string, unknown>): LspSession {
@@ -195,32 +93,15 @@ function ensureFlowsCmTooltipMount() {
     return el;
 }
 
-let _cmPromise: Promise<CodeMirrorModule> | null = null;
-function loadCodeMirror(): Promise<CodeMirrorModule> {
-    if (_cmPromise === null) {
-        _cmPromise = import('@platform/lib/codemirror/codemirror-lazy.js').then(
-            (mod) => {
-                if (!isCodeMirrorModule(mod)) {
-                    throw new Error('flows-code-editor: codemirror bundle required');
-                }
-                return mod;
-            },
-            (err) => {
-                _cmPromise = null;
-                throw err;
-            },
-        );
-    }
-    return _cmPromise;
-}
-
 export class FlowsCodeEditor extends PlatformElement {
     static i18nNamespace = 'flows';
 
     static override properties: PropertyDeclarations = {
         debugScope: { type: String },
         _debugId: { state: true },
-        _pause: { state: true },
+        _snapshot: { state: true },
+        _seconds: { state: true },
+        _outcome: { state: true },
         _points: { state: true },
         value: { type: String },
         language: { type: String },
@@ -234,11 +115,11 @@ export class FlowsCodeEditor extends PlatformElement {
         completionContext: { type: Object, attribute: false },
         completionVariableKeys: { type: Array, attribute: false },
         disableLsp: { type: Boolean },
-        _lspUnavailable: { state: true },
+        _lspStatus: { state: true },
     }
     declare debugScope: string;
     declare _debugId: string;
-    declare _pause: DebugPause | null;
+    declare _snapshot: DebugSnapshot | null;
     declare _points: number[];
     declare value: string;
     declare language: string;
@@ -247,7 +128,7 @@ export class FlowsCodeEditor extends PlatformElement {
     declare showToolbar: boolean;
     declare headerOnly: boolean;
     declare disableLsp: boolean;
-    declare _lspUnavailable: boolean;
+    declare _lspStatus: '' | 'lsp_failed' | 'lsp_retry' | 'lsp_access';
     declare fillParent: boolean;
     declare fullscreen: boolean;
     declare lineWrapping: boolean;
@@ -302,7 +183,6 @@ export class FlowsCodeEditor extends PlatformElement {
                 min-height: 0;
                 overflow: hidden;
                 display: flex;
-                flex-direction: column;
             }
             :host([fill-parent]) #cm-host {
                 flex: 1 1 auto;
@@ -324,26 +204,68 @@ export class FlowsCodeEditor extends PlatformElement {
                 min-height: 0;
                 overflow: auto;
             }
-            .debug-tools, .debug-state {
+            .debug-tools, .lsp-status { background: var(--island-panel-bg); }
+            .debug-tools {
                 display: flex;
                 flex-wrap: wrap;
                 align-items: center;
                 gap: var(--space-1);
-                padding: var(--space-2);
+                padding: var(--space-1) var(--space-2);
                 border-bottom: 1px solid var(--border-subtle);
                 color: var(--text-secondary);
-                font-size: var(--text-xs);
+                font: var(--text-xs)/1.5 var(--font-sans);
             }
+            .debug-position { color: var(--accent); font-weight: 600; }
+            .debug-time { font-variant-numeric: tabular-nums; margin-inline: var(--space-1); }
+            .debug-time[data-low=true] { color: var(--warning); }
             .debug-state {
-                display: block;
+                flex: 0 1 auto;
+                min-width: 0;
                 overflow: auto;
-                max-height: 12rem;
-                font-family: var(--font-mono);
+                max-height: min(36%, 14rem);
+                background: var(--island-panel-bg);
+                border-block-start: 1px solid var(--border-subtle);
                 overflow-wrap: anywhere;
             }
-            .debug-state summary { cursor: pointer; }
-            .debug-state pre { white-space: pre-wrap; }
-            .cm-debug-line { background: var(--glass-tint-medium); box-shadow: inset 3px 0 var(--text-primary); }
+            .debug-state summary {
+                position: sticky;
+                top: 0;
+                cursor: pointer;
+                color: var(--text-primary);
+                background: var(--island-panel-bg);
+                padding: var(--space-2) var(--space-3);
+                font: 600 var(--text-xs)/1.5 var(--font-sans);
+                z-index: 1;
+            }
+            .debug-stack { font: var(--text-xs)/1.5 var(--font-mono); color: var(--text-secondary); margin-inline-start: var(--space-3); }
+            #cm-wrap:has(.debug-state) { display: flex; flex-direction: column; }
+            :host(:not([fill-parent], [fullscreen])) #cm-wrap:has(.debug-state) {
+                block-size: clamp(20rem, 58dvh, 52rem);
+            }
+            #cm-wrap:has(.debug-state) #cm-host { flex: 1 1 auto; height: auto; min-height: 0; }
+            @container debugger (min-width: 58rem) {
+                #cm-wrap:has(.debug-state) { flex-direction: row; }
+                .debug-state {
+                    border-block-start: none;
+                    border-inline-start: 1px solid var(--border-subtle);
+                    max-height: 100%;
+                    flex: 0 0 min(30%, 23rem);
+                }
+                .debug-state:not([open]) { flex: none; writing-mode: vertical-rl; }
+                .debug-state:not([open]) .debug-stack { display: none; }
+            }
+            .cm-debug-line { background: var(--accent-subtle); box-shadow: inset 3px 0 var(--accent); }
+            .cm-debug-symbol { background: var(--glass-tint-strong); text-decoration: underline var(--accent); }
+            .cm-debug-hint {
+                margin-inline-start: var(--space-4);
+                font-size: var(--text-xs);
+                color: var(--text-secondary);
+                padding-inline: var(--space-1);
+                border-radius: var(--radius-inset);
+                user-select: none;
+                pointer-events: none;
+            }
+            .cm-debug-changed { background: var(--success-bg); color: var(--success); }
             .lsp-status {
                 display: flex;
                 align-items: center;
@@ -361,7 +283,7 @@ export class FlowsCodeEditor extends PlatformElement {
                 justify-content: space-between;
                 gap: var(--space-1);
                 padding: var(--space-1);
-                background: var(--glass-tint-medium);
+                background: var(--island-panel-bg);
                 border-bottom: 1px solid var(--border-subtle);
                 overflow-x: auto;
                 scrollbar-width: thin;
@@ -378,6 +300,7 @@ export class FlowsCodeEditor extends PlatformElement {
                 ::slotted(flows-code-language-segment) { order: -2; }
             }
             .editor-root {
+                container: debugger / inline-size;
                 display: flex;
                 flex-direction: column;
                 min-height: 120px;
@@ -435,7 +358,8 @@ export class FlowsCodeEditor extends PlatformElement {
         editorFullscreenStyles,
     ];
     private _lspSessionOp: OpController;
-    private readonly _fullscreen = new EditorFullscreenController(this, ensureFlowsCmTooltipMount);
+    private readonly _fullscreen = new EditorFullscreenController(this, ensureFlowsCmTooltipMount,
+        () => Boolean(this._editorView && this._cm?.dismissHover(this._editorView)));
     private readonly _editorTheme = new EditorThemeController(this, () => this._editorView);
     private _editorView: CodeMirrorEditorView | null;
     private _cm: CodeMirrorModule | null;
@@ -443,7 +367,12 @@ export class FlowsCodeEditor extends PlatformElement {
     private _languageCompartment: CodeMirrorCompartment | null;
     private _wrappingCompartment: CodeMirrorCompartment | null;
     private _gutter: CodeMirrorCompartment | null = null;
-    private _debugOp: OpController;
+    private readonly _debugOp: ControllerFor<'flows/code_debug'>;
+    private _previous: DebugSnapshot | null = null;
+    private _clock = 0;
+    private _deadline = 0;
+    declare _seconds: number;
+    declare _outcome: DebugOutcome | 'stopped' | 'stale' | '';
     private _debugTimer = 0;
     private _lspCompartment: CodeMirrorCompartment | null;
     private _lspClient: LspClient | null;
@@ -460,7 +389,9 @@ export class FlowsCodeEditor extends PlatformElement {
         this.debugScope = '';
         this._debugId = '';
         this._points = [];
-        this._pause = null;
+        this._snapshot = null;
+        this._seconds = 0;
+        this._outcome = '';
         this._debugOp = this.useOp('flows/code_debug');
         this.value = '';
         this.language = 'text';
@@ -469,7 +400,7 @@ export class FlowsCodeEditor extends PlatformElement {
         this.showToolbar = true;
         this.headerOnly = false;
         this.disableLsp = false;
-        this._lspUnavailable = false;
+        this._lspStatus = '';
         this.fillParent = false;
         this.fullscreen = false;
         this.lineWrapping = false;
@@ -492,6 +423,12 @@ export class FlowsCodeEditor extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        this.useDomEvent(document, 'visibilitychange', () => {
+            if (!document.hidden && this._snapshot) {
+                window.clearTimeout(this._clock);
+                this._tick();
+            }
+        });
         this.updateComplete.then(() => {
             if (!this.isConnected || this.headerOnly) {
                 return;
@@ -503,10 +440,6 @@ export class FlowsCodeEditor extends PlatformElement {
     override disconnectedCallback(): void {
         this._endDebug();
         this._stopLsp();
-        if (this._lspRestartTimer) {
-            window.clearTimeout(this._lspRestartTimer);
-            this._lspRestartTimer = 0;
-        }
         if (this._editorView) {
             this._editorView.destroy();
             this._editorView = null;
@@ -519,6 +452,7 @@ export class FlowsCodeEditor extends PlatformElement {
         super.updated?.(changed);
         if (changed.has('headerOnly')) {
             if (this.headerOnly) {
+                this._endDebug();
                 this._stopLsp();
                 if (this._editorView) {
                     this._editorView.destroy();
@@ -556,12 +490,14 @@ export class FlowsCodeEditor extends PlatformElement {
         }
         if (changed.has('value') || changed.has('language') || changed.has('debugScope')) {
             if (this._debugId) this._endDebug();
+            this._outcome = '';
             if (this._points.length) this._points = [];
         }
-        if ((changed.has('_points') || changed.has('_pause') || changed.has('debugScope')) && this._gutter) {
+        if ((changed.has('_points') || changed.has('_snapshot') || changed.has('debugScope')) && this._gutter) {
+            if (changed.has('_snapshot')) this._cm.dismissHover(this._editorView);
             const doc = this._editorView.state.doc;
-            const effects = [this._gutter.reconfigure(this._lineNumbers(doc))];
-            if (this._pause) effects.push(this._cm.revealDebugLine(doc, this._pause.line));
+            const effects = [this._gutter.reconfigure(this._lineNumbers(this._editorView.state))];
+            if (this._snapshot) effects.push(this._cm.revealDebugLine(doc, this._snapshot.pause.line));
             this._editorView.dispatch({ effects });
         }
         if ((changed.has('readonly') || changed.has('_debugId')) && this._readonlyCompartment) {
@@ -639,7 +575,7 @@ export class FlowsCodeEditor extends PlatformElement {
         if (!(host instanceof HTMLElement)) {
             throw new Error('flows-code-editor: host element required');
         }
-        const cm = await loadCodeMirror();
+        const cm = await loadCodeMirrorChunk();
         if (!this.isConnected || this._editorView || this.headerOnly) {
             return;
         }
@@ -686,7 +622,7 @@ export class FlowsCodeEditor extends PlatformElement {
             this._lspCompartment.of([]),
             cm.EditorState.tabSize.of(4),
             cm.keymap.of(keymapForTab),
-            cm.EditorView.updateListener.of((update: CodeMirrorUpdate) => {
+            cm.EditorView.updateListener.of((update) => {
                 if (update.docChanged) {
                     const next = update.state.doc.toString();
                     if (next !== this.value) {
@@ -708,7 +644,7 @@ export class FlowsCodeEditor extends PlatformElement {
             parent: host,
         });
         if (this.debugScope) {
-            this._editorView.dispatch({ effects: this._gutter.reconfigure(this._lineNumbers(this._editorView.state.doc)) });
+            this._editorView.dispatch({ effects: this._gutter.reconfigure(this._lineNumbers(this._editorView.state)) });
         }
         const docText = asString(this.value);
         if (this._editorView.state.doc.toString() !== docText) {
@@ -727,26 +663,7 @@ export class FlowsCodeEditor extends PlatformElement {
     }
 
     _buildLanguageExtension() {
-        if (!this._cm) {
-            return [];
-        }
-        const lang = typeof this.language === 'string' && this.language.length > 0 ? this.language : 'text';
-        if (lang === 'python' && this._cm.python) {
-            return this._cm.python();
-        }
-        if ((lang === 'javascript' || lang === 'typescript') && this._cm.javascript) {
-            return this._cm.javascript({ typescript: lang === 'typescript' });
-        }
-        if (lang === 'go' && this._cm.go) {
-            return this._cm.go();
-        }
-        if (lang === 'csharp' && this._cm.csharp) {
-            return this._cm.csharp();
-        }
-        if (lang === 'json' && this._cm.json) {
-            return this._cm.json();
-        }
-        return [];
+        return this._cm?.codeLanguage(this.language) ?? [];
     }
 
     _buildWrappingExtension() {
@@ -777,134 +694,111 @@ export class FlowsCodeEditor extends PlatformElement {
             this._stopLsp();
             return;
         }
-        if (JSON.stringify(this._lspOptions()) === this._lspSessionFingerprint) {
-            return;
-        }
+        if (JSON.stringify(this._lspOptions()) === this._lspSessionFingerprint) return;
+        // An older request may resolve during debounce. Invalidate its generation
+        // before scheduling the replacement workspace.
+        if (this._lspSessionFingerprint) this._stopLsp();
         this._scheduleLspRestart();
     }
 
-    _scheduleLspRestart() {
-        if (this._lspRestartTimer) {
-            window.clearTimeout(this._lspRestartTimer);
-        }
+    _scheduleLspRestart(attempt = 0) {
+        window.clearTimeout(this._lspRestartTimer);
         this._lspRestartTimer = window.setTimeout(() => {
             this._lspRestartTimer = 0;
-            void this._restartLsp();
-        }, 250);
+            void this._restartLsp(attempt);
+        }, attempt ? 1000 * 2 ** (attempt - 1) : 250);
     }
 
     _stopLsp() {
-        this._lspUnavailable = false;
+        window.clearTimeout(this._lspRestartTimer);
+        this._lspRestartTimer = 0;
+        this._lspStatus = '';
         this._lspGeneration += 1;
         this._lspSessionFingerprint = '';
-        if (this._lspClient && typeof this._lspClient.disconnect === 'function') {
-            this._lspClient.disconnect();
-        }
+        this._lspClient?.disconnect();
         this._lspClient = null;
-        if (this._lspSocket) {
-            this._lspSocket.close();
-            this._lspSocket = null;
-        }
-        if (this._editorView && this._lspCompartment && this._cm) {
-            this._editorView.dispatch({
-                effects: this._lspCompartment.reconfigure([]),
-            });
+        this._lspSocket?.close();
+        this._lspSocket = null;
+        if (this._editorView && this._lspCompartment) {
+            this._editorView.dispatch({effects: this._lspCompartment.reconfigure([])});
         }
     }
 
-    async _restartLsp() {
-        if (!this._editorView || !this._cm || !this._lspCompartment) {
-            return;
-        }
+    async _restartLsp(attempt = 0) {
+        const view = this._editorView, cm = this._cm, compartment = this._lspCompartment;
+        if (!view || !cm || !compartment || !this.isConnected) return;
         const options = this._lspOptions();
         const fingerprint = JSON.stringify(options);
-        if (fingerprint === this._lspSessionFingerprint && this._lspClient !== null) return;
+        if (fingerprint === this._lspSessionFingerprint) return;
         this._stopLsp();
-        if (this.disableLsp || !LSP_LANGUAGES.has(options.language)) return;
+        if (this.disableLsp || !isFlowCodeLanguage(options.language)) return;
+        this._lspSessionFingerprint = fingerprint;
         const generation = this._lspGeneration;
-        let session;
-        try {
-            session = await this._lspSessionOp.run({
-                ...options,
-                source: this._editorView.state.doc.toString(),
-            });
-        } catch (error) {
-            if (generation === this._lspGeneration) this._lspUnavailable = true;
-            if (!(error instanceof Error)) throw error;
-            return;
-        }
-        if (generation !== this._lspGeneration || !this.isConnected || !this._editorView) {
-            return;
-        }
-        // A failed transport resolves to null. Keep the editor usable and offer reconnect.
-        if (session === null) {
-            this._lspUnavailable = true;
-            return;
-        }
-        if (!isPlainObject(session)) {
-            throw new Error('code lsp session must be an object');
-        }
-        const lsp = lspSession(session);
-        const LspClientCtor = this._cm.LSPClient;
-        const languageServerExtensions = this._cm.languageServerExtensions;
-        if (typeof LspClientCtor !== 'function' || typeof languageServerExtensions !== 'function') {
-            throw new Error('codemirror lsp-client is required');
-        }
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const socket = new WebSocket(`${protocol}//${window.location.host}${lsp.wsPath}`);
-        this._lspSocket = socket;
-        socket.addEventListener('close', () => {
+        const fail = (retry: boolean, denied = false) => {
             if (generation !== this._lspGeneration) return;
             this._stopLsp();
-            this._lspUnavailable = true;
-        }, { once: true });
-        await new Promise<void>((resolve) => {
-            const settled = () => {
-                socket.removeEventListener('open', settled);
-                socket.removeEventListener('close', settled);
-                resolve();
-            };
-            socket.addEventListener('open', settled);
-            socket.addEventListener('close', settled);
-        });
-        if (generation !== this._lspGeneration || socket.readyState !== WebSocket.OPEN) return;
-        const listeners = new Map<(data: unknown) => void, (event: Event) => void>();
-        const transport: LspTransport = {
-            send(message: string) {
-                socket.send(message);
-            },
-            subscribe(handler: (data: unknown) => void) {
-                const listener = (event: Event) => {
-                    if (!(event instanceof MessageEvent)) {
-                        throw new Error('lsp transport message required');
-                    }
-                    handler(event.data);
-                };
-                listeners.set(handler, listener);
-                socket.addEventListener('message', listener);
-            },
-            unsubscribe(handler: (data: unknown) => void) {
-                const listener = listeners.get(handler);
-                if (listener === undefined) {
-                    throw new Error('lsp transport handler is not subscribed');
-                }
-                socket.removeEventListener('message', listener);
-                listeners.delete(handler);
-            },
+            const reconnect = retry && attempt < 3;
+            this._lspStatus = reconnect ? 'lsp_retry' : denied ? 'lsp_access' : 'lsp_failed';
+            if (reconnect) this._scheduleLspRestart(attempt + 1);
         };
-        const client = new LspClientCtor({
-            rootUri: lsp.rootUri,
-            timeout: 20000,
-            extensions: languageServerExtensions(),
-        });
-        client.connect(transport);
-        this._lspClient = client;
-        this._lspSessionFingerprint = fingerprint;
-        this._editorView.dispatch({
-            effects: this._lspCompartment.reconfigure(
-                client.plugin(lsp.documentUri, lsp.languageId),
-            ),
-        });
+        try {
+            const session = await this._lspSessionOp.run({...options, source: view.state.doc.toString()});
+            if (generation !== this._lspGeneration) return;
+            if (!isPlainObject(session)) {
+                const status = this._lspSessionOp.failureStatus;
+                fail(!status || status >= 500 || status === 429, status === 401 || status === 403);
+                return;
+            }
+            const lsp = lspSession(session);
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const socket = new WebSocket(protocol + '//' + window.location.host + lsp.wsPath);
+            this._lspSocket = socket;
+            let readyAt = 0;
+            socket.addEventListener('close', event => {
+                // Rapid post-initialize disconnects count against the same retry budget.
+                if (readyAt && performance.now() - readyAt >= 30000) attempt = 0;
+                const denied = event.code === 1008 && event.reason !== 'session_expired';
+                fail(!denied, denied);
+            }, {once: true});
+            await new Promise<void>(resolve => {
+                const settled = () => {
+                    socket.removeEventListener('open', settled);
+                    socket.removeEventListener('close', settled);
+                    window.clearTimeout(timer);
+                    resolve();
+                };
+                const timer = window.setTimeout(() => { settled(); fail(true); }, 10000);
+                socket.addEventListener('open', settled);
+                socket.addEventListener('close', settled);
+            });
+            if (generation !== this._lspGeneration || socket.readyState !== WebSocket.OPEN) return;
+            const listeners = new Map<(message: string) => void, (event: MessageEvent<string>) => void>();
+            const transport: LspTransport = {
+                send(message) {
+                    if (socket.readyState === WebSocket.OPEN) socket.send(message);
+                },
+                subscribe(handler) {
+                    const listener = (event: MessageEvent<string>) => handler(event.data);
+                    listeners.set(handler, listener);
+                    socket.addEventListener('message', listener);
+                },
+                unsubscribe(handler) {
+                    const listener = listeners.get(handler);
+                    if (listener) socket.removeEventListener('message', listener);
+                    listeners.delete(handler);
+                },
+            };
+            const client = cm.codeClient(lsp.rootUri, lsp.languageId, this.t('code_editor.overloads'));
+            this._lspClient = client;
+            client.connect(transport);
+            await client.initializing;
+            if (generation !== this._lspGeneration) return;
+            view.dispatch({effects: compartment.reconfigure(client.plugin(lsp.documentUri, lsp.languageId))});
+            readyAt = performance.now();
+        } catch (error) {
+            fail(true);
+            if (!(error instanceof Error)) throw error;
+        }
     }
 
     /** Формирует единый patch кода и схемы без изменения документа. */
@@ -938,56 +832,91 @@ export class FlowsCodeEditor extends PlatformElement {
         view.focus();
     }
 
-    private _lineNumbers(doc: CodeMirrorDoc) {
+    private _lineNumbers(state: EditorState) {
         const cm = this._cm;
         if (!cm) throw new Error('CodeMirror required');
         if (!this.debugScope) return cm.lineNumbers();
-        return cm.debugGutter(doc, this._points, this._pause?.line ?? 0, line => {
+        return cm.debugGutter(state, this._points, this._snapshot?.pause.line ?? 0, line => {
             if (this._debugId) return;
             this._points = this._points.includes(line) ? this._points.filter(n => n !== line) : [...this._points, line];
-        });
+        }, this._snapshot ?? undefined);
+    }
+
+    private _clearDebug() {
+        window.clearTimeout(this._debugTimer);
+        window.clearTimeout(this._clock);
+        this._debugId = '';
+        this._previous = this._snapshot = null;
     }
 
     private _endDebug() {
-        window.clearTimeout(this._debugTimer);
-        if (this._debugId) void this._debugOp.run({ session_id: this._debugId, action: 'stop' });
-        this._debugId = '';
-        this._pause = null;
+        if (this._debugId) {
+            void this._debugOp.run({session_id: this._debugId, action: 'stop'});
+            this._outcome = 'stopped';
+        }
+        this._clearDebug();
     }
 
     private async _startDebug() {
         if (this._debugId) return;
-        const session = { session_id: randomUuid(), breakpoints: this._points };
-        const detail: { session: DebugSession; execution?: Promise<void> } = { session };
+        const session = {session_id: randomUuid(), breakpoints: this._points};
+        const detail: DebugRun = {session};
         this._debugId = session.session_id;
+        this._outcome = '';
         try {
             this.emit('debug-run', detail);
             if (!detail.execution) throw new Error('Missing node execution');
-            this._debugTimer = window.setTimeout(() => void this._debugCommand(), 180);
-            await detail.execution;
+            this._debugTimer = window.setTimeout(() => void this._debugCommand(), 100);
+            const outcome = await detail.execution;
+            if (this._debugId === session.session_id) this._outcome = outcome || 'failed';
+        } catch (error) {
+            if (!(error instanceof Error)) throw error;
+            if (this._debugId === session.session_id) this._outcome = 'failed';
         } finally {
-            if (this._debugId === session.session_id) {
-                window.clearTimeout(this._debugTimer);
-                this._debugId = '';
-                this._pause = null;
-            }
+            if (this._debugId === session.session_id) this._clearDebug();
         }
     }
 
-    private async _debugCommand(action?: DebugAction) {
+    private _tick() {
+        if (!this._snapshot) return;
+        const left = this._deadline - performance.now();
+        this._seconds = Math.max(0, Math.ceil(left / 1000));
+        if (left <= 0) {
+            this._previous = this._snapshot = null;
+            this._outcome = 'timeout';
+            return;
+        }
+        this._clock = window.setTimeout(() => this._tick(), Math.min(1000, left));
+    }
+
+    private async _debugCommand(action?: DebugAction, delay = 80) {
         const session_id = this._debugId;
-        if (!session_id || (action && !this._pause)) return;
-        const pause_id = this._pause?.pause_id;
-        this._pause = null;
+        if (!session_id || (action && !this._snapshot)) return;
+        const pause_id = this._snapshot?.pause.pause_id;
+        if (this._snapshot) this._previous = this._snapshot;
+        this._snapshot = null;
+        window.clearTimeout(this._clock);
         try {
-            const status = await this._debugOp.run({ session_id, pause_id, action });
+            const status = await this._debugOp.run({session_id, pause_id, action});
             if (this._debugId !== session_id) return;
-            if (!isPlainObject(status)) throw new Error('Debug control failed');
-            if (isPlainObject(status.pause)) {
-                this._pause = status.pause as DebugPause;
+            if (!status) throw new Error('Debug control failed');
+            if (status.pause) {
+                this._outcome = '';
+                const pause = status.pause;
+                this._snapshot = new DebugSnapshot(pause, this.language, this._previous, async cursor => {
+                    const active = () => this._debugId === session_id && this._snapshot?.pause === pause;
+                    if (!active()) return null;
+                    const result = await this._debugOp.run({session_id, pause_id: pause.pause_id, cursor});
+                    return active() ? result?.page ?? null : null;
+                });
+                this._previous = null;
+                this._deadline = performance.now() + status.pause.remaining_ms;
+                this._tick();
                 return;
             }
-            this._debugTimer = window.setTimeout(() => void this._debugCommand(), 180);
+            if (status.stale) this._outcome = 'stale';
+            // The first check follows one Sandbox command cycle. Back off during builds and long runs.
+            this._debugTimer = window.setTimeout(() => void this._debugCommand(undefined, Math.min(delay * 2, 800)), delay);
         } catch (error) {
             if (!(error instanceof Error)) throw error;
             if (this._debugId !== session_id) return;
@@ -997,12 +926,15 @@ export class FlowsCodeEditor extends PlatformElement {
     }
 
     private _renderDebug() {
-        const pause = this._pause;
+        const pause = this._snapshot?.pause;
         const steps: DebugAction[] = ['continue', 'over', 'into', 'out'];
         return html`
             <div class="debug-tools">
                 ${this._debugId ? html`
-                    <span role="status">${pause ? this.t('code_editor.line') + ' ' + pause.line : this.t('code_editor.running')}</span>
+                    <span class="debug-position" role="status">${pause ? this.t('code_editor.paused') + ' · ' + this.t('code_editor.line') + ' ' + pause.line : this.t('code_editor.' + (this._outcome || (this._previous ? 'running' : 'starting')))}</span>
+                    ${pause ? html`<span class="debug-time" data-low=${this._seconds <= 15} title=${this.t('code_editor.time_left')}>
+                        ${Math.floor(this._seconds / 60)}:${String(this._seconds % 60).padStart(2, '0')}
+                    </span>` : nothing}
                     ${steps.map(action => html`
                         <platform-button toolbar density="compact" variant="ghost" ?disabled=${!pause}
                             data-debug=${action} @click=${() => this._debugCommand(action)}>
@@ -1015,14 +947,9 @@ export class FlowsCodeEditor extends PlatformElement {
                     <platform-button toolbar density="compact" variant="secondary" data-debug="start" @click=${this._startDebug}>
                         ${this.t('code_editor.debug')}
                     </platform-button>
-                    <span>${this.t('code_editor.breakpoints')} · ${this._points.length}</span>
+                    <span role="status">${this._outcome ? this.t('code_editor.' + this._outcome) : this.t('code_editor.breakpoints') + ' · ' + this._points.length}</span>
                 `}
             </div>
-            ${pause ? html`
-                <details open class="debug-state">
-                    <summary>${pause.stack.join(' ← ')}</summary>
-                    <pre>${JSON.stringify(pause.variables, null, 2)}</pre>
-                </details>` : ''}
         `;
     }
 
@@ -1038,10 +965,10 @@ export class FlowsCodeEditor extends PlatformElement {
                     `
                     : ''}
                 ${this.debugScope ? this._renderDebug() : ''}
-                ${this._lspUnavailable ? html`
+                ${this._lspStatus ? html`
                     <div class="lsp-status" role="status">
-                        <span>${this.t('code_editor.lsp_failed')}</span>
-                        <platform-button toolbar density="compact" variant="secondary" @click=${this._restartLsp}>
+                        <span>${this.t('code_editor.' + this._lspStatus)}</span>
+                        <platform-button toolbar density="compact" variant="secondary" @click=${() => this._restartLsp()}>
                             ${this.t('code_editor.reconnect')}
                         </platform-button>
                     </div>` : ''}
@@ -1050,6 +977,14 @@ export class FlowsCodeEditor extends PlatformElement {
                     : html`
                 <div id="cm-wrap">
                     <div id="cm-host"></div>
+                    ${this._snapshot || this._previous ? html`
+                        <details open class="debug-state">
+                            <summary>
+                                <span>${this.t('code_editor.locals')}</span>
+                                <span class="debug-stack">${(this._snapshot ?? this._previous)?.pause.stack.join(' ← ')}</span>
+                            </summary>
+                            <flows-debug-inspector .snapshot=${this._snapshot}></flows-debug-inspector>
+                        </details>` : nothing}
                 </div>
                 `}
             </div>

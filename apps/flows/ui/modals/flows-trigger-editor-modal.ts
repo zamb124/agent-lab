@@ -1136,7 +1136,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                 <p class="config-intro">${this.t('trigger_editor_modal.webhook_intro')}</p>
                 <div class="field">
                     <div class="webhook-endpoint-row">
-                        <platform-field
+                        <platform-field pill-density="compact"
                             type="string"
                             mode="view"
                             .label=${this.t('trigger_editor_modal.field_webhook_url')}

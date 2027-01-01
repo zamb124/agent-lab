@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from datetime import timedelta
 
 import httpx2
 
-from core.ai.free_pool import PlatformFreeModelsCache, free_connection_revision
+from core.ai.free_pool import PlatformFreeModelsCache
+from core.ai.free_spend import free_connection_revision
 from core.ai.llm_models_service import LLMModelsService
 from core.ai.models import AIModelRecord
 from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS
@@ -48,7 +49,7 @@ def provider_probe_model(provider: str) -> str | None:
 
 
 @asynccontextmanager
-async def mock_llm_queue(client: RedisClient, scope: str) -> AsyncIterator[SeedMockLLM]:
+async def mock_llm_queue(client: RedisClient, scope: str) -> AsyncGenerator[SeedMockLLM]:
     """Bind the scope before callbacks run and clean up even on a failed interaction."""
     async def seed(responses: Sequence[MockLLMQueuedResponse]) -> None:
         await setup_mock_responses_redis(client, list(responses), test_scope=scope)
@@ -124,7 +125,7 @@ def is_live_api_key(value: str | None) -> bool:
 
 
 @contextmanager
-def production_llm_env() -> Iterator[None]:
+def production_llm_env() -> Generator[None]:
     previous = {name: os.environ.pop(name, None) for name in ("TESTING", "PYTEST_CURRENT_TEST", "_PYTEST_RAISE")}
     os.environ["TESTING"] = "false"
     try:

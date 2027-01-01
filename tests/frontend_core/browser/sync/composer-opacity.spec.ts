@@ -215,6 +215,12 @@ describe('composer opacity', function () {
         expect(iconButton(root, 'Файл').disabled).to.equal(false);
         expect(iconButton(root, 'Фото или видео').disabled).to.equal(false);
         expect(iconButton(root, 'Эмодзи').disabled).to.equal(false);
+        for (const action of [send, ...['Файл', 'Фото или видео', 'Эмодзи'].map(label => iconButton(root, label))]) {
+            const rect = action.getBoundingClientRect();
+            expect(rect.width).to.equal(rect.height);
+            expect(rect.height).to.equal(send.getBoundingClientRect().height);
+            expect(action.querySelector('platform-icon')?.getAttribute('size')).to.equal('22');
+        }
         await shoot(root, READY_SHOT);
 
         const file = iconButton(root, 'Файл');

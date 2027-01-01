@@ -11,6 +11,7 @@ from apps.frontend.services.desktop_release_service import DesktopReleaseService
 from apps.frontend.services.public_search_favicon_service import PublicSearchFaviconService
 from apps.frontend.services.seo_snapshot_service import SeoSnapshotService
 from core.ai.free_pool import PlatformFreeModelsCache
+from core.ai.llm_models_service import LLMModelsService
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
 from core.api.router_control import RouterControlHttp
@@ -21,7 +22,13 @@ from core.capabilities.platform_operations import PlatformOperations
 from core.capabilities.reviews import ActionReviews
 from core.clients.llm.provider_runtime_status import LLMRuntimeStatusService
 from core.clients.service_client import ServiceClient
-from core.config.models import BillingConfig, DatabaseConfig, RAGConfig, SpeechProvidersConfig
+from core.config.models import (
+    BillingConfig,
+    DatabaseConfig,
+    LLMConfig,
+    RAGConfig,
+    SpeechProvidersConfig,
+)
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 from core.files.company_storage_service import CompanyStorageService
@@ -68,6 +75,8 @@ class FrontendDi(PlatformDi, recipes=(work_queue_access, desktop_release_config,
     action_reviews: ActionReviews
     platform_operations: PlatformOperations
     platform_domains: PlatformDomains
+    llm: LLMConfig
+    llm_models_service: LLMModelsService
     llm_runtime_status_service: LLMRuntimeStatusService
     platform_free_models_cache: PlatformFreeModelsCache
     authz_explorer_service: AuthzExplorerService

@@ -50,10 +50,11 @@ alwaysApply: false
 
 ### LSP редактора
 
-1. `flows-code-editor` использует CodeMirror и `@codemirror/lsp-client`. `build_lsp_workspace` формирует типы из `CapabilityDocumentation` выбранного языка.
+1. `flows-code-editor` использует CodeMirror и `@codemirror/lsp-client`. `build_lsp_workspace` формирует рабочую область из `LanguageSdk` выбранного языка и отдельной схемы запроса. Для другой версии каталога заново создаются объявления SDK.
 2. `POST /flows/api/v1/code/lsp/session` создаёт сессию через `SandboxClient.create_lsp_session`. Flows подписывает рабочую область и авторизует WebSocket `/flows/api/v1/code/lsp/ws/{language}/{session_id}`.
 3. `apps/sandbox/src/editor.rs` проверяет подпись, создаёт изолированную рабочую область и связывает сессию с языком. При подключении `bridge` запускает языковой сервер и передаёт кадры между WebSocket и stdio.
-4. Нода и ресурс получают общую справку. `flows/code_documentation` и `GET /flows/api/v1/code/documentation` принимают только `language` и возвращают Markdown Sandbox без изменений. Полноту и совпадение ответов проверяет `tests/capabilities/test_code_documentation_completeness.py`.
+4. Языковые режимы документа и блоков Markdown выбирает общий модуль codemirror-lazy. Подсветка токенов доступна в портале вне Shadow DOM. Редактор открывает актуальный документ после инициализации клиента. Повторное подключение создаёт отдельную сессию. При отказе в доступе автоматические попытки прекращаются.
+5. Нода и ресурс получают общую справку. `flows/code_documentation` и `GET /flows/api/v1/code/documentation` принимают только `language` и возвращают Markdown Sandbox без изменений. Полноту и совпадение ответов проверяет `tests/capabilities/test_code_documentation_completeness.py`.
 
 ### Добавление capability
 

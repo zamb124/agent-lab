@@ -172,6 +172,11 @@ describe('note markdown formatting', function () {
         const trigger = price?.shadowRoot?.querySelector('button');
         if (!(trigger instanceof HTMLButtonElement)) throw new Error('format price trigger required');
         expect(ready.contains(trigger)).to.equal(false);
+        const outer = getComputedStyle(tools).borderStartStartRadius;
+        expect(getComputedStyle(ready).borderStartStartRadius).to.equal(outer);
+        expect(getComputedStyle(ready).borderStartEndRadius).to.equal('0px');
+        expect(getComputedStyle(trigger).borderStartStartRadius).to.equal('0px');
+        expect(getComputedStyle(trigger).borderStartEndRadius).to.equal(outer);
         const priceBox = trigger.getBoundingClientRect();
         const command = ready.getBoundingClientRect();
         expect(priceBox.left).to.be.closeTo(command.right, 1);

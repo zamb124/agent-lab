@@ -26,6 +26,7 @@ from apps.frontend.models import (
     TeamMemberUpdate,
 )
 from apps.search.tasks.task_names import TASK_REFRESH_COMPANY_SEARCH_BALANCES
+from core.ai.provider_balances import manual_balance_statuses
 from core.ai.router_access import RouterProjectCatalog
 from core.ai.task_names import TASK_REFRESH_COMPANY_AI_BALANCES
 from core.billing.router import (
@@ -165,7 +166,7 @@ async def op_provider_balances_list(
     _ = payload, user
     if require_company().company_id == SYSTEM_COMPANY_ID:
         _ = await require_system_viewer(di.authz_service)
-        return await di.provider_balance_store.snapshot()
+        return await di.provider_balance_store.snapshot(manual_ai=manual_balance_statuses(di.llm))
     scope = await require_company_admin(di.authz_service)
     company = await Company.get(scope.company_id)
     if company is None or company.status != "active":

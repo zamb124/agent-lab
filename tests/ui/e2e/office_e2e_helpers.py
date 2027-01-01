@@ -114,6 +114,7 @@ async def office_e2e_click_modal_button(
 
 async def office_e2e_create_namespace_ui(page: Page, namespace_name: str) -> None:
     ns_select = page.locator("platform-sidebar-namespace-select").first
+    await expect(ns_select).to_have_js_property("loading", False)
     await ns_select.locator("button[data-namespace]").click()
     add_btn = ns_select.locator("button[data-command='add']")
     await expect(add_btn).to_be_visible(timeout=30_000)

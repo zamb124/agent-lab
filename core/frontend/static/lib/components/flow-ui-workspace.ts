@@ -771,7 +771,7 @@ export class FlowUiWorkspace extends PlatformElement {
         const inSidebar = overlay || (inPanel && !!this.workspace);
         const labeled = inSidebar || (!this.workspace && !this._document.visible && this._width - rail >= 800);
         const create = html`<platform-button data-action="reset-context" variant=${labeled ? 'secondary' : 'ghost'}
-            ?block=${inSidebar} density=${!inSidebar && labeled ? 'compact' : 'default'}
+            ?block=${inSidebar} ?toolbar=${!inSidebar} density=${inSidebar ? 'default' : 'compact'}
             ?icon-only=${!labeled} aria-label=${action} title=${destination ? action : this.createSessionHint ?? label}
             ?disabled=${!this._active || !!this._saving || this._projectId === undefined || !!listed?.archived}
             @click=${() => { if (this._listedProject !== undefined) void this._start(this._listedProject); }}>

@@ -1,5 +1,5 @@
 import { utcNow } from '@platform/lib/utils/instant.js';
-import type { NodeTestHandler, RunHost, RunRequest } from './node-test-run-registry.js';
+import type { DebugOutcome, NodeTestHandler, RunHost, RunRequest } from './node-test-run-registry.js';
 import { executionBranchId, isPlainObject } from './flows-resolvers.js';
 /**
  * Default Play: POST /flows/api/v1/code/execute для всех нод кроме resource.
@@ -18,7 +18,7 @@ export const codeExecuteTestRunHandler = {
         opError: op.error,
         lastResult: op.lastResult,
     }),
-    run: async ({ debug, host, op, requestClientId, matchCtx }: RunRequest<Omit<RunHost, "_ragNodeTest" | "nodeConfig">, { nodeType: string; resourceType: string | null }>) => {
+    run: async ({ debug, host, op, requestClientId, matchCtx }: RunRequest<Omit<RunHost, "_ragNodeTest" | "nodeConfig">, { nodeType: string; resourceType: string | null }>): Promise<DebugOutcome | void> => {
         if (!host || typeof host._stateValue !== 'function') {
             throw new Error('codeExecuteTestRunHandler: host._stateValue required');
         }
@@ -85,6 +85,10 @@ export const codeExecuteTestRunHandler = {
                     observed_at: utcNow(),
                 },
             });
+            if (debug) return 'completed';
+        } else if (debug) {
+            const error = isPlainObject(result) ? result.error_payload : null;
+            return isPlainObject(error) && error.stage === 'timeout' ? 'timeout' : 'failed';
         }
     },
 } satisfies NodeTestHandler;

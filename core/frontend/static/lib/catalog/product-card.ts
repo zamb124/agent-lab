@@ -56,7 +56,7 @@ export class PlatformCatalogProductCard extends PlatformElement {
             }
             .codes { display: flex; gap: var(--space-1); flex-wrap: wrap; }
             .code {
-                padding: 0 var(--space-1); border-radius: var(--radius-sm);
+                padding: 0 var(--space-1); border-radius: var(--radius-full);
                 background: var(--glass-tint-medium); font-variant-numeric: tabular-nums;
             }
         `,

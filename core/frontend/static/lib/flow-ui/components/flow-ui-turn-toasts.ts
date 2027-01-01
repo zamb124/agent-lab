@@ -95,10 +95,10 @@ export class FlowUITurnToasts extends LitElement {
             justify-content: flex-end;
         }
         button {
-            min-height: 30px;
+            min-height: var(--flow-ui-control-height-dense);
             padding: 5px 10px;
             border: 1px solid var(--flow-ui-border, var(--border-subtle));
-            border-radius: var(--flow-ui-radius-sm, var(--radius-sm));
+            border-radius: var(--flow-ui-control-radius-dense);
             background: transparent;
             color: var(--flow-ui-text, var(--text-primary));
             cursor: pointer;
@@ -106,6 +106,9 @@ export class FlowUITurnToasts extends LitElement {
             font-size: 11px;
             font-weight: 650;
             transition: var(--flow-ui-transition);
+        }
+        @media (pointer: coarse), (hover: none) {
+            button { min-height: var(--flow-ui-tap); }
         }
         button.primary {
             background: var(--flow-ui-accent, var(--accent));

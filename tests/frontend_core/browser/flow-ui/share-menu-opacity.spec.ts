@@ -227,7 +227,7 @@ describe('share menu opacity', function () {
         const card = shareCard(share);
         expect(getComputedStyle(card).paddingTop).to.equal('16px');
         expect(getComputedStyle(card).paddingLeft).to.equal('16px');
-        expect(getComputedStyle(card).borderRadius).to.equal('24px');
+        expect(getComputedStyle(card).borderRadius).to.equal('16px');
         const title = shadow(share).querySelector('.share-card .title');
         if (!(title instanceof HTMLElement) || title.textContent === null) throw new Error('share title required');
         expect(title.textContent.trim()).to.equal('Поделиться сессией');
@@ -238,6 +238,9 @@ describe('share menu opacity', function () {
         expect(edit.disabled).to.equal(false);
         expect(getComputedStyle(view).opacity).to.equal('1');
         expect(getComputedStyle(edit).opacity).to.equal('1');
+        for (const button of [view, edit]) {
+            expect(getComputedStyle(button).borderRadius).to.equal('9999px');
+        }
         await shoot(card, READY_SHOT);
 
         await setViewport({ width: 320, height: 640 });
@@ -249,6 +252,7 @@ describe('share menu opacity', function () {
             expect(shadow(share).querySelectorAll('details[open]').length).to.equal(1);
             const popup = panel.querySelector('.card');
             if (!(popup instanceof HTMLElement)) throw new Error('menu card required');
+            expect(getComputedStyle(popup).borderRadius).to.equal('24px');
             expect(popup.getBoundingClientRect().right).to.be.at.most(window.innerWidth);
             expect(popup.scrollWidth).to.be.at.most(popup.clientWidth);
             for (const control of popup.querySelectorAll('button, input')) {

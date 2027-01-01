@@ -4,6 +4,8 @@
  */
 
 import { html, css, nothing } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
+import './llm-free-access.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { formatDurationSeconds } from '@platform/lib/utils/format-duration.js';
 import '@platform/lib/components/platform-help-hint.js';
@@ -46,8 +48,18 @@ export class LlmProviderStatusStrip extends PlatformElement {
 
     static override properties: PropertyDeclarations = {
         providers: { attribute: false },
+        selected: { state: true },
     }
     declare providers: LLMProviderRuntimeStatus[];
+    private declare selected: string | undefined;
+
+    async openProvider(provider: string) {
+        this.selected = provider;
+        await this.updateComplete;
+        const panel = this.renderRoot.querySelector<HTMLElement>('llm-free-access');
+        panel?.focus({ preventScroll: true });
+        panel?.scrollIntoView({ block: 'nearest' });
+    }
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -56,42 +68,61 @@ export class LlmProviderStatusStrip extends PlatformElement {
                 display: block;
             }
             .strip {
-                display: flex;
-                flex-wrap: wrap;
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
                 gap: var(--space-2);
             }
-            .chip {
-                display: inline-flex;
-                max-inline-size: 100%;
-                box-sizing: border-box;
-                overflow-wrap: anywhere;
+            .provider-card {
+                display: flex;
                 align-items: center;
-                gap: var(--space-1);
-                padding: var(--space-1) var(--space-2);
-                max-width: 100%;
-                flex-wrap: wrap;
-                border-radius: var(--radius-full);
+                gap: var(--space-2);
+                border-radius: var(--radius-lg);
+                box-sizing: border-box;
+                min-height: var(--control-height);
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-subtle);
-                font-size: var(--text-xs);
-                line-height: 1.2;
+                padding-inline: var(--space-3);
+                min-width: 0;
             }
+            .provider-card:has(button[aria-expanded=true]), .provider-card:hover {
+                border-color: var(--violet);
+                background: var(--tint);
+            }
+            button {
+                cursor: pointer;
+                text-align: start;
+                border: 0;
+                background: transparent;
+                padding: var(--space-2) 0;
+                align-self: stretch;
+                align-content: center;
+                display: grid;
+                gap: var(--space-1);
+                flex: 1;
+                min-width: 0;
+                font: inherit;
+                overflow-wrap: anywhere;
+                font-size: var(--text-sm);
+            }
+            button:focus-visible { outline: none; }
+            .provider-card:has(button:focus-visible), llm-free-access:focus-visible { outline: 2px solid var(--violet); }
+            llm-free-access { margin-block-end: var(--space-3); border-radius: var(--radius-lg); outline-offset: 2px; }
             .dot {
                 width: 8px;
                 height: 8px;
                 border-radius: var(--radius-full);
                 flex-shrink: 0;
             }
-            .chip[data-tone="success"] .dot { background: var(--success); }
-            .chip[data-tone="warning"] .dot { background: var(--warning); }
-            .chip[data-tone="error"] .dot { background: var(--error); }
-            .chip[data-tone="tertiary"] .dot { background: var(--text-tertiary); }
+            .provider-card[data-tone="success"] .dot { background: var(--success); }
+            .provider-card[data-tone="warning"] .dot { background: var(--warning); }
+            .provider-card[data-tone="error"] .dot { background: var(--error); }
+            .provider-card[data-tone="tertiary"] .dot { background: var(--text-tertiary); }
             .slug {
-                font-family: var(--font-mono);
+                font-weight: 600;
                 color: var(--text-primary);
             }
             .meta {
-                color: var(--text-tertiary);
+                color: var(--text-secondary); font-size: var(--text-xs);
             }
         `,
     ];
@@ -130,7 +161,7 @@ export class LlmProviderStatusStrip extends PlatformElement {
         throw new Error(`llm-provider-status-strip: unknown availability ${provider.availability}`);
     }
 
-    _chipMeta(provider: LLMProviderRuntimeStatus) {
+    _providerMeta(provider: LLMProviderRuntimeStatus) {
         if (provider.availability === 'not_configured') {
             return this.t('settings_page.model_scoring.meta_no_key');
         }
@@ -203,19 +234,29 @@ export class LlmProviderStatusStrip extends PlatformElement {
         if (!Array.isArray(this.providers)) {
             throw new Error('llm-provider-status-strip: providers must be an array');
         }
+        const active = this.providers.find(p => p.provider === this.selected);
         return html`
-            <div class="strip" role="status">
+            ${active?.diagnostics ? keyed(active.provider + active.diagnostics.version, html`
+                <llm-free-access tabindex="-1" .provider=${active.provider} .policy=${active.diagnostics}></llm-free-access>
+            `) : nothing}
+            <div class="strip">
                 ${this.providers.map((provider) => {
                     if (!provider || typeof provider !== 'object') {
                         throw new Error('llm-provider-status-strip: provider must be an object');
                     }
-                    const meta = this._chipMeta(provider);
+                    const meta = this._providerMeta(provider);
                     const hint = this._hintText(provider);
                     return html`
-                        <span class="chip" data-tone=${this._tone(provider)}>
+                        <span class="provider-card" data-tone=${this._tone(provider)}>
                             <span class="dot"></span>
-                            <span class="slug">${provider.provider}</span>
-                            ${meta === '' ? nothing : html`<span class="meta">${meta}</span>`}
+                            <button type="button" aria-expanded=${String(provider === active)} data-provider=${provider.provider}
+                                @click=${() => {
+                                    if (active === provider) this.selected = undefined;
+                                    else void this.openProvider(provider.provider);
+                                }}>
+                                <span class="slug">${provider.provider}</span>
+                                ${meta === '' ? nothing : html`<span class="meta">${meta}</span>`}
+                            </button>
                             ${hint === ''
                                 ? nothing
                                 : html`<platform-help-hint .text=${hint}></platform-help-hint>`}

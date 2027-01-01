@@ -164,7 +164,7 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
             .ki-type-card {
                 display: inline-flex; align-items: center; gap: var(--space-2);
                 padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-lg);
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-subtle);
                 color: var(--text-primary);

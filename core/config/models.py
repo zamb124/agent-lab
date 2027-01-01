@@ -2582,7 +2582,7 @@ class LegalConfig(BaseModel):
     retention_logs: str = "12 months"
     retention_messages: str = "24 months"
     retention_accounts: str = "5 years after account closure"
-    cloud_provider: str = "Yandex Cloud"
+    cloud_provider: str = "HOSTKEY"
     cloud_region: str = "Russian Federation"
     analytics_tools: str = "Internal monitoring and product analytics"
     billing_provider: str = "T-Bank"
@@ -2739,6 +2739,9 @@ class GeocodingConfig(BaseModel):
 class PlatformBrandConfig(BaseModel):
     """Бренд платформы на одном registrable apex-домене (linnex.io, linnex.io, …)."""
 
+    pwastat_verification: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$"
+    )
     yandex_verification: str | None = Field(default=None, pattern=r"^[a-f0-9]{16}$")
     mcp_registry_auth: str | None = Field(
         default=None, pattern=r"^v=MCPv1; k=ed25519; p=[A-Za-z0-9+/]{43}=$"

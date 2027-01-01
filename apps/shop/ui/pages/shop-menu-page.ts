@@ -273,15 +273,14 @@ export class ShopMenuPage extends PlatformPage {
                 color: var(--text-secondary); font-size: 10px; font-weight: var(--font-bold);
             }
             .atag platform-icon { color: var(--text-secondary); }
-            .thumb {
-                width: 56px; height: 56px; border-radius: var(--radius-md);
-                object-fit: cover; display: block; flex-shrink: 0;
+            .thumb, .thumb-empty {
+                width: 56px; height: 56px; border-radius: var(--radius-sm); flex-shrink: 0;
             }
+            .thumb { object-fit: cover; display: block; }
             .thumb-empty {
-                width: 56px; height: 56px; border-radius: var(--radius-md);
                 background: color-mix(in srgb, var(--text-primary) 5%, transparent);
                 display: flex; align-items: center; justify-content: center;
-                color: var(--text-tertiary); flex-shrink: 0;
+                color: var(--text-tertiary);
             }
             .pinfo { flex: 1; min-width: 0; }
             .pname {

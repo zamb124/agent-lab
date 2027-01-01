@@ -28,7 +28,7 @@ export class FrontendNamespacesPage extends PlatformPage {
             .card {
                 padding: var(--space-4);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-lg);
                 background: var(--glass-solid-subtle);
             }
             .card-title {

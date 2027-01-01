@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Sequence
+from datetime import timedelta
 
 from core.ai.adapters import AIProviderAdapter, create_model_catalog_adapter_registry
 from core.ai.adapters.catalog_base import catalog_error_fields
@@ -17,7 +18,9 @@ from core.ai.providers import (
     LINNEX_LLM_PROVIDER,
     OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
+    PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     PROVIDER_INFERENCE,
+    ZERO_PRICE_LLM_PROVIDER_SLUGS,
     AICapability,
     platform_provider_specs_for_capability,
 )
@@ -135,17 +138,19 @@ class LLMModelsService:
         """Sync model records from one provider into the single catalog storage."""
         return await self._sync_provider(self._adapter(provider), await scoped_proxy(self._settings.proxy))
 
-    async def _sync_provider(self, adapter: AIProviderAdapter, proxy: ProxyConfig) -> int:
+    async def _sync_provider(
+        self, adapter: AIProviderAdapter, proxy: ProxyConfig, *, catalog_only: bool = False,
+    ) -> int:
         provider = adapter.provider
         # Coalesce competing schedulers before discovery. Never let a slow old result
         # resurrect a model removed by a newer (possibly empty) catalog.
         async with try_session_advisory_lock(self._settings.database.shared_url, "ai_models", provider) as acquired:
             if not acquired:
                 raise RuntimeError(f"catalog sync already running for {provider}")
-            probes = can_probe_on_sync(adapter, self._settings.llm, proxy)
+            probes = not catalog_only and can_probe_on_sync(adapter, self._settings.llm, proxy)
             records = await adapter.list_models(probe_embeddings=probes)
             count = await AIModelRecord.publish_catalog(
-                provider, records, authoritative=adapter.authoritative_catalog,
+                provider, records, authoritative=adapter.authoritative_catalog, chat_only=catalog_only,
             )
         logger.info("ai.event", records_count=count, provider=provider)
         return count
@@ -154,16 +159,41 @@ class LLMModelsService:
         """Sync models from the configured default provider."""
         return await self.sync_models_by_provider(self._settings.llm.provider)
 
-    async def sync_all_providers(self) -> dict[str, int]:
-        """Sync models from every configured provider adapter.
+    async def refresh_free_pool(self, *, scheduled: bool = False) -> JsonObject:
+        """Observe current tariffs before publication, without making inference requests."""
+        providers = PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS
+        if scheduled:
+            # Regular discovery also refreshes prices. Reuse its work if it will
+            # remain valid until the next publication. Account quotas have no price TTL.
+            pool = self._settings.llm.platform_free_pool
+            providers = ZERO_PRICE_LLM_PROVIDER_SLUGS
+            cutoff = utcnow() - timedelta(seconds=pool.cache_ttl_seconds - pool.refresh_interval_seconds)
+            fresh = await AIModelRecord.objects.filter(
+                provider__in=list(providers), is_free=True, last_seen_at__gt=cutoff,
+            ).values("provider").all()
+            providers = providers.difference(row["provider"] for row in fresh)
+        _, failures = await self._sync_providers(chat_providers=providers)
+        result = await self._free_models.refresh()
+        result["catalog_failures"] = failures
+        return result
 
-        A failing provider is logged and skipped so one dead endpoint cannot
-        block the scheduled sync of the remaining providers.
-        """
+    async def sync_all_providers(self) -> dict[str, int]:
+        """Sync models from every configured provider adapter."""
+        counts, _ = await self._sync_providers(chat_providers=None)
+        return counts
+
+    async def _sync_providers(
+        self, *, chat_providers: frozenset[str] | None,
+    ) -> tuple[dict[str, int], list[str]]:
+        """Isolate failures by provider and only expose provider names to operators."""
+        if chat_providers == frozenset():
+            return {}, []
         proxy = await scoped_proxy(self._settings.proxy)
         providers: dict[str, AIProviderAdapter] = {}
-        unavailable: list[str] = []
+        failures: list[str] = []
         for adapter in self._registry().all():
+            if chat_providers is not None and adapter.provider not in chat_providers:
+                continue
             if not adapter.can_discover():
                 continue
             provider = adapter.provider
@@ -175,23 +205,26 @@ class LLMModelsService:
                     _, endpoint = provider_catalog_urls(provider, cfg)
                     route = available_route(proxy, provider, endpoint, catalog=True)
                 except ValueError:
+                    failures.append(provider)
                     logger.warning("ai.catalog.invalid_endpoint", provider=provider)
                     continue
                 if route == "blocked":
                     continue
                 if route == "no_proxy":
-                    unavailable.append(provider)
+                    failures.append(provider)
+                    logger.warning("ai.catalog.no_permitted_proxy", provider=provider)
                     continue
             providers[provider] = adapter
-        if unavailable:
-            logger.warning("ai.catalog.no_permitted_proxy", providers=unavailable)
         outcomes = await asyncio.gather(
-            *(self._sync_provider(adapter, proxy) for adapter in providers.values()),
+            *(self._sync_provider(adapter, proxy, catalog_only=chat_providers is not None) for adapter in providers.values()),
             return_exceptions=True,
         )
         results: dict[str, int] = {}
         for provider, outcome in zip(providers, outcomes, strict=True):
+            if isinstance(outcome, asyncio.CancelledError):
+                raise outcome
             if isinstance(outcome, BaseException):
+                failures.append(provider)
                 logger.warning(
                     "ai.provider_sync_failed", provider=provider, **catalog_error_fields(outcome)
                 )
@@ -200,7 +233,7 @@ class LLMModelsService:
 
         total = sum(results.values())
         logger.info("ai.event", total=total, results=results)
-        return results
+        return results, sorted(failures)
 
     def get_configured_providers(self) -> list[str]:
         """Configured providers from the canonical adapter registry.

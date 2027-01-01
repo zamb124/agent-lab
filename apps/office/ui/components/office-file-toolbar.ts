@@ -87,11 +87,6 @@ export class OfficeFileToolbar extends PlatformElement {
                 align-items: center;
                 gap: var(--space-2);
             }
-            .view-toggle::part(group) {
-                padding: 0;
-                gap: 0;
-                border: 0;
-            }
             .search-wrap {
                 flex: 1 1 12rem;
                 min-width: 0;

@@ -2,12 +2,16 @@ import { css } from 'lit';
 import { compactGraphPanel } from './networkle-shared.styles.js';
 
 /** Панели поверх обоих полотен. Вложенные действия используют состояния .btn платформы. */
-export const graphSurface = css`
+export const graphFrame = css`
     box-sizing: border-box;
     background: var(--glass-solid-medium);
     border: 1px solid var(--glass-border-subtle);
-    border-radius: var(--radius-lg);
     box-shadow: var(--glass-shadow-subtle);
+`;
+
+export const graphSurface = css`
+    ${graphFrame}
+    border-radius: var(--radius-lg);
 `;
 
 export const graphControls = css`

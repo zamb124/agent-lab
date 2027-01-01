@@ -109,8 +109,9 @@ export class WikiSidebar extends PlatformServiceNavigation {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 30px;
-                height: 30px;
+                box-sizing: border-box;
+                width: var(--toolbar-action-height);
+                height: var(--toolbar-action-height);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-full);
                 background: var(--wiki-accent-soft);

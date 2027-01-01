@@ -367,8 +367,9 @@ describe('conversation send disabled opacity', function () {
         expect(send.getAttribute('aria-label')).to.equal('Отправить');
         expect(getComputedStyle(send).opacity).to.equal(mutedOpacity);
         expect(getComputedStyle(send).cursor).to.equal('default');
-        expect(getComputedStyle(send).width).to.equal('34px');
-        expect(getComputedStyle(send).height).to.equal('34px');
+        const actionHeight = getComputedStyle(document.documentElement).getPropertyValue('--flow-ui-action-height').trim();
+        expect(getComputedStyle(send).width).to.equal(actionHeight);
+        expect(getComputedStyle(send).height).to.equal(actionHeight);
         expect(field.placeholder).to.equal('Напишите сообщение');
         expect(field.readOnly).to.equal(false);
         expect(shadow(root).querySelector('button.composer-voice-session')).to.equal(null);

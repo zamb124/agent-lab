@@ -75,7 +75,6 @@ export class FlowsRawJsonModal extends PlatformModal {
             <platform-button
                 variant="ghost"
                 icon-only
-                density="dense"
                 title=${this.t('raw_json_modal.action_download')}
                 aria-label=${this.t('raw_json_modal.download_aria')}
                 @click=${() => this._downloadJson()}

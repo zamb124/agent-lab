@@ -92,7 +92,7 @@ export class SelectCompanyPage extends PlatformPage {
                 padding: var(--space-5) var(--space-4);
                 margin: 0;
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 background: var(--glass-bg-subtle);
                 color: var(--text-primary);
                 cursor: pointer;

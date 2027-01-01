@@ -51,6 +51,9 @@ describe('Personal task workspace', function () {
             links: [{ link_kind: 'networkle_entity', entity_id: 'order-22' }],
         }));
         platformWs.request = req => {
+            if (req.type === 'worktracker/work_items/mine_summary_requested') {
+                return Promise.resolve({ assigned_open_count: items.length, queue_inbox_count: 0, work_queue_ids: [] });
+            }
             if (req.type === 'worktracker/work_items/list_requested') {
                 return Promise.resolve({ items, total: items.length, limit: 100, offset: 0 });
             }

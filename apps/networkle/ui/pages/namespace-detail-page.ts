@@ -340,7 +340,7 @@ export class NetworkleNamespaceDetailPage extends PlatformPage {
                 gap: var(--space-1);
                 padding: var(--space-3);
                 border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-md);
+                border-radius: var(--radius-lg);
                 background: var(--networkle-surface);
                 min-width: 0;
             }
@@ -364,15 +364,6 @@ export class NetworkleNamespaceDetailPage extends PlatformPage {
             }
 
             platform-empty-state { padding: var(--space-6); }
-            .panel-title .panel-back {
-                flex-shrink: 0;
-                padding: var(--space-1);
-                min-width: 36px;
-                min-height: 36px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-            }
             .task-board-board { ${boardColumn} }
             .task-board-board-head {
                 display: flex;
@@ -1374,7 +1365,7 @@ export class NetworkleNamespaceDetailPage extends PlatformPage {
                 <div class="panel-header">
                     <span class="panel-title">
                         <button
-                            class="btn btn-secondary panel-back"
+                            class="btn btn-secondary sm icon-only"
                             type="button"
                             title=${this.t('namespace_detail_page.back_to_types')}
                             aria-label=${this.t('namespace_detail_page.back_to_types')}

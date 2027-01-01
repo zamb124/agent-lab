@@ -3,6 +3,7 @@ import { css, html, nothing, type PropertyValues } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import type { ResourceController } from '../../base/use-resource.js';
 import { requireNamespaceName, selectWorkspaceName, setPlatformNamespaceSelection } from '../../utils/platform-namespace.js';
+import { menuItem } from '../../styles/shared/action-menu.styles.js';
 import { PlatformMenu, type PlatformMenuItem } from '../platform-menu.js';
 import '../platform-modal-search-field.js';
 import '../platform-popover.js';
@@ -144,13 +145,18 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
                 height: var(--space-5);
             }
             .panel:focus { outline: none; }
-            .commands .btn {
-                justify-content: flex-start;
-                white-space: normal;
+            .commands [data-command] {
+                ${menuItem}
+                font-family: inherit;
                 text-align: start;
-                font-weight: var(--font-normal);
-                border-radius: var(--radius-full);
-                padding-inline: var(--space-3);
+                overflow-wrap: anywhere;
+                transition: var(--motion-transition-colors);
+            }
+            .commands [data-command]:is(:hover, :focus-visible) {
+                background: var(--glass-tint-medium);
+            }
+            @media (pointer: coarse), (hover: none) {
+                .commands [data-command] { min-height: var(--control-min-tap-target); }
             }
         `,
     ];
@@ -312,7 +318,7 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
 
     private renderCommand(action: 'edit' | 'add', title: string) {
         // The pencil occupies 720/960 of its viewBox, the plus 560/960.
-        return html`<button type="button" class="btn btn-ghost" data-command=${action}
+        return html`<button type="button" data-command=${action}
             @click=${() => this.command(action === 'edit' ? 'edit-request' : 'add-request')}>
             <span class="command-icon" aria-hidden="true">
                 <platform-icon name=${action === 'edit' ? 'edit' : 'plus'} size=${action === 'edit' ? 18 : 20}></platform-icon>

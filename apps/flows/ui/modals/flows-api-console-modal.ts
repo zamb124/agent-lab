@@ -1437,7 +1437,7 @@ ${jsRequest}${asyncJsSuffix}`,
             ${this._renderHero()}
             <div class="section">
                 <div class="code-head">
-                    <platform-segmented-control
+                    <platform-segmented-control toolbar
                         class="lang-tabs"
                         density="compact"
                         .value=${this._language}
@@ -1449,7 +1449,7 @@ ${jsRequest}${asyncJsSuffix}`,
                         aria-label=${this.t('api_console.examples_tabs_aria')}
                         @change=${(e: CustomEvent) => this._setLanguage(e.detail.value)}
                     ></platform-segmented-control>
-                    <platform-button variant="ghost" density="compact" @click=${() => this._copy(example)}>
+                    <platform-button toolbar variant="ghost" density="compact" @click=${() => this._copy(example)}>
                         <platform-icon name="copy" size="13"></platform-icon>
                         ${this.t('api_console.copy')}
                     </platform-button>
@@ -1616,7 +1616,7 @@ ${jsRequest}${asyncJsSuffix}`,
                         ></flows-code-editor>
                     </div>
                     <div class="run-actions">
-                        <platform-button variant="ghost" density="compact" @click=${() => this._resetContext()}>
+                        <platform-button variant="ghost" @click=${() => this._resetContext()}>
                             ${this.t('api_console.reset_context')}
                         </platform-button>
                         <platform-button variant="primary" ?disabled=${this._run.busy} @click=${() => void this._runRequest()}>
@@ -1643,7 +1643,7 @@ ${jsRequest}${asyncJsSuffix}`,
                         <platform-icon name="file-json" size="15"></platform-icon>
                         <span>${this.t('api_console.request_preview_title')}</span>
                     </div>
-                    <platform-button variant="ghost" density="compact" @click=${() => this._copy(bodyText)}>
+                    <platform-button toolbar variant="ghost" density="compact" @click=${() => this._copy(bodyText)}>
                         <platform-icon name="copy" size="13"></platform-icon>${this.t('api_console.copy')}
                     </platform-button>
                 </div>
@@ -1837,7 +1837,7 @@ ${jsRequest}${asyncJsSuffix}`,
                         <platform-icon name="code" size="15"></platform-icon>
                         <span>${this.t('api_console.response_inspector_title')}</span>
                     </div>
-                    <platform-button variant="ghost" density="compact" @click=${() => this._copy(editorValue)}>
+                    <platform-button toolbar variant="ghost" density="compact" @click=${() => this._copy(editorValue)}>
                         <platform-icon name="copy" size="13"></platform-icon>${this.t('api_console.copy')}
                     </platform-button>
                 </div>

@@ -1,13 +1,13 @@
 """Живой LSP JSON-RPC к code-node language servers (без моков).
 
-HTTP bootstrap — реальный flows `:9001`. JSON-RPC — текстовые кадры без Content-Length.
+HTTP bootstrap — тестовый сервис Flows. JSON-RPC — текстовые кадры без Content-Length.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from typing import Protocol, final
 
@@ -19,8 +19,9 @@ from core.capabilities.models import (
     CodeLspSessionCreateRequest,
 )
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
+from tests.fixtures.test_database_env import TEST_FLOWS_PORT
 
-FLOWS_LSP_WS_ORIGIN = "ws://127.0.0.1:9001"
+FLOWS_LSP_WS_ORIGIN = f"ws://127.0.0.1:{TEST_FLOWS_PORT}"
 _LSP_RPC_TIMEOUT_SECONDS = 60.0
 
 
@@ -30,20 +31,18 @@ class LspWebSocket(Protocol):
     async def recv(self) -> str | bytes: ...
 
 
+def _lsp_position(source: str, offset: int) -> tuple[int, int]:
+    line = source.count("\n", 0, offset)
+    start = source.rfind("\n", 0, offset) + 1
+    return line, len(source[start:offset].encode("utf-16-le")) // 2
+
+
 def lsp_position_of(source: str, needle: str) -> tuple[int, int]:
-    index = source.index(needle)
-    line = source.count("\n", 0, index)
-    last_nl = source.rfind("\n", 0, index)
-    character = index if last_nl < 0 else index - last_nl - 1
-    return line, character
+    return _lsp_position(source, source.index(needle))
 
 
 def lsp_position_after(source: str, needle: str) -> tuple[int, int]:
-    index = source.index(needle) + len(needle)
-    line = source.count("\n", 0, index)
-    last_nl = source.rfind("\n", 0, index)
-    character = index if last_nl < 0 else index - last_nl - 1
-    return line, character
+    return _lsp_position(source, source.index(needle) + len(needle))
 
 
 def labels_contain(labels: set[str], expected: str) -> bool:
@@ -72,7 +71,7 @@ async def create_code_lsp_session(
 async def connect_code_lsp_ws(
     auth_token: str | None,
     ws_path: str,
-) -> AsyncIterator[CodeLspRpc]:
+) -> AsyncGenerator[CodeLspRpc]:
     import websockets
 
     extra_headers: list[tuple[str, str]] = []

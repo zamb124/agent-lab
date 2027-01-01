@@ -139,7 +139,7 @@ export const conversationStyles = css`
     button.composer-file-chip:hover { background: var(--flow-ui-surface-hover); }
     .composer-file-chip .fu-glyph { flex: none; filter: var(--flow-ui-glyph-filter); }
     .composer-file-chip button {
-        flex: none; min-width: 28px; min-height: 28px;
+        flex: none; min-width: 28px; min-height: 28px; border-radius: var(--flow-ui-radius-full);
         border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0;
         display: inline-grid; place-items: center;
     }
@@ -230,10 +230,10 @@ export const conversationStyles = css`
     }
     @media (max-width: 520px), (pointer: coarse) {
         .composer textarea { font-size: max(16px, 1em); max-height: min(160px, calc(var(--embed-height, 100dvh) * .28)); }
-        .composer .icon-btn, .composer flow-ui-task-controls::part(control), .task .msg-action { width: var(--flow-ui-tap); height: var(--flow-ui-tap); }
+        .task .msg-action { width: var(--flow-ui-tap); height: var(--flow-ui-tap); }
         .task-feed { padding-block: var(--flow-ui-space-2); scrollbar-gutter: auto; }
         .composer .composer-file-chip { padding: 0 0 0 12px; gap: 0; }
-        .composer-file-chip button { width: var(--flow-ui-tap); height: var(--flow-ui-tap); border-radius: var(--flow-ui-radius-full); }
+        .composer-file-chip button { width: var(--flow-ui-tap); height: var(--flow-ui-tap); }
         .composer { padding: 8px 10px 8px 14px; margin-bottom: 10px; }
         .greeting { padding: 12px 4px 20px; gap: 12px; }
     }
@@ -275,8 +275,12 @@ export const conversationStyles = css`
     .composer .actions { display: flex; align-items: center; gap: 2px; }
     .composer .actions .spacer { flex: 1 1 auto; min-width: 8px; }
     .composer flow-ui-model-picker { max-width: 230px; min-width: 0; margin-left: 4px; }
+    .icon-btn, flow-ui-task-controls::part(control) {
+        box-sizing: border-box; padding: 0;
+        width: var(--flow-ui-action-height); height: var(--flow-ui-action-height);
+    }
     .icon-btn {
-        width: 34px; height: 34px; border-radius: var(--flow-ui-radius-full); border: 0; flex: none;
+        border-radius: var(--flow-ui-radius-full); border: 0; flex: none;
         display: inline-grid; place-items: center; cursor: pointer;
         background: transparent; color: var(--flow-ui-text); transition: var(--flow-ui-transition);
     }
@@ -286,7 +290,7 @@ export const conversationStyles = css`
     .icon-btn .fu-glyph { filter: var(--flow-ui-glyph-filter); }
     .icon-btn.send { background: var(--flow-ui-accent); color: var(--flow-ui-on-accent); }
     .composer .send[data-complete] {
-        width: auto; height: auto; min-height: var(--flow-ui-tap); min-width: 0; flex-shrink: 1;
+        width: auto; height: auto; min-height: var(--flow-ui-action-height); min-width: 0; flex-shrink: 1;
         border-radius: var(--flow-ui-radius-full); padding: 6px 14px;
         font: inherit; font-size: var(--flow-ui-font-size-sm); font-weight: 600;
     }
@@ -295,7 +299,7 @@ export const conversationStyles = css`
     .icon-btn.send:not(:disabled):hover { background: var(--flow-ui-accent-hover); }
     .icon-btn.send .fu-glyph { filter: var(--flow-ui-glyph-on-accent-filter); }
     flow-ui-task-controls::part(control) {
-        width: 34px; height: 34px; border: 0; box-shadow: none;
+        border: 0; box-shadow: none;
         background: var(--flow-ui-text); color: var(--flow-ui-page-background);
     }
     flow-ui-task-controls::part(control):focus-visible { box-shadow: var(--flow-ui-focus-ring); }

@@ -200,6 +200,7 @@ export const documentsExplorerStyles = css`
         .mobile-catalog-btn {
             display: inline-flex;
             min-height: var(--control-height);
+            border-radius: var(--radius-full);
             padding-inline: var(--space-3);
         }
     }

@@ -86,6 +86,7 @@ export class PlatformLogViewer extends PlatformElement {
                 font-size: var(--text-sm);
             }
             .log-list {
+                container-type: inline-size;
                 display: flex;
                 flex-direction: column;
                 gap: 0;
@@ -150,10 +151,18 @@ export class PlatformLogViewer extends PlatformElement {
                 border: none;
                 cursor: pointer;
                 color: var(--text-tertiary);
-                padding: 2px;
+                box-sizing: border-box;
+                display: grid;
+                place-items: center;
+                width: var(--space-6);
+                aspect-ratio: 1;
+                padding: 0;
                 border-radius: var(--radius-full);
                 opacity: 0;
                 transition: opacity 0.1s;
+            }
+            @media (pointer: coarse), (hover: none) {
+                .log-copy-btn { width: var(--control-min-tap-target); opacity: 1; }
             }
             .log-entry:hover .log-copy-btn {
                 opacity: 1;
@@ -161,6 +170,21 @@ export class PlatformLogViewer extends PlatformElement {
             .log-copy-btn:focus-visible {
                 opacity: 1;
                 outline: 2px solid var(--accent);
+            }
+            @container (max-width: 640px) {
+                .log-entry {
+                    grid-template-columns: auto minmax(0, 1fr) auto;
+                    gap: var(--space-1) var(--space-2);
+                    padding: var(--space-2);
+                }
+                .log-expand { grid-row: 1 / 4; }
+                .log-actions { grid-column: 3; grid-row: 1 / 4; }
+                .log-ts, .log-level, .log-service {
+                    grid-column: 2;
+                    white-space: normal;
+                    overflow-wrap: anywhere;
+                }
+                .log-message { grid-column: 1 / -1; grid-row: 4; }
             }
             .log-raw-wrap {
                 grid-column: 1 / -1;

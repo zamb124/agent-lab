@@ -539,7 +539,7 @@ export class SyncMessageBubble extends PlatformElement {
             display: inline-flex;
             align-items: center;
             padding: 2px 6px;
-            border-radius: var(--radius-md);
+            border-radius: var(--radius-full);
             border: 1px dashed var(--accent);
             color: var(--text-primary);
         }

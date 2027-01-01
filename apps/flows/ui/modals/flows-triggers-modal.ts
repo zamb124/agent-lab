@@ -280,7 +280,6 @@ export class FlowsTriggersModal extends PlatformModal {
             <platform-button
                 variant="primary"
                 icon-only
-                density="dense"
                 aria-label=${createLabel}
                 @click=${() => this._create()}
             >

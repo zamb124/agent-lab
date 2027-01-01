@@ -54,7 +54,7 @@ export class FlowUiModelPicker extends LitElement {
     static override styles = [modelPriceStyles, css`
         :host { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
         .trigger {
-            min-width: 0; max-width: min(100%, 230px); height: 36px; padding: 0 8px 0 11px;
+            min-width: 0; max-width: min(100%, 230px); height: var(--flow-ui-action-height); padding: 0 8px 0 11px;
             border-radius: var(--flow-ui-radius-full); border: 0;
             background: transparent; color: var(--flow-ui-text-secondary);
             font: inherit; font-size: var(--flow-ui-font-size-sm);
@@ -91,7 +91,7 @@ export class FlowUiModelPicker extends LitElement {
         }
         .lens { position: absolute; inset-inline-start: 20px; top: 50%; transform: translateY(-50%); display: flex;
             pointer-events: none; filter: var(--flow-ui-glyph-filter); }
-        .menu { --control-size: 40px; }
+        .menu { --control-size: var(--flow-ui-action-height); }
         .search-row { flex: none; position: relative; padding: 8px; border-bottom: 1px solid var(--flow-ui-border); }
         .search {
             width: 100%; box-sizing: border-box; height: var(--control-size); padding: 0 var(--control-size) 0 36px;
@@ -110,7 +110,7 @@ export class FlowUiModelPicker extends LitElement {
         .clear-query:focus-visible, .reveal:focus-visible { outline: 2px solid var(--flow-ui-focus-border); }
         .reveal {
             display: block; margin: 8px auto 0; padding: 0 14px; min-height: var(--control-size);
-            border: 0; border-radius: var(--flow-ui-radius-md, var(--radius-md)); cursor: pointer;
+            border: 0; border-radius: var(--flow-ui-radius-full, var(--radius-full)); cursor: pointer;
             background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent); font: inherit; font-weight: 600;
         }
         .search:focus { border-color: var(--flow-ui-focus-border); box-shadow: var(--flow-ui-field-ring); }
@@ -141,7 +141,7 @@ export class FlowUiModelPicker extends LitElement {
             display: flex; gap: 4px; padding: 5px 9px 0; flex: none;
         }
         .filters button {
-            min-height: 34px; padding: 4px 10px; border: none; border-radius: var(--flow-ui-radius-full, var(--radius-full));
+            min-height: var(--control-size); padding: 4px 10px; border: none; border-radius: var(--flow-ui-radius-full, var(--radius-full));
             font: inherit; font-size: var(--flow-ui-font-size-xs, 12px); font-weight: 560;
             color: var(--flow-ui-text-secondary); background: transparent; cursor: pointer;
         }
@@ -181,11 +181,9 @@ export class FlowUiModelPicker extends LitElement {
         .check .fu-glyph { filter: none; }
         .empty { padding: 18px 12px 20px; color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-sm, 13px); text-align: center; }
         @media (pointer: coarse) {
-            :host { --touch-size: var(--flow-ui-tap, var(--control-min-tap-target, 48px)); }
-            .trigger { height: var(--touch-size); min-width: var(--touch-size); font-size: 13px; }
-            .menu { --control-size: var(--touch-size); }
+            .trigger { min-width: var(--flow-ui-action-height); font-size: 13px; }
             .search { font-size: 16px; }
-            .option, .filters button { min-height: var(--touch-size); }
+            .option { min-height: var(--control-size); }
         }
         @media (prefers-reduced-motion: reduce) {
             .trigger, .menu { transition: none; animation: none; }
@@ -230,7 +228,8 @@ export class FlowUiModelPicker extends LitElement {
         return visiblePickerItems(this._matches(), this._availableOnly);
     }
 
-    private _toggleAvailability(availableOnly: boolean) {
+    private _applyFilters(query: string, availableOnly: boolean) {
+        this._query = query;
         this._availableOnly = availableOnly;
         this._activeIndex = -1;
         this.renderRoot.querySelector<HTMLInputElement>('.search')?.focus();
@@ -314,12 +313,6 @@ export class FlowUiModelPicker extends LitElement {
         }
     }
 
-    private _clearQuery() {
-        this._query = '';
-        this._activeIndex = -1;
-        this.renderRoot.querySelector<HTMLInputElement>('.search')?.focus();
-    }
-
     private _onSearchInput(event: Event) {
         const target = event.target;
         if (!(target instanceof HTMLInputElement)) throw new Error('flow-ui model picker: search target must be input');
@@ -384,8 +377,10 @@ export class FlowUiModelPicker extends LitElement {
         const activeIndex = this._activeIndex;
         const route = currentPayment?.route;
         const preview = items[activeIndex] ?? (!this._query && !reason ? items[selectedPickerIndex(this.selected, items)] : undefined);
-        const settingsLink = html`<provider-settings-link capability="llm_chat" .provider=${settingsProvider ?? ''} @provider-settings-open=${this._watchSettings}
-            .locale=${this.locale} .platformUiOrigin=${this.platformUiOrigin}></provider-settings-link>`;
+        const settingsLink = (provider = settingsProvider ?? '', connectionLabel?: string) => html`
+            <provider-settings-link capability="llm_chat" .provider=${provider} .connectionLabel=${connectionLabel}
+                @provider-settings-open=${this._watchSettings} .locale=${this.locale}
+                .platformUiOrigin=${this.platformUiOrigin}></provider-settings-link>`;
         const activeDescendant = items[activeIndex] && !items[activeIndex]?.disabledReason
             ? `${this._id}-option-${activeIndex}` : nothing;
         const label = flowUIText(this.locale, 'model_picker');
@@ -411,7 +406,7 @@ export class FlowUiModelPicker extends LitElement {
                         placeholder=${flowUIText(this.locale, 'model_search_placeholder')}
                         .value=${this._query}
                         @input=${this._onSearchInput} @keydown=${this._onSearchKeydown}>
-                    ${this._query ? html`<button type="button" class="clear-query" @click=${this._clearQuery}
+                    ${this._query ? html`<button type="button" class="clear-query" @click=${() => this._applyFilters('', this._availableOnly)}
                         aria-label=${flowUIText(this.locale, 'model_clear_query')}>
                         ${flowUIGlyph('close', 16, this.platformUiOrigin)}
                     </button>` : nothing}
@@ -421,7 +416,7 @@ export class FlowUiModelPicker extends LitElement {
                         ${[false, true].map(available => html`<button type="button"
                             aria-pressed=${String(available === this._availableOnly)}
                             aria-controls=${`${this._id}-list`}
-                            @click=${() => this._toggleAvailability(available)}>
+                            @click=${() => this._applyFilters(this._query, available)}>
                             ${flowUIText(this.locale, available ? 'model_available_group' : 'model_all_group')}
                             <span>${available ? total - lockedCount : total}</span>
                         </button>`)}
@@ -433,14 +428,14 @@ export class FlowUiModelPicker extends LitElement {
                             <span class="label" title=${description}>${description}</span>
                             <span class="reason">${reason}</span>
                         </span>
-                        ${settingsLink}
+                        ${settingsLink()}
                     </div>` : nothing}
                     <div id=${`${this._id}-list`} role="listbox" aria-label=${label}>
                         ${items.slice(0, enabledCount).map((item, index) => this._renderOption(item, index, index === activeIndex))}
                     </div>
                     ${!items.length ? html`<div class="empty">
                         <div role="status">${flowUIText(this.locale, lockedCount ? 'model_filtered_out' : 'model_picker_empty')}</div>
-                        ${lockedCount ? html`<button type="button" class="reveal" @click=${() => this._toggleAvailability(false)}>
+                        ${lockedCount ? html`<button type="button" class="reveal" @click=${() => this._applyFilters(this._query, false)}>
                             ${flowUIText(this.locale, 'model_show_locked')}
                         </button>` : nothing}
                     </div>` : nothing}
@@ -453,15 +448,13 @@ export class FlowUiModelPicker extends LitElement {
                                 <div class="locked-row">
                                     ${this._renderOption(item, enabledCount + index, false)}
                                     ${item.providerId && item.providerId !== LINNEX_LLM_PROVIDER && item.providerId !== settingsProvider
-                                        ? html`<provider-settings-link capability="llm_chat" .provider=${item.providerId} @provider-settings-open=${this._watchSettings}
-                                            .connectionLabel=${item.provider || item.label} .locale=${this.locale}
-                                            .platformUiOrigin=${this.platformUiOrigin}></provider-settings-link>`
+                                        ? settingsLink(item.providerId, item.provider || item.label)
                                         : nothing}
                                 </div>`)}
                         </div>` : nothing}
                 </div>
                 ${this._prices.render(preview, this.selected, this.locale, items)}
-                ${showIssue ? nothing : settingsLink}
+                ${showIssue ? nothing : settingsLink()}
             </div>` : nothing}
         `;
     }

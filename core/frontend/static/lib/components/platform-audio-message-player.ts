@@ -85,21 +85,17 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
 
             .row {
                 display: flex;
-                align-items: flex-start;
+                align-items: center;
                 gap: 8px;
+                --price-target: var(--control-height-dense);
+            }
+            @media (pointer: coarse), (hover: none) {
+                .row { --price-target: var(--control-min-tap-target); }
             }
 
             .play-btn {
-                width: 32px;
-                height: 32px;
-                border-radius: var(--radius-full);
-                border: none;
-                cursor: pointer;
-                display: flex;
-                align-items: center;
-                justify-content: center;
+                --button-height: var(--price-target);
                 font-size: 12px;
-                flex-shrink: 0;
             }
 
             .wave-wrap {
@@ -152,16 +148,15 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
             }
 
             .price-action {
-                --price-target: 28px;
-                align-self: flex-start;
                 color: var(--platform-audio-transcribe-fg);
                 background: var(--platform-audio-transcribe-bg);
                 box-shadow: inset 0 0 0 1px var(--platform-audio-transcribe-border);
             }
             .transcribe-btn {
-                width: 28px;
-                height: 28px;
-                border-radius: var(--radius-full);
+                box-sizing: border-box;
+                width: var(--price-target);
+                height: var(--price-target);
+                padding: 0;
                 border: none;
                 background: transparent;
                 color: var(--platform-audio-transcribe-fg);
@@ -172,7 +167,6 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                padding: 0;
             }
 
             .transcribe-btn:disabled {
@@ -428,7 +422,7 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                     ? html`<div class="transcription error">${this._playbackError}</div>`
                     : ''}
                 <div class="row">
-                    <button class="play-btn btn primary" type="button"
+                    <button class="play-btn btn primary icon-only" type="button"
                         aria-label=${this._isPlaying ? this.t('audio_player.pause') : this.t('audio_player.play')}
                         @click=${this._togglePlay}>
                         ${this._isPlaying ? 'II' : '▶'}

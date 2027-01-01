@@ -549,6 +549,7 @@ export class PlatformMailModal extends PlatformModal {
                 color: var(--text-secondary);
             }
             .mail-thread {
+                container: mail-thread / inline-size;
                 background: var(--bg-primary);
                 min-width: 0;
                 min-height: 0;
@@ -586,13 +587,20 @@ export class PlatformMailModal extends PlatformModal {
             }
             .mail-thread-header {
                 display: flex;
-                align-items: center;
+                align-items: flex-start;
                 justify-content: space-between;
                 gap: var(--space-3);
                 padding: var(--space-3) var(--space-5);
                 border-bottom: 1px solid var(--border-subtle);
                 min-height: var(--mail-action-bar-height);
                 background: var(--bg-surface);
+            }
+            @container mail-thread (max-width: 720px) {
+                .header-actions .shortcuts-hint { display: none; }
+                .mail-thread-header {
+                    padding-inline: var(--space-2);
+                    gap: var(--space-1);
+                }
             }
             .thread-back {
                 display: none;
@@ -772,7 +780,7 @@ export class PlatformMailModal extends PlatformModal {
                 height: 20px;
                 padding: 0;
                 border: none;
-                border-radius: var(--radius-xs);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-tertiary);
                 cursor: default;
@@ -1246,7 +1254,8 @@ export class PlatformMailModal extends PlatformModal {
             .reply-bar-input {
                 flex: 1 1 12rem;
                 min-width: 0;
-                height: 2.25rem;
+                box-sizing: border-box;
+                height: var(--toolbar-action-height);
                 padding: 0 var(--space-3);
                 border: 1px solid var(--border-subtle);
                 border-radius: var(--radius-full);
@@ -4224,7 +4233,7 @@ export class PlatformMailModal extends PlatformModal {
             <section class="mail-thread">
                 <div class="mail-thread-header">
                     <div class="thread-actions">
-                        <platform-button
+                        <platform-button toolbar
                             class="thread-back"
                             variant="ghost"
                             icon-only
@@ -4236,12 +4245,12 @@ export class PlatformMailModal extends PlatformModal {
                         </platform-button>
                         ${hasThread && this._authSelect.value.activeCompanyId === 'system'
                             && this._activeBinding()?.kind === 'role' && this._selectedActionPayload()?.folder === 'INBOX'
-                            ? html`<platform-button variant="ghost" density="compact" class="register-support"
+                            ? html`<platform-button toolbar variant="ghost" density="compact" class="register-support"
                                 title=${this.t('support_hint')} ?disabled=${this.registerMail.busy} @click=${this.addToSupport}>
                                 ${this.t('register_support')}
                             </platform-button>` : nothing}
                         ${hasThread && !unreadInThread ? html`
-                            <platform-button
+                            <platform-button toolbar
                                 variant="ghost"
                                 density="compact"
                                 @click=${() => this._markSelectedUnseen()}
@@ -4250,7 +4259,7 @@ export class PlatformMailModal extends PlatformModal {
                             </platform-button>
                         ` : nothing}
                         ${hasThread ? html`
-                            <platform-button
+                            <platform-button toolbar
                                 variant="ghost"
                                 icon-only
                                 density="compact"
@@ -4259,7 +4268,7 @@ export class PlatformMailModal extends PlatformModal {
                             >
                                 <platform-icon name="star" size="16"></platform-icon>
                             </platform-button>
-                            <platform-button
+                            <platform-button toolbar
                                 variant="ghost"
                                 icon-only
                                 density="compact"
@@ -4268,7 +4277,7 @@ export class PlatformMailModal extends PlatformModal {
                             >
                                 <platform-icon name="folder" size="16"></platform-icon>
                             </platform-button>
-                            <platform-button
+                            <platform-button toolbar
                                 variant="ghost"
                                 icon-only
                                 density="compact"
@@ -4277,7 +4286,7 @@ export class PlatformMailModal extends PlatformModal {
                             >
                                 <platform-icon name="trash" size="16"></platform-icon>
                             </platform-button>
-                            <platform-button
+                            <platform-button toolbar
                                 variant="ghost"
                                 density="compact"
                                 @click=${() => this._deleteSelectedForever()}
@@ -4346,14 +4355,14 @@ export class PlatformMailModal extends PlatformModal {
                             @keydown=${(e: KeyboardEvent) => this._onQuickReplyKeydown(e)}
                         />
                         <div class="thread-actions">
-                            <platform-button variant="primary" @click=${() => this._submitQuickReply()}>
+                            <platform-button toolbar density="compact" variant="primary" @click=${() => this._submitQuickReply()}>
                                 <platform-icon name="reply" size="16"></platform-icon>
                                 ${this.t('reply')}
                             </platform-button>
-                            <platform-button variant="secondary" @click=${() => this._openReplyAll()}>
+                            <platform-button toolbar density="compact" variant="secondary" @click=${() => this._openReplyAll()}>
                                 ${this.t('reply_all')}
                             </platform-button>
-                            <platform-button variant="ghost" @click=${() => this._openForward()}>
+                            <platform-button toolbar density="compact" variant="ghost" @click=${() => this._openForward()}>
                                 ${this.t('forward')}
                             </platform-button>
                         </div>

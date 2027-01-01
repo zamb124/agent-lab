@@ -37,10 +37,24 @@ export class EditorFullscreenController {
     private readonly tooltipMount: (() => HTMLElement) | undefined;
     private closeLayer: (() => void) | undefined;
 
-    constructor(host: EditorHost, tooltipMount?: () => HTMLElement) {
+    constructor(host: EditorHost, tooltipMount?: () => HTMLElement, private readonly dismissOverlay?: () => boolean) {
         this.host = host;
         this.tooltipMount = tooltipMount;
         host.addController(this);
+    }
+
+    hostConnected() {
+        // A hover may be opened with focus still on a step button. Give the
+        // overlay first refusal before the workbench handles Escape.
+        this.host.useDomEvent<KeyboardEvent>(window, 'keydown', event => {
+            if (event.key !== 'Escape' || event.defaultPrevented) return;
+            if (!this.dismissOverlay?.()) {
+                if (!this.host.fullscreen) return;
+                this.host.fullscreen = false;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+        }, true);
     }
 
     hostUpdated() {
@@ -58,14 +72,7 @@ export class EditorFullscreenController {
         }
         const overflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
-        const unsubscribe = host.useDomEvent<KeyboardEvent>(window, 'keydown', event => {
-            if (event.key !== 'Escape') return;
-            event.preventDefault();
-            event.stopPropagation();
-            host.fullscreen = false;
-        }, true);
         this.closeLayer = () => {
-            unsubscribe();
             document.body.style.overflow = overflow;
             for (const layer of layers) layer.popover = null;
             this.closeLayer = undefined;

@@ -85,6 +85,7 @@ describe('workspace switcher', function () {
         expect(qsa(menu(el), '[role="menuitemradio"]')).to.have.length(5);
         const commands = qsa(shadow(el), '.commands button');
         expect(commands).to.have.length(2);
+        for (const command of commands) expect(getComputedStyle(command).borderRadius).to.equal('8px');
         for (const target of [commands, commands.map(command => qs(command, '.command-icon'))]) {
             const boxes = target.map(item => item.getBoundingClientRect());
             expect(boxes[0]!.width).to.be.greaterThan(0);

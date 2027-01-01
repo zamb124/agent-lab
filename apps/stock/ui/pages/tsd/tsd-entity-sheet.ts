@@ -96,24 +96,21 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 align-items: center;
                 gap: var(--space-4);
             }
-            .photo {
+            .photo, .photo-placeholder {
                 width: 84px;
                 height: 84px;
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-sm);
                 background: var(--bg-secondary);
-                object-fit: cover;
                 flex-shrink: 0;
+            }
+            .photo {
+                object-fit: cover;
             }
             .photo-placeholder {
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                width: 84px;
-                height: 84px;
-                border-radius: var(--radius-xl);
-                background: var(--bg-secondary);
                 color: var(--text-tertiary);
-                flex-shrink: 0;
             }
             .head-body {
                 display: flex;

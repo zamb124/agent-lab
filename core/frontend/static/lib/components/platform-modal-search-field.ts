@@ -48,10 +48,8 @@ export class PlatformModalSearchField extends PlatformElement {
                 min-width: 0;
             }
 
-            @media (max-width: 767px) {
-                :host([layout='fill']) {
-                    --control-height-compact: var(--platform-bottom-nav-tap-target);
-                }
+            @media (max-width: 767px), (pointer: coarse), (hover: none) {
+                :host { --control-height-compact: var(--toolbar-action-height); }
             }
 
             platform-field {

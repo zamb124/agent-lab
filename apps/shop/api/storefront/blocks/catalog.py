@@ -24,11 +24,10 @@ CSS: str = """.tabs{position:sticky;top:env(safe-area-inset-top);z-index:5;displ
 .item,.gcard{cursor:pointer}
 .phero{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:var(--radius);margin-bottom:12px}
 .pdesc{color:var(--muted);font-size:14px;line-height:1.55;margin:4px 0 14px}
-.item{display:flex;gap:14px;padding:16px 2px;border-bottom:1px solid var(--line);animation:fade .3s ease}
+.item{display:flex;gap:14px;border-radius:var(--radius-md);padding:16px 2px;border-bottom:1px solid var(--line);animation:fade .3s ease}
 .flash{animation:flashRing 2.6s ease}
-@keyframes flashRing{0%,55%{box-shadow:0 0 0 3px var(--accent);border-radius:var(--radius-lg)}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes flashRing{0%,55%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
 @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
-.item img{width:92px;height:92px;border-radius:var(--radius);object-fit:cover;background:var(--card2);flex-shrink:0}
 .item .b{flex:1;min-width:0}
 .item h3{font-size:16.5px;font-weight:600;letter-spacing:-.005em}
 .portion{font-size:13px;font-weight:500;color:var(--muted);margin-left:6px;white-space:nowrap}
@@ -51,11 +50,10 @@ CSS: str = """.tabs{position:sticky;top:env(safe-area-inset-top);z-index:5;displ
 .gcard p{font-size:12.5px;color:var(--muted);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .gcard .row{display:flex;justify-content:space-between;align-items:center;margin-top:auto;gap:8px}
 .compact .item{padding:12px 2px}
-.compact .item img{width:52px;height:52px}
-.item .pimg{position:relative;flex-shrink:0;width:92px;height:92px;border-radius:var(--radius);background:var(--card2);overflow:hidden}
+.item .pimg{position:relative;flex-shrink:0;width:92px;height:92px;border-radius:var(--radius-sm);background:var(--card2);overflow:hidden}
 .gcard .gph{position:relative;display:block;aspect-ratio:4/3;background:var(--card2);overflow:hidden}
 .gcard .gph img{position:absolute;inset:0;height:100%}
-.item .pimg img{display:block}
+.item .pimg img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
 .item .fav{top:6px;right:6px;width:30px;height:30px}
 .item .fav svg{width:16px;height:16px}
 .compact .item .pimg{width:52px;height:52px}

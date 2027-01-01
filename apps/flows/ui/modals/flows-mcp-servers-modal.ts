@@ -1934,7 +1934,7 @@ export class FlowsMcpServersModal extends PlatformModal {
                         <platform-button
                             variant="primary"
                             icon-only
-                            density="dense"
+                            toolbar density="compact"
                             aria-label=${addLabel}
                             @click=${() => this._goAdd()}
                         >

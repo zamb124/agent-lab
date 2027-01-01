@@ -12,6 +12,7 @@
  * Закрытие — `this.emit('close')`.
  */
 
+import { menuItem, menuSurface } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -101,19 +102,12 @@ export class FlowsCanvasContextMenu extends PlatformElement {
                 top: 0;
                 z-index: 50;
                 min-width: 220px;
-                padding: var(--space-1) 0;
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-strong);
-                box-shadow: var(--glass-shadow-strong);
-                border: 1px solid var(--glass-border-medium);
+                ${menuSurface}
                 color: var(--text-primary);
                 user-select: none;
             }
             .item {
-                display: flex; align-items: center; gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                font-size: var(--text-sm);
-                cursor: pointer;
+                ${menuItem}
                 transition: background var(--motion-duration-micro);
             }
             .item:hover { background: var(--glass-solid-medium); }

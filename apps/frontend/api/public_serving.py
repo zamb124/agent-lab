@@ -126,6 +126,18 @@ def _blog_sitemap_entries() -> list[tuple[str, str | None, str, str | None]]:
     return entries
 
 
+@public_router.get("/pwastat.txt")
+@public_router.head("/pwastat.txt")
+async def get_pwastat_txt(request: Request) -> Response:
+    """Подтверждение владения только для точного домена карточки PWAstat."""
+    brand = get_frontend_settings().platform_brands.get(request.url.hostname or "")
+    if brand is None or not brand.pwastat_verification:
+        return Response(status_code=404)
+    return PlainTextResponse(
+        brand.pwastat_verification, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
+    )
+
+
 @public_router.get("/robots.txt")
 @public_router.get("/frontend/robots.txt")
 async def get_robots_txt() -> PlainTextResponse:

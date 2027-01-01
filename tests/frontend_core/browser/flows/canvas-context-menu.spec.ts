@@ -6,7 +6,7 @@ import { fixture, fixtureCleanup, html, expect } from '../helpers/render.js';
 import { resetPlatformState } from '../helpers/reset.js';
 import { bootstrapPlatformBus } from '@platform/lib/events/index.js';
 import '../../../../apps/flows/ui/components/flow-canvas/flows-canvas-context-menu.js';
-import { qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 function setupBus() {
     return bootstrapPlatformBus({ baseUrl: '', routes: [], slices: {}, effects: [] });
@@ -15,6 +15,15 @@ function setupBus() {
 describe('flows-canvas-context-menu', () => {
     beforeEach(() => { resetPlatformState(); setupBus(); });
     afterEach(() => fixtureCleanup());
+
+    it('использует общий контур меню и не выводит пункты за границы панели', async () => {
+        await ensureTokensLoaded();
+        const el = await fixture<TestEl>(html`<flows-canvas-context-menu target="node"></flows-canvas-context-menu>`);
+        expect(getComputedStyle(el).borderRadius).to.equal('16px');
+        const item = qs(shadow(el), '.item');
+        expect(getComputedStyle(item).borderRadius).to.equal('8px');
+        expect(item.getBoundingClientRect().right).to.be.lessThan(el.getBoundingClientRect().right);
+    });
 
     it('node target рендерит пункты для ноды', async () => {
         const el = await fixture<TestEl>(html`

@@ -1,9 +1,15 @@
 import { requireCmModule, type CmModule } from './variable-extensions.js';
 
-let _cmPromise: Promise<CmModule> | null = null;
-export function loadCodeMirror(): Promise<CmModule> {
-    if (!_cmPromise) {
-        _cmPromise = import('./codemirror-lazy.js').then(requireCmModule);
-    }
-    return _cmPromise;
+export type CodeMirrorModule = typeof import('./codemirror-lazy.js');
+
+let chunk: Promise<CodeMirrorModule> | undefined;
+export function loadCodeMirrorChunk(): Promise<CodeMirrorModule> {
+    return chunk ??= import('./codemirror-lazy.js').catch((error: unknown) => {
+        chunk = undefined;
+        throw error;
+    });
+}
+
+export async function loadCodeMirror(): Promise<CmModule> {
+    return requireCmModule(await loadCodeMirrorChunk());
 }

@@ -43,7 +43,9 @@ func Capability(name string, kwargs map[string]any) (any, error) {
         State map[string]any
     }
     if kwargs == nil { kwargs = map[string]any{} }
-    if err := send.Encode(map[string]any{"name": name, "kwargs": kwargs, "state": request.State}); err != nil {
+    state := request.State
+    if name == "debug.line" { state = map[string]any{} }
+    if err := send.Encode(map[string]any{"name": name, "kwargs": kwargs, "state": state}); err != nil {
         return nil, err
     }
     if err := receive.Decode(&reply); err != nil { return nil, err }

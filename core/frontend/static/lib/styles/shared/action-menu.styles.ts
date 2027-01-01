@@ -1,6 +1,16 @@
 import { css } from 'lit';
 
+export const menuSurface = css`
+    box-sizing: border-box;
+    padding: var(--space-1);
+    background: var(--glass-solid-strong);
+    border: 1px solid var(--glass-border-medium);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--glass-shadow-medium);
+`;
+
 export const menuItem = css`
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -20,8 +30,11 @@ export const menuTrigger = css`
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: var(--control-height-dense);
-    height: var(--control-height-dense);
+    box-sizing: border-box;
+    flex: none;
+    padding: 0;
+    width: var(--dense-action-size);
+    height: var(--dense-action-size);
     border: none;
     border-radius: var(--radius-full);
     background: transparent;

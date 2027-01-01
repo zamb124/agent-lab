@@ -108,8 +108,8 @@ export class SyncMessageVideo extends PlatformElement {
         .tools :is(button, a) {
             width: 48px;
             height: 48px;
-            border-radius: var(--radius-full);
         }
+        .tools > a { border-radius: var(--radius-full); }
         .tools .price-action {
             color: inherit;
             background: transparent;

@@ -490,7 +490,6 @@ async def test_free_replica_load(
     )
     provider = "requesty"
     count, limit, concurrency = 96, 48, 8
-    monkeypatch.setattr("core.ai.free_quota.FREE_QUOTA_PREFIX", platform_free_cache_key + ":quota")
     factory = await _pool_factory(
         grant, provider, origin, platform_free_cache_key, free_catalog, frontend_di, control, platform_redis_client,
         application_url, monkeypatch,

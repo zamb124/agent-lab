@@ -63,6 +63,7 @@ from tests.networkle.memory_test_helpers import (
     SUBJECT,
     create_memory_entity,
     ensure_memory_namespace,
+    memory_json,
     upload_evidence,
 )
 from tests.office.access_helpers import create_private_catalog
@@ -1270,6 +1271,43 @@ async def memory_bank(call: ToolSession, networkle_client_http: AsyncClient, aut
     ns = f"memsdk-{call.key}"
     await ensure_memory_namespace(networkle_client_http, auth_headers_system, ns)
     return ns
+
+
+@lifecycle_timeout
+async def test_guest_memory_publication(
+    call: ToolSession, memory_bank: str, networkle_client_http: AsyncClient, auth_headers_system: dict[str, str],
+) -> None:
+    """Networkle publishes outside the VM. The guest discovers and reads exactly that revision."""
+    root = "/networkle/api/v1/memory"
+    publication_id = f"sdk-{call.key}"
+    ref: JsonObject = {"publication_id": publication_id, "revision": 1}
+    text = f"Procurement window {call.key}"
+    source = f"https://example.org/orders/{call.key}"
+    draft = {
+        **ref, "title": f"Orders {call.key}", "description": "Order processing",
+        "manifest": {"articles": [{"title": "Orders", "text": text, "source_url": source}]},
+    }
+    published = await networkle_client_http.post(f"{root}/publish", json=draft, headers=auth_headers_system)
+    assert published.status_code == 200, published.text
+    try:
+        catalog = await call("networkle_memory_catalog", {})
+        assert {"namespace": memory_bank, "read_only": False} in require_json_array(catalog["banks"])
+        publication, = [
+            item for item in require_json_array(catalog["publications"])
+            if isinstance(item, dict) and item["publication_id"] == publication_id
+        ]
+        assert publication == memory_json(published)
+        assert publication["revision"] == ref["revision"]
+        result = await call("networkle_memory_read", {
+            "publication_id": publication["publication_id"], "revision": publication["revision"], "query": SUBJECT,
+        })
+        assert result["revision"] == publication["revision"]
+        assert result["namespaces"] == [f"publication:{publication_id}"]
+        article, = require_json_array(result["items"])
+        assert isinstance(article, dict) and article["content"] == text and article["source_url"] == source
+    finally:
+        withdrawn = await networkle_client_http.post(f"{root}/withdraw", json=ref, headers=auth_headers_system)
+        assert withdrawn.status_code == 200 and memory_json(withdrawn) == ref, withdrawn.text
 
 
 @lifecycle_timeout

@@ -426,7 +426,7 @@ export class FlowsCatalogList extends PlatformElement {
                         <platform-button toolbar
                             variant="primary"
                             icon-only
-                            density="dense"
+                            density="compact"
                             aria-label=${this.t('flows_sidebar.create_flow_tooltip')}
                             title=${this.t('flows_sidebar.create_flow_tooltip')}
                             data-action="create-flow"

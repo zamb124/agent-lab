@@ -1476,7 +1476,6 @@ export class FlowsDurableHistoryModal extends PlatformModal {
             <platform-button
                 variant="ghost"
                 icon-only
-                density="dense"
                 aria-label=${this.t('durable_history_modal.action_refresh')}
                 ?disabled=${this._busy()}
                 @click=${() => this._loadAll()}

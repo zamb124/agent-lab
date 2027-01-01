@@ -137,14 +137,6 @@ export class FlowsAgentFocusStudio extends PlatformElement {
                 display: none;
             }
 
-            .layout-toggle {
-                transition: transform 120ms ease;
-            }
-
-            .layout-toggle:active {
-                transform: scale(0.94);
-            }
-
             .studio-nav {
                 position: relative;
                 z-index: 1;
@@ -190,6 +182,11 @@ export class FlowsAgentFocusStudio extends PlatformElement {
                 .studio-chrome, .studio-nav { padding: var(--space-1) var(--space-2); }
                 .studio-stage { padding: 0 var(--space-2) var(--space-2); }
                 .studio-stage-inner, .studio-stage-inner[data-section='prompt'] { padding: var(--space-2); }
+            }
+
+            @media (max-width: 380px) {
+                .studio-identity { display: none; }
+                .studio-chrome { justify-content: flex-end; }
             }
 
             flows-property-panel {
@@ -287,8 +284,8 @@ export class FlowsAgentFocusStudio extends PlatformElement {
                 <div class="studio-chrome-actions">
                     <div class="studio-run-host"></div>
                     <platform-button
-                        class="layout-toggle"
-                        variant=${executionOpen ? 'secondary' : 'ghost'}
+                        class="layout-toggle" toolbar
+                        variant="secondary" ?accent=${executionOpen} aria-pressed=${String(executionOpen)}
                         density="compact"
                         icon-only
                         title=${executionOpen
@@ -302,7 +299,7 @@ export class FlowsAgentFocusStudio extends PlatformElement {
                         <platform-icon name="chat" size="18"></platform-icon>
                     </platform-button>
                     <platform-button
-                        class="layout-toggle"
+                        class="layout-toggle" toolbar
                         variant="secondary"
                         density="compact"
                         icon-only
@@ -313,7 +310,7 @@ export class FlowsAgentFocusStudio extends PlatformElement {
                         <platform-icon name="settings" size="18"></platform-icon>
                     </platform-button>
                     <platform-button
-                        class="layout-toggle"
+                        class="layout-toggle" toolbar
                         variant="secondary"
                         density="compact"
                         icon-only

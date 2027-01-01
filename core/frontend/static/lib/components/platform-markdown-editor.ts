@@ -579,6 +579,11 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 white-space: nowrap;
             }
 
+            .tool-btn:has(> platform-icon:only-child) {
+                padding-inline: 0;
+                aspect-ratio: 1;
+            }
+
             .tool-btn:hover {
                 color: var(--text-primary);
                 background: var(--accent-subtle);

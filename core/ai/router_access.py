@@ -16,6 +16,7 @@ from core.ai.free_pool import (
     eligible_for_free_pool,
     local_chat,
 )
+from core.ai.free_spend import lock_free_spend_policy
 from core.ai.inference_contracts import Intent, Permit
 from core.ai.models import AIModelRecord
 from core.ai.models.model_record import CatalogEntry
@@ -552,7 +553,10 @@ class RouterApplicationAccess:
             return self._bind_turn(call, binding, flow), None
 
         async def before_commit(operation: RouterOperation, _: None) -> None:
-            await cache.reserve_quota(self.llm, PROVIDER_INFERENCE, flow.company_id, project, operation.operation_id)
+            await cache.reserve_quota(
+                self.llm.platform_free_pool.quotas.get(PROVIDER_INFERENCE), PROVIDER_INFERENCE, flow.company_id,
+                project, operation.operation_id,
+            )
 
         timing.begin("reserve")
         operation, _ = await self.control.admit(
@@ -695,9 +699,6 @@ class RouterApplicationAccess:
                         or self.control.egress.candidates(planned.endpoint, self.proxy.proxies).get(path.proxy) != egress
                     ))):
                 raise RouterAccessDenied
-            # Network selection and the company lock may outlive the spending approval.
-            if isinstance(planned, VerifiedPoolTarget) and not eligible_for_free_pool(self.llm, proxy, planned.provider):
-                raise RouterAccessDenied
             selection_digest = None
             if flow is not None:
                 self._check_members(company, user_id, flow.executor)
@@ -751,12 +752,15 @@ class RouterApplicationAccess:
                 raise RouterAccessDenied
             # After duplicate/replay detection, before committing the grant. A
             # failed quota check rolls back the SQL operation and sends no body.
-            if isinstance(planned, VerifiedPoolTarget) and previous is None:
-                if self.free_models is None:
+            if isinstance(planned, VerifiedPoolTarget):
+                # Reconnects also need a current approval, but never a second reservation.
+                spend = await lock_free_spend_policy(self.llm, planned.provider)
+                if self.free_models is None or not eligible_for_free_pool(self.llm, proxy, planned.provider, spend):
                     raise RouterAccessDenied
-                await self.free_models.reserve_quota(
-                    self.llm, planned.provider, planned.company_id, planned.project_id, operation.operation_id,
-                )
+                if previous is None:
+                    await self.free_models.reserve_quota(
+                        spend.quota, planned.provider, planned.company_id, planned.project_id, operation.operation_id,
+                    )
             timing.begin("commit")
             if current is not None and (
                 policy is None or policy.expires_at <= utcnow() or not current.accepts_router_generation(token)

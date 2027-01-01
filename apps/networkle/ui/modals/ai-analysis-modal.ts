@@ -42,6 +42,7 @@ import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -394,22 +395,6 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                 justify-content: flex-end;
                 gap: var(--space-2);
                 flex-wrap: wrap;
-            }
-
-            .btn-inline {
-                justify-self: start;
-                padding: var(--space-1) var(--space-3);
-                border-radius: var(--radius-sm);
-                font-size: var(--text-xs);
-                font-weight: 500;
-                cursor: pointer;
-                border: 1px solid var(--networkle-stroke);
-                background: var(--networkle-surface-muted);
-                color: var(--text-secondary);
-            }
-            .btn-inline:hover:not(:disabled) {
-                color: var(--text-primary);
-                background: var(--networkle-surface);
             }
 
             .modal-header-actions {
@@ -2412,14 +2397,14 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                                     }}
                                 ></platform-field>
                                 <div class="draft-composer-actions">
-                                    <button
-                                        type="button"
-                                        class="btn-inline"
+                                    <platform-button
+                                        variant="secondary"
+                                        density="compact"
                                         ?disabled=${typesBusy || this._draftSaveOp.busy}
                                         @click=${() => this._onAddDraftEntity()}
                                     >
                                         ${this.t('ai_analysis_modal.add_entity_btn')}
-                                    </button>
+                                    </platform-button>
                                 </div>
                             </div>
                         `
@@ -2488,14 +2473,14 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                                     }}
                                 ></platform-field>
                                 <div class="draft-composer-actions">
-                                    <button
-                                        type="button"
-                                        class="btn-inline"
+                                    <platform-button
+                                        variant="secondary"
+                                        density="compact"
                                         ?disabled=${relTypesBusy || this._draftSaveOp.busy}
                                         @click=${() => this._onAddDraftRelationship(draft)}
                                     >
                                         ${this.t('ai_analysis_modal.add_rel_btn')}
-                                    </button>
+                                    </platform-button>
                                 </div>
                             </div>
                         `
@@ -2561,22 +2546,22 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                     ? html`<p class="attr-field-error">${ui.error}</p>`
                     : nothing}
                 <div class="attr-add-composer-actions">
-                    <button
-                        type="button"
-                        class="btn-inline"
+                    <platform-button
+                        variant="secondary"
+                        density="compact"
                         ?disabled=${this._draftSaveOp.busy}
                         @click=${() => this._closeAttrAddUi(draftId)}
                     >
                         ${this.t('ai_analysis_modal.attr_add_cancel')}
-                    </button>
-                    <button
-                        type="button"
-                        class="btn-inline"
+                    </platform-button>
+                    <platform-button
+                        variant="secondary"
+                        density="compact"
                         ?disabled=${this._draftSaveOp.busy}
                         @click=${() => this._onAddCustomAttr(draftId, item)}
                     >
                         ${this.t('ai_analysis_modal.attr_add_btn')}
-                    </button>
+                    </platform-button>
                 </div>
             </div>
         `;

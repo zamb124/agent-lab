@@ -61,6 +61,7 @@ describe('documents tree tokens', function () {
                 parent_catalog_id: '',
                 title: 'Договоры',
                 file_count: 3,
+                is_owner: true,
             },
             {
                 catalog_id: 'c2',
@@ -71,7 +72,7 @@ describe('documents tree tokens', function () {
         ];
         const stage = await fixture<TestEl>(html`
             <div style="padding:var(--space-6);">
-                <span id="probe" style="display:none;font-size:var(--text-xs);font-weight:var(--font-bold);letter-spacing:var(--tracking-wide);width:var(--space-8);"></span>
+                <span id="probe" style="display:none;font-size:var(--text-xs);font-weight:var(--font-bold);letter-spacing:var(--tracking-wide);width:var(--dense-action-size);"></span>
                 <span id="indent" style="display:none;width:var(--space-3);"></span>
                 <platform-island padding="none" style="display:block;width:320px;height:260px;">
                     <office-explorer-tree
@@ -105,6 +106,19 @@ describe('documents tree tokens', function () {
         expect(getComputedStyle(button).width).to.equal(probeStyle.width);
         expect(getComputedStyle(button).height).to.equal(probeStyle.width);
         expect(getComputedStyle(row).fontWeight).to.equal('600');
+        expect(getComputedStyle(row).borderRadius).to.equal('12px');
+        const menu = row.querySelector('office-entry-actions-menu')?.shadowRoot?.querySelector('.trigger');
+        const actions = [treePart('.toggle'), row.querySelector('.mini-btn'), menu];
+        const size = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 32;
+        const bounds = row.getBoundingClientRect();
+        for (const action of actions) {
+            if (!action) throw new Error('missing tree action');
+            const rect = action.getBoundingClientRect();
+            expect(rect.width).to.equal(size);
+            expect(rect.height).to.equal(size);
+            expect(rect.top + rect.height / 2).to.be.closeTo(bounds.top + bounds.height / 2, 0.5);
+            expect(getComputedStyle(action).borderRadius).to.equal('9999px');
+        }
         const rows = document.querySelector('office-explorer-tree')?.shadowRoot?.querySelectorAll('.tree-row');
         const indent = document.querySelector('#indent');
         if (rows === undefined || rows.length < 2 || !(indent instanceof HTMLElement)) {

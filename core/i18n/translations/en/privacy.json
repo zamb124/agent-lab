@@ -1,7 +1,7 @@
 {
   "title": "Privacy Policy",
   "updated": "Last updated",
-  "updated_at": "December 30, 2026",
+  "updated_at": "January 1, 2027",
   "section_1": {
     "title": "1. Controller and scope",
     "p1": "{{company_name_en}} ({{legal_form_en}}) acts as the controller for personal data described in this Privacy Policy.",
@@ -48,7 +48,7 @@
     "title": "6. Recipients and sharing",
     "p1": "We share personal data only when necessary for the purposes above and under appropriate safeguards.",
     "list": [
-      "Infrastructure and hosting providers: {{cloud_provider}} (region: {{cloud_region}}).",
+      "Our servers are hosted by {{cloud_provider}} ({{cloud_region}}). We create our own backups and store them in the same data center.",
       "Analytics/monitoring tooling: {{analytics_tools}}.",
       "Billing providers: {{billing_provider}}.",
       "Professional advisors or public authorities when legally required."

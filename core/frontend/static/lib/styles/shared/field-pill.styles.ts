@@ -515,14 +515,16 @@ export const fieldPillStyles = css`
     .field-pill-enum-chevron {
         position: absolute;
         inset-block: 0;
+        margin-block: auto;
         inset-inline-end: 0;
         width: var(--control-height-dense);
+        height: var(--control-height-dense);
         display: inline-flex;
         align-items: center;
         justify-content: center;
         padding: 0;
         border: 0;
-        border-radius: var(--radius-sm);
+        border-radius: var(--radius-full);
         background: transparent;
         color: var(--text-secondary);
         cursor: pointer;

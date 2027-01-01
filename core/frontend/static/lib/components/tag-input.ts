@@ -51,7 +51,7 @@ export const tagStyles = css`
         inset: var(--_tag-inset) 0;
         background: var(--accent-subtle);
         border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
-        border-radius: var(--radius-lg);
+        border-radius: var(--radius-full);
         box-shadow: var(--platform-btn-edge);
     }
     .tag-label {

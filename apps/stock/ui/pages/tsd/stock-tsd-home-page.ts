@@ -158,7 +158,7 @@ export class StockTsdHomePage extends PlatformPage {
                 min-height: var(--tsd-touch-lg);
                 padding: var(--space-4);
                 border: 1px solid var(--border-default);
-                border-radius: var(--radius-2xl);
+                border-radius: var(--radius-lg);
                 background: var(--bg-surface);
                 cursor: pointer;
                 text-align: left;
@@ -297,7 +297,7 @@ export class StockTsdHomePage extends PlatformPage {
                 min-height: var(--tsd-touch-min);
                 padding: var(--space-3) var(--space-4);
                 border: 1px solid var(--border-default);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 background: var(--bg-surface);
                 color: var(--text-primary);
                 font-size: var(--tsd-text-body);
@@ -446,7 +446,7 @@ export class StockTsdHomePage extends PlatformPage {
                 min-height: var(--tsd-touch-lg);
                 padding: var(--space-4);
                 border: 1px solid var(--border-default);
-                border-radius: var(--radius-2xl);
+                border-radius: var(--radius-lg);
                 background: var(--bg-surface);
             }
             .task-release-error {
@@ -596,7 +596,7 @@ export class StockTsdHomePage extends PlatformPage {
                 flex-direction: column;
                 gap: var(--space-2);
                 padding: var(--space-4);
-                border-radius: var(--radius-2xl);
+                border-radius: var(--radius-lg);
                 border: 2px solid var(--border-default);
                 background: var(--bg-surface);
             }

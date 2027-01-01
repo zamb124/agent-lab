@@ -37,6 +37,12 @@ export interface RunHost {
     } | null;
 }
 
+export type DebugOutcome = 'completed' | 'timeout' | 'failed';
+export interface DebugRun {
+    session: DebugSession;
+    execution?: Promise<DebugOutcome | void>;
+}
+
 export interface RunRequest<Host = RunHost, Target = TestTarget & ResourceContext> {
     debug?: DebugSession | undefined;
     host: Host;
@@ -58,7 +64,7 @@ export interface NodeTestHandler {
     match(target: TestTarget): boolean;
     busyOf(op: Pick<OpController, 'busy'>): boolean;
     formatViewModel(display: RunDisplay): Record<string, unknown> | null;
-    run(request: RunRequest): Promise<void>;
+    run(request: RunRequest): Promise<DebugOutcome | void>;
 }
 
 const _handlers: NodeTestHandler[] = [];

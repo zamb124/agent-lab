@@ -1,4 +1,5 @@
 import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { expectToolbarGeometry } from '../helpers/control-geometry.js';
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
@@ -14,6 +15,22 @@ describe('platform media-surfaces', function () {
         resetPlatformState();
         bootstrapTestBus();
         await ensureTokensLoaded();
+    });
+
+    it('aligns playback and both parts of the transcription action', async () => {
+        const el = await fixture<TestEl>(html`
+            <platform-audio-message-player src="about:blank#voice" duration-ms="10000"></platform-audio-message-player>
+        `);
+        const root = shadow(el);
+        const play = qs(root, '.play-btn');
+        const action = qs(root, '.price-action');
+        expectToolbarGeometry([play, action]);
+        const size = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 32;
+        for (const control of [play, qs(action, '.transcribe-btn'), qs(action, 'platform-price-chip')]) {
+            const rect = control.getBoundingClientRect();
+            expect(rect.height).to.equal(size);
+            expect(rect.width).to.equal(size);
+        }
     });
 
     it('pauses the previous source and rejects its late completion and detached errors', async () => {

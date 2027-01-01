@@ -40,14 +40,14 @@ export class StockProductsPage extends PlatformPage {
                 vertical-align: middle;
             }
             .ptag platform-icon { color: var(--text-secondary); }
-            .pimg {
-                width: 28px; height: 28px; border-radius: var(--radius-md);
-                object-fit: cover; display: block; background: var(--bg-tertiary);
+            .pimg, .pimg-ph {
+                width: 28px; height: 28px; border-radius: var(--radius-sm);
+                background: var(--bg-tertiary);
             }
+            .pimg { object-fit: cover; display: block; }
             .pimg-ph {
-                width: 28px; height: 28px; border-radius: var(--radius-md);
                 display: flex; align-items: center; justify-content: center;
-                background: var(--bg-tertiary); color: var(--text-tertiary);
+                color: var(--text-tertiary);
             }
             platform-empty-state { margin-top: var(--space-8); }
         `,

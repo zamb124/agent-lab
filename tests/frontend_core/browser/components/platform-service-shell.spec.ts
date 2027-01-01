@@ -1,3 +1,4 @@
+import { dispatchTouch } from '../helpers/pointer.js';
 import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
@@ -197,26 +198,7 @@ describe('platform service-shell', function () {
         expect(qs(el, 'button').getBoundingClientRect().right).to.be.at.most(320);
         let backs = 0;
         el._onBackClick = () => { backs++; };
-        const touch = (type: string, clientX: number, clientY = 20) => {
-            const point = { identifier: 1, target: el, clientX, clientY };
-            const active = type === 'touchstart' || type === 'touchmove';
-            let event: Event;
-            try {
-                const finger = new Touch(point);
-                event = new TouchEvent(type, { bubbles: true, changedTouches: [finger], touches: active ? [finger] : [] });
-            } catch (error) {
-                // WebKit exposes Touch but forbids its construction. Still exercise the document listeners.
-                if (!(error instanceof TypeError)) throw error;
-                const list = (present: boolean) => ({
-                    length: present ? 1 : 0,
-                    item: (i: number) => present && i === 0 ? point : null,
-                });
-                event = Object.assign(new Event(type, { bubbles: true }), {
-                    changedTouches: list(true), touches: list(active),
-                });
-            }
-            el.dispatchEvent(event);
-        };
+        const touch = (type: string, clientX: number, clientY = 20) => dispatchTouch(el, type, clientX, clientY);
         touch('touchstart', 8);
         touch('touchmove', 110);
         touch('touchcancel', 110);

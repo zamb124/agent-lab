@@ -9,7 +9,7 @@
 
 30 ноября площадка подтвердила приём Linnex на рассмотрение. Заявленный срок — до трёх рабочих дней. Тогда же в кабинете был статус «На рассмотрении».
 
-28 декабря [кабинет](https://neyroforge.store/account/listings/) потребовал вход. В картах [товаров](https://neyroforge.store/hp_listing-sitemap.xml) и [поставщиков](https://neyroforge.store/hp_vendor-sitemap.xml) URL с Linnex не найден. Поиск по URL не показывает решения модератора. 31 декабря в проверенных ящиках письма о решении по №1516 не нашли.
+28 декабря [кабинет](https://neyroforge.store/account/listings/) потребовал вход. В картах [товаров](https://neyroforge.store/hp_listing-sitemap.xml) и [поставщиков](https://neyroforge.store/hp_vendor-sitemap.xml) URL с Linnex не найден. Поиск по URL не показывает решения модератора. 31 декабря кабинет снова запросил вход. В проверенных ящиках письма о решении по №1516 не нашли.
 
 Qwen в списке базовых моделей нет. Отмечена Llama.
 

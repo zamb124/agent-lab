@@ -37,6 +37,17 @@ struct Session {
     document_uri: String,
     language: String,
     created: Instant,
+    trace: String,
+}
+impl Session {
+    fn log(&self, event: &str, started: Instant) {
+        eprintln!(
+            "sandbox.lsp.{event} language={} lsp_trace={} elapsed_ms={}",
+            self.language,
+            self.trace,
+            started.elapsed().as_millis()
+        );
+    }
 }
 pub struct Sessions {
     cache: PathBuf,
@@ -51,9 +62,21 @@ impl Sessions {
             loop {
                 tokio::time::sleep(Duration::from_secs(30)).await;
                 let Some(map) = weak.upgrade() else { return };
-                map.lock()
+                // Dropping a TempDir recursively removes its files. Never hold the
+                // registry lock or block new connections during this cleanup.
+                let expired = map
+                    .lock()
                     .unwrap()
-                    .retain(|_, session| session.created.elapsed() < TTL);
+                    .extract_if(|_, session| session.created.elapsed() >= TTL)
+                    .collect::<Vec<_>>();
+                if !expired.is_empty() {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        for (_, session) in expired {
+                            session.log("attach_timeout", session.created);
+                        }
+                    })
+                    .await;
+                }
             }
         });
         Ok(Self { cache, pending })
@@ -119,6 +142,7 @@ async fn create(State(app): State<App>, Json(input): Json<Value>) -> Reply {
     Ok(open_session(app, input).await?)
 }
 async fn open_session(app: App, input: Value) -> Result<Json<Value>> {
+    let started = Instant::now();
     let workspace = app.engine.signed_request("sandbox.lsp", &input)?;
     let language = field(&workspace, "language")?;
     let document = field(&workspace, "document_path")?;
@@ -169,18 +193,18 @@ async fn open_session(app: App, input: Value) -> Result<Json<Value>> {
         .map_err(|_| anyhow::anyhow!("invalid root"))?;
     let response = json!({"session_id":id,"language":language,"language_id":workspace["language_id"],"root_uri":uri.as_str().trim_end_matches('/'),
         "document_uri":uri.join(document)?.as_str(),"ws_path":format!("/sandbox/api/v1/lsp/{language}/ws/{id}")});
+    let session = Session {
+        root,
+        root_uri: uri.as_str().trim_end_matches('/').to_owned(),
+        document_uri: uri.join(document)?.to_string(),
+        language: language.to_owned(),
+        created: Instant::now(),
+        trace: sandbox_protocol::hash(id.as_bytes()),
+    };
     let mut map = app.sessions.pending.lock().unwrap();
     ensure!(map.len() < 128, "too many pending sessions");
-    map.insert(
-        id,
-        Session {
-            root,
-            root_uri: uri.as_str().trim_end_matches('/').to_owned(),
-            document_uri: uri.join(document)?.to_string(),
-            language: language.to_owned(),
-            created: Instant::now(),
-        },
-    );
+    session.log("workspace_ready", started);
+    map.insert(id, session);
     Ok(Json(response))
 }
 type Key = Path<(String, String)>;
@@ -214,14 +238,18 @@ async fn attach(
     Ok(ws
         .max_message_size(LIMIT)
         .on_upgrade(move |socket| async move {
-            if let Ok(Err(err)) = timeout(
+            let started = Instant::now();
+            let outcome = match timeout(
                 Duration::from_secs(3600),
-                bridge(socket, session, &app.sessions.cache),
+                bridge(socket, &session, &app.sessions.cache),
             )
             .await
             {
-                eprintln!("language server: {err}");
-            }
+                Ok(Ok(())) => "closed",
+                Ok(Err(_)) => "bridge_error",
+                Err(_) => "timeout",
+            };
+            session.log(outcome, started);
         }))
 }
 async fn read_frame(reader: &mut BufReader<ChildStdout>) -> Result<String> {
@@ -247,7 +275,9 @@ async fn read_frame(reader: &mut BufReader<ChildStdout>) -> Result<String> {
     }
     bail!("too many headers")
 }
-async fn bridge(mut socket: WebSocket, session: Session, cache: &std::path::Path) -> Result<()> {
+async fn bridge(mut socket: WebSocket, session: &Session, cache: &std::path::Path) -> Result<()> {
+    let started = Instant::now();
+    let mut opened = false;
     let mut document = crate::documents::Document {
         language: &session.language,
         root: &session.root_uri,
@@ -259,6 +289,7 @@ async fn bridge(mut socket: WebSocket, session: Session, cache: &std::path::Path
     let mut child = command(cache, &session.language, session.root.path())?
         .env("TMPDIR", scratch.path())
         .spawn()?;
+    session.log("spawned", started);
     let mut stdin = child.stdin.take().context("missing stdin")?;
     let mut reader = BufReader::new(child.stdout.take().context("missing stdout")?);
     loop {
@@ -268,6 +299,9 @@ async fn bridge(mut socket: WebSocket, session: Session, cache: &std::path::Path
             tokio::select! {
                 text=&mut output=>{
                     let mut frame:Value=serde_json::from_str(&text?)?;
+                    if frame.pointer("/result/capabilities").is_some() {
+                        session.log("initialized", started);
+                    }
                     if document.server(&mut frame){socket.send(Message::Text(frame.to_string().into())).await?;}
                     break
                 },
@@ -280,6 +314,10 @@ async fn bridge(mut socket: WebSocket, session: Session, cache: &std::path::Path
                         stdin.write_all(format!("Content-Length: {}\r\n\r\n",text.len()).as_bytes()).await?;
                         stdin.write_all(text.as_bytes()).await?;
                         stdin.flush().await?;
+                        if !opened && payload["method"] == "textDocument/didOpen" {
+                            opened = true;
+                            session.log("document_opened", started);
+                        }
                     }
                     None|Some(Message::Close(_))=>return Ok(()),
                     _=>{}

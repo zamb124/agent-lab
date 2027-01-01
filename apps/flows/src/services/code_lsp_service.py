@@ -7,7 +7,10 @@ from fastapi import WebSocket
 
 from core.capabilities import CodeLspSession, CodeLspSessionCreateRequest, match_capability_language
 from core.clients.sandbox_client import SandboxClient
+from core.logging import get_logger
 from core.websocket.auth import get_user_from_websocket
+
+logger = get_logger(__name__)
 
 
 @final
@@ -28,6 +31,11 @@ class CodeLspService:
         except ValueError:
             identity = None
         if user is None or known is None or identity is None:
+            logger.warning(
+                "flows.lsp.attach_denied",
+                reason="authentication" if user is None else "invalid_route",
+                language=known,
+            )
             await websocket.accept()
             await websocket.close(code=1008)
             return

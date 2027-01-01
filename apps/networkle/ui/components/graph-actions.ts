@@ -5,7 +5,7 @@ import { deepFindFocusable } from '@platform/lib/components/fields/platform-fiel
 import '@platform/lib/components/platform-popover.js';
 import type { PlatformPopover } from '@platform/lib/components/platform-popover.js';
 import '@platform/lib/components/platform-icon.js';
-import { graphControls, graphSurface } from '../styles/graph-controls.styles.js';
+import { graphControls, graphFrame } from '../styles/graph-controls.styles.js';
 
 /** Измеряется только остаток строки между поиском и сводкой. Фильтры меняют слот целиком. */
 class NetworkleGraphActions extends PlatformElement {
@@ -23,7 +23,7 @@ class NetworkleGraphActions extends PlatformElement {
                 gap: var(--space-2);
             }
             .btn.graph-action.more {
-                ${graphSurface}
+                ${graphFrame}
                 width: var(--graph-bar-height);
                 min-height: var(--graph-bar-height);
             }

@@ -303,7 +303,9 @@ export class ShopSettingsPage extends PlatformPage {
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-full);
                 background: var(--bg-surface);
-                padding: var(--space-2) var(--space-3);
+                box-sizing: border-box;
+                min-height: var(--toolbar-action-height);
+                padding: 0 var(--space-3);
                 font-size: var(--text-sm);
                 color: var(--accent);
                 min-width: 0;
@@ -857,10 +859,10 @@ export class ShopSettingsPage extends PlatformPage {
                                     <platform-icon name="copy" size="14"></platform-icon>
                                 </button>
                             </span>
-                            <platform-button density="compact" variant="secondary" @click=${() => { window.open(publicPath, '_blank', 'noopener'); }}>
+                            <platform-button toolbar density="compact" variant="secondary" @click=${() => { window.open(publicPath, '_blank', 'noopener'); }}>
                                 <platform-icon name="external-link" size="14"></platform-icon> ${this.t('settings.open_storefront')}
                             </platform-button>
-                            <platform-button density="compact" variant="secondary" ?loading=${this._suspendOp.busy} @click=${() => this._suspend()}>
+                            <platform-button toolbar density="compact" variant="secondary" ?loading=${this._suspendOp.busy} @click=${() => this._suspend()}>
                                 ${this.t('settings.suspend_button')}
                             </platform-button>`
                         : html`

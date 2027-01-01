@@ -382,7 +382,7 @@ export class FlowsDataTableResourceEditor extends PlatformElement {
                         .value=${this._draftName}
                         @change=${(e: CustomEvent) => { this._draftName = e.detail.value; }}
                     ></platform-field>
-                    <platform-button
+                    <platform-button density="compact"
                         ?disabled=${this._createOp.busy}
                         @click=${() => { void this._createFile(); }}
                     >

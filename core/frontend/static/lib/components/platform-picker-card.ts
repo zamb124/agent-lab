@@ -76,7 +76,7 @@ export class PlatformPickerCard extends PlatformElement {
                 height: 100%;
                 box-sizing: border-box;
                 padding: var(--platform-picker-card-padding, var(--space-4));
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 appearance: none;
                 transition: var(--motion-transition-colors);
                 text-align: start;
@@ -93,7 +93,7 @@ export class PlatformPickerCard extends PlatformElement {
                 align-items: center;
                 background: var(--glass-solid-strong);
                 border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
             }
             :host([row]) .picker-card {
                 border: 1px solid transparent;

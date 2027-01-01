@@ -173,7 +173,7 @@ import {
     llmModelScoreUpsertOp,
     llmModelScoreDeleteOp,
     llmModelScoresRefreshCacheOp,
-    llmModelScoresProbeProvidersOp,
+    llmModelScoresProbeProvidersOp, llmModelSpendOp,
 } from '../events/resources/llm-model-scores.resource.js';
 import { acceptInviteOp, offerInviteOp, previewInviteOp } from '../events/resources/invites.resource.js';
 import { desktopAuthApproveOp } from '../events/resources/desktop-auth.resource.js';
@@ -383,7 +383,7 @@ export class FrontendApp extends PlatformApp {
         llmModelScoreUpsertOp,
         llmModelScoreDeleteOp,
         llmModelScoresRefreshCacheOp,
-        llmModelScoresProbeProvidersOp,
+        llmModelScoresProbeProvidersOp, llmModelSpendOp,
         acceptInviteOp,
         previewInviteOp,
         offerInviteOp,

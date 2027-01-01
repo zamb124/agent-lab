@@ -138,6 +138,13 @@ async def test_requesty_key_scoped_free_pool(
         assert "requesty" in service.get_configured_providers()
         assert "openrouter" not in service.get_configured_providers()
         try:
+            assert (await service.refresh_free_pool())["providers"] == []
+            assert calls == ["GET"]
+            chat = await AIModelRecord.get_many(ids)
+            assert ids[0] in chat and ids[-2] not in chat
+            assert all(AICapability.LLM_CHAT in row.capabilities for row in chat.values())
+            assert (await service.refresh_free_pool(scheduled=True))["providers"] == []
+            assert calls == ["GET"]
             assert await service.sync_models_by_provider("requesty") == len(rows)
             stored = await AIModelRecord.get_many(ids)
             assert set(stored) == set(ids)
@@ -147,12 +154,29 @@ async def test_requesty_key_scoped_free_pool(
             assert candidate.supports_json_schema and candidate.supports_tools
             assert candidate.payload["provider_metadata"] == free
             assert candidate.payload["reasoning"] == free["reasoning"]
-            assert (await cache.refresh())["providers"] == []
-            blocked = await cache.scored_catalog({})
-            assert ("requesty", free_id) in blocked.catalog
-            assert (await cache.diagnostics(blocked))["requesty"].spend == "unconfirmed"
+
+            async def restrictions(*, spend: str = "confirmed") -> list[str]:
+                ranking = await cache.ranking({})
+                assert ranking.providers["requesty"].spend == spend
+                [row] = [item for item in ranking.models if (item.catalog.provider, item.catalog.model_id) == ("requesty", free_id)]
+                assert row.access.origin == "zero_price"
+                assert row.access.context_length == 262144
+                return list(row.access.restrictions)
+
+            assert await restrictions(spend="unconfirmed") == ["spend_unconfirmed"]
             confirm_emulated_free(llm, "requesty")
+            assert await restrictions() == ["awaiting_refresh"]
             assert (await cache.refresh())["providers"] == ["requesty"]
+            assert await restrictions() == []
+            _ = await AIModelRecord.objects.filter(ai_model_id=ids[0]).update(last_seen_at=None)
+            assert await restrictions() == ["price_expired"]
+            assert await cache.read_records(llm) == []
+            assert (await service.refresh_free_pool(scheduled=True))["providers"] == ["requesty"]
+            assert await restrictions() == []
+            assert calls == ["GET"] * 3
+            # The targeted refresh must preserve non-chat rows published by full discovery.
+            after = await AIModelRecord.get_many(ids)
+            assert after[ids[-2]] == stored[ids[-2]]
             [selected] = await cache.read_records(llm)
             assert selected.id == free_id and selected.free_reason == "verified_zero_price"
             assert selected.context_length == 262144 and selected.max_tokens == 8192
@@ -161,23 +185,28 @@ async def test_requesty_key_scoped_free_pool(
             assert await platform_redis_client.get(platform_free_cache_key)
             llm.platform_free_pool.allow_training = False
             llm.platform_free_pool.max_retention_days = 29
+            assert await restrictions() == ["privacy_blocked"]
             assert await cache.read_records(llm) == []
             llm.platform_free_pool.max_retention_days = 30
             assert await cache.read_records(llm) == [selected]
             llm.requesty.api_key = "test-rotated"
+            assert await restrictions(spend="changed") == ["spend_changed"]
             assert await cache.read_records(llm) == []
-            assert (await cache.diagnostics(blocked))["requesty"].spend == "changed"
             llm.requesty.api_key = None
             assert await cache.read_records(llm) == []
             llm.requesty.api_key = "test-requesty"
             llm.platform_free_pool.zero_spend["requesty"].valid_until = utcnow()
+            assert await restrictions(spend="expired") == ["spend_expired"]
             assert await cache.read_records(llm) == []
-            assert (await cache.diagnostics(blocked))["requesty"].spend == "expired"
             confirm_emulated_free(llm, "requesty")
             assert await cache.read_records(llm) == [selected]
             rows[:] = [free, {**free, "output_price": 1}]
             with pytest.raises(AIProviderAdapterError):
                 _ = await service.sync_models_by_provider("requesty")
+            failed = await service.refresh_free_pool()
+            assert failed["catalog_failures"] == ["requesty"]
+            assert "test-requesty" not in str(failed)
+            assert await cache.read_records(llm) == [selected]
             rows[:] = [{**free, "output_price": 1}]
             assert await service.sync_models_by_provider("requesty") == 1
             assert await cache.read_records(llm) == []
@@ -187,6 +216,6 @@ async def test_requesty_key_scoped_free_pool(
             rows.clear()
             assert await service.sync_models_by_provider("requesty") == 0
             assert await cache.read_records(llm) == []
-            assert calls == ["GET"] * 5
+            assert calls == ["GET"] * 8
         finally:
             _ = await AIModelRecord.objects.filter(ai_model_id__in=ids).delete()

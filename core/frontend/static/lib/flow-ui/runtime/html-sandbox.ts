@@ -21,12 +21,6 @@ export const FLOW_UI_HTML_MAX_HEIGHT = 4000;
 const HOST_MESSAGE_TYPES = new Set(['state', 'theme']);
 const FRAME_MESSAGE_TYPES = new Set(['action', 'value', 'resize', 'open_url', 'error']);
 
-export const FLOW_UI_HTML_THEME_TOKENS = Object.freeze([
-    '--flow-ui-text', '--flow-ui-heading', '--flow-ui-muted', '--flow-ui-border', '--flow-ui-panel',
-    '--flow-ui-surface', '--flow-ui-input', '--flow-ui-accent', '--flow-ui-accent-hover', '--flow-ui-on-accent',
-    '--flow-ui-accent-muted', '--flow-ui-radius', '--flow-ui-radius-md', '--flow-ui-page-background',
-]);
-
 /** Тёмная тема хоста: модалка и первый кадр iframe часто ещё без computed tokens. */
 export const FLOW_UI_HTML_THEME_FALLBACKS = Object.freeze({
     '--flow-ui-text': 'rgba(255, 255, 255, 0.95)',
@@ -42,8 +36,13 @@ export const FLOW_UI_HTML_THEME_FALLBACKS = Object.freeze({
     '--flow-ui-accent-muted': 'rgba(153, 166, 249, 0.15)',
     '--flow-ui-radius': '24px',
     '--flow-ui-radius-md': '12px',
+    '--flow-ui-radius-sm': '8px',
+    '--flow-ui-radius-full': '9999px',
+    '--flow-ui-control-radius': '10px',
     '--flow-ui-page-background': '#16213e',
 });
+
+export const FLOW_UI_HTML_THEME_TOKENS = Object.freeze(Object.keys(FLOW_UI_HTML_THEME_FALLBACKS));
 
 const BINDING_ATTRIBUTES = new Set(['data-bind', 'data-show']);
 // Разметка, которую HTML-парсер не читает как теги: комментарии, CDATA/декларации/PI

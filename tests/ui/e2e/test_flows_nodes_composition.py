@@ -502,7 +502,7 @@ async def test_flows_agent_handoff(
 
     await flows_execution_send_message(page, "Товар не использован, упаковка сохранена")
     await expect(
-        run_chat.get_by_text(re.compile(r"GG-1042|готовлю возврат|Агент возвратов", re.I)).first
+        run_chat.get_by_text(re.compile(r"готов принять детали возврата|готовлю возврат", re.I)).first
     ).to_be_visible(timeout=120_000)
     await scenario.step(
         "Убедитесь, что отвечает субагент",
@@ -518,7 +518,7 @@ async def test_flows_agent_handoff(
             "keeps the full parent and child dialog."
         ),
         focus=run_chat.get_by_text(
-            re.compile(r"GG-1042|готовлю возврат|Агент возвратов", re.I)
+            re.compile(r"готов принять детали возврата|готовлю возврат", re.I)
         ).first,
     )
 
@@ -531,7 +531,8 @@ async def test_flows_agent_handoff(
                     "response": "Возврат GG-1042 оформлен",
                     "variables": {"return_id": "RET-1042"},
                 },
-            }
+            },
+            {"type": "text", "content": "Возврат RET-1042 зарегистрирован."},
         ]
     )
     await flows_execution_send_message(page, "Оформите возврат и верните меня помощнику")

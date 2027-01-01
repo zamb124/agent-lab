@@ -1,6 +1,6 @@
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import {
     searchProvidersLoadOp, searchProviderPutOp, searchProviderOrderPutOp, searchProviderDeleteOp,
@@ -14,7 +14,7 @@ import ru from '../../../../core/i18n/translations/ru/frontend.json' with { type
 import en from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
 import { settingsLoadOp, settingsUpdateOp } from '../../../../apps/frontend/ui/events/resources/settings.resource.js';
 import {
-    llmModelScoresLoadOp, llmModelScoreUpsertOp, llmModelScoreDeleteOp, llmModelScoresRefreshCacheOp, llmModelScoresProbeProvidersOp,
+    llmModelScoresLoadOp, llmModelScoreUpsertOp, llmModelScoreDeleteOp, llmModelScoresRefreshCacheOp, llmModelScoresProbeProvidersOp, llmModelSpendOp,
 } from '../../../../apps/frontend/ui/events/resources/llm-model-scores.resource.js';
 import { FrontendSettingsPage } from '../../../../apps/frontend/ui/pages/settings/settings-page.js';
 
@@ -29,21 +29,23 @@ describe('System model ranking', () => {
         resetPlatformState();
     });
 
-    for (const [width, locale] of [[320, 'en'], [321, 'ru'], [390, 'ru'], [1200, 'en'], [1366, 'ru']] as const) {
+    for (const [width, locale] of [[320, 'en'], [321, 'ru'], [390, 'ru'], [1200, 'en'], [1366, 'ru'], [1440, 'ru']] as const) {
         it(`separates quality from runtime evidence at ${width}px`, async () => {
             resetPlatformState();
-            await setViewport({ width, height: 844 });
+            const height = width === 1440 ? 1024 : 844;
+            await setViewport({ width, height });
             setDefaultI18nNamespace('frontend');
             bootstrapTestBus({ factories: [
                 settingsLoadOp, settingsUpdateOp, searchProvidersLoadOp, searchProviderPutOp,
                 searchProviderOrderPutOp, searchProviderDeleteOp, llmModelScoresLoadOp, llmModelScoreUpsertOp,
-                llmModelScoreDeleteOp, llmModelScoresRefreshCacheOp, llmModelScoresProbeProvidersOp,
+                llmModelScoreDeleteOp, llmModelScoresRefreshCacheOp, llmModelScoresProbeProvidersOp, llmModelSpendOp,
             ] });
             await ensureTokensLoaded();
             document.body.style.background = 'var(--bg-primary)';
             const bus = getPlatformBus();
             document.documentElement.dataset.theme = width === 320 ? 'light' : 'dark';
             const base = {
+                in_auto: true, access: { origin: 'zero_price', context_length: 131072, restrictions: [] },
                 provider: 'openrouter', capability: 'llm_chat', enabled: true, availability: 'available',
                 editorial_prior: 2, note: null, has_overlay_row: true, score: 52, intelligence_index: 50,
                 agentic_index: 49, coding_index: 65, score_breakdown: { aa_intelligence: 50, base: 50, editorial_prior: 2, computed_score: 52 },
@@ -51,7 +53,26 @@ describe('System model ranking', () => {
                 error_class: null, error_text: null, http_status: null,
             };
             const writes: unknown[] = [];
+            const decisions: unknown[] = [];
+            let confirmed = false;
+            let refreshed = false;
+            let offline = false;
+            let refreshRequests = 0;
+            let waitForRefresh: Promise<void> | undefined;
             platformWs.request = opts => {
+                if (opts.type === 'frontend/llm_model_scores/decide_spend_requested') {
+                    decisions.push(opts.payload);
+                    confirmed = !confirmed;
+                    return Promise.resolve({ count: 1 });
+                }
+                if (opts.type === 'frontend/llm_model_scores/refresh_cache_requested') {
+                    refreshRequests++;
+                    return Promise.resolve(waitForRefresh).then(() => {
+                        if (offline) throw new WsTransportError('Unavailable', 'unavailable');
+                        refreshed = true;
+                        return { catalog_failures: refreshRequests === 3 ? ['requesty'] : [] };
+                    });
+                }
                 if (opts.type === 'frontend/llm_model_scores/upsert_requested') {
                     writes.push(opts.payload);
                     return Promise.resolve({ item: opts.payload, cache_rescore: {} });
@@ -63,7 +84,10 @@ describe('System model ranking', () => {
                 if (opts.type !== 'frontend/llm_model_scores/list_requested') throw new Error(opts.type);
                 const providers = ['openrouter', 'groq', 'requesty', 'mistral'].map((provider, index) => ({
                     diagnostics: {
-                        spend: index === 3 ? 'unconfirmed' : 'confirmed',
+                        version: (index === 3 && confirmed ? 'c' : 'b').repeat(64), managed: index === 2, key_count: 1,
+                        valid_until: index === 3 && !confirmed ? null : '2031-02-13T10:00:00Z',
+                        quota: null, quota_required: index === 3, quota_managed: false,
+                        spend: index === 3 && !confirmed ? 'unconfirmed' : 'confirmed',
                         route: index === 2 ? 'proxy' : 'direct', eligible: index === 3 ? 0 : 4, charge_review: 0,
                         expired: 0, privacy_blocked: 0, quota_wait_seconds: index === 2 ? 45 : 0,
                     },
@@ -75,6 +99,25 @@ describe('System model ranking', () => {
                         http_status: index === 0 ? null : 403, smoke_model: 'nova/test',
                     },
                 }));
+                if (refreshed) {
+                    const discovered = {
+                        ...base, has_overlay_row: false, in_auto: false, editorial_prior: 0,
+                        chat_health: null, chat_samples: null, chat_failures: null, chat_p90_ms: null,
+                    };
+                    return Promise.resolve({ providers, items: [
+                        { ...discovered, provider: 'inference', model_id: 'google/gemma-4-e4b-it', in_auto: true,
+                            access: { origin: 'local', context_length: 12288, restrictions: [] } },
+                        { ...discovered, model_id: 'nova/helios-70b', score: 48, access: {
+                            ...base.access, restrictions: ['price_expired', 'spend_unconfirmed'],
+                        } },
+                        { ...discovered, model_id: 'orbit/meridian-12b', provider: 'requesty', score: 42, access: {
+                            origin: 'zero_price', context_length: null, restrictions: ['window_missing'],
+                        } },
+                        { ...discovered, model_id: 'nova/lumen-8b', provider: 'mistral', score: 36, access: {
+                            origin: 'account', context_length: 32768, restrictions: ['spend_unconfirmed'],
+                        } },
+                    ] });
+                }
                 return Promise.resolve({ providers, items: [
                     { ...base, model_id: 'nova/atlas-70b', chat_health: 'measured', chat_samples: 41, chat_failures: 0, chat_p90_ms: 176 },
                     { ...base, score: 44, intelligence_index: 42, model_id: 'orbit/meridian-12b', chat_health: 'insufficient', chat_samples: 2, chat_failures: 0, chat_p90_ms: null },
@@ -96,6 +139,10 @@ describe('System model ranking', () => {
             const board = qs(root, '.ranking');
             await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
             const status = shadow(qs(root, 'llm-provider-status-strip'));
+            for (const card of status.querySelectorAll('[data-tone]')) {
+                expect(getComputedStyle(card).borderRadius).to.equal('16px');
+                expect(card.getBoundingClientRect().height).to.be.at.least(44);
+            }
             const labels = (locale === 'ru' ? ru : en).settings_page.model_scoring;
             expect(qs(status, '[data-tone=success]').textContent).to.include(labels.probe_ok);
             expect(qs(status, '[data-tone=error]').textContent).to.include(labels.error_probe_denied);
@@ -208,6 +255,137 @@ describe('System model ranking', () => {
             await elementUpdated(page);
             expect(root.querySelectorAll('.rank-row')).to.have.length(1);
             expect(qs(root, '.rank-row').textContent).to.include('nova/lumen-8b');
+            edit('search', '');
+            qs<HTMLElement>(board, '.rank-title [icon=refresh]').click();
+            await waitUntil(() => root.querySelectorAll('.rank-row').length === 4);
+            expect(Array.from(board.querySelectorAll('.rank-summary b'), n => n.textContent)).to.deep.equal(['4', '2', '1']);
+            const filters = board.querySelectorAll<HTMLButtonElement>('.score-filter button');
+            filters[1]!.click();
+            await elementUpdated(page);
+            expect(root.querySelectorAll('.rank-row')).to.have.length(2);
+            expect(board.textContent).to.include(labels.price_expired);
+            expect(board.textContent).to.include(labels.window_missing);
+            filters[2]!.click();
+            await elementUpdated(page);
+            expect(root.querySelectorAll('.rank-row')).to.have.length(1);
+            qs<HTMLElement>(root, '.rank-row').click();
+            await elementUpdated(page);
+            expect(editor.textContent).to.include(labels.origin_local);
+            expect(editor.querySelector('[data-action=save-score]')).not.to.exist;
+            filters[3]!.click();
+            await elementUpdated(page);
+            expect(root.querySelectorAll('.rank-row')).to.have.length(3);
+            qs<HTMLElement>(root, '.rank-row').click();
+            await elementUpdated(page);
+            expect(editor.textContent).to.include(labels.hint_price_expired);
+            expect(editor.textContent).to.include(labels.hint_spend_unconfirmed);
+            expect(board.textContent).to.include(labels.window_missing);
+            filters[0]!.click();
+            await elementUpdated(page);
+            expect(board.scrollWidth).to.be.at.most(width);
+            const score = qs(board, '.rank-score');
+            expect(score.scrollWidth).to.be.at.most(score.clientWidth);
+            expect(getComputedStyle(score).whiteSpace).to.equal('nowrap');
+            const capture = async (state: string) => {
+                await executeServerCommand('review-screenshot', {
+                    path: `/tmp/router-ranking-${state}-${width}.png`, x: 0, y: 0, width, height,
+                });
+            };
+            root.querySelectorAll<HTMLButtonElement>('.rank-row')[1]!.click();
+            await elementUpdated(page);
+            const section = qs<HTMLDetailsElement>(board, '.rank-providers');
+            expect(qs(section, '.rank-review').textContent).to.include(labels.pending_review + ' · 1');
+            qs<HTMLElement>(editor, '[data-action=provider-access]').click();
+            await waitUntil(() => section.open && !!status.querySelector('llm-free-access'));
+            expect(qs(status, '[aria-expanded=true]').getAttribute('data-provider')).to.equal('openrouter');
+            qs<HTMLElement>(status, '[data-provider=requesty]').click();
+            await waitUntil(() => !!qs(status, 'llm-free-access').shadowRoot?.textContent?.includes(labels.managed_approval));
+            expect(shadow(qs(status, 'llm-free-access')).querySelector('[data-action=confirm-spend]')).not.to.exist;
+            qs<HTMLElement>(status, '[data-provider=mistral]').click();
+            await waitUntil(() => !!qs(status, 'llm-free-access').shadowRoot?.querySelector('[data-limit]'));
+            const access = qs(status, 'llm-free-access');
+            const form = shadow(access);
+            const send = qs<HTMLButtonElement>(shadow(qs(form, '[data-action=confirm-spend]')), 'button');
+            expect(send.disabled).to.equal(true);
+            const update = (selector: string, value: string | number | boolean) =>
+                qs(form, selector).dispatchEvent(new CustomEvent('change', { detail: { value } }));
+            update('[type=datetime]', '2031-02-13T10:00:00Z');
+            update('[data-limit=requests_per_minute]', 10);
+            update('[data-limit=requests_per_day]', 100);
+            update('[data-limit=project_requests_per_minute]', 12);
+            await elementUpdated(access);
+            expect(form.textContent).to.include(labels.invalid_limits);
+            update('[data-limit=project_requests_per_minute]', 4);
+            await elementUpdated(access);
+            await elementUpdated(qs(form, '[data-action=confirm-spend]'));
+            expect(send.disabled).to.equal(true);
+            if (width === 1440 || width === 390 || width === 320) {
+                access.scrollIntoView({ block: 'center' });
+                await capture('verify');
+            }
+            expect(access.scrollWidth).to.be.at.most(access.clientWidth + 1);
+            update('[type=boolean]', true);
+            await waitUntil(() => !send.disabled);
+            send.click();
+            await waitUntil(() => decisions.length === 1 && !access.isConnected);
+            expect(section.querySelector('.rank-review')).not.to.exist;
+            expect(decisions[0]).to.deep.equal({
+                provider: 'mistral', version: 'b'.repeat(64), confirmation: {
+                    hard_limit_verified: true, valid_until: '2031-02-13T10:00:00Z',
+                    quota: { requests_per_minute: 10, requests_per_day: 100, project_requests_per_minute: 4 },
+                },
+            });
+            const updated = qs(status, 'llm-free-access');
+            const activeForm = shadow(updated);
+            qs<HTMLElement>(activeForm, '[data-action=revoke]').click();
+            await elementUpdated(updated);
+            expect(decisions).to.have.length(1);
+            qs<HTMLElement>(activeForm, '[data-action=confirm-revoke]').click();
+            await waitUntil(() => decisions.length === 2 && !updated.isConnected);
+            expect(qs(section, '.rank-review').textContent).to.include(labels.pending_review + ' · 1');
+            expect(decisions[1]).to.deep.equal({ provider: 'mistral', version: 'c'.repeat(64), confirmation: null });
+            section.open = false;
+            filters[0]!.click();
+            await elementUpdated(page);
+            if (width >= 1366 || width === 390) {
+                window.scrollTo(0, 0);
+                root.querySelectorAll<HTMLButtonElement>('.rank-row')[1]!.click();
+                await elementUpdated(page);
+                expect(editor.textContent).to.include(labels.hint_price_expired);
+                await capture('access');
+                let release!: () => void;
+                waitForRefresh = new Promise<void>(resolve => { release = resolve; });
+                const refresh = qs<HTMLButtonElement>(shadow(qs(board, '.rank-title [icon=refresh]')), 'button');
+                refresh.click();
+                await waitUntil(() => refreshRequests === 2 && refresh.disabled);
+                refresh.click();
+                expect(refreshRequests).to.equal(2);
+                expect(board.textContent).to.include(labels.refreshing);
+                expect(root.querySelectorAll('.rank-row')).to.have.length(4);
+                await capture('refreshing');
+                offline = true;
+                release();
+                await waitUntil(() => !refresh.disabled && !!board.textContent?.includes(labels.refresh_failed));
+                expect(root.querySelectorAll('.rank-row')).to.have.length(4);
+                await capture('error');
+                offline = false;
+                refresh.click();
+                await waitUntil(() => refreshRequests === 3 && !refresh.disabled && !board.textContent?.includes(labels.refresh_failed));
+                expect(editor.textContent).to.include(labels.hint_spend_unconfirmed);
+                expect(qs(board, 'p.rank-reasons').textContent).to.include('requesty');
+                expect(board.textContent).not.to.include(labels.refreshed);
+                if (compact) {
+                    waitForRefresh = new Promise<void>(resolve => { release = resolve; });
+                    refresh.click();
+                    await waitUntil(() => refreshRequests === 4 && refresh.disabled);
+                    qs(root, '.settings-sections').dispatchEvent(new CustomEvent('change', { detail: { value: 'security' } }));
+                    await elementUpdated(page);
+                    expect(root.querySelector('.ranking')).not.to.exist;
+                    release();
+                    await capture('away');
+                    expect(root.querySelector('.ranking')).not.to.exist;
+                }
+            }
             if (compact) {
                 const sections = qs(root, '.settings-sections');
                 for (const value of ['security', 'model_scoring']) {

@@ -20,7 +20,7 @@ async def refresh_platform_free_models_task(
     di: Di,
 ) -> JsonObject:
     del company_id, system_task
-    result = await di.platform_free_models_cache.refresh()
+    result = await di.llm_models_service.refresh_free_pool(scheduled=True)
     logger.info(
         "platform_free_models.refresh_task_done",
         schedule_task_id=schedule_task_id,

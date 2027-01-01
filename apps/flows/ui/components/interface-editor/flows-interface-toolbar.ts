@@ -44,7 +44,7 @@ export class FlowsInterfaceToolbar extends PlatformElement {
             border: none;
         }
         .group { display: inline-flex; align-items: center; gap: var(--space-1); }
-        @media (max-width: 767px) {
+        @container workspace-tools (max-width: 767px) {
             :host { flex-wrap: wrap; gap: var(--space-1); }
             .preview-label { display: none; }
         }
@@ -74,16 +74,16 @@ export class FlowsInterfaceToolbar extends PlatformElement {
             : this.needsSave ? this.t('interface_editor.save_preview') : this.t('interface_editor.preview');
         return html`
             <div class="group">
-                <platform-button variant="ghost" icon-only density="dense" aria-label=${this.t('interface_editor.undo')} title="⌘Z" ?disabled=${!this.canUndo} @click=${() => this.emit('editor-undo')}><platform-icon name="undo" size="16"></platform-icon></platform-button>
-                <platform-button variant="ghost" icon-only density="dense" aria-label=${this.t('interface_editor.redo')} title="⇧⌘Z" ?disabled=${!this.canRedo} @click=${() => this.emit('editor-redo')}><platform-icon name="redo" size="16"></platform-icon></platform-button>
+                <platform-button variant="ghost" icon-only toolbar density="compact" aria-label=${this.t('interface_editor.undo')} title="⌘Z" ?disabled=${!this.canUndo} @click=${() => this.emit('editor-undo')}><platform-icon name="undo" size="18"></platform-icon></platform-button>
+                <platform-button variant="ghost" icon-only toolbar density="compact" aria-label=${this.t('interface_editor.redo')} title="⇧⌘Z" ?disabled=${!this.canRedo} @click=${() => this.emit('editor-redo')}><platform-icon name="redo" size="18"></platform-icon></platform-button>
             </div>
-            <platform-segmented-control density="dense" icon-only .value=${this.viewport} .items=${this._viewportItems()} aria-label=${this.t('interface_editor.viewport')}
+            <platform-segmented-control toolbar density="compact" icon-only .value=${this.viewport} .items=${this._viewportItems()} aria-label=${this.t('interface_editor.viewport')}
                 @change=${(event: CustomEvent) => this.emit('editor-viewport', { viewport: event.detail.value })}></platform-segmented-control>
-            <platform-button variant="ghost" density="dense" ?disabled=${this.saving} ?accent=${this.preview} aria-label=${previewLabel} title=${previewLabel} @click=${() => this.emit('editor-preview', { preview: !this.preview })}>
-                <platform-icon name=${this.preview ? 'edit' : 'play'} size="14"></platform-icon><span class="preview-label">${previewLabel}</span>
+            <platform-button variant="ghost" toolbar density="compact" ?disabled=${this.saving} ?accent=${this.preview} aria-label=${previewLabel} title=${previewLabel} @click=${() => this.emit('editor-preview', { preview: !this.preview })}>
+                <platform-icon name=${this.preview ? 'edit' : 'play'} size="18"></platform-icon><span class="preview-label">${previewLabel}</span>
             </platform-button>
-            <platform-button variant="ghost" icon-only density="dense" aria-label=${this.t('interface_editor.templates')} title=${this.t('interface_editor.templates')} @click=${() => this.emit('editor-templates')}>
-                <platform-icon name="layers" size="14"></platform-icon>
+            <platform-button variant="ghost" icon-only toolbar density="compact" aria-label=${this.t('interface_editor.templates')} title=${this.t('interface_editor.templates')} @click=${() => this.emit('editor-templates')}>
+                <platform-icon name="layers" size="18"></platform-icon>
             </platform-button>
         `;
     }

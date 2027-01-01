@@ -39,8 +39,6 @@ export const htmlEditorStageStyles = css`
     .stage-toolbar .collapse { margin-left: auto; }
     .stage {
         --flow-ui-html-min-height: 180px;
-        --flow-ui-radius: var(--radius-2xl);
-        --flow-ui-radius-md: var(--radius-md);
         display: grid; justify-items: center; align-content: start;
         grid-template-rows: minmax(0, 1fr);
         overflow: hidden; isolation: isolate; contain: paint;

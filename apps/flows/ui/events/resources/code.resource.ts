@@ -18,6 +18,7 @@ export const codeLspSessionOp = createAsyncOp({
             method: 'POST',
             url: '/flows/api/v1/code/lsp/session',
             body: payload,
+            signal: AbortSignal.timeout(15_000),
         });
     },
 });

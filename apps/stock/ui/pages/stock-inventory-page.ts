@@ -195,7 +195,7 @@ export class StockInventoryPage extends PlatformPage {
                         <td class="num" data-label=${this.t('explorer.col_qty')}>${q.quantity}</td>
                         <td class="num" data-label=${this.t('inventory.fact')}>
                             <platform-field
-                                type="number" mode="edit" pill-density="dense"
+                                type="number" mode="edit" pill-density="compact"
                                 .value=${this._counts.get(q.quant_id) ?? (q.inventory_quantity !== null && q.inventory_quantity !== undefined ? String(q.inventory_quantity) : '')}
                                 aria-label=${[this.t('inventory.fact'), this._productName(q.product_id), q.lot_id].filter(Boolean).join(' · ')}
                                 data-count-input

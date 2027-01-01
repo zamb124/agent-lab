@@ -156,7 +156,7 @@ export class NetworkleEntityCard extends PlatformElement {
                 min-height: 0;
                 background: var(--networkle-surface);
                 border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-xl);
+                border-radius: var(--radius-lg);
                 overflow: hidden;
                 box-shadow: 0 1px 0 color-mix(in srgb, var(--text-primary) 6%, transparent);
             }
@@ -551,16 +551,6 @@ export class NetworkleEntityCard extends PlatformElement {
             .actions-bar-lead {
                 margin-right: auto;
             }
-
-            .icon-btn {
-                background: transparent; border: none;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                padding: var(--space-1);
-                border-radius: var(--radius-full);
-            }
-            .icon-btn:hover { color: var(--error); background: var(--glass-tint-medium); }
-            .icon-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
             .rel-add {
                 scroll-margin-block: var(--space-3);

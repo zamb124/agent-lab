@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+from time import perf_counter
 from typing import NoReturn
 from uuid import UUID, uuid4
 
 from fastapi import WebSocket
 
+from core.cache.ttl_model_cache import TtlModelCache
 from core.capabilities import (
+    CAPABILITY_LANGUAGES,
     CapabilityCallRequest,
     CapabilityCallResponse,
     CapabilityDocumentation,
@@ -22,7 +26,7 @@ from core.capabilities import (
     CodeValidationResponse,
 )
 from core.capabilities.codegen import CodegenSnapshot
-from core.capabilities.lsp_workspace import build_lsp_workspace
+from core.capabilities.lsp_workspace import LanguageSdk, build_lsp_workspace
 from core.capabilities.models import (
     SANDBOX_ANALYZE_PATH,
     SANDBOX_CAPABILITIES_PREFIX,
@@ -34,6 +38,7 @@ from core.capabilities.models import (
     DelegatedRead,
 )
 from core.capabilities.tokens import sign_sandbox_request
+from core.clients.redis_client import RedisClient
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.clients.service_websocket import proxy_service_websocket
 from core.code_contract import CodeContractAnalyzeRequest, CodeContractAnalyzeResponse
@@ -43,6 +48,7 @@ from core.errors.boundary import (
     PlatformAccessDeniedError,
     PlatformConflictError,
 )
+from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.sandbox.guest.models import (
     GuestRebuildRequest,
@@ -52,6 +58,13 @@ from core.sandbox.guest.models import (
     SandboxGuestUnavailableError,
 )
 from core.types import JsonObject, parse_json_object, require_json_object
+
+logger = get_logger(__name__)
+
+
+def _lsp_trace(session_id: str) -> str:
+    # Matches sandbox_protocol::hash. Never log the one-use WebSocket credential.
+    return "sha256:" + hashlib.sha256(session_id.encode()).hexdigest()
 
 
 def reraise_project_error(exc: ServiceClientError) -> NoReturn:
@@ -102,8 +115,17 @@ class FlowCommand(StrictBaseModel):
 class SandboxClient:
     """Typed client for sandbox execution, validation, capabilities and guest programs."""
 
-    def __init__(self, service_client: ServiceClient) -> None:
+    def __init__(self, service_client: ServiceClient, redis_client: RedisClient) -> None:
         self._http: ServiceClient = service_client
+        # The public SDK manifest is language-specific. Source, schema, user
+        # bindings and one-shot LSP sessions are always built for each request.
+        self._sdks: dict[CapabilityLanguage, TtlModelCache[LanguageSdk]] = {
+            language: TtlModelCache(
+                name="sandbox.sdk", model_type=LanguageSdk,
+                redis_client_factory=lambda: redis_client,
+            )
+            for language in CAPABILITY_LANGUAGES
+        }
 
     async def execute(
         self, request: CodeExecutionRequest, *, timeout: float
@@ -137,28 +159,54 @@ class SandboxClient:
         return CodeValidationResponse.model_validate(raw)
 
     async def create_lsp_session(self, request: CodeLspSessionCreateRequest) -> CodeLspSession:
-        workspace = build_lsp_workspace(await self.get_documentation(request.language), request)
-        raw = await self._http.post(
-            "sandbox",
-            f"{SANDBOX_LSP_PREFIX}/session",
-            json=sign_sandbox_request("sandbox.lsp", workspace.model_dump_json()),
-            timeout=60.0,
+        started = perf_counter()
+        stage = "sdk"
+        try:
+            workspace = build_lsp_workspace(await self._sdk(request.language), request)
+            ready = perf_counter()
+            stage = "create"
+            raw = await self._http.post(
+                "sandbox",
+                f"{SANDBOX_LSP_PREFIX}/session",
+                json=sign_sandbox_request("sandbox.lsp", workspace.model_dump_json()),
+                timeout=60.0,
+            )
+        except ServiceClientError as exc:
+            logger.warning(
+                "sandbox.lsp.session_failed", language=request.language, stage=stage,
+                status=exc.status_code, elapsed_ms=round((perf_counter() - started) * 1000),
+            )
+            raise
+        session = CodeLspSession.model_validate(raw)
+        logger.info(
+            "sandbox.lsp.session_created", language=request.language, lsp_trace=_lsp_trace(session.session_id),
+            sdk_ms=round((ready - started) * 1000), elapsed_ms=round((perf_counter() - started) * 1000),
         )
-        return CodeLspSession.model_validate(raw)
+        return session
 
     async def connect_lsp(
         self, websocket: WebSocket, language: CapabilityLanguage, session_id: UUID
     ) -> None:
         prefix = f"{SANDBOX_LSP_PREFIX}/{language}"
+        started = perf_counter()
+        trace = _lsp_trace(str(session_id))
         try:
             _ = await self._http.get("sandbox", f"{prefix}/session/{session_id}", timeout=10.0)
         except ServiceClientError as exc:
+            logger.warning(
+                "sandbox.lsp.attach_failed", language=language, lsp_trace=trace, status=exc.status_code,
+                elapsed_ms=round((perf_counter() - started) * 1000),
+            )
             await websocket.accept()
             if exc.status_code == 404:
-                await websocket.close(code=1008)
+                await websocket.close(code=1008, reason="session_expired")
                 return
             await websocket.close(code=1011)
             raise
+        logger.info(
+            "sandbox.lsp.session_checked", language=language, lsp_trace=trace,
+            elapsed_ms=round((perf_counter() - started) * 1000),
+        )
         await proxy_service_websocket(websocket, "sandbox", f"{prefix}/ws/{session_id}")
 
     async def manifest(self, *, timeout: float = 30) -> CapabilityManifest:
@@ -195,6 +243,16 @@ class SandboxClient:
         return sources
 
     async def get_documentation(self, language: CapabilityLanguage) -> CapabilityDocumentation:
+        sdk = await self._sdk(language)
+        return sdk.documentation.model_copy(deep=True)
+
+    async def _sdk(self, language: CapabilityLanguage) -> LanguageSdk:
+        return await self._sdks[language].get_or_build(
+            enabled=True, key=f"sandbox:sdk:v1:{language}", ttl_seconds=60,
+            builder=lambda: self._fetch_sdk(language),
+        )
+
+    async def _fetch_sdk(self, language: CapabilityLanguage) -> LanguageSdk:
         raw = await self._http.get(
             "sandbox",
             f"{SANDBOX_CAPABILITIES_PREFIX}/documentation",
@@ -203,7 +261,10 @@ class SandboxClient:
         )
         if not isinstance(raw, dict):
             raise RuntimeError("capability documentation response must be an object")
-        return CapabilityDocumentation.model_validate(raw)
+        docs = CapabilityDocumentation.model_validate(raw)
+        if docs.language != language:
+            raise ValueError("Sandbox returned documentation for a different language")
+        return LanguageSdk(documentation=docs)
 
     async def call(
         self,

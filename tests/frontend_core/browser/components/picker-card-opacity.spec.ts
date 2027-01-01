@@ -173,7 +173,7 @@ describe('platform picker card disabled opacity', function () {
         expect(getComputedStyle(face(draft)).opacity).to.equal(mutedOpacity);
         expect(getComputedStyle(face(archive)).cursor).to.equal('not-allowed');
         expect(getComputedStyle(assistantFace).paddingTop).to.equal('16px');
-        expect(getComputedStyle(assistantFace).borderRadius).to.equal('20px');
+        expect(getComputedStyle(assistantFace).borderRadius).to.equal('16px');
         expect(assistantFace.getAttribute('aria-pressed')).to.equal('true');
         expect(assistantFace.matches('button:enabled')).to.equal(true);
         expect(assistantFace.tabIndex).to.equal(0);

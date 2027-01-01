@@ -50,7 +50,7 @@ export class ProviderSettingsLink extends PlatformElement {
         }
         a.compact {
             width: 44px; min-height: 44px; justify-content: center;
-            background: var(--flow-ui-accent-muted); border-radius: var(--flow-ui-radius-md, var(--radius-md));
+            background: var(--flow-ui-accent-muted); border-radius: var(--flow-ui-radius-full, var(--radius-full));
         }
         @media (pointer: coarse), (max-width: 600px) { a { min-height: 44px; } }
         a:hover { text-decoration: underline; text-underline-offset: 3px; }

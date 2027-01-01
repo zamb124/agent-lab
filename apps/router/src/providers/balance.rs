@@ -1,9 +1,10 @@
-//! Only monetary fields leave the Router. Keep the two operands separate for decimal arithmetic.
+//! Return only the money or free quota fields requested by the control plane.
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Account {
     OpenRouter,
+    OpenRouterFree,
     AiTunnel,
     DeepInfra,
     HuggingFace,
@@ -19,6 +20,7 @@ impl Account {
     pub(super) fn parse(profile: &str) -> Option<Self> {
         match profile {
             "balance_openrouter" => Some(Self::OpenRouter),
+            "balance_openrouter_free" => Some(Self::OpenRouterFree),
             "balance_aitunnel" => Some(Self::AiTunnel),
             "balance_deepinfra" => Some(Self::DeepInfra),
             "balance_huggingface" => Some(Self::HuggingFace),
@@ -48,6 +50,7 @@ impl Account {
             _ => None,
         };
         let (credit, used, currency) = match self {
+            Self::OpenRouterFree => return free_limits(&raw["data"]),
             Self::OpenRouter => (
                 number(&raw["data"]["total_credits"])?,
                 number(&raw["data"]["total_usage"])?,
@@ -91,9 +94,40 @@ impl Account {
     }
 }
 
+// Never infer a hard spending block from exhausted credit, a free-tier flag,
+// a missing limit or a positive budget with zero remaining.
+fn free_limits(data: &Value) -> Option<Vec<u8>> {
+    let daily = &data["free_model_daily_requests"];
+    let limit = daily["limit"].as_u64()?;
+    let used = daily["used"].as_u64()?;
+    if limit == 0 || !(data["limit"].is_null() || data["limit"].is_number()) {
+        return None;
+    }
+    let budget = &data["effective_budget"];
+    let blocked = data["limit"].as_f64() == Some(0.0)
+        || budget["limit_usd"].as_f64() == Some(0.0)
+            && budget["remaining_usd"].as_f64()? <= 0.0;
+    serde_json::to_vec(&json!({"blocked":blocked, "limit":limit, "used":used})).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn free_limits_require_an_enforced_zero_not_exhausted_credit() {
+        let daily = json!({"limit":1000, "used":999});
+        for (limit, expected) in [(json!(0), true), (json!(15), false), (Value::Null, false)] {
+            let raw = json!({"limit":limit, "limit_remaining":0, "label":"private", "free_model_daily_requests":daily});
+            let projected: Value = serde_json::from_slice(&free_limits(&raw).unwrap()).unwrap();
+            assert_eq!(projected, json!({"blocked":expected, "limit":1000,"used":999}));
+        }
+        assert!(free_limits(&json!({"limit":0})).is_none());
+        assert!(free_limits(&json!({"limit":false, "free_model_daily_requests":daily})).is_none());
+        let raw = json!({"effective_budget":{"limit_usd":0,"remaining_usd":0}, "free_model_daily_requests":daily});
+        let projected: Value = serde_json::from_slice(&free_limits(&raw).unwrap()).unwrap();
+        assert_eq!(projected["blocked"], true);
+    }
 
     #[test]
     fn refusals_and_unrelated_credits_never_become_zero_balances() {

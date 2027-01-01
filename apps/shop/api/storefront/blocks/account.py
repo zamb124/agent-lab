@@ -76,7 +76,7 @@ body.acct #acct{display:block}
 .ditems .di{display:flex;align-items:center;gap:10px;padding:7px 0;font:400 13px/1.4 inherit;
   border-bottom:1px dashed var(--line)}
 .ditems .di:last-child{border-bottom:0}
-.diph{width:44px;height:44px;border-radius:var(--radius-md);object-fit:cover;flex-shrink:0}
+.diph{width:44px;height:44px;border-radius:var(--radius-sm);object-fit:cover;flex-shrink:0}
 .diph-empty{display:flex;align-items:center;justify-content:center;background:var(--card2);color:var(--muted)}
 .diph-empty svg{width:20px;height:20px;fill:currentColor}
 .din{flex:1;min-width:0}

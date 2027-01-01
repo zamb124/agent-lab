@@ -23,7 +23,7 @@ export const fileStyles = css`
     :is(a,button).fu-file:hover { background: var(--flow-ui-surface-hover); border-color: var(--flow-ui-accent); }
     .fu-file[aria-current] { background: color-mix(in srgb, var(--flow-ui-accent) 7%, var(--flow-ui-page-background)); border-color: color-mix(in srgb, var(--flow-ui-accent) 68%, var(--flow-ui-border)); }
     .fu-file:focus-visible { outline: var(--flow-ui-focus-outline); }
-    .fu-file .thumb { display: grid; place-items: center; flex: none; width: 40px; height: 44px; background: var(--flow-ui-accent-muted); border-radius: var(--flow-ui-radius-md); }
+    .fu-file .thumb { display: grid; place-items: center; flex: none; width: 40px; height: 44px; background: var(--flow-ui-accent-muted); border-radius: var(--flow-ui-radius-sm); }
     .fu-file .file-meta { flex: 1; min-width: 0; display: grid; gap: var(--flow-ui-space-1); }
     .fu-file .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
     .fu-file .meta { font-size: var(--flow-ui-font-size-xs); color: var(--flow-ui-text-secondary); font-variant-numeric: tabular-nums; }
@@ -39,6 +39,7 @@ export const blockStyles = css`
     ${contextProgressStyles}
     .fu-block {
         min-width: 0;
+        border-radius: var(--flow-ui-radius-sm);
         box-sizing: border-box;
         width: calc(var(--fu-span, 12) / 12 * 100%);
         justify-self: start;
@@ -60,7 +61,7 @@ export const blockStyles = css`
         justify-self: stretch;
     }
     .fu-block[data-block-type='conversation'] { align-self: stretch; }
-    .fu-block[data-selected='true'] { outline: var(--flow-ui-focus-outline); border-radius: var(--flow-ui-radius-sm); }
+    .fu-block[data-selected='true'] { outline: var(--flow-ui-focus-outline); }
     :host([editing]) .fu-block { cursor: pointer; }
     :host([editing]) .fu-button,
     :host([editing]) .fu-link,
@@ -100,7 +101,7 @@ export const blockStyles = css`
         color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-xs); text-align: center; pointer-events: none;
     }
     .fu-tabs > nav { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--flow-ui-radius-full); background: var(--flow-ui-surface); justify-self: start; max-width: 100%; overflow: auto; scrollbar-width: none; }
-    .fu-tabs > nav button { border: 0; border-radius: var(--flow-ui-radius-full); padding: 6px 14px; background: transparent; color: var(--flow-ui-muted); font: inherit; font-size: var(--flow-ui-font-size-sm); font-weight: 550; white-space: nowrap; cursor: pointer; transition: var(--flow-ui-transition); }
+    .fu-tabs > nav button { border: 0; border-radius: inherit; padding: 6px 14px; background: transparent; color: var(--flow-ui-muted); font: inherit; font-size: var(--flow-ui-font-size-sm); font-weight: 550; white-space: nowrap; cursor: pointer; transition: var(--flow-ui-transition); }
     .fu-tabs > nav button:hover { color: var(--flow-ui-text); }
     .fu-tabs > nav button[aria-selected='true'] { color: var(--flow-ui-text); background: var(--flow-ui-panel-strong); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
 
