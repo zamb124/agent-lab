@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import override
 
-import anyio
 import httpx2
 import pytest
 
@@ -15,6 +14,7 @@ from core.http.egress_route_preference import (
     egress_route_preference_is_installed,
     require_egress_route_preference,
 )
+from core.http.native_transport import NativeTransport
 
 _ORIGINAL_ASYNC_CLIENT = httpx2.AsyncClient
 
@@ -79,18 +79,29 @@ def install_mock_httpx_client(
     transport = httpx2.MockTransport(handler)
 
     def factory(*args: object, **kwargs: object) -> httpx2.AsyncClient:
-        _ = kwargs.setdefault("transport", transport)
+        if isinstance(kwargs.get("transport"), NativeTransport) or "transport" not in kwargs:
+            kwargs["transport"] = transport
         return _ORIGINAL_ASYNC_CLIENT(*args, **kwargs)
 
     monkeypatch.setattr(httpx2, "AsyncClient", factory)
 
 
+def proxied_transport(options: dict[str, object]) -> NativeTransport | None:
+    transport = options.get("transport")
+    return transport if isinstance(transport, NativeTransport) and transport.proxied else None
+
+
 def local_test_origin(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Route only the reserved test host to loopback, preserving the real routing policy."""
-    connect = anyio.connect_tcp
+    """Remap the fixture's reserved host only for a direct, real connection."""
+    send = NativeTransport.handle_async_request
 
-    async def dial(remote_host: str, remote_port: int, *, local_host: str | None = None) -> anyio.abc.SocketStream:
-        host = "127.0.0.1" if remote_host == "origin.example" else remote_host
-        return await connect(host, remote_port, local_host=local_host)
+    async def dial(self: NativeTransport, request: httpx2.Request) -> httpx2.Response:
+        url = request.url
+        if not self.proxied and url.host == "origin.example":
+            request.url = url.copy_with(host="127.0.0.1")
+        try:
+            return await send(self, request)
+        finally:
+            request.url = url
 
-    monkeypatch.setattr(anyio, "connect_tcp", dial)
+    monkeypatch.setattr(NativeTransport, "handle_async_request", dial)

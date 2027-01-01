@@ -44,7 +44,7 @@ pub(super) enum DeliveryFailure {
 }
 
 // Forward only a validated delay or a canonical HTTP date. Never reflect provider text.
-fn retry_after(headers: &HeaderMap) -> Option<HeaderValue> {
+pub(super) fn retry_after(headers: &HeaderMap) -> Option<HeaderValue> {
     let mut values = headers.get_all(header::RETRY_AFTER).iter();
     let value = values.next()?.to_str().ok()?.trim();
     if values.next().is_some() {

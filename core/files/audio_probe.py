@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
-import subprocess
 import tempfile
 from pathlib import Path
 
+from core.files.media.process import MediaToolUnavailable, run_media_tool
 from core.models import FlexibleBaseModel
 
 
@@ -82,9 +81,6 @@ def _audio_duration(payload: MediaProbe) -> float:
 async def probe_media(data: bytes, source_suffix: str) -> MediaProbe:
     if len(data) == 0:
         raise ValueError("Empty data for ffprobe.")
-    ffprobe = shutil.which("ffprobe")
-    if ffprobe is None:
-        raise ValueError("ffprobe was not found in PATH.")
     suf = source_suffix if source_suffix.startswith(".") else f".{source_suffix}"
     if suf == ".":
         suf = ".bin"
@@ -93,9 +89,9 @@ async def probe_media(data: bytes, source_suffix: str) -> MediaProbe:
         with tempfile.TemporaryDirectory(prefix="platform-audio-probe-") as td:
             src = Path(td) / f"in{suf}"
             _ = src.write_bytes(data)
-            result = subprocess.run(
+            result = run_media_tool(
+                "ffprobe",
                 [
-                    ffprobe,
                     "-v",
                     "error",
                     "-protocol_whitelist",
@@ -106,20 +102,20 @@ async def probe_media(data: bytes, source_suffix: str) -> MediaProbe:
                     "json",
                     str(src),
                 ],
-                capture_output=True,
-                text=True,
-                check=False,
                 timeout=30,
             )
             if result.returncode != 0:
-                stderr = (result.stderr or "").strip()
+                stderr = result.stderr.decode(errors="replace").strip()
                 raise ValueError(f"ffprobe failed: {stderr[:800]}")
-            raw = (result.stdout or "").strip()
-            if raw == "":
+            raw = result.stdout.strip()
+            if not raw:
                 raise ValueError("ffprobe returned empty output.")
             return MediaProbe.model_validate_json(raw)
 
-    return await asyncio.to_thread(_run)
+    try:
+        return await asyncio.to_thread(_run)
+    except MediaToolUnavailable as exc:
+        raise ValueError(str(exc)) from exc
 
 
 async def probe_audio_duration_ms_from_bytes(data: bytes, source_suffix: str) -> int:

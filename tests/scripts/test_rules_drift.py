@@ -7,6 +7,7 @@ from pathlib import Path
 from scripts.gates.repo.rules_drift import (
     apps_dir_errors,
     command_errors,
+    core_modules,
     dead_path_errors,
     default_ports,
     expand_service_names,
@@ -166,6 +167,15 @@ def test_expand_service_names() -> None:
     assert expand_service_names("worker_alpha, _beta, _gamma") == [
         "worker_alpha", "worker_beta", "worker_gamma",
     ]
+
+
+def test_core_excludes_cargo_build_artifacts_only_inside_a_workspace(tmp_path: Path) -> None:
+    core = tmp_path / "core"
+    (core / "target").mkdir(parents=True)
+    (core / "native").mkdir()
+    assert core_modules(tmp_path) == {"native", "target"}
+    (core / "Cargo.toml").write_text("[workspace]\n")
+    assert core_modules(tmp_path) == {"native"}
 
 
 def test_apps_dirs_match_service_table() -> None:

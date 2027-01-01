@@ -199,9 +199,10 @@ export const documentsExplorerStyles = css`
     @media (max-width: 767px) {
         .mobile-catalog-btn {
             display: inline-flex;
-            min-height: var(--control-height);
+            width: var(--toolbar-action-height);
+            min-height: var(--toolbar-action-height);
             border-radius: var(--radius-full);
-            padding-inline: var(--space-3);
+            padding: 0;
         }
     }
 `;

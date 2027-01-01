@@ -6,6 +6,7 @@ import asyncio
 import os
 
 import pytest
+from linnex_native import normalized_http_origin
 
 import core.http.egress_route_preference as erp
 from core.clients.redis_client import RedisClient
@@ -19,7 +20,6 @@ from core.http.egress_route_preference import (
     redis_key_for_origin,
     reset_egress_route_preference,
 )
-from core.utils.http_origin import normalized_http_origin
 
 
 class _SetFails(RedisClient):

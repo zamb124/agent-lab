@@ -1,5 +1,10 @@
 //! Usage is evidence for Billing. Missing counters must never become a free request.
 use serde::{Deserialize, Serialize};
+use serde_json::Number;
+
+pub fn provider_cost(n: &Number) -> bool {
+    linnex_billing_core::amount(n.as_str()).is_ok()
+}
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Usage {
@@ -14,7 +19,7 @@ pub struct Usage {
     pub completion_tokens_details: Option<CompletionDetails>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub search_units: Option<u64>,
-    pub cost: Option<f64>,
+    pub cost: Option<Number>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -42,47 +47,33 @@ pub struct CompletionDetails {
 impl Usage {
     pub fn parse(value: &serde_json::Value) -> Option<Self> {
         let usage: Self = serde_json::from_value(value.clone()).ok()?;
-        if usage.cost.is_some_and(|n| !n.is_finite() || n < 0.0) {
+        if usage.cost.as_ref().is_some_and(|n| !provider_cost(n)) {
             return None;
         }
-        let total = usage
-            .prompt_tokens
-            .checked_add(usage.completion_tokens.unwrap_or(0))?;
-        if usage.total_tokens.is_some_and(|reported| reported != total) {
-            return None;
-        }
-        if let Some(reasoning) = usage
-            .completion_tokens_details
-            .as_ref()
-            .and_then(|d| d.reasoning_tokens)
-            && reasoning > usage.completion_tokens?
-        {
-            return None;
-        }
+        linnex_billing_core::validate_totals(
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            usage.total_tokens,
+            usage
+                .completion_tokens_details
+                .as_ref()
+                .and_then(|d| d.reasoning_tokens),
+        )
+        .ok()?;
         if let Some(details) = &usage.prompt_tokens_details {
-            let read = details.cached_tokens.unwrap_or(0);
-            let write = details.cache_write_tokens.unwrap_or(0);
-            let claude =
-                details.cache_write_5m_tokens.is_some() || details.cache_write_1h_tokens.is_some();
-            if let Some(writes) = &details.cache_write_tokens_details
-                && (claude
-                    || writes.ttl_30m_tokens.checked_add(writes.ttl_12h_tokens)?
-                        != details.cache_write_tokens?)
-            {
-                return None;
-            }
-            if claude
-                && details
-                    .cache_write_5m_tokens
-                    .unwrap_or(0)
-                    .checked_add(details.cache_write_1h_tokens.unwrap_or(0))?
-                    != details.cache_write_tokens?
-            {
-                return None;
-            }
-            if read.checked_add(write)? > usage.prompt_tokens {
-                return None;
-            }
+            let split = details.cache_write_tokens_details.as_ref();
+            linnex_billing_core::uncached(
+                usage.prompt_tokens,
+                [
+                    details.cached_tokens,
+                    details.cache_write_tokens,
+                    details.cache_write_5m_tokens,
+                    details.cache_write_1h_tokens,
+                    split.map(|c| c.ttl_30m_tokens),
+                    split.map(|c| c.ttl_12h_tokens),
+                ],
+            )
+            .ok()?;
         }
         Some(usage)
     }
@@ -157,7 +148,19 @@ mod tests {
             assert!(Usage::parse(&input).is_none());
         }
         let input = json!({"prompt_tokens":7,"total_tokens":7,"cost":0});
-        assert_eq!(Usage::parse(&input).unwrap().cost, Some(0.0));
+        assert_eq!(Usage::parse(&input).unwrap().cost, Some(0.into()));
+    }
+
+    #[test]
+    fn preserve_usd_digits_across_both_json_boundaries() {
+        let payload = r#"{"prompt_tokens":3,"cost":0.0123456789012345678912345}"#;
+        let usage = Usage::parse(&serde_json::from_str(payload).unwrap()).unwrap();
+        let wire = serde_json::to_string(&usage).unwrap();
+        assert!(wire.contains(r#""cost":0.0123456789012345678912345"#));
+        for value in ["1e-500", "-1e-500", "1e500", r#""0.1""#] {
+            let raw = format!(r#"{{"prompt_tokens":3,"cost":{value}}}"#);
+            assert!(Usage::parse(&serde_json::from_str(&raw).unwrap()).is_none());
+        }
     }
 
     #[test]

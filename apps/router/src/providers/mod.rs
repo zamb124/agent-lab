@@ -191,7 +191,7 @@ impl Operation {
         }
     }
 
-    pub fn image_cost(&self, adapter: Adapter, reply: &Value) -> Option<f64> {
+    pub fn image_cost(&self, adapter: Adapter, reply: &Value) -> Option<serde_json::Number> {
         if !matches!(
             (self, adapter),
             (
@@ -209,8 +209,9 @@ impl Operation {
         }
         usage
             .get("cost")?
-            .as_f64()
-            .filter(|v| v.is_finite() && *v >= 0.0)
+            .as_number()
+            .filter(|n| crate::usage::provider_cost(n))
+            .cloned()
     }
 
     pub fn is_audio(&self) -> bool {

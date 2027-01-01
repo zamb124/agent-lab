@@ -3,6 +3,7 @@
 from functools import partial
 
 import httpx2
+from linnex_native import trusted_router_url
 from pydantic import BaseModel, StrictFloat, StrictInt
 
 from apps.search.config import (
@@ -24,7 +25,6 @@ from core.provider_balances import (
     decimal_amount,
 )
 from core.search.providers import SEARCH_ACCOUNTS, ExternalSearchProvider
-from core.utils.http_origin import trusted_router_url
 
 
 class _Wallet(BaseModel):

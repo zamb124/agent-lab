@@ -2755,6 +2755,17 @@ export interface RouterPublication {
     "profile": RouterChatProfile;
     "version": ModelName;
     "providers": ModelName[];
+    "choices"?: RouterRecipientChoice[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * A narrower grant, scoped to one publication. Never carries a credential reference.
+ */
+export interface RouterRecipientChoice {
+    "choice_id": RouterOfferId;
+    "provider": ModelName;
+    "connection_label"?: string | null | undefined;
     [key: string]: unknown;
 }
 

@@ -1263,6 +1263,10 @@ class Run:
             if self.only in ("", "static"):
                 _ = jobs.create_task(self.audit("ruff", *_MAKE, "_lint-ruff"))
                 _ = jobs.create_task(self.audit("basedpyright", *_MAKE, "_lint-types"))
+            if self.only in ("", "rust", "router"):
+                _ = jobs.create_task(self.rust("native-rust", ROOT / "core", "--workspace"))
+            if not self.only:
+                _ = jobs.create_task(self.audit("lint-native", *_MAKE, "lint-native"))
             for service in ("sandbox", "router"):
                 if self.only in ("", "rust", service):
                     _ = jobs.create_task(

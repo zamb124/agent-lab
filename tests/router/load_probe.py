@@ -23,6 +23,9 @@ class Sample:
     queue_ms: float
     request_ms: float
     total_ms: float
+    started: float
+    ended: float
+    operation_id: str | None
 
 
 def router_metrics(snapshot: str) -> dict[str, str]:
@@ -51,29 +54,37 @@ def _stage_means(previous: str, current: str) -> dict[str, float]:
     return means
 
 
-async def run(base: str, keys: list[str], model: str, *, rate: int, reuse: bool) -> dict[str, object]:
+def probe_prompt(slot: int | None = None) -> str:
+    return ("" if slot is None else f"tenant-{slot} ").ljust(1024, "x")
+
+
+async def run(
+    base: str, keys: list[str], model: str, *, rate: int, reuse: bool, limit: int, count: int, tenants: bool,
+) -> dict[str, object]:
     endpoint = urlsplit(base)
     if endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port:
         raise ValueError("Only the local Router test fixture may be measured")
-    limit = 4
     slots = asyncio.Semaphore(limit)
-    prompt = "x" * 1024
+    prompts = [probe_prompt(i if tenants else None) for i in range(len(keys))]
     async with httpx2.AsyncClient(
         trust_env=False, follow_redirects=False, timeout=10,
         limits=httpx2.Limits(max_connections=limit, max_keepalive_connections=limit if reuse else 0),
     ) as client:
-        async def request(at: float, key: str) -> Sample:
+        async def request(at: float, slot: int) -> Sample:
+            key, prompt = keys[slot], prompts[slot]
             if rate:
                 await asyncio.sleep(max(0, at - time.monotonic()))
             async with slots:
                 start = time.monotonic()
                 if not rate:
                     at = start
+                identity = None
                 try:
                     result = await client.post(
                         base + "/chat/completions", headers={"authorization": f"Bearer {key}"},
                         json={"model": model, "messages": [{"role": "user", "content": prompt}]},
                     )
+                    identity = result.headers.get("x-request-id")
                     status = str(result.status_code)
                     if result.status_code == 200:
                         choices = parse_json_object(result.content)["choices"]
@@ -82,12 +93,14 @@ async def run(base: str, keys: list[str], model: str, *, rate: int, reuse: bool)
                         assert message["content"] == prompt
                 except httpx2.TransportError as error:
                     status = type(error).__name__
-                return Sample(status, round((start - at) * 1000, 3), elapsed(start), elapsed(at))
+                return Sample(
+                    status, round((start - at) * 1000, 3), elapsed(start), elapsed(at), start, time.monotonic(), identity,
+                )
 
-        warmup = await request(time.monotonic(), keys[0])
+        warmup = await request(time.monotonic(), 0)
         start = time.monotonic()
         samples = await asyncio.gather(*(
-            request(start + (i / rate if rate else 0), keys[i % len(keys)]) for i in range(12)
+            request(start + (i / rate if rate else 0), i % len(keys)) for i in range(count)
         ))
         return {
             "rate_per_second": rate or None, "parallelism": limit, "keepalive": reuse,
@@ -107,23 +120,30 @@ async def main() -> None:
     keys = [key for key in raw_keys if isinstance(key, str) and key]
     assert keys and len(set(keys)) == len(raw_keys)
     report: list[dict[str, object]] = []
-    scenarios = [(0, True), (25, True), (0, False)]
+    companies = source.get("multi_company") is True
+    if companies:
+        assert len(keys) == 4
+    scenarios = [(0, True, n) for n in (1, 4, 8, 16)] if companies else [(0, True, 4), (25, True, 4), (0, False, 4)]
     async with httpx2.AsyncClient(trust_env=False) as metrics:
         metrics_url = url.removesuffix("/v1") + "/metrics"
         baseline = await metrics.get(metrics_url)
         _ = baseline.raise_for_status()
         previous = baseline.text
-        for offset in range(len(scenarios)):
-            for index, (rate, reuse) in enumerate(scenarios[offset:] + scenarios[:offset]):
-                first_router = (offset + index) % 2 == 1
+        for offset in range(2 if companies else len(scenarios)):
+            order = scenarios[offset:] + scenarios[:offset]
+            if companies and offset:
+                order = scenarios[::-1]
+            for index, (rate, reuse, limit) in enumerate(order):
+                first_router = (offset if companies else offset + index) % 2 == 1
                 for via_router in (first_router, not first_router):
                     # The parent can time out before stdout has a complete report.
                     # Keep enough progress on stderr to locate the stalled stage.
-                    series = f"round={offset + 1} router={via_router} rate={rate} keepalive={reuse}"
+                    series = f"round={offset + 1} router={via_router} rate={rate} keepalive={reuse} parallel={limit}"
                     print(f"probe start {series}", file=sys.stderr, flush=True)
                     sample = await run(
                         url if via_router else provider, keys if via_router else ["client-key"],
                         "test/chat" if via_router else "upstream", rate=rate, reuse=reuse,
+                        limit=limit, count=32 if companies else 12, tenants=companies and via_router,
                     )
                     print(
                         f"probe responses {series} elapsed_ms={sample['duration_ms']} statuses={sample['statuses']}",

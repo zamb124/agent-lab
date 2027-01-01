@@ -54,15 +54,18 @@ def router_control_http(
     egress_route_preference: EgressRoutePreference, platform_free_models_cache: PlatformFreeModelsCache,
 ) -> RouterControlHttp:
     deployment = settings.router_control
+    if settings.router_catalog_revision and (deployment is None or not settings.router_identity_public_key):
+        raise ValueError("Router catalog publication requires deployment and Identity")
     if deployment is None:
-        return RouterControlHttp(None)
+        return RouterControlHttp(None, identity_public_key=settings.router_identity_public_key)
     control = RouterControl(
         billing_service, RouterEgress(deployment.network, proxy_pool, egress_route_preference, policy=settings.proxy.router),
         max_rate_age=timedelta(hours=settings.billing.cbr_rate_max_age_hours),
     )
     return RouterControlHttp(RouterApplicationAccess(
         authz_service, control, deployment, settings.llm, settings.proxy, platform_free_models_cache,
-    ))
+        catalog_revision=settings.router_catalog_revision,
+    ), identity_public_key=settings.router_identity_public_key)
 
 
 class FrontendDi(PlatformDi, recipes=(work_queue_access, desktop_release_config, router_control_http)):

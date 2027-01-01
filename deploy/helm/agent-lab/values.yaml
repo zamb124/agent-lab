@@ -934,6 +934,10 @@ workers:
 
 router:
   nodeName: auto
+  # Secret для доставки квитанций с отдельным логином и подписью. См. apps/router/README.md.
+  receiptSecretName: ""
+  # Dedicated identity LOGIN, signing seed and its verification key. Required for application keys.
+  identitySecretName: ""
   repository: linnex.cr.cloud.ru/agent-lab-router
   httpConnectCatalogs: []
   httpConnectProviders: []

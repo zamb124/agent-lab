@@ -84,7 +84,9 @@ have_manifest() {
 base_digest_for_release() {
   local repo="$1" dockerfile="$2" workflow="$3" revision tag code
   revision="$(git log -1 --first-parent --format=%H "$SHA" -- \
-    .python-version sdk/pyproject.toml pyproject.toml uv.lock "$dockerfile" ".github/workflows/$workflow")" || return 1
+    .python-version sdk/pyproject.toml pyproject.toml uv.lock \
+    core/Cargo.toml core/Cargo.lock core/authz/native core/billing/native core/capabilities/native core/http/native core/http/transport core/native/python \
+    "$dockerfile" ".github/workflows/$workflow")" || return 1
   if [[ -z "$revision" ]]; then
     log_error "не найдена ревизия зависимостей $repo" >&2
     return 1

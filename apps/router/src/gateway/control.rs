@@ -1,6 +1,9 @@
 //! Only control requests can carry the service token. Bind every outcome to one operation.
 use super::{Failure, Gateway, NO_ROUTE, Shared, UNAUTHORIZED, UNAVAILABLE};
-use crate::{transport::read_body, usage::Usage};
+use crate::{
+    transport::{read_body, read_bounded},
+    usage::Usage,
+};
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode, header},
@@ -13,7 +16,7 @@ use std::time::Duration;
 #[serde(untagged)]
 pub(super) enum ProviderUsage<'a> {
     Tokens(&'a Usage),
-    Image { cost: f64 },
+    Image { cost: serde_json::Number },
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -24,33 +27,84 @@ pub(super) enum Outcome {
     Unknown,
 }
 
+pub(super) fn bearer(headers: &HeaderMap) -> Result<&str, Failure> {
+    let mut values = headers.get_all(header::AUTHORIZATION).iter();
+    let token = values
+        .next()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .filter(|v| !v.is_empty() && v.bytes().all(|c| c.is_ascii_graphic()))
+        .ok_or(UNAUTHORIZED)?;
+    if values.next().is_some() {
+        return Err(UNAUTHORIZED);
+    }
+    Ok(token)
+}
+
 impl Gateway {
+    fn control_request(&self, method: &str) -> reqwest::RequestBuilder {
+        self.transport
+            .direct()
+            .post(format!("{}/{}", self.control, method))
+            .timeout(Duration::from_secs(5))
+            .header("x-linnex-service", &self.service_key)
+    }
+
     pub(super) async fn control(
         &self,
         method: &str,
         headers: Option<&HeaderMap>,
         data: &Value,
     ) -> Result<Value, Failure> {
-        let mut req = self
-            .transport
-            .direct()
-            .post(format!("{}/{}", self.control, method))
-            .timeout(Duration::from_secs(5))
-            .header("x-linnex-service", &self.service_key);
-        if let Some(headers) = headers {
-            let mut values = headers.get_all(header::AUTHORIZATION).iter();
-            let token = values
-                .next()
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.strip_prefix("Bearer "))
-                .filter(|v| !v.trim().is_empty())
-                .ok_or(UNAUTHORIZED)?;
-            if values.next().is_some() {
+        self.control_decision(method, headers, data)
+            .await
+            .map(|(reply, _)| reply)
+    }
+
+    pub(super) async fn control_decision(
+        &self,
+        method: &str,
+        headers: Option<&HeaderMap>,
+        data: &Value,
+    ) -> Result<(Value, Option<super::plan::Expected>), Failure> {
+        if self.drain.stopping.is_cancelled() && matches!(method, "admit" | "inference") {
+            return Err(super::DRAINING);
+        }
+        let token = headers.map(bearer).transpose()?;
+        let mut req = self.control_request(method);
+        // Start after local validation. Drop covers cancellation, timeout and body errors.
+        let _timer = match method {
+            "admit" => Some(self.metrics.admissions.start_timer()),
+            "catalog" => Some(self.metrics.catalogs.start_timer()),
+            "inference" => Some(self.metrics.inference_admissions.start_timer()),
+            "reconnect" => Some(self.metrics.reconnects.start_timer()),
+            _ => None,
+        };
+        let mut expected = None;
+        if let Some(secret) = token.filter(|s| s.starts_with("lnxr_")) {
+            if !matches!(method, "admit" | "reconnect" | "catalog") {
                 return Err(UNAUTHORIZED);
             }
-            req = req.bearer_auth(token);
+            let identity = self.identity.as_ref().ok_or(UNAVAILABLE)?;
+            let (signed, decision) = identity
+                .authorize(
+                    secret,
+                    method,
+                    data,
+                    (method == "admit").then_some(&self.metrics),
+                )
+                .await?;
+            expected = decision;
+            req = req
+                .header(header::AUTHORIZATION, "Linnex-Identity")
+                .json(&signed);
+        } else {
+            if let Some(secret) = token {
+                req = req.bearer_auth(secret);
+            }
+            req = req.json(data);
         }
-        let result = req.json(data).send().await.map_err(|_| UNAVAILABLE)?;
+        let result = req.send().await.map_err(|_| UNAVAILABLE)?;
         if method == "admit"
             && let Some(timing) = result
                 .headers()
@@ -62,7 +116,9 @@ impl Gateway {
         match result.status() {
             StatusCode::OK => {
                 let body = read_body(result).await.ok_or(UNAVAILABLE)?;
-                serde_json::from_slice(&body).map_err(|_| UNAVAILABLE)
+                serde_json::from_slice(&body)
+                    .map(|reply| (reply, expected))
+                    .map_err(|_| UNAVAILABLE)
             }
             _ if headers.is_none() => Err(UNAVAILABLE),
             StatusCode::UNAUTHORIZED => Err(UNAUTHORIZED),
@@ -124,7 +180,7 @@ impl Gateway {
                 }
                 Err(failure)
             }
-            StatusCode::FORBIDDEN => Err(Failure::new(StatusCode::FORBIDDEN, "access_denied")),
+            StatusCode::FORBIDDEN => Err(super::DENIED),
             StatusCode::TOO_MANY_REQUESTS => {
                 Err(Failure::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited"))
             }
@@ -158,18 +214,124 @@ impl Gateway {
             }
             Some(crate::transport::ConnectionSample::DirectFailed) | None => {}
         }
-        let _timer = self.metrics.confirmations.start_timer();
-        let ack = self.control("finish", None, &payload).await?;
-        if ack["operation_id"] != id || ack["recorded"] != true {
-            return Err(UNAVAILABLE);
+        let wire = axum::body::Bytes::from(serde_json::to_vec(&payload).map_err(|_| UNAVAILABLE)?);
+        // Keep one bounded foreground budget, including stalled response bodies.
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            for (delay_ms, budget_ms) in [(0, 1800), (60, 1500), (240, 1400)] {
+                if delay_ms != 0 {
+                    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                    self.metrics.confirmation_retries.inc();
+                }
+                let ack = self
+                    .submit_wire(id, wire.clone(), Duration::from_millis(budget_ms))
+                    .await;
+                if !matches!(ack, Ack::Transient) {
+                    return ack;
+                }
+            }
+            Ack::Transient
+        })
+        .await
+        .unwrap_or(Ack::Transient);
+        let delay = match result {
+            Ack::Recorded => return Ok(()),
+            Ack::Refused => return Err(UNAVAILABLE),
+            Ack::Transient => 5,
+            Ack::Delayed(seconds) => seconds,
+        };
+        if let Some(recovery) = &self.recovery
+            && recovery
+                .confirm_or_defer(id, &wire, delay, &self.metrics)
+                .await
+        {
+            return Ok(());
         }
-        Ok(())
+        // Durable evidence is not a successful charge. Never emit a success marker on this path.
+        Err(UNAVAILABLE)
+    }
+
+    pub(super) async fn submit_wire(
+        &self,
+        id: &str,
+        body: axum::body::Bytes,
+        budget: Duration,
+    ) -> Ack {
+        let request = self
+            .control_request("finish")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .timeout(budget);
+        let Ok(result) = request.send().await else {
+            return Ack::Transient;
+        };
+        match result.status() {
+            StatusCode::OK => {
+                let Some(body) = read_bounded(result, 1024).await else {
+                    return Ack::Transient;
+                };
+                match serde_json::from_slice::<Value>(&body) {
+                    Ok(ack) if ack["operation_id"] == id && ack["recorded"] == true => {
+                        Ack::Recorded
+                    }
+                    _ => Ack::Refused,
+                }
+            }
+            StatusCode::BAD_GATEWAY
+            | StatusCode::GATEWAY_TIMEOUT
+            | StatusCode::SERVICE_UNAVAILABLE
+            | StatusCode::INTERNAL_SERVER_ERROR
+            | StatusCode::REQUEST_TIMEOUT
+            | StatusCode::TOO_MANY_REQUESTS => {
+                if result.headers().contains_key(header::RETRY_AFTER) {
+                    return retry_delay(result.headers()).map_or(Ack::Refused, Ack::Delayed);
+                }
+                if result.status() == StatusCode::TOO_MANY_REQUESTS {
+                    Ack::Delayed(30)
+                } else {
+                    Ack::Transient
+                }
+            }
+            _ => Ack::Refused,
+        }
     }
 }
 
+pub(super) enum Ack {
+    Recorded,
+    Transient,
+    Delayed(i32),
+    Refused,
+}
+
+fn retry_delay(headers: &HeaderMap) -> Option<i32> {
+    let value = super::attempts::retry_after(headers)?;
+    let raw = value.to_str().ok()?;
+    let seconds = match raw.parse::<u32>() {
+        Ok(value) => u64::from(value),
+        Err(_) => httpdate::parse_http_date(raw)
+            .ok()?
+            .duration_since(std::time::SystemTime::now())
+            .unwrap_or_default()
+            .as_secs()
+            .saturating_add(1),
+    };
+    (seconds <= 86400).then_some(seconds.max(1) as i32)
+}
+
 pub(super) async fn ready(State(g): State<Shared>) -> Result<StatusCode, Failure> {
+    if g.recovery.as_ref().is_some_and(|store| !store.ready()) {
+        return Err(UNAVAILABLE);
+    }
+    if let Some(identity) = &g.identity {
+        identity.ready().await?;
+    }
     let result = g.control("ready", None, &json!({})).await?;
-    if result["ready"] == true {
+    match (&g.identity, result.get("identity_key")) {
+        (Some(reader), Some(Value::String(key))) if reader.matches(key) => {}
+        (None, None) => {}
+        _ => return Err(UNAVAILABLE),
+    }
+    if !g.drain.stopping.is_cancelled() && result["ready"] == true {
         Ok(StatusCode::OK)
     } else {
         Err(UNAVAILABLE)

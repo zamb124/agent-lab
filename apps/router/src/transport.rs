@@ -1,32 +1,12 @@
 //! The platform chooses one permitted path per attempt. This executor never retries a POST.
+use linnex_http_core::{
+    ProxyAddress,
+    order::{Order, Route},
+};
 use prometheus::Histogram;
 use reqwest::{Client, Proxy, Url};
 use serde::Deserialize;
-use std::{cell::Cell, collections::VecDeque, sync::Mutex, time::Duration};
-
-pub(crate) fn trusted_url(raw: &str) -> bool {
-    permitted_url(raw, false)
-}
-
-fn permitted_url(raw: &str, connect_only: bool) -> bool {
-    if raw
-        .bytes()
-        .any(|b| b.is_ascii_control() || b.is_ascii_whitespace() || b == b'\\')
-    {
-        return false;
-    }
-    Url::parse(raw).is_ok_and(|u| {
-        u.host().is_some()
-            && u.port() != Some(0)
-            && u.username().is_empty()
-            && u.password().is_none()
-            && u.query().is_none()
-            && u.fragment().is_none()
-            && (u.scheme() == "https"
-                || (u.scheme() == "http"
-                    && (connect_only || matches!(u.host_str(), Some("127.0.0.1" | "[::1]")))))
-    })
-}
+use std::{collections::VecDeque, sync::Mutex, time::Duration};
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -48,20 +28,31 @@ pub enum Egress {
 }
 
 impl Egress {
-    pub fn can_replace(&self, primary: &Egress, direct_backup: bool) -> bool {
-        if direct_backup {
-            return matches!(self, Self::Direct) && primary.proxy_url().is_some();
+    pub fn kind(&self) -> Route {
+        match self {
+            Self::Direct => Route::Direct,
+            Self::Proxy { .. } => Route::Proxy,
         }
-        let Some(next) = self.proxy_url() else {
-            return false;
-        };
-        matches!(primary, Self::Direct)
-            || primary
-                .proxy_url()
-                .is_some_and(|prior| prior.origin() != next.origin())
     }
 
-    fn proxy_url(&self) -> Option<Url> {
+    pub fn can_replace(&self, primary: &Egress, direct_backup: bool) -> bool {
+        let Some(order) = Order::from_grant(primary.kind(), true, direct_backup) else {
+            return false;
+        };
+        let distinct = match (primary, self) {
+            (Self::Direct, _) => self.proxy_address().is_some(),
+            (_, Self::Direct) => primary.proxy_address().is_some(),
+            _ => primary
+                .proxy_address()
+                .zip(self.proxy_address())
+                .is_some_and(|(prior, next)| {
+                    linnex_http_core::different_origins(&prior.url, &next.url)
+                }),
+        };
+        order.allows_replacement(self.kind(), distinct)
+    }
+
+    fn proxy_address(&self) -> Option<ProxyAddress> {
         let Self::Proxy {
             url,
             auth,
@@ -70,110 +61,51 @@ impl Egress {
         else {
             return None;
         };
-        if !permitted_url(url, *connect_only)
-            || auth.as_ref().is_some_and(|a| {
-                a.username.is_empty()
-                    || a.password.is_empty()
-                    || a.username.contains(':')
-                    || a.username
-                        .chars()
-                        .chain(a.password.chars())
-                        .any(char::is_control)
-            })
-        {
+        if auth.as_ref().is_some_and(|a| {
+            a.username.is_empty()
+                || a.password.is_empty()
+                || a.username.contains(':')
+                || a.username
+                    .chars()
+                    .chain(a.password.chars())
+                    .any(char::is_control)
+        }) {
             return None;
         }
-        let address = Url::parse(url).ok()?;
-        (address.path() == "/").then_some(address)
+        let mut address = ProxyAddress::parse(url, *connect_only)?;
+        address.connect_only |= *connect_only;
+        Some(address)
     }
 }
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
 
+struct CachedProxy {
+    address: ProxyAddress,
+    auth: Option<ProxyAuth>,
+    client: Client,
+}
+
 pub struct Transport {
     direct: Client,
     proxy_connect: Histogram,
     // Keep connection reuse when successive grants name different approved proxies.
-    proxies: Mutex<VecDeque<(Egress, Client)>>,
+    proxies: Mutex<VecDeque<CachedProxy>>,
 }
 
-#[derive(Clone, Copy)]
-pub enum ConnectionSample {
-    Established(Duration),
-    Failed,
-    DirectFailed,
-}
-
-// A detached or pooled connector failure alone cannot prove that this POST was never sent.
-pub fn connect_failed_before_send(
-    result: &reqwest::Result<reqwest::Response>,
-    sample: Option<ConnectionSample>,
-) -> bool {
-    matches!(
-        sample,
-        Some(ConnectionSample::Failed | ConnectionSample::DirectFailed)
-    ) && result.as_ref().is_err_and(reqwest::Error::is_connect)
-}
-
-// A connector can be shared by many requests. Attach evidence only to its initiating
-// operation. If the connector runs detached there is no attributable sample.
-tokio::task_local! {
-    static CONNECTION_SAMPLE: Cell<Option<ConnectionSample>>;
-}
-
-pub async fn send_upstream(
-    request: reqwest::RequestBuilder,
-) -> (reqwest::Result<reqwest::Response>, Option<ConnectionSample>) {
-    CONNECTION_SAMPLE
-        .scope(Cell::new(None), async {
-            let result = request.send().await;
-            (result, CONNECTION_SAMPLE.with(Cell::get))
-        })
-        .await
-}
-
-// Only a newly established connection reaches this layer. Reusing a pooled connection
-// and waiting for model output never contribute to this histogram.
-async fn time_connection<T, E>(
-    future: impl Future<Output = Result<T, E>>,
-    metric: Option<Histogram>,
-) -> Result<T, E> {
-    let started = std::time::Instant::now();
-    let result = future.await;
-    let observation = match (metric, result.is_ok()) {
-        (Some(histogram), true) => {
-            let elapsed = started.elapsed();
-            histogram.observe(elapsed.as_secs_f64());
-            Some(ConnectionSample::Established(elapsed))
-        }
-        (Some(_), false) => Some(ConnectionSample::Failed),
-        (None, false) => Some(ConnectionSample::DirectFailed),
-        (None, true) => None,
-    };
-    let _ = CONNECTION_SAMPLE.try_with(|slot| slot.set(observation));
-    result
-}
+pub use linnex_http_transport::{
+    ConnectionSample, connect_failed_before_send, read_bounded, send_upstream,
+};
 
 fn build(proxy: Option<(Proxy, Histogram)>) -> reqwest::Result<Client> {
-    const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-    let mut builder = Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .retry(reqwest::retry::never())
-        .timeout(REQUEST_TIMEOUT);
-    let metric = if let Some((proxy, metric)) = proxy {
-        builder = builder.proxy(proxy);
-        Some(metric)
-    } else {
-        None
-    };
-    let timing =
-        tower::util::MapFutureLayer::new(move |future| time_connection(future, metric.clone()));
-    // Keep the timeout inside the tracked connector so a deadline is attributable.
-    builder = builder
-        .connector_layer(tower::timeout::TimeoutLayer::new(CONNECT_TIMEOUT))
-        .connector_layer(timing);
-    builder.build()
+    let (proxy, metric) = proxy.unzip();
+    linnex_http_transport::client_builder(proxy, Duration::from_secs(5), move |elapsed| {
+        if let Some(metric) = &metric {
+            metric.observe(elapsed.as_secs_f64());
+        }
+    })
+    .timeout(REQUEST_TIMEOUT)
+    .build()
 }
 
 impl Transport {
@@ -190,37 +122,45 @@ impl Transport {
     }
 
     pub fn for_route(&self, route: Egress, destination: &str) -> Option<Client> {
-        let Egress::Proxy {
-            auth, connect_only, ..
-        } = &route
-        else {
+        let address = route.proxy_address();
+        let Egress::Proxy { auth, .. } = route else {
             return Some(self.direct.clone());
         };
-        let address = route.proxy_url()?;
-        if (*connect_only || auth.is_some()) && Url::parse(destination).ok()?.scheme() != "https" {
+        let address = address?;
+        if !address.permits_destination(
+            Url::parse(destination).ok()?.scheme() == "https",
+            auth.is_some(),
+        ) {
             return None;
         }
         const POOL_LIMIT: usize = 16;
         let mut pool = self.proxies.lock().ok()?;
-        let client = if let Some(index) = pool.iter().position(|(cached, _)| cached == &route) {
-            pool.remove(index)?.1
+        let cached = if let Some(index) = pool
+            .iter()
+            .position(|entry| entry.address == address && entry.auth == auth)
+        {
+            pool.remove(index)?
         } else {
-            let mut proxy = Proxy::all(address).ok()?;
-            if let Some(auth) = auth {
+            let mut proxy = Proxy::all(address.url.clone()).ok()?;
+            if let Some(auth) = &auth {
                 proxy = proxy.basic_auth(&auth.username, &auth.password);
             }
             let client = build(Some((proxy, self.proxy_connect.clone()))).ok()?;
-            // A rotated credential must never reuse the previous tunnel or stay cached.
-            pool.retain(|(cached, _)| {
-                !matches!((cached, &route),
-                (Egress::Proxy { url: old, .. }, Egress::Proxy { url: next, .. }) if old == next)
+            // A spelling change cannot leave a client with a rotated credential in the pool.
+            pool.retain(|entry| {
+                linnex_http_core::different_origins(&entry.address.url, &address.url)
             });
             if pool.len() == POOL_LIMIT {
                 pool.pop_back();
             }
-            client
+            CachedProxy {
+                address,
+                auth,
+                client,
+            }
         };
-        pool.push_front((route, client.clone()));
+        let client = cached.client.clone();
+        pool.push_front(cached);
         Some(client)
     }
 }
@@ -230,23 +170,10 @@ pub async fn read_body(response: reqwest::Response) -> Option<Vec<u8>> {
     read_bounded(response, 32 * 1024 * 1024).await
 }
 
-pub async fn read_bounded(mut response: reqwest::Response, limit: usize) -> Option<Vec<u8>> {
-    if response.content_length().is_some_and(|n| n > limit as u64) {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.ok()? {
-        if chunk.len() > limit - bytes.len() {
-            return None;
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Some(bytes)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use linnex_http_core::trusted_url;
     use tokio::{
         io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
         net::TcpListener,
@@ -263,6 +190,8 @@ mod tests {
         assert!(first.can_replace(&Egress::Direct, false));
         assert!(proxy("https://other.test").can_replace(&first, false));
         assert!(!proxy("https://PROXY.test:443/").can_replace(&first, false));
+        assert!(!proxy("https://proxy.test.:443").can_replace(&first, false));
+        assert!(proxy("https://proxy.test:8443").can_replace(&first, false));
         assert!(!Egress::Direct.can_replace(&first, false));
         assert!(Egress::Direct.can_replace(&first, true));
         assert!(!Egress::Direct.can_replace(&Egress::Direct, true));
@@ -339,7 +268,11 @@ mod tests {
         let target = "https://provider.test/v1";
         for password in ["v1", "v2"] {
             let route = Egress::Proxy {
-                url: url.clone(),
+                url: if password == "v1" {
+                    url.clone()
+                } else {
+                    format!("{url}/")
+                },
                 connect_only: true,
                 auth: Some(ProxyAuth {
                     username: "user".into(),

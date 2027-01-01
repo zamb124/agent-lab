@@ -2,22 +2,38 @@
 
 import hashlib
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, StrictBool, StrictFloat, StrictInt, TypeAdapter, model_validator
+from linnex_native import (
+    MissingCacheEvidence,
+    router_scope_digest,
+    validate_amount,
+    validate_totals,
+)
+from pydantic import (
+    BeforeValidator,
+    Field,
+    StrictBool,
+    StrictInt,
+    TypeAdapter,
+    ValidationInfo,
+    model_validator,
+)
 
 from core.ai.providers import PROVIDER_INFERENCE, InferenceProvider, InferenceUnitProvider
 from core.billing.model_pricing import (
-    MissingCacheEvidence,
     ModelTariff,
     PromptCacheCounts,
     TokenCharge,
     TokenChargeLine,
     TokenTariff,
+    unit_total,
 )
+from core.config.models import FreeProviderQuota
 from core.models.base import StrictBaseModel
 from core.models.billing_models import BillingCostOrigin
 from core.models.router_key import (
@@ -28,7 +44,7 @@ from core.models.router_key import (
     RouterProjectId,
 )
 from core.pagination import CursorPage
-from core.types import JsonObject, parse_json_object
+from core.types import JsonObject, JsonValue, parse_json_object
 from core.utils.time import Instant
 
 type Identifier = Annotated[str, Field(min_length=1, max_length=255)]
@@ -158,7 +174,7 @@ class RouterUnitPrice(StrictBaseModel):
 
     @property
     def total(self) -> Decimal:
-        return self.units * self.unit_rub
+        return unit_total(self.unit_rub, self.units)
 
     @classmethod
     def from_snapshot(cls, data: JsonObject, units: int | None) -> Self | None:
@@ -207,6 +223,12 @@ class RouterProjectActivity(CursorPage[RouterActivityItem]):
     key_id: RouterKeyId | None = None
 
 
+class FreeQuotaExceeded(Exception):
+    def __init__(self, retry_after: int) -> None:
+        self.retry_after: int = retry_after
+        super().__init__("free_quota_exceeded")
+
+
 class RouterProjectQuotaExceeded(Exception):
     def __init__(self) -> None:
         super().__init__("project_byok_quota_exceeded")
@@ -223,6 +245,7 @@ class RouterBinding(StrictBaseModel):
     inference_units: Counter | None = None
     unit_provider: InferenceUnitProvider = PROVIDER_INFERENCE
     free_provider: Identifier | None = None
+    free_quota: FreeProviderQuota | None = None
     maximum_usd: Money | None = None
     maximum_token_rub: Money | None = None
     daily_limit_rub: Money | None = None
@@ -233,6 +256,8 @@ class RouterBinding(StrictBaseModel):
 
     @model_validator(mode="after")
     def check_pricing(self) -> Self:
+        if self.free_quota is not None and not self.free_pool:
+            raise ValueError("Free quota requires a Free route")
         if self.inference_units is not None:
             if self.free_pool or (self.cost_origin != "platform" and self.unit_provider == PROVIDER_INFERENCE) or any(
                 v is not None for v in (self.maximum_usd, self.maximum_token_rub, self.daily_limit_rub)
@@ -269,15 +294,25 @@ class RouterAdmission(RouterBinding):
 
     def scope_digest(self, attempt: int | None = None) -> str:
         key = self.idempotency_digest or str(self.parent_id or self.operation_id)
-        scope = [self.company_id, self.project_id, self.principal_id, key]
         ordinal = self.model_attempt if attempt is None else attempt
-        if ordinal:
-            scope.append(f"model:{ordinal}")
-        return hashlib.sha256(json.dumps(scope, separators=(",", ":")).encode()).hexdigest()
+        return router_scope_digest(self.company_id, self.project_id, self.principal_id, key, ordinal)
 
 
 class OutputDetails(StrictBaseModel):
     reasoning_tokens: Counter | None = None
+
+
+def _provider_amount(value: JsonValue | Decimal, info: ValidationInfo) -> Decimal:
+    # JSON receipts from Router require a number. The database serializer stores
+    # Decimal as text so the evidence survives a read without binary rounding.
+    if type(value) not in (int, float, Decimal) and not (info.context == "stored" and isinstance(value, str)):
+        raise ValueError("Expected numeric provider cost")
+    text = str(value)
+    validate_amount(text)
+    return value if isinstance(value, Decimal) else Decimal(text)
+
+
+type ProviderAmount = Annotated[Money, BeforeValidator(_provider_amount)]
 
 
 class RouterUsage(StrictBaseModel):
@@ -289,7 +324,7 @@ class RouterUsage(StrictBaseModel):
     prompt_tokens_details: PromptCacheCounts | None = None
     completion_tokens_details: OutputDetails | None = None
     search_units: Counter | None = None
-    cost: Annotated[StrictFloat, Field(ge=0, allow_inf_nan=False)] | None = None
+    cost: ProviderAmount | None = None
 
     @property
     def uncached_tokens(self) -> int | None:
@@ -300,28 +335,40 @@ class RouterUsage(StrictBaseModel):
 
     @model_validator(mode="after")
     def validate_totals(self) -> Self:
-        total = self.prompt_tokens + (self.completion_tokens or 0)
-        if total >= 2**64 or self.total_tokens not in (None, total):
-            raise ValueError("Inconsistent total tokens")
+        details = self.completion_tokens_details
+        validate_totals(
+            self.prompt_tokens, self.completion_tokens, self.total_tokens, details.reasoning_tokens if details else None,
+        )
         if self.prompt_tokens_details is not None:
             self.prompt_tokens_details.validate_prompt(self.prompt_tokens)
-        if self.completion_tokens_details is not None:
-            reasoning = self.completion_tokens_details.reasoning_tokens
-            if reasoning is not None and (self.completion_tokens is None or reasoning > self.completion_tokens):
-                raise ValueError("Reasoning exceeds total output")
         return self
 
 
 class RouterImageUsage(StrictBaseModel):
     """Verified per-image USD receipt without token counters."""
 
-    cost: Annotated[StrictFloat, Field(ge=0, allow_inf_nan=False)]
+    cost: ProviderAmount
 
 
 type ProviderUsage = RouterUsage | RouterImageUsage
 
 
+def _receipt_object(pairs: list[tuple[str, JsonValue | Decimal]]) -> dict[str, JsonValue | Decimal]:
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError("Duplicate receipt field")
+    return data
+
+
 class RouterReceipt(StrictBaseModel):
+    @classmethod
+    def from_wire(cls, body: bytes | bytearray) -> Self:
+        """Decode vendor prices without passing through a binary float."""
+        try:
+            return cls.model_validate(json.loads(body, parse_float=Decimal, object_pairs_hook=_receipt_object))
+        except (InvalidOperation, RecursionError) as error:
+            raise ValueError("Invalid receipt") from error
+
     operation_id: UUID
     outcome: Literal["completed", "rejected", "unknown"]
     usage: ProviderUsage | None = None
@@ -344,6 +391,18 @@ class RouterReceipt(StrictBaseModel):
         if self.outcome == "rejected" and self.usage is not None:
             raise ValueError("Rejected operation cannot have usage")
         return self
+
+
+@dataclass(frozen=True, slots=True)
+class RouterDelivery:
+    """Only transport deliveries carry proof of the exact bytes accepted by Billing."""
+
+    receipt: RouterReceipt
+    wire_digest: str | None = None
+
+    @classmethod
+    def from_wire(cls, body: bytes | bytearray) -> Self:
+        return cls(RouterReceipt.from_wire(body), hashlib.sha256(body).hexdigest())
 
 
 class RouterDecision(StrictBaseModel):
@@ -413,7 +472,7 @@ def settled_pricing(
         if usage.cost is None or tariff.charge(usage.cost) != charged:
             return None
         return RouterUsdPrice(
-            source="usd", cost_usd=Decimal(str(usage.cost)), rate_date=tariff.rate_date,
+            source="usd", cost_usd=usage.cost, rate_date=tariff.rate_date,
             rub_per_usd=tariff.rub_per_usd, multiplier=tariff.multiplier,
         )
     if not isinstance(usage, RouterUsage):

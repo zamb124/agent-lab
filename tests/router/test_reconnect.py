@@ -21,7 +21,7 @@ from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS
 from core.ai.router_access import AdmissionTiming, RouterApplicationAccess
 from core.ai.router_control import RouterCall, RouterControl
 from core.ai.router_routes import RouterTarget
-from core.billing.router import RouterReceipt
+from core.billing.router import RouterDelivery, RouterReceipt
 from core.config.models import ProxyConfig
 from core.config.router_egress import ProviderEgress
 from core.http.proxy_pool import ProxyPool
@@ -32,16 +32,20 @@ from core.types import JsonObject, parse_json_object, require_json_object
 from core.utils.time import utcnow
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.financial import post_test_movement
+from tests.fixtures.router_identity import active_router_key
+from tests.fixtures.test_database_env import router_identity_env
 from tests.router.application import (
     CONTROL,
     CUSTOM,
     KEYS,
     application_access,
+    application_identity,
     attach_chat_provider,
     policy,
     seed_application_key,
 )
 from tests.router.client import running_router
+from tests.router.load_probe import router_metrics
 from tests.router.media import WAV
 
 
@@ -218,7 +222,7 @@ async def test_provider_restrictions_apply_to_catalog_and_send(
 ])
 async def test_pre_delivery_only(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
-    application_url: str, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+    planned_url: str, publication_release: str, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
     refused_proxy: str, mode: str, status: int, provider_policy: ProviderEgress | None,
 ) -> None:
     peer = ProxyPeer(status, audio=mode == "audio")
@@ -231,8 +235,12 @@ async def test_pre_delivery_only(
             frontend_client, auth_headers, frontend_di, control, mode, [working] if direct_first else proxies,
             provider_policy=provider_policy,
         )
+        key = await active_router_key(secret)
+        assert key
+        access.catalog_revision = publication_release
+        await access.publish_catalog(key.key_id)
         monkeypatch.setattr(frontend_di.router_http, "access", access)
-        async with AsyncClient(base_url=application_url, trust_env=False, timeout=20) as client:
+        async with AsyncClient(base_url=planned_url, trust_env=False, timeout=20) as client:
             headers = {"authorization": f"Bearer {secret}", "idempotency-key": "unique"}
             if mode == "audio":
                 response = await client.post("audio/transcriptions", headers=headers, data={"model": "test/chat"},
@@ -269,7 +277,8 @@ async def test_replacement_authority(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, control: RouterControl,
     reason: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from core.ai.router_access import InvalidRouterKey, RouterAccessDenied
+    from core.ai.router_access import RouterAccessDenied
+    from core.ai.router_identity import InvalidRouterKey
     from core.billing.router import RouterConflictError
 
     access, secret = await setup_proxy(frontend_client, auth_headers, frontend_di, control,
@@ -289,19 +298,21 @@ async def test_replacement_authority(
         return RouterApplicationAccess(access.authz, replica, access.deployment, access.llm, access.proxy.model_copy(deep=True))
 
     first, second = node(), node()
-    original, grant = await first.admit(secret, call, AdmissionTiming())
+    original, grant = await first.admit(await application_identity(first, secret), call, AdmissionTiming())
     assert original.held_rub == 1 and grant["can_replace_proxy"] is True
     stale = RouterReceipt(operation_id=call.operation_id, outcome="rejected", usage=None, proxy_connect_failed=True)
     if reason == "race":
-        results = await asyncio.gather(*(worker.admit(secret, call, AdmissionTiming(), reconnect=True)
+        identity = await application_identity(first, secret)
+        results = await asyncio.gather(*(worker.admit(identity, call, AdmissionTiming(), reconnect=True)
                                          for worker in (first, second)), return_exceptions=True)
         successes = [item for item in results if isinstance(item, tuple)]
         assert len(successes) == 1
         changed, replacement = successes[0]
         assert changed.reservation_id == original.reservation_id and changed.tariff == original.tariff
         assert replacement == {"operation_id": original.operation_id, "egress": {"kind": "proxy", "url": "https://two.test"}}
-        with pytest.raises(ValueError, match="Stale"):
-            _ = await first.control.finish(stale)
+        with pytest.raises(RouterConflictError, match="operation_conflict") as conflict:
+            _ = await first.control.finish(RouterDelivery(stale))
+        assert conflict.value.changed and conflict.value.operation_id == original.operation_id
         stale = stale.model_copy(update={"proxy_attempt": "replacement"})
     else:
         failure = {
@@ -329,7 +340,7 @@ async def test_replacement_authority(
             async def change_during_selection(scope: str, routes: list[str]) -> str | None:
                 selected = await fastest(scope, routes)
                 if reason == "settled":
-                    _ = await first.control.finish(stale)
+                    _ = await first.control.finish(RouterDelivery(stale))
                 elif reason == "removed":
                     second.proxy.proxies = ["https://one.test"]
                 else:
@@ -340,10 +351,10 @@ async def test_replacement_authority(
 
             monkeypatch.setattr(preference, "fastest", change_during_selection)
         with pytest.raises(failure):
-            _ = await second.admit(secret, call, AdmissionTiming(), reconnect=True)
+            _ = await second.admit(await application_identity(second, secret), call, AdmissionTiming(), reconnect=True)
     assert await RouterOperation.held_for_company(original.company_id) == (0 if reason == "settled" else 1)
     for worker in (second, first):
-        closed = await worker.control.finish(stale)
+        closed = await worker.control.finish(RouterDelivery(stale))
         assert closed.state == "rejected" and closed.held_rub == 0
 
 
@@ -400,12 +411,15 @@ async def test_reconnect_control_fault(
 
     with emulator_server.serve(disrupted, strip_prefix=True) as origin:
         async with (
-            running_router(router_executable, origin + CONTROL) as (url, _),
+            running_router(router_executable, origin + CONTROL, identity=router_identity_env()) as (url, _),
             AsyncClient(base_url=url, trust_env=False, timeout=20) as client,
         ):
             response = await client.post("chat/completions", headers={"authorization": f"Bearer {secret}"}, json={
                 "model": "test/chat", "messages": [{"role": "user", "content": "ok"}],
             })
+            metrics = router_metrics((await client.get(url.removesuffix("/v1") + "/metrics")).text)
+            for stage in ("admission", "reconnect", "confirmation"):
+                assert metrics[f"router_{stage}_seconds_count"] == "1"
     assert response.status_code == 503 and actions == ["admit", "reconnect", "finish"]
     row = await RouterOperation.get(response.headers["x-request-id"])
     assert row and row.network_path and row.usage_id is None and row.charged_rub is None

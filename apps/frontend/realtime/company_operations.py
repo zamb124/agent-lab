@@ -28,6 +28,7 @@ from apps.frontend.models import (
 from apps.search.tasks.task_names import TASK_REFRESH_COMPANY_SEARCH_BALANCES
 from core.ai.provider_balances import manual_balance_statuses
 from core.ai.router_access import RouterProjectCatalog
+from core.ai.router_identity import InvalidRouterKey
 from core.ai.task_names import TASK_REFRESH_COMPANY_AI_BALANCES
 from core.billing.router import (
     RouterDailyBudget,
@@ -382,6 +383,7 @@ async def op_api_keys_create(
     try:
         async with atomic(using="shared"):
             company = await current_workspace(scope.company_id, user.user_id, lock=True)
+            access = None
             if payload.router_policy is not None:
                 if not payload.router_offers or payload.router_issuance_id is None:
                     raise_invalid(ValueError("Confirm the current Router offers and issuance ID"))
@@ -411,6 +413,10 @@ async def op_api_keys_create(
                 company_id=scope.company_id, name=payload.name, scopes=payload.scopes, created_by=user.user_id,
                 router_policy=payload.router_policy, router_issuance_id=payload.router_issuance_id,
             )
+            if access is not None and access.catalog_revision:
+                await access.publish_catalog(record.key_id)
+    except InvalidRouterKey as exc:
+        raise PlatformConflictError("Review the current project catalog", error_code="router_catalog_changed") from exc
     except ValueError as exc:
         raise_invalid(exc)
     logger.info("api_keys.created", key_id=record.key_id, company_id=scope.company_id)

@@ -28,8 +28,11 @@ class Table(TypedDict):
     fields: list[SchemaField]
 
 
-# Создаётся прямым SQL в migrations/flows/0018_chat_project_lifecycle.py.
-SQL_OWNED = {("platform_agents", "chat_project_moves", "moved_at")}
+# Tables maintained by SQL in flows/0018_chat_project_lifecycle and shared/0076_router_catalog.
+SQL_OWNED = {
+    ("platform_agents", "chat_project_moves", "moved_at"),
+    ("platform_shared", "router_catalogs", "valid_until"),
+}
 QUERY = Path(__file__).with_name("instant_columns.sql").read_text(encoding="utf-8")
 type Inventory = dict[tuple[str, str, str], str]
 

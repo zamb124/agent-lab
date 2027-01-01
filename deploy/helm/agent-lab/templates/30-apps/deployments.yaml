@@ -79,6 +79,15 @@ spec:
                   key: {{ $secret }}
                   optional: true
             {{- end }}
+            {{- with $.Values.router.identitySecretName }}
+            - name: ROUTER_CATALOG_REVISION
+              value: {{ include "agentlab.routerCatalogRevision" $ | quote }}
+            - name: ROUTER_IDENTITY_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: router-identity-public-key
+            {{- end }}
             - name: ROUTER_CONTROL__SERVICE_TOKEN
               valueFrom:
                 secretKeyRef:

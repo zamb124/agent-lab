@@ -131,7 +131,7 @@ export class PlatformPriceChip extends PlatformElement {
         }
         button:focus-visible { outline:var(--focus-outline); outline-offset:var(--space-1); }
         :host([compact]) .badge { padding:var(--space-1); min-height:26px; }
-        :host([compact]) button { min-width:28px; min-height:28px; }
+        :host([compact]) button { min-width:var(--price-chip-target, 28px); min-height:var(--price-chip-target, 28px); }
         :host([compact]) .badge-label { display:none; }
         .price-sign { position:relative; display:inline-flex; flex:none; }
         [data-mode=free] .badge { gap:var(--space-2); }

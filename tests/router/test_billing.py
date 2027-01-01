@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import Counter
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -10,10 +11,18 @@ import httpx2
 import pytest
 from openai import ConflictError, InternalServerError
 
+from apps.idle.di import IdleDi
+from apps.idle.tasks.router_review_tasks import router_review_tick
 from core.ai.models import AIModelRecord
 from core.ai.providers import AICapability
 from core.ai.router_control import RouterCall, RouterControl
-from core.billing.router import RouterBinding, RouterDecision, RouterReceipt, RouterUsage
+from core.billing.router import (
+    RouterBinding,
+    RouterDecision,
+    RouterDelivery,
+    RouterReceipt,
+    RouterUsage,
+)
 from core.http.proxy_pool import ProxyPool
 from core.http.router_egress import RouterEgress
 from core.models.billing_models import UsageRecord
@@ -23,10 +32,12 @@ from core.models.identity_models import Company, User
 from core.models.router_operation import RouterOperation
 from core.utils.time import utcnow
 from tests.fixtures.router_billing import AGE, admission, fresh_test_quote
+from tests.fixtures.service_processes import ServiceProcesses
 from tests.router.client import Router, running_router, sdk
 
 
 async def test_long_run_renews_expired_test_quote_once(tmp_path: Path, setup_database_before_tests: None) -> None:
+    _ = setup_database_before_tests
     rate_id = str(uuid4())
     expired = utcnow() - AGE
     lock = tmp_path / "quote.lock"
@@ -46,7 +57,9 @@ async def test_long_run_renews_expired_test_quote_once(tmp_path: Path, setup_dat
         _ = await ExchangeRate.delete_by_id(rate_id)
 
 
-@pytest.mark.parametrize("key", ["openrouter", "managed-openrouter", "wrong-ack"])
+@pytest.mark.parametrize("key", [
+    "openrouter", "managed-openrouter", "wrong-ack", "lost-ack", "outage", "retry-later", "stalled-ack", "stalled-body",
+])
 async def test_one_request_one_settlement(
     router_url: Router, control: RouterControl, billing_bindings: dict[str, RouterBinding],
     system_user_id: str, usd_rub_rate: ExchangeRate, key: str,
@@ -61,7 +74,7 @@ async def test_one_request_one_settlement(
             _ = await client.chat.completions.create(
                 model="test/chat", messages=[{"role": "user", "content": message}], extra_headers=headers
             )
-        if key == "wrong-ack":
+        if key in {"wrong-ack", "outage", "retry-later"}:
             with pytest.raises(InternalServerError) as lost:
                 await ask("private question")
             assert lost.value.status_code == 502
@@ -73,7 +86,7 @@ async def test_one_request_one_settlement(
             assert conflict.value.code == code
             assert conflict.value.response.headers["x-should-retry"] == "false"
     assert sends == (["Bearer provider-key"] if managed else ["Bearer client-key"])
-    assert len(receipts) == 1
+    assert receipts == [receipts[0]] * {"lost-ack": 2, "stalled-ack": 2, "stalled-body": 2, "outage": 3}.get(key, 1)
     receipt = RouterReceipt.model_validate(receipts[0])
     operation = await RouterOperation.get(str(receipt.operation_id))
     assert operation and operation.state == "settled" and operation.usage_id
@@ -85,7 +98,7 @@ async def test_one_request_one_settlement(
         assert operation.reservation_id and operation.charged_rub == Decimal("0.0001")
     else:
         assert operation.reservation_id is None and operation.tariff is None and operation.charged_rub == 0
-    duplicate = await control.finish(receipt)
+    duplicate = await control.finish(RouterDelivery(receipt))
     assert operation.usage_id == duplicate.usage_id
     usage = await UsageRecord.by_span_and_rule(operation.operation_id, "router:inference")
     assert usage and usage.cost == (Decimal("0.0001") if managed else 0)
@@ -123,7 +136,8 @@ async def test_budget_denied_before_provider(
 
 
 async def test_crash_after_first_chunk_preserves_hold(
-    router_control_url: Router, router_executable: Path, billing_bindings: dict[str, RouterBinding],
+    service_processes: ServiceProcesses,
+    control: RouterControl, router_control_url: Router, router_executable: Path, billing_bindings: dict[str, RouterBinding],
     system_user_id: str, usd_rub_rate: ExchangeRate,
 ) -> None:
     control_url, sends, receipts = router_control_url
@@ -151,6 +165,30 @@ async def test_crash_after_first_chunk_preserves_hold(
     op = await RouterOperation.get(operation_id)
     assert op and op.held_rub == 10 and op.state == "admitted" and op.usage_id is None
     assert op.tariff and op.tariff["rate_id"] == usd_rub_rate.rate_id
+    _ = await RouterOperation.objects.filter(operation_id=operation_id).update(created_at=utcnow() - timedelta(minutes=11))
+    idle = await service_processes.di(IdleDi)
+    stats = await router_review_tick(di=idle, company_id=binding.company_id)
+    assert stats == {"flagged": 1, "escalated": 0}
+    page = await control.billing.router_project_activity(binding.company_id, binding.project_id)
+    row, = page.items
+    assert row.operation_id == operation_id and row.state == "reconciliation"
+    assert row.held_rub == 10 and row.charged_rub is None and not row.reconciled
+    async with (
+        running_router(router_executable, control_url) as (url, _),
+        httpx2.AsyncClient(base_url=url, trust_env=False) as client,
+    ):
+        retry = await client.post("chat/completions", headers=headers, json=payload)
+        assert retry.status_code == 409 and "operation_already_admitted" in retry.text
+    assert sends == ["Bearer provider-key"] and not receipts
+    late = RouterReceipt(
+        operation_id=UUID(operation_id), outcome="completed", usage=RouterUsage(prompt_tokens=5, completion_tokens=1, cost=Decimal("0.05")),
+    )
+    first, repeat = await asyncio.gather(control.finish(RouterDelivery(late)), control.finish(RouterDelivery(late)))
+    assert first.usage_id and first.usage_id == repeat.usage_id and first.charged_rub == 5
+    company, remaining, reserved = await control.billing.subscription_funds(binding.company_id)
+    assert company.balance == remaining == 5 and reserved == 0
+    assert await router_review_tick(di=idle, company_id=binding.company_id) == {"flagged": 0, "escalated": 0}
+    assert sends == ["Bearer provider-key"] and not receipts
 
 
 async def test_only_first_receipt_updates_connection_ranking(control: RouterControl, system_user_id: str) -> None:
@@ -172,9 +210,9 @@ async def test_only_first_receipt_updates_connection_ranking(control: RouterCont
         other = RouterControl(control.billing, RouterEgress("second-node", ProxyPool(), control.egress.preference, policy=control.egress.policy),
                               max_rate_age=control.max_rate_age)
         with pytest.raises(ValueError, match="network mismatch"):
-            _ = await other.finish(receipt)
+            _ = await other.finish(RouterDelivery(receipt))
         for _attempt in range(2):
-            result = await control.finish(receipt)
+            result = await control.finish(RouterDelivery(receipt))
             assert result.state == "rejected"
     # First route has EWMA 25 ms. Applying the last observation twice would give 36.25 ms.
     assert (await control.egress.select(endpoint, routes))[1]["url"] == first
@@ -307,19 +345,25 @@ async def test_explicit_model_chain_one_charge(
         assert [call.model for call in admissions] == ["limited/a", "limited/b", "test/chat"]
         assert len({call.request_digest for call in admissions}) == 1
         assert [receipt["outcome"] for receipt in receipts] == ["rejected", "rejected", "completed"]
+        completed_id = str(receipts[-1]["operation_id"])
+        assert completed_id == str(admissions[-1].operation_id)
         assert len(sends) == 3
         for chain in (["limited/b", "test/chat"], ["test/chat"]):
             repeat = await client.post("chat/completions", headers=headers, json={**body, "fallback_models": chain})
             assert repeat.status_code == 409
-        assert len(sends) == 3
+        assert len(sends) == len(receipts) == 3
     page = await control.billing.router_project_activity(request.company_id, request.project_id, operation_id=root)
     assert len(page.items) == 3 and all(item.request_id == str(root) and item.held_rub == 0 for item in page.items)
     assert sum(item.state == "settled" for item in page.items) == 1
     assert sum(item.charged_rub is not None for item in page.items) == 1
+    final = await RouterOperation.get(completed_id)
+    assert final and final.usage_id and final.receipt_wire_digest
+    if managed:
+        assert final.tariff and final.tariff["rate_id"] == usd_rub_rate.rate_id
 
-@pytest.mark.parametrize("cost", [None, 0.0, 0.001])
+@pytest.mark.parametrize("cost", [None, Decimal(0), Decimal("0.001000000000000000000001")])
 async def test_free_spend_evidence_and_quarantine(
-    control: RouterControl, system_user_id: str, unique_id: str, cost: float | None,
+    control: RouterControl, system_user_id: str, unique_id: str, cost: Decimal | None,
 ) -> None:
     binding = await admission(system_user_id, balance=0)
     binding = binding.model_copy(update={"free_provider": "requesty", "maximum_usd": None, "model_id": unique_id})
@@ -332,11 +376,11 @@ async def test_free_spend_evidence_and_quarantine(
             operation_id=UUID(operation.operation_id), outcome="completed",
             usage=RouterUsage(prompt_tokens=5, completion_tokens=1, total_tokens=6, cost=cost),
         )
-        result = await control.finish(receipt)
+        result = await control.finish(RouterDelivery(receipt))
         assert result.receipt is not None
-        saved = RouterReceipt.model_validate(result.receipt)
+        saved = RouterReceipt.model_validate(result.receipt, context="stored")
         assert saved.usage is not None and saved.usage.cost == cost
-        assert (await control.finish(receipt)).state == result.state
+        assert (await control.finish(RouterDelivery(receipt))).state == result.state
         _ = await AIModelRecord.publish_catalog("requesty", [model], authoritative=False)
         current = await AIModelRecord.get(model.ai_model_id)
         assert current is not None

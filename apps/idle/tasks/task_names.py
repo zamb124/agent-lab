@@ -32,6 +32,7 @@ TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK = declare_task(
     "calendar_sync_meeting_reminder_tick", queue="idle", scheduled=True
 )
 
+TASK_ROUTER_REVIEW_TICK = declare_task("router_review_tick", queue="idle", scheduled=True)
 TASK_SPAN_BILLING_SETTLEMENT_TICK = declare_task(
     "span_billing_settlement_tick", queue="idle", scheduled=True
 )
@@ -79,6 +80,7 @@ __all__ = [
     "TASK_PUSH_NOTIFICATION_SEND",
     "TASK_REALTIME_PRESENCE_TICK",
     "TASK_REDIS_INVENTORY_TICK",
+    "TASK_ROUTER_REVIEW_TICK",
     "TASK_SEND_TASK_UPDATE",
     "TASK_SPAN_BILLING_SETTLEMENT_TICK",
     "TASK_STORAGE_MIGRATION_TICK",

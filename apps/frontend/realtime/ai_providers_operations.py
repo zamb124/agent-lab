@@ -1,7 +1,7 @@
 """Команды AI-провайдеров компании: capability override, custom OpenAI-compatible провайдеры, LLM-контекст.
 
 Хранилище — ``Company.metadata['ai_providers']`` (``core.ai.company_settings.schema``),
-секреты шифруются Fernet (``core.ai.company_settings.crypto``). Бренд для подписей каталога
+секреты шифруются Fernet (``core.secrets.credentials``). Бренд для подписей каталога
 резолвится по `public_host` из payload (REST — Host запроса, WS — `window.location.host`).
 """
 

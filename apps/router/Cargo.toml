@@ -5,17 +5,24 @@ edition = "2024"
 publish = false
 
 [dependencies]
+linnex-authz = { path = "../../core/authz/native" }
+sha2 = "0.10"
+linnex-capabilities = { path = "../../core/capabilities/native" }
+linnex-http-transport = { path = "../../core/http/transport" }
+linnex-http-core = { path = "../../core/http/native" }
+linnex-billing-core = { path = "../../core/billing/native" }
 axum = { version = "0.8", features = ["multipart", "ws"] }
 base64 = "0.22"
 futures-util = "0.3"
 httpdate = "1"
 imagesize = { version = "0.15", default-features = false, features = ["jpeg", "png", "webp"] }
 prometheus = { version = "0.14", default-features = false }
-ring = "0.17"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "multipart", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["arbitrary_precision"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 tokio-tungstenite = "0.29"
-tower = { version = "0.5", features = ["timeout", "util"] }
 uuid = { version = "1", features = ["v4"] }
+tokio-postgres = "0.7"
+tokio-postgres-rustls = { version = "0.14", features = ["ring", "native-certs"] }

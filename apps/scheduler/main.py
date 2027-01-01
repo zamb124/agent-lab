@@ -31,6 +31,7 @@ from apps.idle.tasks.task_names import (
     TASK_PLATFORM_SCHEDULES_GC_TICK,
     TASK_REALTIME_PRESENCE_TICK,
     TASK_REDIS_INVENTORY_TICK,
+    TASK_ROUTER_REVIEW_TICK,
     TASK_SPAN_BILLING_SETTLEMENT_TICK,
 )
 from apps.networkle.tasks.task_names import (
@@ -156,6 +157,10 @@ async def ensure_platform_schedules(
     await ensure_cron_schedule(
         scheduler_service=scheduler_service, config_enabled=not is_testing(), task_name=TASK_LEDGER_AUDIT.name,
         cron="17 2 * * *", log_label="Balance ledger audit",
+    )
+    await ensure_cron_schedule(
+        scheduler_service=scheduler_service, config_enabled=not is_testing(), task_name=TASK_ROUTER_REVIEW_TICK.name,
+        cron="* * * * *", log_label="Router receipt review",
     )
     payment_cfg = settings.payment_providers
     await ensure_cron_schedule(

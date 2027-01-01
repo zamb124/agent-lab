@@ -683,7 +683,7 @@ def test_node_inventory_requires_each_script_and_no_skips(tmp_path: Path) -> Non
     "missing",
     [
         "browser-evidence", "android-calendar", "k6-hard", "sandbox-rust",
-        "router-rust", "lint-router", "resources", "desktop-updater",
+        "router-rust", "lint-router", "native-rust-evidence", "lint-native", "resources", "desktop-updater",
         "sandbox-rust-evidence", "router-rust-list", "desktop-rust-evidence", "desktop-doc-evidence",
     ],
 )

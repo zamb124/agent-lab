@@ -1,8 +1,15 @@
 """One network policy for Router admission and visibility of the free catalog."""
 
+from functools import lru_cache
 from typing import ClassVar, Literal, Self
 
-from pydantic import ConfigDict, Field, PrivateAttr, StrictBool, model_validator
+from linnex_native import (
+    normalized_http_origin,
+    restrict_router_mode,
+    router_choices,
+    trusted_router_url,
+)
+from pydantic import ConfigDict, Field, PrivateAttr, StrictBool, TypeAdapter, model_validator
 
 from core.ai.providers.specs import (
     BALANCE_ENDPOINTS,
@@ -12,10 +19,16 @@ from core.ai.providers.specs import (
     validate_provider_ref,
 )
 from core.models.base import StrictBaseModel
-from core.utils.http_origin import normalized_http_origin, trusted_router_url
 
 type ProviderEgress = Literal["direct", "proxy", "direct_then_proxy", "proxy_then_direct", "blocked"]
-ROUTES: tuple[ProviderEgress, ...] = ("direct", "proxy", "direct_then_proxy", "proxy_then_direct", "blocked")
+_MODE = TypeAdapter(ProviderEgress)
+_CHOICES = TypeAdapter(tuple[ProviderEgress, ...])
+
+
+@lru_cache(maxsize=10)
+def _choices(mode: ProviderEgress, flexible: bool) -> tuple[ProviderEgress, ...]:
+    return _CHOICES.validate_python(router_choices(mode, flexible))
+
 
 _PROVIDER_ORIGINS = {
     normalized_http_origin(url): provider
@@ -56,12 +69,7 @@ class RouterEgressPolicy(StrictBaseModel):
 
     def choices(self, provider: str) -> tuple[ProviderEgress, ...]:
         """Only deployment-approved destinations allow choosing both transports."""
-        mode = self.mode_for(provider)
-        if mode == "blocked":
-            return ("blocked",)
-        if provider in self.flexible_providers or mode in ("direct_then_proxy", "proxy_then_direct"):
-            return ROUTES
-        return mode, "blocked"
+        return _choices(self.mode_for(provider), provider in self.flexible_providers)
 
     def scoped(self, overrides: dict[str, ProviderEgress]) -> Self:
         if not overrides:
@@ -83,11 +91,10 @@ class RouterEgressPolicy(StrictBaseModel):
             return "blocked"
         origin = normalized_http_origin(endpoint)
         owner = _PROVIDER_ORIGINS.get(origin)
-        if owner is not None and owner != provider:
-            return "blocked"
-        if grant == "proxy" or origin in self._proxy_origins:
-            return "blocked" if policy == "direct" else "proxy"
-        return policy
+        effective = restrict_router_mode(
+            policy, owner is None or owner == provider, grant == "proxy" or origin in self._proxy_origins,
+        )
+        return _MODE.validate_python(effective)
 
     @model_validator(mode="after")
     def validate_policy(self) -> Self:

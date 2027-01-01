@@ -109,8 +109,10 @@ export class PlatformVariablesPanel extends PlatformElement {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 24px;
-            height: 24px;
+            box-sizing: border-box;
+            width: var(--toolbar-action-height);
+            height: var(--toolbar-action-height);
+            padding: 0;
             flex-shrink: 0;
             border: none;
             border-radius: var(--radius-full);

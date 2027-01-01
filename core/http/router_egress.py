@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from hashlib import sha256
 from urllib.parse import urlsplit
 
+from linnex_native import normalized_http_origin, router_order, trusted_router_url
 from pydantic import Field
 
 from core.config.router_egress import ProviderEgress, RouterEgressPolicy
@@ -11,7 +12,6 @@ from core.http.egress_route_preference import EgressRoutePreference
 from core.http.proxy_pool import ProxyPool, approved_proxies
 from core.models.base import StrictBaseModel
 from core.types import JsonObject
-from core.utils.http_origin import normalized_http_origin, trusted_router_url
 
 
 def _digest(value: str) -> str:
@@ -75,21 +75,22 @@ class RouterEgress:
         catalog_provider: str | None = None,
     ) -> tuple[NetworkPath, JsonObject]:
         """Bind at most one replacement to the initially authorized transport order."""
-        if mode == "blocked":
+        order = router_order(mode)
+        if order is None:
             raise NoRouterProxy("Destination is blocked")
+        primary, alternate = order
         if mode != "proxy":
             catalog_provider = None
-        direct_first = mode in ("direct", "direct_then_proxy")
         if previous is not None:
-            if (mode == "direct" or (previous.proxy is None) != direct_first
-                    or previous.alternate_direct != (mode == "proxy_then_direct")):
+            if (alternate is None or (previous.proxy is None) != (primary == "direct")
+                    or previous.alternate_direct != (alternate == "direct")):
                 raise ValueError("Router network order changed")
-            return await self.select(endpoint, None if previous.alternate_direct else pool, previous=previous,
+            return await self.select(endpoint, pool if alternate == "proxy" else None, previous=previous,
                                      catalog_provider=catalog_provider)
-        path, grant = await self.select(endpoint, None if direct_first else pool, catalog_provider=catalog_provider)
-        if mode == "direct_then_proxy":
+        path, grant = await self.select(endpoint, pool if primary == "proxy" else None, catalog_provider=catalog_provider)
+        if primary == "direct" and alternate == "proxy":
             path.can_replace = bool(self.candidates(endpoint, pool))
-        elif mode == "proxy_then_direct":
+        elif alternate == "direct":
             path.alternate_direct = path.can_replace = True
         return path, grant
 

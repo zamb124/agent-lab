@@ -1,0 +1,138 @@
+//! One authenticated, bounded PostgreSQL connection per independent role and lane.
+use std::{net::IpAddr, sync::Arc, time::Duration};
+use tokio::sync::Mutex;
+use tokio_postgres::{
+    Client, Config,
+    config::{Host, SslMode},
+};
+use tokio_postgres_rustls::MakeRustlsConnect;
+pub(super) const LIMIT: Duration = Duration::from_secs(2);
+const ACCESS: &str = "
+    SELECT NOT pg_catalog.pg_is_in_recovery()
+       AND NOT has_schema_privilege('public', 'CREATE')
+       AND NOT EXISTS (
+         SELECT FROM pg_catalog.pg_roles r WHERE r.rolname = current_user
+           AND (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls)
+       )
+       AND NOT EXISTS (
+         SELECT FROM pg_catalog.pg_class t JOIN pg_catalog.pg_namespace n ON n.oid=t.relnamespace
+         WHERE n.nspname='public' AND t.relkind IN ('r','p','v','m','f')
+           AND (has_table_privilege(t.oid,'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
+             OR has_any_column_privilege(t.oid,'INSERT,UPDATE')
+             OR (has_any_column_privilege(t.oid,'SELECT') AND NOT EXISTS (
+                 SELECT FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_extension e ON e.oid=d.refobjid
+                 WHERE d.classid='pg_class'::regclass AND d.objid=t.oid AND d.deptype='e'
+                   AND e.extname='pg_stat_statements' AND t.relkind='v'
+             )))
+       )
+";
+
+pub(super) struct Database {
+    config: Config,
+    tls: MakeRustlsConnect,
+    check: String,
+}
+
+impl Database {
+    pub(super) fn new(raw: &str, name: &str, privileges: &str) -> Result<Self, &'static str> {
+        let mut config = database(raw)?;
+        config.application_name(name);
+        let (tls, _) =
+            MakeRustlsConnect::with_native_certs().map_err(|_| "Missing database trust roots")?;
+        Ok(Self {
+            config,
+            tls,
+            check: format!("{ACCESS}{privileges}"),
+        })
+    }
+}
+#[derive(Default)]
+pub(super) struct Connection(Mutex<Option<Arc<Session>>>);
+
+pub(super) struct Session {
+    pub(super) client: Client,
+    driver: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // A dead route may leave TCP open indefinitely after the command deadline.
+        self.driver.abort();
+    }
+}
+
+impl Connection {
+    pub(super) fn discard(&self) {
+        if let Ok(mut slot) = self.0.try_lock() {
+            *slot = None;
+        }
+    }
+
+    pub(super) async fn acquire(&self, store: &Database) -> Result<Arc<Session>, ()> {
+        let mut slot = self.0.lock().await;
+        if let Some(client) = slot.as_ref().filter(|c| !c.client.is_closed()) {
+            return Ok(client.clone());
+        }
+        let (client, socket) = store
+            .config
+            .connect(store.tls.clone())
+            .await
+            .map_err(|_| ())?;
+        let driver = tokio::spawn(async move {
+            let _ = socket.await;
+        });
+        let session = Arc::new(Session { client, driver });
+        // A misconfigured application/owner DSN must never run the worker.
+        let allowed: bool = session
+            .client
+            .query_one(&store.check, &[])
+            .await
+            .and_then(|row| row.try_get(0))
+            .map_err(|_| ())?;
+        if !allowed {
+            return Err(());
+        }
+        *slot = Some(session.clone());
+        Ok(session)
+    }
+}
+
+fn database(raw: &str) -> Result<Config, &'static str> {
+    let mut config: Config = raw.parse().map_err(|_| "Invalid Router DSN")?;
+    let [Host::Tcp(host)] = config.get_hosts() else {
+        return Err("One Router database host required");
+    };
+    let local = host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    if !config.get_hostaddrs().is_empty()
+        || config.get_options().is_some()
+        || config.get_user().is_none()
+        || config.get_dbname().is_none()
+        || (!local && config.get_ssl_mode() != SslMode::Require)
+    {
+        return Err("Invalid Router connection policy");
+    }
+    config
+        .options("-c statement_timeout=1500 -c lock_timeout=500 -c search_path=pg_catalog")
+        .connect_timeout(LIMIT);
+    Ok(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_literal_loopback_can_disable_tls() {
+        assert!(database("postgresql://role@127.0.0.1/db?sslmode=disable").is_ok());
+        assert!(database("postgresql://role@db.example/db?sslmode=require").is_ok());
+        for raw in [
+            "postgresql://role@db.example/db",
+            "host=127.0.0.1 hostaddr=192.0.2.1 user=role dbname=db",
+            "host=127.0.0.1,192.0.2.1 user=role dbname=db",
+            "host=127.0.0.1 user=role dbname=db options='-c role=other'",
+            "",
+        ] {
+            assert!(database(raw).is_err());
+        }
+    }
+}

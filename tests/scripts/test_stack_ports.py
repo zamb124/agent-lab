@@ -49,7 +49,7 @@ from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.fixtures.test_database_env import TEST_DATABASE_ENV
 
 ports = {service.name: service.port for service in build_granian_services(1)}
-for name, expected in (("rag", 39002), ("networkle", 39003), ("sandbox", 39029)):
+for name, expected in (("flows", 39001), ("rag", 39002), ("networkle", 39003), ("sandbox", 39029)):
     key = f"SERVER__{name.upper()}_SERVICE_URL"
     assert ports[name] == expected
     assert COMMON_TEST_ENV[key] == TEST_DATABASE_ENV[key]
@@ -58,7 +58,10 @@ for name, expected in (("rag", 39002), ("networkle", 39003), ("sandbox", 39029))
         assert SERVICE_UI_REGISTRY[name].port == expected
 """,
         ],
-        env=dict(os.environ, TEST_RAG_PORT="39002", TEST_NETWORKLE_PORT="39003", TEST_SANDBOX_PORT="39029"),
+        env=dict(
+            os.environ, TEST_FLOWS_PORT="39001", TEST_RAG_PORT="39002",
+            TEST_NETWORKLE_PORT="39003", TEST_SANDBOX_PORT="39029",
+        ),
         check=True,
     )
 
@@ -74,6 +77,18 @@ def test_invalid_service_ports_rejected(port: str) -> None:
     )
     assert result.returncode != 0
     assert "ValueError: TEST_RAG_PORT" in result.stderr
+
+
+def test_duplicate_ports_name_only_the_colliding_services() -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", "import tests.fixtures.test_database_env"],
+        env=dict(os.environ, TEST_FLOWS_PORT="19081", TEST_ROUTER_PROVIDER_PORT="19081"),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert result.stderr.strip().endswith("ValueError: TEST_FLOWS_PORT and TEST_ROUTER_PROVIDER_PORT must differ (both 19081)")
 
 
 def test_preflight_refuses_running_controller() -> None:

@@ -82,7 +82,12 @@ from tests.fixtures.audio_bytes import minimal_wav_silence, mp4_with_audio
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_billing import admission
 from tests.fixtures.services import LiveStack
-from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, TEST_ROUTER_INFERENCE_TOKEN
+from tests.fixtures.test_database_env import (
+    TEST_PERMIT_PUBLIC,
+    TEST_ROUTER_CONTROL_TOKEN,
+    TEST_ROUTER_INFERENCE_TOKEN,
+    TEST_WARMUP_PRIVATE,
+)
 from tests.flows.fixtures.state import workflow_state
 from tests.router.client import running_router
 
@@ -135,7 +140,7 @@ async def test_flow_voice_execution(
     components.update(authz_service=authz_service, billing_service=control.billing)
     voice_di = VoiceDi(**components, session_providers=VoiceSessionProviders(get_voice_settings()))
     runtime = Runtime(
-        InferenceInfraConfig(accelerator="cpu"), replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN)
+        InferenceInfraConfig(accelerator="cpu"), permit_public_key=TEST_PERMIT_PUBLIC, warmup_key=SecretStr(TEST_WARMUP_PRIVATE), replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN)
     )
     calls = []
     rows = []
@@ -208,7 +213,7 @@ async def test_flow_voice_execution(
                 {"model": name, "language": "en"},
                 audio=wav,
                 timeout=10,
-                purpose="warmup",
+                purpose="warmup", warmup_key=SecretStr(TEST_WARMUP_PRIVATE), target_revision=row.artifact_revision,
                 target_generation=row.generation,
             )
         else:
@@ -216,7 +221,7 @@ async def test_flow_voice_execution(
                 "audio/speech",
                 {"model": name, "input": "Warm.", "response_format": "wav"},
                 timeout=10,
-                purpose="warmup",
+                purpose="warmup", warmup_key=SecretStr(TEST_WARMUP_PRIVATE), target_revision=row.artifact_revision,
                 target_generation=row.generation,
             )
         assert response.status_code == 200, response.text[:100]
@@ -780,7 +785,7 @@ async def _retrieval_snapshot(
     from apps.inference.runtime import Runtime
 
     cfg = InferenceInfraConfig(accelerator="cpu", backend="transformers")
-    runtime = Runtime(cfg, replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
+    runtime = Runtime(cfg, permit_public_key=TEST_PERMIT_PUBLIC, warmup_key=SecretStr(TEST_WARMUP_PRIVATE), replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
     settings = get_settings()
     app, origin = emulator_server.app, emulator_server.origin
     requests: list[str] = []

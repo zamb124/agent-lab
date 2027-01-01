@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import hashlib
-import hmac
 import json
 import os
 import subprocess
@@ -34,6 +32,7 @@ ALIASES = {
 # Rotating these also requires a coordinated data, database or trust migration.
 PROTECTED = {
     "postgresPassword", "authJwtSecret", "secretsEncryptionKey", "executionTokenPrivateKey",
+    "routerPermitPrivateKey", "routerWarmupPrivateKey",
     "openfgaApiToken", "routerControlToken", "routerInferenceToken", "s3AccessKey", "s3SecretKey",
 }
 
@@ -76,22 +75,6 @@ def _array(value: str, name: str) -> list[str]:
     return cast(list[str], array)
 
 
-def _execution_keys(data: dict[str, str]) -> None:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-    raw = data["executionTokenPrivateKey"]
-    try:
-        seed = (base64.b64decode(raw + "=" * (-len(raw) % 4), altchars=b"-_", validate=True) if raw else
-                hmac.new(data["authJwtSecret"].encode(), b"platform.capability.execution_token.ed25519.v1",
-                         hashlib.sha256).digest())
-        public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    except ValueError:
-        sys.exit("Некорректный EXECUTION_TOKEN_PRIVATE_KEY")
-    data["executionTokenPrivateKey"] = base64.urlsafe_b64encode(seed).decode().rstrip("=")
-    data["executionTokenPublicKey"] = base64.urlsafe_b64encode(public).decode().rstrip("=")
-
-
 def file_inputs(env: dict[str, str]) -> dict[str, str]:
     result: dict[str, str] = {}
     for name in ("APNS_PRIVATE_KEY", "FCM_CREDENTIALS", "NATIVE_PROVIDERS"):
@@ -126,11 +109,13 @@ def merge(current: dict[str, str] | None, env: dict[str, str]) -> dict[str, str]
         sys.exit("Для первой установки нужны POSTGRES_PASSWORD и AUTH_JWT_SECRET")
     if not data["executionTokenPrivateKey"] and data["executionTokenPublicKey"]:
         sys.exit("Нужен закрытый ключ для существующего EXECUTION_TOKEN_PUBLIC_KEY")
-    if not data["executionTokenPublicKey"] or "executionTokenPrivateKey" in supplied:
-        public = data["executionTokenPublicKey"]
-        _execution_keys(data)
-        if public and public != data["executionTokenPublicKey"]:
-            sys.exit("EXECUTION_TOKEN_PRIVATE_KEY не соответствует открытому ключу")
+    from deploy.scripts.router_signing import prepare
+
+    try:
+        # Protected values were validated against the installed generation above.
+        data = prepare(data, {})
+    except ValueError:
+        sys.exit("Проверьте пары ключей подписи платформы и Router")
     if vk := data["authVkClientId"]:
         if not vk.isascii() or not vk.isdecimal():
             sys.exit("AUTH_VK_CLIENT_ID должен содержать только цифры")

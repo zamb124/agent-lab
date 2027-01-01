@@ -1,15 +1,25 @@
+{{- $services := list "router" }}
+{{- if .Values.inference.enabled }}
+{{- $services = append $services "router-warmup" }}
+{{- end }}
+{{- range $name := $services }}
 apiVersion: v1
 kind: Service
 metadata:
-  name: router
-  namespace: {{ .Values.namespace }}
+  name: {{ $name }}
+  namespace: {{ $.Values.namespace }}
 spec:
   type: ClusterIP
+  {{- if eq $name "router-warmup" }}
+  # The worker waits on /ready/inference even while /ready cannot reach control.
+  publishNotReadyAddresses: true
+  {{- end }}
   selector:
     app: router
   ports:
     - {name: http, port: 8030, targetPort: 8030}
 ---
+{{- end }}
 {{- $held := $.Values.rolloutHold | default dict }}
 {{- if hasKey $held "router" }}
 {{ index $held "router" }}
@@ -29,6 +39,8 @@ spec:
     spec:
       {{- include "agentlab.podImagePullSecrets" . | nindent 6 }}
       {{- include "agentlab.nodeSchedule" (list . .Values.router.nodeName) | nindent 6 }}
+      # Allow the 300s inference deadline and the final acknowledgement to drain.
+      terminationGracePeriodSeconds: 330
       automountServiceAccountToken: false
       containers:
         - name: router
@@ -45,6 +57,44 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.platformSecretName }}
                   key: router-control-token
+            {{- if .Values.router.identitySecretName }}
+            {{- if not (and .Values.openfga.enabled .Values.openfga.storeId .Values.openfga.authorizationModelId) }}
+            {{- fail "Router identity requires a pinned OpenFGA store and model" }}
+            {{- end }}
+            - name: ROUTER_CATALOG_REVISION
+              value: {{ include "agentlab.routerCatalogRevision" $ | quote }}
+            {{- include "agentlab.openFgaClient" . | nindent 12 }}
+            {{- range $field, $key := dict "ROUTER_IDENTITY_DSN" "router-identity-dsn" "ROUTER_IDENTITY_PRIVATE_KEY" "router-identity-private-key" }}
+            - name: {{ $field }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.router.identitySecretName }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.router.receiptSecretName }}
+            - name: ROUTER_RECEIPT_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: router-receipt-dsn
+            - name: ROUTER_RECEIPT_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: router-receipt-private-key
+            - name: ROUTER_RECEIPT_PREVIOUS_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: router-receipt-previous-public-key
+                  optional: true
+            {{- end }}
+            - name: ROUTER_INTENT_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.platformSecretName }}
+                  key: execution-token-public-key
             {{- if .Values.inference.enabled }}
             - {name: ROUTER_INFERENCE_URL, value: "http://inference:8014"}
             - name: ROUTER_INFERENCE_TOKEN
@@ -52,6 +102,21 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.platformSecretName }}
                   key: router-inference-token
+            - name: ROUTER_PERMIT_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.platformSecretName }}
+                  key: router-permit-private-key
+            - name: ROUTER_PERMIT_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.platformSecretName }}
+                  key: router-permit-public-key
+            - name: ROUTER_WARMUP_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.platformSecretName }}
+                  key: router-warmup-public-key
             {{- end }}
           readinessProbe:
             httpGet: {path: /ready, port: http}

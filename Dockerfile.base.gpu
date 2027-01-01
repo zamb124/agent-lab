@@ -40,6 +40,13 @@ RUN uv python install "$(cat .python-version)"
 COPY pyproject.toml uv.lock README.md ./
 # sdk — workspace-мембер (linnex-platform-sdk): uv export резолвит его по пути.
 COPY sdk/ ./sdk/
+COPY core/Cargo.toml core/Cargo.lock ./core/
+COPY core/authz/native/ ./core/authz/native/
+COPY core/billing/native/ ./core/billing/native/
+COPY core/capabilities/native/ ./core/capabilities/native/
+COPY core/http/native/ ./core/http/native/
+COPY core/http/transport/ ./core/http/transport/
+COPY core/native/python/ ./core/native/python/
 
 ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"

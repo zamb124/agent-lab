@@ -52,20 +52,22 @@ def test_embedding_batch_rejects_invalid_mapping(indices: list[int], sizes: list
         ]
     })
     with pytest.raises(ValueError, match="Embedding response"):
-        payload.ordered_vectors(2)
+        _ = payload.ordered_vectors(2)
 
 
 @pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf"), True, "0.25"])
 def test_embeddings_require_finite_values(invalid: object) -> None:
     with pytest.raises(ValidationError):
-        EmbeddingResponsePayload.model_validate({"data": [{"index": 0, "embedding": [invalid]}]})
+        _ = EmbeddingResponsePayload.model_validate({"data": [{"index": 0, "embedding": [invalid]}]})
 
 
 @pytest.mark.parametrize("provider", ["custom_openai_compatible", "openai"])
 async def test_company_embeddings_sign_owner_and_preserve_input_order(
     emulator_server: EmulatorServer, provider: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from core.ai.inference_contracts import Intent, wire_digest
+    from linnex_native import inference_digest
+
+    from core.ai.inference_contracts import Intent
     from core.capabilities.tokens import verify_execution_claims
 
     app = FastAPI()
@@ -75,7 +77,7 @@ async def test_company_embeddings_sign_owner_and_preserve_input_order(
     async def embeddings(request: Request) -> JsonObject:
         intent = verify_execution_claims(request.headers["authorization"].removeprefix("Bearer "), Intent)
         assert intent.byok and intent.company == "embedding-test"
-        assert intent.digest == wire_digest("application/json", await request.body())
+        assert intent.digest == inference_digest("application/json", await request.body())
         calls.append(intent.provider)
         return {"data": [{"index": 1, "embedding": [3, 4]}, {"index": 0, "embedding": [1, 2]}]}
 

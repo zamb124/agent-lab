@@ -1,12 +1,13 @@
 """Application key boundary. A key can only narrow an already authorized project route."""
 
-import hashlib
 import hmac
 import json
 from collections.abc import Iterator, Sequence
 from itertools import groupby
 from time import monotonic_ns
 from typing import Literal
+
+from linnex_native import router_destination_digest, router_order, router_selection_digest
 
 from core.ai.company_settings.schema import CompanyAIProviders
 from core.ai.free_pool import (
@@ -16,8 +17,7 @@ from core.ai.free_pool import (
     eligible_for_free_pool,
     local_chat,
 )
-from core.ai.free_spend import lock_free_spend_policy
-from core.ai.inference_contracts import Intent, Permit
+from core.ai.free_spend import free_spend_policies, lock_free_spend_policy
 from core.ai.models import AIModelRecord
 from core.ai.models.model_record import CatalogEntry
 from core.ai.providers import PROVIDER_INFERENCE, ROUTER_CATALOG_METHODS, provider_display_name
@@ -35,6 +35,7 @@ from core.ai.router_flow import (
     endpoint_digest,
     turn_idempotency,
 )
+from core.ai.router_identity import ApplicationIdentity, InvalidRouterKey
 from core.ai.router_network import has_permitted_proxy, network_policy
 from core.ai.router_routes import (
     RouterConnection,
@@ -44,7 +45,7 @@ from core.ai.router_routes import (
     VerifiedPoolTarget,
     resolve_connection,
 )
-from core.authz.models import AuthzObject
+from core.authz.company_grants import CompanyGrants
 from core.authz.service import AuthzService
 from core.billing.router import (
     RouterAdmission,
@@ -52,20 +53,20 @@ from core.billing.router import (
     RouterModelSelection,
     RouterProjectBudget,
 )
-from core.capabilities.tokens import execution_token_exp, issue_execution_token
 from core.config import LLMConfig, ProxyConfig
 from core.config.llm_openai_compat import (
     provider_smoke_model,
     resolve_provider_openai_v1_base_url,
 )
-from core.config.router_egress import RouterEgressPolicy
+from core.config.router_egress import ProviderEgress, RouterEgressPolicy
+from core.errors.boundary import PlatformUnavailableError
 from core.http.router_egress import NetworkPath
-from core.models.api_key import ApiKeyRecord
+from core.identity.legal_access import check_workspace
+from core.models.api_key import ApiKeyRecord, RouterKeyAccess
 from core.models.base import StrictBaseModel
-from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User, UserStatus
+from core.models.identity_models import SYSTEM_COMPANY_ID, Company
 from core.models.router_key import (
     ROUTER_METHOD_CAPABILITIES,
-    ROUTER_SCOPE,
     RouterImageParameter,
     RouterKeyPolicy,
     RouterMethod,
@@ -73,7 +74,7 @@ from core.models.router_key import (
     RouterProjectMethod,
 )
 from core.models.router_operation import RouterOperation
-from core.types import JsonObject
+from core.types import JsonObject, model_json_object
 from core.utils.time import utcnow
 
 _IMAGE_METHODS = {"images/generations": "image_parameters", "images/edits": "image_edit_parameters"}
@@ -88,15 +89,11 @@ class RouterProjectCatalog(StrictBaseModel):
     managed: dict[str, list[RouterProjectMethod]]
 
 
-class InvalidRouterKey(Exception):
-    """Unknown, revoked or expired. Never return the presented value."""
-
-
 class RouterAccessDenied(Exception):
     """The application or its owner cannot use this route."""
 
 
-type AdmissionStage = Literal["identity", "roles", "egress", "key_lock", "company_lock", "resolve", "reserve", "commit"]
+type AdmissionStage = Literal["identity", "roles", "planning", "egress", "key_lock", "company_lock", "resolve", "reserve", "commit"]
 
 
 class AdmissionTiming:
@@ -119,22 +116,14 @@ class AdmissionTiming:
         return ", ".join(f"{name};dur={ns / 1_000_000:.3f}" for name, ns in self._durations.items())
 
 
-def _policy(record: ApiKeyRecord | None) -> RouterKeyPolicy:
-    if record is None or record.router_policy is None or record.scopes != [ROUTER_SCOPE]:
-        raise InvalidRouterKey
-    policy = RouterKeyPolicy.model_validate(record.router_policy)
-    if policy.expires_at <= utcnow():
-        raise InvalidRouterKey
-    return policy
-
-
 class RouterApplicationAccess:
     """Corporate applications inherit the issuer's current company administration grant."""
 
     def __init__(
         self, authz: AuthzService, control: RouterControl, deployment: RouterDeployment, llm: LLMConfig,
-        proxy: ProxyConfig, free_models: PlatformFreeModelsCache | None = None,
+        proxy: ProxyConfig, free_models: PlatformFreeModelsCache | None = None, *, catalog_revision: str | None = None,
     ) -> None:
+        self.catalog_revision: str | None = catalog_revision
         self.deployment: RouterDeployment = deployment
         self.llm: LLMConfig = llm
         self.proxy: ProxyConfig = proxy
@@ -142,34 +131,22 @@ class RouterApplicationAccess:
         self.authz: AuthzService = authz
         self.control: RouterControl = control
 
-    async def _authenticate(self, token: str, timing: AdmissionTiming | None = None) -> tuple[ApiKeyRecord, RouterKeyPolicy]:
-        record = await ApiKeyRecord.active_router_key(token)
-        if record is None:
-            raise InvalidRouterKey
-        policy = _policy(record)
-        issuer = await User.get(record.created_by)
-        if issuer is None or issuer.status != UserStatus.ACTIVE:
-            raise RouterAccessDenied
-        if timing is not None:
-            timing.begin("roles")
-        if not await self.authz.check_company_admin(company_id=record.company_id, user_id=record.created_by):
-            raise RouterAccessDenied
-        return record, policy
-
     def _targets(
         self, scope: RouteScope, routing: RouterEgressPolicy, *,
         models: Sequence[str] | None = None, methods: Sequence[str] | None = None,
+        references: dict[str, str] | None = None,
     ) -> Iterator[RouterTarget]:
         available: dict[str, bool] = {}
-        for target in self.deployment.for_scope(scope, models):
+        for target in self.deployment.for_scope(scope, models, references=references):
             if target.binding is not None and not target.binding.covers(target.revision):
                 continue
             if methods is not None and not any(method in methods for method in target.methods):
                 continue
             policy = routing.egress_for(target.provider, target.endpoint, target.egress)
-            if policy == "blocked":
+            order = router_order(policy)
+            if order is None:
                 continue
-            if policy in ("proxy", "proxy_then_direct"):
+            if order[0] == "proxy":
                 if target.endpoint not in available:
                     available[target.endpoint] = has_permitted_proxy(self.proxy, routing, target.endpoint)
                 if not available[target.endpoint]:
@@ -177,10 +154,9 @@ class RouterApplicationAccess:
             yield target
 
     def _available(
-        self, scope: RouteScope, providers: CompanyAIProviders, routing: RouterEgressPolicy, *,
-        models: Sequence[str] | None = None, methods: Sequence[str] | None = None,
+        self, targets: Iterator[RouterTarget], providers: CompanyAIProviders, *, methods: Sequence[str] | None = None,
     ) -> Iterator[tuple[RouterConnection, RouterMethod]]:
-        for target in self._targets(scope, routing, models=models, methods=methods):
+        for target in targets:
             connection = resolve_connection(target, providers, self.llm)
             if connection is None:
                 continue
@@ -189,9 +165,10 @@ class RouterApplicationAccess:
                     yield connection, method
 
     def _allowed_routes(
-        self, company: Company, record: ApiKeyRecord, policy: RouterKeyPolicy,
-        routing: RouterEgressPolicy, call: RouterCall | None = None,
+        self, company: Company, record: RouterKeyAccess,
+        routing: RouterEgressPolicy, call: RouterCall | None = None, *, references: dict[str, str] | None = None,
     ) -> Iterator[tuple[RouterConnection, RouterMethod]]:
+        policy = record.policy
         if company.status != "active":
             raise RouterAccessDenied
         if call is not None and not call.permitted_by(policy):
@@ -203,17 +180,25 @@ class RouterApplicationAccess:
         models = list(policy.grants)
         if call is not None:
             models = call.chain.models if call.chain else [call.model]
-        routes = self._available(scope, providers, routing, models=models, methods=[call.endpoint] if call else None)
+        methods = [call.endpoint] if call else None
+        targets = self._targets(scope, routing, models=models, methods=methods, references=references)
+        routes = self._available(targets, providers, methods=methods)
         return (
             (connection, method) for connection, method in routes
             if policy.allows(connection.target.model_id, method)
-            and self._approved(scope, policy, connection.target.model_id)
+            and self._approved(scope, policy, connection.target.model_id, connection.target)
         )
 
-    def _approved(self, scope: RouteScope, policy: RouterKeyPolicy, model: str) -> bool:
-        publication = self.deployment.publication(scope, model)
+    def _approved(
+        self, scope: RouteScope, policy: RouterKeyPolicy, model: str, target: RouterTarget | None = None,
+    ) -> bool:
+        group = self.deployment.published_routes(scope, model)
         expected = (policy.publications or {}).get(model)
-        return expected == (publication.publication_id if publication else None)
+        if group is None:
+            return expected is None
+        if target is not None:
+            return group.permits(expected, target)
+        return expected is not None and (expected == group.publication.publication_id or expected in group.recipients)
 
     @staticmethod
     def bind_selection(
@@ -237,8 +222,7 @@ class RouterApplicationAccess:
             if (target.maximum_usd is None) != (selected.target.maximum_usd is None):
                 raise RouterAccessDenied
             terms.append((target.model_id, item.revision, str(target.maximum_usd), str(target.maximum_token_rub)))
-        digest = hashlib.sha256(json.dumps(terms, separators=(",", ":")).encode()).hexdigest()
-        return selected, digest
+        return selected, router_selection_digest(terms)
 
     @staticmethod
     def _supports(target: RouterTarget, method: str, catalog: dict[str, CatalogEntry]) -> bool:
@@ -280,7 +264,7 @@ class RouterApplicationAccess:
             # The deployment index orders members by unique, explicit priority.
             # A new key may approve only a fully reviewable set of recipients.
             candidates = tuple(item for item, _ in records)
-            if issuing and [item.target.provider for item in candidates] != publication.providers:
+            if issuing and [item.target for item in candidates] != list(self.deployment.for_scope(scope, [model])):
                 continue
             yield candidates, "chat/completions"
 
@@ -313,11 +297,12 @@ class RouterApplicationAccess:
         *, routing: RouterEgressPolicy, budget: RouterProjectBudget, models: Sequence[str] | None = None,
     ) -> dict[str, list[RouterProjectMethod]]:
         offers: dict[str, list[RouterProjectMethod]] = {}
-        routes = self._available(scope, providers, routing, models=models)
+        routes = self._available(self._targets(scope, routing, models=models), providers)
         for candidates, method in self._eligible_groups(scope, routes, catalog, issuing=True):
             connection = candidates[0]
             target = connection.target
-            publication = self.deployment.publication(scope, target.model_id)
+            group = self.deployment.published_routes(scope, target.model_id)
+            publication = group.preview(candidates) if group else None
             params = self._image_parameters(target, method, catalog)
             context = None if publication else self._context_length(target, method, catalog)
             label = connection.provider_label or provider_display_name(target.provider)
@@ -403,13 +388,56 @@ class RouterApplicationAccess:
             catalog.update(await AIModelRecord.catalog_entries_by_id_unordered(images, include_payload=True))
         return catalog
 
-    async def catalog(self, token: str) -> list[JsonObject]:
-        record, policy = await self._authenticate(token)
+    async def catalog(self, identity: ApplicationIdentity) -> list[JsonObject]:
+        models = await self._catalog_models(identity.record)
+        # A concurrent pause or rotation may have committed during model discovery.
+        current = await identity.current(mark_used=False)
+        await identity.grants.verify()
+        if not current.valid():
+            raise InvalidRouterKey
+        return models
+
+    async def publish_catalog(self, key_id: str) -> None:
+        """Publish eligible choices only. Live rights and spending are checked on each call."""
+        release = self.catalog_revision
+        if not release:
+            raise ValueError("Missing Router catalog revision")
+        record = await ApiKeyRecord.router_catalog_key(key_id)
+        if record is None or not record.valid() or self.deployment.draining:
+            raise InvalidRouterKey
+        policy = record.policy
+        scope = (record.company_id, record.created_by, policy.project_id, policy.cost_origin)
+        # Include currently ineligible recipients. A new model row or the start of
+        # a verification window can change the first eligible provider.
+        targets = list(self.deployment.for_scope(scope, list(policy.grants)))
+        dependencies = sorted({key for target in targets if (key := target.catalog_id)})
+        now = utcnow()
+        until = record.valid_until
+        for target in targets:
+            if target.binding:
+                for boundary in (target.binding.verified_at, target.binding.valid_until):
+                    if now < boundary < until:
+                        until = boundary
+        stamp = await ApiKeyRecord.router_catalog_stamp(record, dependencies)
+        if stamp is None:
+            raise InvalidRouterKey
+        bindings: dict[str, JsonObject] = {}
+        models = await self._catalog_models(record, bindings=bindings)
+        if not record.valid() or utcnow() >= until or not await ApiKeyRecord.save_router_catalog(
+            record, release, dependencies, stamp, until, models, bindings,
+        ):
+            raise InvalidRouterKey
+
+    async def _catalog_models(
+        self, record: RouterKeyAccess, *, bindings: dict[str, JsonObject] | None = None,
+    ) -> list[JsonObject]:
+        policy = record.policy
         company = await Company.get(record.company_id)
         if company is None:
             raise RouterAccessDenied
+        _ = await check_workspace(company, record.created_by)
         routing = await network_policy(self.control.egress.policy, record.company_id)
-        routes = list(self._allowed_routes(company, record, policy, routing))
+        routes = list(self._allowed_routes(company, record, routing))
         catalog = await self._project_entries(conn.target for conn, _ in routes)
         allowed: dict[str, list[RouterMethod]] = {}
         contexts: dict[str, int | None] = {}
@@ -418,6 +446,15 @@ class RouterApplicationAccess:
         for connection, method in self._choices(scope, iter(routes), catalog):
             target = connection.target
             allowed.setdefault(target.model_id, []).append(method)
+            if bindings is not None:
+                bindings.setdefault(target.model_id, {})[method] = {
+                    "target_id": target.publication_ref,
+                    "network_mode": routing.mode_for(target.provider),
+                    "connection_revision": connection.revision,
+                    "destination": router_destination_digest(target.adapter, target.endpoint, target.provider_model),
+                    "maximum_usd": str(target.maximum_usd),
+                    "maximum_token_rub": str(target.maximum_token_rub),
+                }
             # A public alias can span multiple connections. Never promise a limit from just one.
             size = None if target.binding else self._context_length(target, method, catalog)
             if contexts.setdefault(target.model_id, size) != size:
@@ -435,16 +472,13 @@ class RouterApplicationAccess:
             for model, methods in allowed.items()
         ]
 
-    async def authorize_inference(self, company_id: str, principal: str) -> None:
+    async def authorize_inference(self, company_id: str, principal: str) -> CompanyGrants:
         company = await Company.get(company_id)
-        user = await User.get(principal)
-        if (company is None or company.status != "active" or user is None or user.status != UserStatus.ACTIVE
-                or not await self.authz.can_view(AuthzObject.company(company_id), user_id=principal)):
+        if company is None or company.status != "active":
             raise RouterAccessDenied
+        return await self.authz.check_company_grants(company_id, {principal})
 
-    async def _flow_target(
-        self, claims: FlowClaims | ProxyClaims, call: RouterCall, proxy: ProxyConfig,
-    ) -> RouterTarget | LocalChat:
+    async def _flow_grants(self, claims: FlowClaims | ProxyClaims, call: RouterCall) -> CompanyGrants:
         if (call.endpoint != claims.route.method or call.stream != (call.endpoint == "chat/completions")
                 or call.model != claims.route.model
                 or call.idempotency_digest is not None or not claims.user_id):
@@ -456,12 +490,14 @@ class RouterApplicationAccess:
             ))
         ):
             raise RouterAccessDenied
-        for user_id in {claims.user_id, claims.executor}:
-            user = await User.get(user_id)
-            if user is None or user.status != UserStatus.ACTIVE or not await self.authz.can_view(
-                AuthzObject.company(claims.company_id), user_id=user_id,
-            ):
-                raise RouterAccessDenied
+        probe = isinstance(claims, ProxyClaims) and claims.scope.kind == "provider_probe"
+        return await self.authz.check_company_grants(
+            claims.company_id, {claims.user_id, claims.executor}, admin_id=claims.user_id if probe else None,
+        )
+
+    async def _flow_target(
+        self, claims: FlowClaims | ProxyClaims, call: RouterCall, proxy: ProxyConfig,
+    ) -> RouterTarget | LocalChat:
         owner = (claims.company_id, claims.executor, claims.scope if isinstance(claims, ProxyClaims) else claims.flow_id)
         if not claims.route.free_pool:
             route = claims.route
@@ -501,10 +537,10 @@ class RouterApplicationAccess:
         if isinstance(claims, ProxyClaims) and claims.scope.kind == "provider_probe":
             if (claims.company_id != SYSTEM_COMPANY_ID or claims.scope.resource_id != claims.route.provider
                     or claims.route.attempt != 0
-                    or not await self.authz.check_company_admin(company_id=claims.company_id, user_id=claims.user_id)
                     or provider_smoke_model(self.llm, claims.route.provider) != claims.route.model):
                 raise RouterAccessDenied
-        records = await self.free_models.read_records(self.llm, proxy=proxy)
+        policies = await free_spend_policies(self.llm)
+        records = await self.free_models.read_records(self.llm, proxy=proxy, policies=policies)
         if not any(r.provider == claims.route.provider and r.id == claims.route.model for r in records):
             raise RouterAccessDenied
         return VerifiedPoolTarget(
@@ -512,7 +548,7 @@ class RouterApplicationAccess:
             proxy_scope=pool.proxy_scope, project_id=pool.project_id,
             provider=claims.route.provider, model_id=claims.route.model, provider_model=claims.route.model, methods=["chat/completions"],
             endpoint=resolve_provider_openai_v1_base_url(self.llm, claims.route.provider).rstrip("/"),
-            egress=pool.egress, revision="platform_free",
+            egress=pool.egress, revision="platform_free", free_quota=policies[claims.route.provider].quota,
         )
 
     @staticmethod
@@ -532,59 +568,51 @@ class RouterApplicationAccess:
 
     async def _admit_chat(
         self, flow: FlowClaims | ProxyClaims, call: RouterCall, chat: LocalChat, timing: AdmissionTiming,
+        grants: CompanyGrants,
     ) -> tuple[RouterOperation, JsonObject]:
         user, digest = flow.user_id, call.inference_digest
         scope = flow.scope if isinstance(flow, ProxyClaims) else flow.flow_id
         pool = self.deployment.free_pool(flow.company_id, flow.executor, scope)
         # Rejections and retries are scoped to a project, even across providers.
         project = pool.project_id if pool else self.deployment.inference_project
-        cache = self.free_models
-        if not user or not project or not digest or cache is None:
+        if not user or not project or not digest or self.free_models is None:
             raise RouterAccessDenied
         binding = RouterBinding(
             company_id=flow.company_id, user_id=user, principal_id=flow.principal, project_id=project,
             connection_revision=chat.connection, cost_origin="platform", free_provider=PROVIDER_INFERENCE,
+            free_quota=self.llm.platform_free_pool.quotas.get(PROVIDER_INFERENCE),
         )
 
         def authorize(company: Company) -> tuple[RouterAdmission, None]:
-            if company.status != "active":
+            if company.status != "active" or flow.expired():
                 raise RouterAccessDenied
             self._check_members(company, user, flow.executor)
             return self._bind_turn(call, binding, flow), None
 
-        async def before_commit(operation: RouterOperation, _: None) -> None:
-            await cache.reserve_quota(
-                self.llm.platform_free_pool.quotas.get(PROVIDER_INFERENCE), PROVIDER_INFERENCE, flow.company_id,
-                project, operation.operation_id,
-            )
-
         timing.begin("reserve")
         operation, _ = await self.control.admit(
-            flow.company_id, self.control.egress.inference_path(), authorize, before_commit=before_commit,
-        )
-        expires = execution_token_exp(15)
-        intent = Intent(
-            exp=expires, audience="router.inference", attempt=call.operation_id.hex, company=flow.company_id,
-            principal=user, method="chat/completions", model=call.model, digest=digest, purpose="execute",
-        )
-        permit = Permit(
-            exp=expires, audience="inference.execute", intent=intent, generation=chat.generation,
-            revision=chat.entry.revision,
+            flow.company_id, self.control.egress.inference_path(), authorize, lock_principal=grants.lock,
         )
         timing.begin(None)
         return operation, {
             "operation_id": operation.operation_id, "reservation_id": operation.reservation_id,
-            "permit": issue_execution_token(permit),
+            "local": {"generation": chat.generation, "revision": chat.entry.revision},
         }
 
     async def admit(
-        self, token: str, call: RouterCall, timing: AdmissionTiming, *, reconnect: bool = False,
+        self, token: str | ApplicationIdentity, call: RouterCall, timing: AdmissionTiming, *, reconnect: bool = False,
     ) -> tuple[RouterOperation, JsonObject]:
-        timing.begin("identity")
         flow: FlowClaims | ProxyClaims | None = None
+        plan = token.plan if isinstance(token, ApplicationIdentity) else None
+        references: dict[str, str] | None = None
+        published_modes: dict[str, ProviderEgress] = {}
+        confirmed: JsonObject = {}
         proxy = self.proxy
         publication_catalog: dict[str, CatalogEntry] | None = None
-        if token.startswith(FLOW_PREFIX):
+        if isinstance(token, str):
+            if not token.startswith(FLOW_PREFIX):
+                raise InvalidRouterKey
+            timing.begin("identity")
             try:
                 flow = authenticate_turn(token, call.wire_digest)
             except ValueError as exc:
@@ -592,12 +620,13 @@ class RouterApplicationAccess:
             timing.begin("roles")
             routing = await network_policy(self.control.egress.policy, flow.company_id)
             proxy = self.proxy.model_copy(update={"router": routing})
+            grants = await self._flow_grants(flow, call)
             target = await self._flow_target(flow, call, proxy)
             call = call.model_copy(update={"idempotency_digest": turn_idempotency(flow, flow.route.attempt)})
             if isinstance(target, LocalChat):
                 if reconnect:
                     raise RouterAccessDenied
-                return await self._admit_chat(flow, call, target, timing)
+                return await self._admit_chat(flow, call, target, timing, grants)
             planned = target
             targets = [planned]
             if call.chain or flow.route.endpoint_digest != endpoint_digest(planned.endpoint):
@@ -607,19 +636,17 @@ class RouterApplicationAccess:
                 raise RouterAccessDenied
             user_id = flow.user_id
         else:
-            principal, initial = await self._authenticate(token, timing)
+            timing.begin("planning")
+            principal, grants = token.record, token.grants
+            initial = principal.policy
+            if self.catalog_revision != (plan.release if plan else None):
+                raise PlatformUnavailableError("Router publication mismatch")
             if not call.permitted_by(initial):
                 raise RouterAccessDenied
             scope = (principal.company_id, principal.created_by, initial.project_id, initial.cost_origin)
             models = call.chain.models if call.chain else [call.model]
-            routing = await network_policy(self.control.egress.policy, principal.company_id)
             publications = [self.deployment.publication(scope, model) for model in models]
             if any(publications):
-                # The chain digest pins every chosen recipient. Billing also
-                # rejects a network reconnect with a changed connection revision.
-                company = await Company.get(principal.company_id)
-                if company is None:
-                    raise RouterAccessDenied
                 if not all(self._approved(scope, initial, model) for model in models):
                     raise RouterAccessDenied
                 if call.route_profile is None or (
@@ -627,19 +654,40 @@ class RouterApplicationAccess:
                     and any(pub is None or pub.profile != call.route_profile for pub in publications)
                 ):
                     raise UnsupportedRouteProfile
+            if plan is not None:
+                if len(plan.targets) != len(models):
+                    raise RouterAccessDenied
+                references = {alias: ref.target_id for alias, ref in zip(models, plan.targets, strict=True)}
+                chosen_routes = list(self.deployment.for_scope(scope, models, references=references))
+                if len(chosen_routes) != len(models):
+                    raise RouterAccessDenied
+                for target, ref in zip(chosen_routes, plan.targets, strict=True):
+                    if published_modes.setdefault(target.provider, ref.network_mode) != ref.network_mode:
+                        raise RouterAccessDenied
+                    confirmed[target.model_id] = {call.endpoint: model_json_object(ref)}
+                routing = self.control.egress.policy.scoped(published_modes)
+            else:
+                routing = await network_policy(self.control.egress.policy, principal.company_id)
+            if plan is None and any(publications):
+                company = await Company.get(principal.company_id)
+                if company is None:
+                    raise RouterAccessDenied
                 publication_catalog = await self._project_entries(self.deployment.for_scope(scope, models))
-                choices = self._choices(scope, self._allowed_routes(company, principal, initial, routing, call), publication_catalog)
+                choices = self._choices(scope, self._allowed_routes(company, principal, routing, call), publication_catalog)
                 targets = [connection.target for connection, _ in choices]
             else:
-                targets = list(self._targets(scope, routing, models=models, methods=[call.endpoint]))
+                targets = list(self._targets(
+                    scope, routing, models=models, methods=[call.endpoint], references=references,
+                ))
             if [target.model_id for target in targets] != models:
                 raise RouterAccessDenied
             planned = targets[models.index(call.model)]
             principal_id = principal.key_id
             user_id = principal.created_by
         # Verified pool targets were checked as a batch while reading the snapshot.
-        if not isinstance(planned, VerifiedPoolTarget) and publication_catalog is None:
-            check_images = call.endpoint in _IMAGE_METHODS and planned.provider == "openrouter"
+        check_images = call.endpoint in _IMAGE_METHODS and planned.provider == "openrouter"
+        if (not isinstance(planned, VerifiedPoolTarget) and publication_catalog is None
+                and (plan is None or check_images)):
             catalog = await AIModelRecord.catalog_entries_by_id_unordered(
                 {key for target in targets if (key := target.catalog_id)}, include_payload=check_images,
             )
@@ -661,33 +709,31 @@ class RouterApplicationAccess:
                 call.check_image_parameters(parameters)
         timing.begin("egress")
         network = routing.egress_for(planned.provider, planned.endpoint, planned.egress)
-        if network == "blocked" or (network in ("proxy", "proxy_then_direct") and not self.proxy.enabled):
+        order = router_order(network)
+        if order is None or (order[0] == "proxy" and not self.proxy.enabled):
             raise RouterAccessDenied
         previous = None
         if reconnect:
             original = await RouterOperation.get(str(call.operation_id))
             if (original is None or not original.allows_reconnect() or original.network_path is None
                     or original.company_id != planned.company_id or original.principal_id != principal_id
-                    or original.request_digest != call.request_digest or network == "direct" or not self.proxy.enabled):
+                    or original.request_digest != call.request_digest or order[1] is None or not self.proxy.enabled):
                 raise RouterAccessDenied
             previous = NetworkPath.model_validate(original.network_path)
         # Read optional network statistics before taking the key and company locks.
         path, egress = await self.control.egress.plan(
             planned.endpoint, network, self.proxy.proxies if self.proxy.enabled else [], previous=previous,
         )
-        current: ApiKeyRecord | None = None
-        policy: RouterKeyPolicy | None = None
+        current: RouterKeyAccess | None = None
         grant: JsonObject = {}
 
         async def lock_principal() -> None:
-            nonlocal current, policy
-            if flow is None:
-                current = await ApiKeyRecord.active_router_key(token, mark_used=True)
-                if current is None or current.key_id != principal_id:
-                    raise InvalidRouterKey
-                policy = _policy(current)
+            nonlocal current
+            if isinstance(token, ApplicationIdentity):
+                current = await token.current(mark_used=True)
                 if current.created_by != user_id or current.company_id != planned.company_id:
                     raise RouterAccessDenied
+            await grants.lock()
             timing.begin("company_lock")
 
         def authorize(company: Company) -> tuple[RouterAdmission, RouterConnection]:
@@ -701,6 +747,8 @@ class RouterApplicationAccess:
                 raise RouterAccessDenied
             selection_digest = None
             if flow is not None:
+                if flow.expired():
+                    raise RouterAccessDenied
                 self._check_members(company, user_id, flow.executor)
                 providers = (CompanyAIProviders.from_metadata(company.metadata)
                              if planned.cost_origin == "company" else CompanyAIProviders())
@@ -711,11 +759,11 @@ class RouterApplicationAccess:
                 if selected is None or call.endpoint not in selected.methods:
                     raise RouterAccessDenied
                 connection = selected
-            elif current is not None and policy is not None:
-                routes = self._allowed_routes(company, current, policy, routing, call)
+            elif current is not None:
+                routes = self._allowed_routes(company, current, routing, call, references=references)
                 if publication_catalog is not None:
                     routes = self._choices(
-                        (current.company_id, current.created_by, policy.project_id, policy.cost_origin),
+                        (current.company_id, current.created_by, current.policy.project_id, current.policy.cost_origin),
                         routes, publication_catalog,
                     )
                 connection, selection_digest = self.bind_selection(
@@ -740,34 +788,43 @@ class RouterApplicationAccess:
                 project_id=planned.project_id, connection_revision=connection.revision, cost_origin=planned.cost_origin,
                 maximum_usd=planned.maximum_usd, maximum_token_rub=planned.maximum_token_rub,
                 free_provider=planned.provider if isinstance(planned, VerifiedPoolTarget) else None,
-                daily_limit_rub=policy.daily_limit_rub if policy else None,
+                free_quota=planned.free_quota if isinstance(planned, VerifiedPoolTarget) else None,
+                daily_limit_rub=current.policy.daily_limit_rub if current else None,
             )
             timing.begin("reserve")
             return self._bind_turn(call, binding, flow, selection_digest), connection
 
         async def before_commit(operation: RouterOperation, connection: RouterConnection) -> None:
-            current_policy = await network_policy(self.control.egress.policy, planned.company_id)
+            # A publication is invalidated transactionally by both System and tenant network edits.
+            # Check its exact bindings below and always reapply the local transport restrictions.
+            current_policy = (self.control.egress.policy.scoped(published_modes) if plan is not None
+                              else await network_policy(self.control.egress.policy, planned.company_id))
             if any(current_policy.egress_for(t.provider, t.endpoint, t.egress)
                    != routing.egress_for(t.provider, t.endpoint, t.egress) for t in targets):
                 raise RouterAccessDenied
-            # After duplicate/replay detection, before committing the grant. A
-            # failed quota check rolls back the SQL operation and sends no body.
             if isinstance(planned, VerifiedPoolTarget):
-                # Reconnects also need a current approval, but never a second reservation.
+                # If approval or its limit changed, roll back the window and grant together.
                 spend = await lock_free_spend_policy(self.llm, planned.provider)
-                if self.free_models is None or not eligible_for_free_pool(self.llm, proxy, planned.provider, spend):
+                if (spend.quota != planned.free_quota
+                        or not eligible_for_free_pool(self.llm, proxy, planned.provider, spend)):
                     raise RouterAccessDenied
-                if previous is None:
-                    await self.free_models.reserve_quota(
-                        spend.quota, planned.provider, planned.company_id, planned.project_id, operation.operation_id,
-                    )
             timing.begin("commit")
-            if current is not None and (
-                policy is None or policy.expires_at <= utcnow() or not current.accepts_router_generation(token)
-            ):
+            if current is not None and not current.valid():
                 raise InvalidRouterKey
             if any(target.binding and not target.binding.covers(target.revision) for target in targets):
                 raise RouterAccessDenied
+            if plan is not None:
+                chosen = plan.targets[operation.model_attempt or 0]
+                if (operation.scope_digest != plan.scope_digest or operation.selection_digest != plan.selection_digest
+                        or operation.connection_revision != chosen.connection_revision
+                        or operation.cost_origin != planned.cost_origin
+                        or not await ApiKeyRecord.router_catalog_current(
+                            operation.principal_id, plan.release, plan.publication_id, confirmed,
+                        )):
+                    raise PlatformUnavailableError("Router publication changed during admission")
+                if previous is None:
+                    grant["scope_digest"] = operation.scope_digest
+                    grant["connection_revision"] = operation.connection_revision
             target = connection.target
             grant.update({"operation_id": operation.operation_id, "egress": egress})
             if previous is None:

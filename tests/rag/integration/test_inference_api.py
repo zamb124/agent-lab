@@ -13,6 +13,7 @@ from core.ai.retrieval_contracts import OpenAIEmbeddingsResponseBody
 from core.config.models import InferenceInfraConfig, InferenceTextModelEntry
 from core.types import parse_json_object
 from core.websocket import WsCommandError
+from tests.fixtures.test_database_env import TEST_PERMIT_PUBLIC, TEST_WARMUP_PRIVATE
 
 if TYPE_CHECKING:
     from apps.inference.runtime import Runtime
@@ -35,7 +36,7 @@ def permit(model: str, method: Method, revision: str = "one", purpose: Purpose =
 def runtime() -> Runtime:
     from apps.inference.runtime import Runtime
 
-    return Runtime(InferenceInfraConfig(backend="placeholder", accelerator="cpu", max_passages=2), replica_token=SecretStr(""))
+    return Runtime(InferenceInfraConfig(backend="placeholder", accelerator="cpu", max_passages=2), permit_public_key=TEST_PERMIT_PUBLIC, warmup_key=SecretStr(TEST_WARMUP_PRIVATE), replica_token=SecretStr(""))
 
 
 def test_same_artifact_aliases_share_residency_and_drain_independently(runtime: Runtime) -> None:

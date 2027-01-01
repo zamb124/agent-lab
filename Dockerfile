@@ -126,6 +126,13 @@ ARG PIP_INDEX_URL
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY sdk/ ./sdk/
+COPY core/Cargo.toml core/Cargo.lock ./core/
+COPY core/authz/native/ ./core/authz/native/
+COPY core/billing/native/ ./core/billing/native/
+COPY core/capabilities/native/ ./core/capabilities/native/
+COPY core/http/native/ ./core/http/native/
+COPY core/http/transport/ ./core/http/transport/
+COPY core/native/python/ ./core/native/python/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv export --frozen --only-group docs --no-annotate --no-header -o /tmp/docs.txt && \
     uv pip install --python "${VIRTUAL_ENV}/bin/python" \

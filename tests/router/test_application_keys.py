@@ -2,6 +2,7 @@
 
 from asyncio import gather
 from base64 import b64encode
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -13,6 +14,7 @@ from pydantic import SecretStr, ValidationError
 
 from apps.frontend.di import FrontendDi
 from apps.frontend.models import ApiKeyCreated, ApiKeyRotated
+from apps.frontend.services.router_catalog import refresh_catalogs
 from core.ai.models.model_record import AIModelRecord
 from core.ai.providers import AICapability
 from core.ai.router_access import (
@@ -59,12 +61,14 @@ from tests.fixtures.auth import (
     set_test_company_member_roles,
 )
 from tests.fixtures.financial import fund_test_company, post_test_movement
+from tests.fixtures.router_identity import active_router_key
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 from tests.router.application import (
     CONTROL,
     CUSTOM,
     KEYS,
     application_access,
+    application_identity,
     attach_chat_provider,
     check_project_receipt,
     policy,
@@ -151,7 +155,7 @@ async def test_private_control_protocol(
     async with sdk(application_url, "lnxr_unissued") as client:
         with pytest.raises(APIStatusError) as unavailable:
             _ = await client.models.list()
-        assert unavailable.value.status_code == 503 and unavailable.value.code == "control_unavailable"
+        assert unavailable.value.status_code == 401 and unavailable.value.code == "invalid_api_key"
     target = RouterTarget(
         company_id="company", project_id="support", user_id="issuer",
         model_id="test/chat", methods=["chat/completions"], revision="rev-1",
@@ -187,6 +191,11 @@ async def test_private_control_protocol(
     for content, status in ((b"{ }", 200), (b'{"price":1}', 400), (b"[]", 400), (b" " * 65537, 413)):
         response = await frontend_client.post(ready, headers=[service, ("content-type", "application/json")], content=content)
         assert response.status_code == status
+    for body in (b"{", b'{"outcome":"completed","outcome":"unknown"}', b"[" * 1500):
+        response = await frontend_client.post(
+            f"{CONTROL}/finish", headers=[service, ("content-type", "application/json")], content=body,
+        )
+        assert response.status_code == 400
     wrong_type = await frontend_client.post(ready, headers=[service], content="{}")
     assert wrong_type.status_code == 415
 
@@ -243,15 +252,15 @@ async def test_rotation_cutoff_and_administrator_race(
     with monkeypatch.context() as clock:
         cutoff = current.previous_valid_until
         clock.setattr("core.models.api_key.utcnow", lambda: cutoff - timedelta(microseconds=1))
-        assert await ApiKeyRecord.active_router_key(initial_secret) is not None
+        assert await active_router_key(initial_secret) is not None
         clock.setattr("core.models.api_key.utcnow", lambda: cutoff)
-        assert await ApiKeyRecord.active_router_key(initial_secret) is None
+        assert await active_router_key(initial_secret) is None
     fast = await frontend_client.post(path, headers=peer.headers, json={"mode": "immediate", "revision": 1})
     newest = ApiKeyRotated.model_validate_json(fast.content)
     assert newest.secret and newest.previous_valid_until is None
-    assert await ApiKeyRecord.active_router_key(initial_secret) is None
-    assert await ApiKeyRecord.active_router_key(current.secret) is None
-    assert await ApiKeyRecord.active_router_key(newest.secret) is not None
+    assert await active_router_key(initial_secret) is None
+    assert await active_router_key(current.secret) is None
+    assert await active_router_key(newest.secret) is not None
     audit = await frontend_client.get(f"{KEYS}/history", headers=peer.headers, params={"key_id": original.key_id, "before": 2})
     entries = require_json_array(parse_json_object(audit.content)["items"], "items")
     assert [require_json_object(row, "event")["revision"] for row in entries] == [1, 0]
@@ -451,6 +460,117 @@ def test_model_publication_never_infers_equivalence_from_the_alias() -> None:
             _ = RouterDeployment(
                 service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", routes=[first, conflicting],
             )
+
+
+async def test_publication_can_pin_model_provider_or_one_company_connection(
+    offline_catalog: tuple[str, str], planned_url: str,
+    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    application_url: str, router_control_url: Router, control: RouterControl,
+) -> None:
+    origin, sends, _ = router_control_url
+    headers = auth_principal.headers
+    tenant = auth_principal.company_id
+    own, _ = project_pair(tenant, auth_principal.user_id, origin + "/v1")
+    endpoint = "/frontend/api/settings/ai-providers"
+
+    async def save(label: str, secret: str, previous: JsonObject | None = None) -> JsonObject:
+        body: JsonObject = {"company_id": tenant, "action": "save", "provider": "openai",
+                            "label": label, "api_key": secret}
+        if previous:
+            body.update({"ref": previous["ref"], "expected": previous["version"]})
+        assert (await frontend_client.put(f"{endpoint}/connections", headers=headers, json=body)).status_code == 200
+        response = await frontend_client.get(endpoint, headers=headers)
+        rows = require_json_array(parse_json_object(response.content)["connections"])
+        return next(row for row in map(require_json_object, rows) if row["label"] == label)
+
+    async def remove(row: JsonObject) -> None:
+        result = await frontend_client.put(f"{endpoint}/connections", headers=headers, json={
+            "action": "remove", "company_id": tenant, "provider": "openai",
+            "ref": row["ref"], "expected": row["version"],
+        })
+        assert result.status_code == 200
+
+    sales = await save("Sales", "sales-original")
+    other = await save("Support", "support-key")
+    await attach_chat_provider(frontend_client, headers, own)
+    first, backup = _published_pair(own.model_copy(update={"provider": "openai"}), own.provider)
+    assert first.binding
+    primary = RouterTarget.model_validate({
+        **first.model_dump(), "byok_task": "llm_chat", "connection_ref": sales["ref"],
+    })
+    second = RouterTarget.model_validate({
+        **primary.model_dump(), "binding": first.binding.model_copy(update={"priority": 2}),
+        "connection_ref": other["ref"],
+    })
+    access = application_access(own, frontend_di, control)
+    access.deployment.routes = [backup, second, primary]
+    access.catalog_revision, offline_url = offline_catalog
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    entry = AIModelRecord(provider="openai", model_id=primary.provider_model, availability_status="available",
+                          capabilities=(AICapability.LLM_CHAT,))
+    _ = await AIModelRecord.set(entry)
+    try:
+        response = await frontend_client.get(f"{KEYS}/project-models", headers=headers)
+        assert "sales-original" not in response.text and str(sales["ref"]) not in response.text
+        project, = OffsetPage[RouterProjectCatalog].model_validate_json(response.content).items
+        offer, = project.byok[own.model_id]
+        publication = offer.publication
+        assert publication and publication.providers == ["openai", "custom:lab"]
+        pins = {(p.provider, p.connection_label): p.choice_id for p in publication.choices}
+        assert set(pins) == {("openai", "Sales"), ("openai", "Support"), ("openai", None), ("custom:lab", None)}
+
+        async def issue(choice: str, status: int = 200) -> str:
+            grant = {**policy("byok"), "publications": {own.model_id: choice}}
+            result = await frontend_client.post(KEYS, headers=headers, json={
+                "name": "Scoped", "scopes": ["router:invoke"], "router_issuance_id": str(uuid4()),
+                "router_policy": grant, "router_offers": [offer.offer_id],
+            })
+            assert result.status_code == status
+            if status != 200:
+                return ""
+            token = ApiKeyCreated.model_validate_json(result.content).secret
+            assert token
+            return token
+
+        async def ask(token: str, expected: str | None) -> None:
+            sends.clear()
+            async with sdk(application_url, token) as client:
+                models = (await client.models.list()).data
+                assert [m.id for m in models] == ([own.model_id] if expected else [])
+                assert "Sales" not in str(models) and "choice_id" not in str(models)
+                _ = await refresh_catalogs(access)
+                async with sdk(offline_url, token) as detached:
+                    listed = (await detached.models.list()).data
+                    assert [item.to_dict() for item in listed] == [item.to_dict() for item in models]
+            async with sdk(planned_url, token) as planned:
+                request = planned.chat.completions.create(model=own.model_id, messages=[{"role": "user", "content": "test"}])
+                if expected:
+                    _ = await request
+                    assert sends == [f"Bearer {expected}"]
+                else:
+                    with pytest.raises(PermissionDeniedError):
+                        _ = await request
+                    assert not sends
+
+        _ = await issue("0" * 64, 409)
+        exact = await issue(pins["openai", "Sales"])
+        supplier = await issue(pins["openai", None])
+        model = await issue(publication.publication_id)
+        await ask(exact, "sales-original")
+        await ask(await issue(pins["openai", "Support"]), "support-key")
+        sales = await save("Sales", "sales-rotated", sales)
+        _ = await issue(publication.publication_id, 409)
+        access.deployment.routes = [primary, second, backup]
+        await ask(exact, "sales-rotated")
+        await remove(sales)
+        _ = await save("Sales", "unapproved")
+        await ask(exact, None)
+        await ask(supplier, "support-key")
+        await remove(other)
+        await ask(supplier, None)
+        await ask(model, "client-key")
+    finally:
+        _ = await AIModelRecord.delete_by_id(entry.ai_model_id)
 
 
 @pytest.mark.parametrize("profile", ["text_chat_v1", "function_chat_v1", "vision_chat_v1"])
@@ -714,10 +834,10 @@ async def test_managed_publication_confirms_every_recipient_and_charges_only_the
 async def test_byok_application_uses_only_requested_backups(
     published: bool, auth_principal: Principal,
     frontend_client: AsyncClient, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
-    application_url: str, router_control_url: Router, control: RouterControl,
+    planned_url: str, publication_release: str, router_control_url: Router, control: RouterControl,
 ) -> None:
     origin, sends, _ = router_control_url
-    before = await _application_counts(application_url)
+    before = await _application_counts(planned_url)
     models = ["test/busy", "test/chat"]
     auth_headers = auth_principal.headers
     grant: JsonObject = {**policy("byok"), "grants": {name: ["chat/completions"] for name in models}}
@@ -741,9 +861,11 @@ async def test_byok_application_uses_only_requested_backups(
         grant["publications"] = {primary.model_id: publication.publication_id}
     else:
         access.deployment.routes = [primary, backup]
-    _, secret = await seed_application_key(auth_headers, grant)
+    record, secret = await seed_application_key(auth_headers, grant)
+    access.catalog_revision = publication_release
+    await access.publish_catalog(record.key_id)
     monkeypatch.setattr(frontend_di.router_http, "access", access)
-    async with sdk(application_url, secret) as client:
+    async with sdk(planned_url, secret) as client:
         without_backups: tuple[JsonObject, ...] = ({}, {"fallback_models": []})
         for extras in without_backups:
             with pytest.raises(APIStatusError) as refused:
@@ -771,7 +893,7 @@ async def test_byok_application_uses_only_requested_backups(
             {"version": "lab/V3", "provider": primary.provider, "position": 1} if published else None
         )
     # The gateway also serves preceding cases in this worker. Compare only this scenario.
-    after = await _application_counts(application_url)
+    after = await _application_counts(planned_url)
     assert after["router_model_fallbacks_total"] - before["router_model_fallbacks_total"] == 1
     assert after["router_proxy_replacements_total"] == before["router_proxy_replacements_total"]
 
@@ -1434,7 +1556,8 @@ async def test_authority_change_during_network_selection(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
     control: RouterControl, change: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from core.ai.router_access import InvalidRouterKey, RouterAccessDenied
+    from core.ai.router_access import RouterAccessDenied
+    from core.ai.router_identity import InvalidRouterKey
 
     record, secret = await seed_application_key(auth_headers, policy("managed"))
     _ = await post_test_movement(record.company_id, 10)
@@ -1469,7 +1592,7 @@ async def test_authority_change_during_network_selection(
         pricing_dimensions={}, body_bytes=100, max_tokens=None,
     )
     with pytest.raises(RouterAccessDenied if change == "withdraw" else InvalidRouterKey):
-        _ = await access.admit(secret, call, AdmissionTiming())
+        _ = await access.admit(await application_identity(access, secret), call, AdmissionTiming())
     if change != "revoke":
         after = await ApiKeyRecord.get(record.key_id)
         assert after is not None and after.last_used == record.last_used
@@ -1482,7 +1605,8 @@ async def test_lost_authority_does_not_strand_a_reservation(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
     control: RouterControl, reason: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from core.ai.router_access import InvalidRouterKey, RouterAccessDenied
+    from core.ai.router_identity import InvalidRouterKey
+    from core.authz import AuthzDenied
 
     record, secret = await seed_application_key(auth_headers, policy("managed"))
     key_id = record.key_id
@@ -1500,7 +1624,7 @@ async def test_lost_authority_does_not_strand_a_reservation(
         stream=False, pricing_dimensions={}, body_bytes=100, max_tokens=None,
     )
     access = application_access(target, frontend_di, control)
-    admitted, _ = await access.admit(secret, call, AdmissionTiming())
+    admitted, _ = await access.admit(await application_identity(access, secret), call, AdmissionTiming())
     assert admitted.held_rub == 1
     if reason == "revoked":
         response = await frontend_client.delete(f"{KEYS}/{key_id}", headers=auth_headers)
@@ -1534,12 +1658,12 @@ async def test_lost_authority_does_not_strand_a_reservation(
         assert projects.status_code == 403
         catalogs = await frontend_client.get(f"{KEYS}/project-models", headers=auth_headers)
         assert catalogs.status_code == 403
-    error = RouterAccessDenied if reason == "demoted" else InvalidRouterKey
+    error = AuthzDenied if reason == "demoted" else InvalidRouterKey
     with pytest.raises(error):
-        _ = await access.catalog(secret)
+        _ = await access.catalog(await application_identity(access, secret))
     retry = call.model_copy(update={"operation_id": uuid4()})
     with pytest.raises(error):
-        _ = await access.admit(secret, retry, AdmissionTiming())
+        _ = await access.admit(await application_identity(access, secret), retry, AdmissionTiming())
     assert await RouterOperation.get(str(retry.operation_id)) is None
     access.deployment.draining = True
     monkeypatch.setattr(frontend_di.router_http, "access", access)
@@ -1592,13 +1716,11 @@ async def test_router_projects_cross_page_and_concurrent_edit(
     assert parse_json_object(current.content)["items"] == [snapshot]
 
 
-@pytest.mark.parametrize(("key_count", "published"), [
-    pytest.param(1, False, id="single"),
-    pytest.param(4, False, id="shared-project"),
-    pytest.param(1, True, id="version"),
-])
+@pytest.mark.parametrize("profile", ["single", "shared-project", "version", "companies"])
+@pytest.mark.parametrize("published", [False, True], ids=["dynamic", "published"])
 async def test_byok_local_load(
-    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, key_count: int, published: bool,
+    router_binary_sha256: str, published: bool, planned_url: str, publication_release: str,
+    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, profile: str,
     application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import asyncio
@@ -1606,7 +1728,12 @@ async def test_byok_local_load(
     import sys
 
     from scripts.testing.paths import RUN_DIR
+    from tests.router.probe_traces import ProbeTraces
 
+    companies = profile == "companies"
+    key_count = 4 if profile in ("shared-project", "companies") else 1
+    traces = ProbeTraces(frontend_di.router_http)
+    monkeypatch.setattr(frontend_di.router_http, "handle", traces.handle)
     origin, sends, _ = router_control_url
     auth_headers = auth_principal.headers
     target = RouterTarget(
@@ -1614,11 +1741,23 @@ async def test_byok_local_load(
         model_id="test/chat", methods=["chat/completions"], revision="probe-v1", provider="custom:lab",
         provider_model="upstream", endpoint=origin + "/v1", egress="direct",
     )
-    await attach_chat_provider(frontend_client, auth_headers, target)
+    owners = [auth_principal]
+    if companies:
+        for _ in range(key_count - 1):
+            owners.append(await seed_principal(frontend_di, unique_id=uuid4().hex))
     access = application_access(target, frontend_di, control)
     monkeypatch.setattr(frontend_di.router_http, "access", access)
+    upstream_keys: list[str] = []
+    routes: list[RouterTarget] = []
+    for slot, owner in enumerate(owners):
+        route = target.model_copy(update={"user_id": owner.user_id, "company_id": owner.company_id})
+        credential = f"tenant-key-{slot}" if companies else "client-key"
+        await attach_chat_provider(frontend_client, owner.headers, route, key=credential)
+        upstream_keys.append(credential)
+        routes.append(route)
+    access.deployment.routes = routes
     grant = policy("byok")
-    if published:
+    if profile == "version":
         first, second = _published_pair(target)
         await attach_chat_provider(frontend_client, auth_headers, second, key="unused-key")
         access.deployment.routes = [second, first]
@@ -1627,14 +1766,22 @@ async def test_byok_local_load(
         )
         assert publication
         grant["publications"] = {target.model_id: publication.publication_id}
-    issued = [await seed_application_key(auth_headers, grant, name=f"Probe {i}") for i in range(key_count)]
+    issued = [
+        await seed_application_key(owners[i % len(owners)].headers, grant, name=f"Probe {i}") for i in range(key_count)
+    ]
+    if published:
+        access.catalog_revision = publication_release
+        for record, _ in issued:
+            await access.publish_catalog(record.key_id)
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "tests.router.load_probe", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
     )
     try:
-        async with asyncio.timeout(40):
+        async with asyncio.timeout(70 if companies else 40):
             data, _ = await process.communicate(json.dumps({
-                "url": application_url, "provider": target.endpoint, "keys": [secret for _, secret in issued],
+                "multi_company": companies,
+                "url": planned_url if published else application_url,
+                "provider": target.endpoint, "keys": [secret for _, secret in issued],
             }).encode())
     finally:
         if process.returncode is None:
@@ -1642,13 +1789,21 @@ async def test_byok_local_load(
             _ = await process.wait()
     assert process.returncode == 0
     report = parse_json_object(data)
+    traces.annotate(report)
+    assert all(f'"{name}":' not in json.dumps(report) for name in ("started", "ended", "operation_id"))
     assert report["key_count"] == key_count
     assert all(secret not in str(report) for _, secret in issued)
-    assert "client-key" not in str(report) and "unused-key" not in str(report)
-    suffix = "-version" if published else "-shared-project" if key_count > 1 else ""
-    _ = (RUN_DIR / f"router-local-load{suffix}.json").write_bytes(data)
+    assert all(value not in str(report) for value in [*upstream_keys, "client-key", "unused-key"])
+    suffix = "" if profile == "single" else f"-{profile}"
+    if published:
+        suffix += "-published"
+    report["published"] = published
+    report["router_binary_sha256"] = router_binary_sha256
+    _ = (RUN_DIR / f"router-local-load{suffix}.json").write_text(json.dumps(report), encoding="utf-8")
     runs = report["runs"]
-    assert isinstance(runs, list) and len(runs) == 18
+    assert isinstance(runs, list) and len(runs) == (16 if companies else 18)
+    samples = 32 if companies else 12
+    expected: Counter[str] = Counter()
     initial = report["initial_metrics"]
     assert isinstance(initial, str)
     counts = _router_counts(initial)
@@ -1656,9 +1811,11 @@ async def test_byok_local_load(
     for entry in runs:
         run = require_json_object(entry)
         assert require_json_object(run["warmup"])["status"] == "200"
-        assert run["statuses"] == {"200": 12}
+        assert run["statuses"] == {"200": samples}
         if run["router"]:
-            admitted += 13
+            admitted += samples + 1
+            expected[upstream_keys[0]] += 1
+            expected.update({key: samples // len(owners) for key in upstream_keys})
             snapshot = run["cumulative_metrics"]
             assert isinstance(snapshot, str)
             stages = ("identity", "roles", "egress", "key_lock", "company_lock", "resolve", "reserve", "commit")
@@ -1669,13 +1826,21 @@ async def test_byok_local_load(
                 assert isinstance(duration, float) and duration >= 0
                 name = f"router_{metric}_seconds_count"
                 assert observed[name] == counts[name] + admitted, metric
-            assert "127.0.0.1" not in snapshot and target.company_id not in snapshot
+            assert "127.0.0.1" not in snapshot and all(owner.company_id not in snapshot for owner in owners)
             assert all(record.key_id not in snapshot for record, _ in issued)
-    assert admitted == 117
-    assert sends == ["Bearer client-key"] * (2 * admitted)
+    assert admitted == (264 if companies else 117)
+    assert Counter(sends) == Counter({"Bearer " + key: count for key, count in expected.items()}) + Counter({
+        "Bearer client-key": admitted,
+    })
     for record, _ in issued:
         updated = await ApiKeyRecord.get(record.key_id)
         assert updated and updated.last_used is not None
-    projects = await frontend_client.get(f"{KEYS}/project-limits", headers=auth_headers)
-    rows = parse_json_object(projects.content)["items"]
-    assert isinstance(rows, list) and require_json_object(rows[0])["byok_admissions"] == admitted
+    for i, (owner, key) in enumerate(zip(owners, upstream_keys, strict=True)):
+        projects = await frontend_client.get(f"{KEYS}/project-limits", headers=owner.headers)
+        rows = parse_json_object(projects.content)["items"]
+        assert isinstance(rows, list) and require_json_object(rows[0])["byok_admissions"] == expected[key]
+        if companies:
+            assert await RouterOperation.objects.filter(
+                company_id=owner.company_id, project_id="support", principal_id=issued[i][0].key_id,
+                state="settled", cost_origin="company", held_rub=0, charged_rub=0,
+            ).count() == expected[key]

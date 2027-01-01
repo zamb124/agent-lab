@@ -1,6 +1,5 @@
 """Wire contract shared by Router admission, clients and Inference replicas."""
 
-import hashlib
 import json
 from typing import Literal
 
@@ -10,6 +9,8 @@ from core.ai.providers import PROVIDER_INFERENCE
 from core.capabilities.tokens import SignedClaims
 from core.models.inference_model import InferenceModelKind
 from core.types import JsonObject
+
+WARMUP_PREFIX = "lnxw_"
 
 CHAT_PARAMETERS = (
     "tools", "tool_choice", "response_format", "structured_outputs", "temperature", "top_p", "top_k",
@@ -34,6 +35,7 @@ class Intent(SignedClaims):
     byok: bool = Field(default=False, strict=True)
     units: int | None = Field(default=None, strict=True, ge=0, le=2**31-1)
     target_generation: str | None = None
+    target_revision: str | None = None
     audience: Literal["router.inference"]
     attempt: str = Field(pattern=r"^[0-9a-f]{32}$")
     company: str = Field(min_length=1)
@@ -57,11 +59,3 @@ def json_body(payload: JsonObject) -> bytes:
 
 def dimension_probe(model: str) -> JsonObject:
     return {"model": model, "input": "dimension probe"}
-
-
-def wire_digest(content_type: str, body: bytes) -> str:
-    digest = hashlib.sha256()
-    for segment in (b"router-inference-v1", content_type.encode(), body):
-        digest.update(len(segment).to_bytes(8, "big"))
-        digest.update(segment)
-    return digest.hexdigest()

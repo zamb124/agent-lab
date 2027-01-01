@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from linnex_native import router_order
 from pydantic import TypeAdapter
 
 from core.ai.providers.specs import CUSTOM_PROVIDER_REF_PREFIX
@@ -47,10 +48,13 @@ async def scoped_proxy(proxy: ProxyConfig, company_id: str = SYSTEM_COMPANY_ID) 
 def available_route(proxy: ProxyConfig, provider: str, endpoint: str, *, catalog: bool = False) -> RouteAvailability:
     """Check the first permitted transport. Only Router can authorize a request."""
     mode = proxy.router.egress_for(provider, endpoint)
-    if mode in ("proxy", "direct_then_proxy", "proxy_then_direct"):
+    order = router_order(mode)
+    if order is None:
+        return "blocked"
+    if "proxy" in order:
         if not has_permitted_proxy(
             proxy, proxy.router, endpoint,
             catalog_provider=provider if catalog else None,
         ):
-            return "direct" if mode == "direct_then_proxy" else "no_proxy"
+            return "direct" if order[0] == "direct" else "no_proxy"
     return mode

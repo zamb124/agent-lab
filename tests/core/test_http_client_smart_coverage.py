@@ -10,14 +10,13 @@ from unittest.mock import MagicMock, PropertyMock
 
 import httpx2
 import pytest
+from linnex_native import normalized_http_origin
 
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.http.client import (
     ProxyStrategy,
     SmartProxyClient,
-    _request_direct_burst,
-    _retry_http_statuses_for_smart,
     get_httpx_client,
     request_public_oauth,
 )
@@ -27,12 +26,12 @@ from core.http.egress_route_preference import (
     egress_prefer_proxy_set,
     redis_key_for_origin,
 )
-from core.utils.http_origin import normalized_http_origin
 from tests.core.http_proxy_helpers import (
     ClosedCallResponse,
     install_mock_httpx_client,
     live_proxy_configs,
     local_test_origin,
+    proxied_transport,
     unread_json_response,
 )
 
@@ -40,6 +39,7 @@ from tests.core.http_proxy_helpers import (
 def _proxy_settings(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     mock_settings = MagicMock()
     mock_settings.proxy.enabled = True
+    mock_settings.proxy.retry_http_401_via_proxy = False
     mock_settings.proxy.proxies = ["http://127.0.0.1:9"]
     mock_settings.proxy.connect_timeout = 15.0
     monkeypatch.setattr("core.http.client.SmartProxyClient._get_settings", lambda self: mock_settings)
@@ -117,15 +117,6 @@ async def _serve_http(host: str, status_code: int, body: bytes) -> AsyncIterator
         await server.wait_closed()
 
 
-def test_retry_http_statuses_includes_401_when_proxy_setting_enabled(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    gs = MagicMock()
-    gs.proxy.retry_http_401_via_proxy = True
-    monkeypatch.setattr("core.http.client.get_settings", lambda: gs)
-    assert 401 in _retry_http_statuses_for_smart()
-
-
 @pytest.mark.asyncio
 async def test_request_direct_burst_all_fail_reraises_last_connect_error(
     monkeypatch: pytest.MonkeyPatch,
@@ -138,13 +129,13 @@ async def test_request_direct_burst_all_fail_reraises_last_connect_error(
         cast(Callable[[httpx2.Request], httpx2.Response], handler),
     )
     with pytest.raises(httpx2.ConnectError, match="burst"):
-        await _request_direct_burst("GET", "https://burst.example/x", timeout=1.0, attempts=2)
+        await request_public_oauth("GET", "https://burst.example/x", timeout=1.0, direct_attempts_before_proxy=2)
 
 
 @pytest.mark.asyncio
 async def test_request_direct_burst_zero_attempts_raises() -> None:
-    with pytest.raises(RuntimeError, match="attempts must be"):
-        await _request_direct_burst("GET", "https://x.test/z", timeout=1.0, attempts=0)
+    with pytest.raises(ValueError, match="attempts must be"):
+        await request_public_oauth("GET", "https://x.test/z", timeout=1.0, direct_attempts_before_proxy=0)
 
 
 @pytest.mark.asyncio
@@ -260,7 +251,7 @@ async def test_stream_prefer_sticky_success_calls_set(monkeypatch: pytest.Monkey
 
     class FakeAsyncClient:
         def __init__(self, *args: object, **kwargs: object) -> None:
-            _ = kwargs.get("proxy")
+            _ = proxied_transport(kwargs)
 
         async def __aenter__(self) -> FakeAsyncClient:
             return self
@@ -310,7 +301,7 @@ async def test_stream_403_proxy_phase_all_connect_fail(monkeypatch: pytest.Monke
 
     class FakeAsyncClient:
         def __init__(self, *args: object, **kwargs: object) -> None:
-            self._proxy_kw = kwargs.get("proxy")
+            self._proxy_kw = proxied_transport(kwargs)
 
         async def __aenter__(self) -> FakeAsyncClient:
             return self
@@ -527,7 +518,7 @@ async def test_smart_429_retries_via_proxy(monkeypatch: pytest.MonkeyPatch) -> N
 
     class FakeAsyncClient:
         def __init__(self, *args: object, **kwargs: object) -> None:
-            self._proxy_kw = kwargs.get("proxy")
+            self._proxy_kw = proxied_transport(kwargs)
 
         async def __aenter__(self) -> FakeAsyncClient:
             return self
@@ -558,7 +549,7 @@ async def test_smart_451_retries_via_proxy(monkeypatch: pytest.MonkeyPatch) -> N
 
     class FakeAsyncClient:
         def __init__(self, *args: object, **kwargs: object) -> None:
-            self._proxy_kw = kwargs.get("proxy")
+            self._proxy_kw = proxied_transport(kwargs)
 
         async def __aenter__(self) -> FakeAsyncClient:
             return self
@@ -585,17 +576,12 @@ async def test_smart_451_retries_via_proxy(monkeypatch: pytest.MonkeyPatch) -> N
 
 @pytest.mark.asyncio
 async def test_smart_401_retries_when_setting_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    _proxy_settings(monkeypatch)
-    monkeypatch.setattr(
-        "core.http.client._retry_http_statuses_for_smart",
-        lambda: frozenset({401, 403, 429, 451}),
-    )
-
+    _proxy_settings(monkeypatch).proxy.retry_http_401_via_proxy = True
     first = ClosedCallResponse(401)
 
     class FakeAsyncClient:
         def __init__(self, *args: object, **kwargs: object) -> None:
-            self._proxy_kw = kwargs.get("proxy")
+            self._proxy_kw = proxied_transport(kwargs)
 
         async def __aenter__(self) -> FakeAsyncClient:
             return self
@@ -683,7 +669,7 @@ async def test_stream_smart_connect_then_proxy_success(monkeypatch: pytest.Monke
 
     class FakeAsyncClient:
         def __init__(self, *args: object, **kwargs: object) -> None:
-            self._proxy_kw = kwargs.get("proxy")
+            self._proxy_kw = proxied_transport(kwargs)
 
         async def __aenter__(self) -> FakeAsyncClient:
             return self
@@ -714,7 +700,7 @@ async def test_stream_smart_connect_then_proxy_success(monkeypatch: pytest.Monke
 async def test_smart_request_connect_fail_then_proxy_rotation(monkeypatch: pytest.MonkeyPatch) -> None:
     class FakeAsyncClient:
         def __init__(self, *args: object, **kwargs: object) -> None:
-            self._proxy_kw = kwargs.get("proxy")
+            self._proxy_kw = proxied_transport(kwargs)
 
         async def __aenter__(self) -> FakeAsyncClient:
             return self
@@ -795,7 +781,7 @@ async def test_stream_smart_403_retries_proxy(monkeypatch: pytest.MonkeyPatch) -
 
     class FakeAsyncClient:
         def __init__(self, *args: object, **kwargs: object) -> None:
-            self._proxy_kw = kwargs.get("proxy")
+            self._proxy_kw = proxied_transport(kwargs)
 
         async def __aenter__(self) -> FakeAsyncClient:
             return self
@@ -843,7 +829,7 @@ async def test_stream_prefer_proxy_non_success_falls_back_direct(monkeypatch: py
 
     class FakeAsyncClient:
         def __init__(self, *args: object, **kwargs: object) -> None:
-            self._proxy_kw = kwargs.get("proxy")
+            self._proxy_kw = proxied_transport(kwargs)
 
         async def __aenter__(self) -> FakeAsyncClient:
             return self
@@ -891,7 +877,7 @@ async def test_stream_prefer_all_proxies_fail_then_direct(monkeypatch: pytest.Mo
 
     class FakeAsyncClient:
         def __init__(self, *args: object, **kwargs: object) -> None:
-            self._proxy_kw = kwargs.get("proxy")
+            self._proxy_kw = proxied_transport(kwargs)
 
         async def __aenter__(self) -> FakeAsyncClient:
             return self

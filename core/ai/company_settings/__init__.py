@@ -2,15 +2,9 @@
 
 Runtime resolution and executable clients are public through ``core.ai``. This
 package owns only the persisted ``Company.metadata['ai_providers']`` contract,
-and Fernet helpers used by API handlers.
+and exposes credential operations for records persisted in this schema.
 """
 
-from core.ai.company_settings.crypto import (
-    decrypt_secret,
-    encrypt_secret,
-    mask_encrypted_secret,
-    mask_secret_plaintext,
-)
 from core.ai.company_settings.schema import (
     CUSTOM_PROVIDER_REF_PREFIX,
     CUSTOM_PROVIDER_SLUG,
@@ -28,6 +22,11 @@ from core.ai.company_settings.schema import (
     CompanyVoiceOverride,
     LLMContextPatch,
     override_cost_origin,
+)
+from core.secrets.credentials import (
+    decrypt_secret,
+    encrypt_secret,
+    mask_encrypted_secret,
 )
 
 __all__ = [
@@ -50,5 +49,4 @@ __all__ = [
     "decrypt_secret",
     "encrypt_secret",
     "mask_encrypted_secret",
-    "mask_secret_plaintext",
 ]

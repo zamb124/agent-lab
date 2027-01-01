@@ -14,6 +14,7 @@ from decimal import Decimal
 from math import isfinite
 from typing import TypedDict
 
+from linnex_native import effective_rate
 from oxyde import atomic
 from oxyde.exceptions import UniqueViolationError
 
@@ -26,8 +27,9 @@ from core.billing.default_settlement_rules import (
     default_settlement_rules_document,
 )
 from core.billing.exceptions import BillingBalanceBlockedError
-from core.billing.model_pricing import ModelTariff, TokenTariff
+from core.billing.model_pricing import ModelTariff, TokenTariff, unit_total
 from core.billing.router import (
+    FreeQuotaExceeded,
     RouterActivityItem,
     RouterAdmission,
     RouterCacheWrite,
@@ -285,8 +287,8 @@ class BillingService:
         if not actual_company:
             return False, f"Компания {company.company_id} не найдена"
 
-        unit_cost = await self.get_resource_cost_for_company(actual_company, resource_name)
-        resource_cost = unit_cost * quantity
+        unit_cost = await self._unit_cost_for_company(actual_company, resource_name)
+        resource_cost = unit_total(unit_cost, quantity)
 
         # 2. Проверяем баланс компании (если ресурс платный)
         if resource_cost > 0:
@@ -295,11 +297,11 @@ class BillingService:
                 available = Decimal(str(actual_company.balance)) - held
                 if available <= 0:
                     return False, f"На балансе компании недостаточно средств (доступно {available:.2f}₽). Пополните баланс."
-                if available < Decimal(str(resource_cost)):
+                if available < resource_cost:
                     return False, f"Недостаточно средств на балансе, доступно {available:.2f}₽, требуется {resource_cost:.2f}₽"
 
             # 3. Проверяем месячный лимит расходов (если установлен)
-            projected = Decimal(str(actual_company.current_month_spent)) + held + Decimal(str(resource_cost))
+            projected = Decimal(str(actual_company.current_month_spent)) + held + resource_cost
             if actual_company.monthly_budget > 0 and projected > Decimal(str(actual_company.monthly_budget)):
                 return False, f"Превышен месячный лимит расходов: {projected:.2f}₽/{actual_company.monthly_budget}₽"
 
@@ -354,12 +356,12 @@ class BillingService:
                 raise ValueError("Invalid Router operation state")
             decision = decisions.get(operation.operation_id)
             if decision is not None:
-                attestation = RouterDecision.model_validate(decision.decision)
+                attestation = RouterDecision.model_validate(decision.decision, context="stored")
                 if decision.company_id != company_id:
                     raise ValueError("Router decision does not match operation")
                 receipt = attestation.receipt
             else:
-                receipt = RouterReceipt.model_validate(operation.receipt) if operation.receipt else None
+                receipt = RouterReceipt.model_validate(operation.receipt, context="stored") if operation.receipt else None
             if receipt and str(receipt.operation_id) != operation.operation_id:
                 raise ValueError("Router receipt does not match operation")
             usage = receipt.usage if receipt and isinstance(receipt.usage, RouterUsage) else None
@@ -544,7 +546,13 @@ class BillingService:
             request_digest=request.request_digest, scope_digest=scope, cost_origin=request.cost_origin,
             network_path=network_path,
         )
-        if request.free_pool:
+        if request.free_provider is not None:
+            observed_at, wait = await RouterOperation.free_window(
+                request.free_provider, request.free_quota, project=(company.company_id, request.project_id),
+            )
+            if wait:
+                raise FreeQuotaExceeded(wait)
+            operation.created_at = operation.updated_at = observed_at
             # Platform credentials with an explicit zero price. No FX or credit prerequisite.
             operation.tariff = {"source": "platform_free", "provider": request.free_provider}
             operation.reservation_id = str(uuid.uuid4())
@@ -563,7 +571,7 @@ class BillingService:
                 if previous is not None or replacing is not None:
                     raise ValueError("Inference cannot replace an existing attempt")
                 resource, unit = await self._inference_price(company, request)
-                maximum = unit * request.inference_units
+                maximum = unit_total(unit, request.inference_units)
                 operation.tariff = {
                     "source": PROVIDER_INFERENCE, "resource": resource, "unit_rub": str(unit),
                     "units": request.inference_units,
@@ -612,6 +620,7 @@ class BillingService:
 
     async def settle_router_operation(
         self, company_id: str, receipt: RouterReceipt, *, expected_path: JsonObject | None = None,
+        wire_digest: str | None = None,
     ) -> tuple[RouterOperation, bool]:
         """Commit the receipt, release and usage together, preserving an unknown outcome for reconciliation."""
         evidence = model_json_object(receipt, exclude_none=True)
@@ -624,15 +633,38 @@ class BillingService:
             if operation.network_path != expected_path:
                 raise RouterConflictError(operation_id, changed=True)
             if operation.receipt is not None:
-                if operation.receipt != evidence:
+                if RouterReceipt.model_validate(operation.receipt, context="stored") != receipt:
                     raise RouterConflictError(operation_id, changed=True)
                 return operation, False
-            if operation.state != "admitted":
+            # A timeout only flags a missing receipt. A late first receipt still
+            # competes with independent evidence under the same two row locks.
+            if operation.state != "admitted" and not (
+                operation.state == "reconciliation" and operation.review_stage > 0
+            ):
+                raise RouterConflictError(operation_id, changed=True)
+            if operation.pending_receipt is not None and RouterReceipt.from_wire(
+                operation.pending_receipt.encode(),
+            ) != receipt:
                 raise RouterConflictError(operation_id, changed=True)
             operation.receipt = evidence
+            operation.receipt_wire_digest = wire_digest
             await self._apply_router_outcome(company, operation, receipt)
             await operation.save_outcome()
             return operation, True
+
+    async def flag_overdue_router_operations(self, *, company_id: str | None = None) -> dict[str, int]:
+        """Signal a durable review once per stage. Never infer usage, release a hold or replay a request."""
+        alerts = await RouterOperation.flag_overdue(company_id)
+        escalated = 0
+        for alert in alerts:
+            if alert["reason"] == "open_stream":
+                logger.info("router.long_running_stream", **alert)
+            elif alert["review_stage"] == 2:
+                escalated += 1
+                logger.error("router.review_escalated", **alert)
+            else:
+                logger.warning("router.review_due", **alert)
+        return {"flagged": len(alerts), "escalated": escalated}
 
     async def reconcile_router_operation(self, company_id: str, decision: RouterDecision) -> RouterOperation:
         """Reconcile a lost or uncertain receipt only with verified, independently sourced evidence."""
@@ -645,7 +677,7 @@ class BillingService:
             if operation is None:
                 raise ValueError("Router operation not found")
             previous = await RouterReconciliation.get(operation_id)
-            if previous is not None and previous.decision == data:
+            if previous is not None and RouterDecision.model_validate(previous.decision, context="stored") == decision:
                 return operation
             if (
                 previous is not None or operation.state not in {"admitted", "reconciliation"}
@@ -755,8 +787,7 @@ class BillingService:
         self, company: Company, operation: RouterOperation, charge: Decimal, origin: BillingCostOrigin,
         decision: RouterReconciliation | None,
     ) -> None:
-        user = await User.get(operation.user_id)
-        if user is None:
+        if not await User.exists_by_id(operation.user_id):
             raise ValueError("Router billing principal not found")
         usage_type = {
             "embeddings": UsageType.EMBEDDING_REQUEST,
@@ -774,7 +805,7 @@ class BillingService:
         # The locked operation already guards replay. A conflicting usage row must
         # abort settlement instead of accepting a charge from another operation.
         operation.usage_id = await self._record_locked_usage(
-            user=user, company=company, resource_name=resource, usage_type=usage_type, quantity=quantity,
+            user_id=operation.user_id, company=company, resource_name=resource, usage_type=usage_type, quantity=quantity,
             cost=charge, cost_origin=origin, span_id=operation.operation_id, rule_id="router:inference",
             metadata={
                 "operation_id": operation.operation_id, "project_id": operation.project_id,
@@ -829,7 +860,7 @@ class BillingService:
 
     def _tariff_unit(self, plan: TariffPlan, category: str, resource: str, base_cost: float) -> Decimal:
         multiplier = self._tariff_multiplier(plan, category, resource)
-        return Decimal(str(base_cost)) * Decimal(str(multiplier))
+        return Decimal(effective_rate(str(base_cost), str(multiplier)))
 
     async def get_effective_resource_base_prices_for_company(self, company_id: str) -> dict[str, dict[str, float]]:
         merged = await self.get_effective_resource_base_prices()
@@ -950,7 +981,7 @@ class BillingService:
             async with atomic(using="shared"):
                 current = await Company.lock_by_id(company.company_id)
                 usage_id = await self._record_locked_usage(
-                    user=user, company=current, resource_name=resource_name, cost=cost,
+                    user_id=user.user_id, company=current, resource_name=resource_name, cost=cost,
                     usage_type=usage_type, quantity=quantity, metadata=metadata,
                     cost_origin=cost_origin, span_id=span_id, rule_id=rule_id,
                 )
@@ -970,7 +1001,7 @@ class BillingService:
 
     @staticmethod
     async def _record_locked_usage(
-        *, user: User, company: Company, resource_name: str, cost: Decimal | float, usage_type: UsageType,
+        *, user_id: str, company: Company, resource_name: str, cost: Decimal | float, usage_type: UsageType,
         quantity: int, metadata: JsonObject | None, cost_origin: BillingCostOrigin,
         span_id: str | None, rule_id: str | None,
     ) -> str:
@@ -988,7 +1019,7 @@ class BillingService:
 
         usage_record = UsageRecord(
             usage_id=str(uuid.uuid4()),
-            user_id=user.user_id,
+            user_id=user_id,
             company_id=company.company_id,
             session_id=session_id,
             usage_type=usage_type,
@@ -1003,7 +1034,7 @@ class BillingService:
         _ = await UsageRecord.set(usage_record)
         if effective_cost != 0:
             await company.post_locked_balance_delta(
-                -effective_cost, kind="usage", reference=usage_record.usage_id, actor_id=user.user_id,
+                -effective_cost, kind="usage", reference=usage_record.usage_id, actor_id=user_id,
             )
 
         logger.info(
@@ -1066,7 +1097,7 @@ class BillingService:
             elif resource_name == "llm:*" and rule.quantity_from == f"attr:{trace_attr.ATTR_LLM_TOTAL_TOKENS}":
                 cost = await self._llm_token_cost(company, span, quantity)
             else:
-                cost = await self._unit_cost_for_company(company, resource_name) * quantity
+                cost = unit_total(await self._unit_cost_for_company(company, resource_name), quantity)
 
         custom_pid = span.billing_custom_provider_id()
         meta: JsonObject = {
@@ -1180,21 +1211,7 @@ class BillingService:
         return self.token_tariff(company.tariff_plan, catalog)
 
     def token_tariff(self, plan: TariffPlan, catalog: dict[str, dict[str, float]]) -> TokenTariff:
-        prices = catalog.get("llm", {})
-        if "*" not in prices:
-            raise ValueError("Missing default LLM token price")
-
-        def unit(key: str) -> Decimal:
-            active = key if key in prices else "*"
-            return self._tariff_unit(plan, "llm", active, prices[active])
-
-        return TokenTariff(
-            plan, unit("*"), unit("output"), unit("cache_read"), unit("cache_write"),
-            cache_write_5m_rub=unit("cache_write_5m") if "cache_write_5m" in prices else None,
-            cache_write_1h_rub=unit("cache_write_1h") if "cache_write_1h" in prices else None,
-            cache_write_30m_rub=unit("cache_write_30m") if "cache_write_30m" in prices else None,
-            cache_write_12h_rub=unit("cache_write_12h") if "cache_write_12h" in prices else None,
-        )
+        return TokenTariff.from_catalog(plan, catalog.get("llm", {}), self._tariff_prices.get(plan, {}).get("llm", {}))
 
     async def _llm_token_cost(self, company: Company, span: Span, total: int) -> Decimal:
         """Ввод включает чтение и запись кеша. Каждая единица оплачивается один раз."""

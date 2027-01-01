@@ -55,13 +55,22 @@ class RouterImageParameter(StrictBaseModel):
 type RouterChatProfile = Literal["text_chat_v1", "function_chat_v1", "vision_chat_v1"]
 
 
+class RouterRecipientChoice(StrictBaseModel):
+    """A narrower grant, scoped to one publication. Never carries a credential reference."""
+
+    choice_id: RouterOfferId
+    provider: ModelName
+    connection_label: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+
+
 class RouterPublication(StrictBaseModel):
     """Ordered recipients approved as equivalent for one exact model version."""
 
     publication_id: RouterOfferId
     profile: RouterChatProfile
     version: ModelName
-    providers: list[ModelName] = Field(min_length=2, max_length=16)
+    providers: list[ModelName] = Field(min_length=1, max_length=16)
+    choices: list[RouterRecipientChoice] = Field(default_factory=list, max_length=32)
 
 
 class RouterProjectMethod(StrictBaseModel):

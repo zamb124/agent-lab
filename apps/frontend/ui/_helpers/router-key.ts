@@ -6,6 +6,7 @@ import { formatBillingNumber, formatBillingRub } from '@platform/lib/utils/compa
 import {
     RouterMethodGroups, RouterMethodValues, type Money, type RouterChatProfile, type RouterDailyBudget, type RouterDailyLimit, type RouterKeyPolicy,
     type RouterImageParameter, type RouterMethod, type RouterProjectBudget, type RouterProjectCatalog, type RouterProjectMethod,
+    type RouterRecipientChoice,
 } from '@platform/lib/events/wire/frontend.gen.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { requireUtcInstant } from '@platform/lib/utils/instant.js';
@@ -27,8 +28,9 @@ export function routerLimitWindow(host: PlatformElement, locale: string, project
 }
 
 /** Show the same server quote before and after opening a key draft. */
-export function routerOfferTerms(host: PlatformElement, locale: string, offer: RouterProjectMethod, linkProviders = false) {
+export function routerOfferTerms(host: PlatformElement, locale: string, offer: RouterProjectMethod, linkProviders = false, choice?: string) {
     const { maximum_token_rub, maximum_usd, project_check, publication } = offer;
+    const pin = choice && publication?.choices?.find(row => row.choice_id === choice);
     const amount = maximum_token_rub != null
         ? formatBillingRub(maximum_token_rub, locale)
         : maximum_usd != null
@@ -37,11 +39,12 @@ export function routerOfferTerms(host: PlatformElement, locale: string, offer: R
     return html`
         ${publication ? html`
             <small data-publication>${host.t(profileLabels[publication.profile], { version: publication.version })}</small>
-            <small>${host.t('api_key_modal.provider_priority')}</small>
+            ${pin ? html`<small data-recipient>${pin.provider}${pin.connection_label ? ' · ' + pin.connection_label : ''}</small>` : html`
+            <small>${host.t('api_key_modal.providers')}</small>
             ${publication.providers.map((id, rank) => html`<small data-recipient>
                 <span>${rank + 1}.</span>
                 ${linkProviders ? html`<a href=${providerSettingsPath('llm_chat', id)}>${id}</a>` : id}
-            </small>`)}
+            </small>`)}`}
         ` : nothing}
         ${amount ? html`<small data-hold>${host.t('api_key_modal.hold')} ${amount}</small>` : nothing}
         ${project_check !== 'within_limit' ? html`<small class="notice" data-check=${project_check}>
@@ -52,6 +55,32 @@ export function routerOfferTerms(host: PlatformElement, locale: string, offer: R
 
 function isRouterMethod(value: unknown): value is RouterMethod {
     return typeof value === 'string' && methods.has(value);
+}
+
+function recipientChoices(raw: unknown, providers: string[], publicationId: string, byok: boolean): RouterRecipientChoice[] {
+    if (!Array.isArray(raw) || raw.length > 32) throw new TypeError('Invalid Router choices');
+    const ids = new Set([publicationId]);
+    const labels = new Set<string>();
+    const choices = raw.map((entry: unknown): RouterRecipientChoice => {
+        if (!isPlainRecord(entry)) throw new TypeError('Invalid Router recipient');
+        const { choice_id, provider, connection_label } = entry;
+        if (typeof choice_id !== 'string' || !/^[0-9a-f]{64}$/.test(choice_id) || ids.has(choice_id)
+            || typeof provider !== 'string' || !providers.includes(provider)
+            || (connection_label != null && (!byok || typeof connection_label !== 'string'
+                || !connection_label.trim() || [...connection_label].length > 128))) {
+            throw new TypeError('Invalid Router recipient');
+        }
+        ids.add(choice_id);
+        const name = JSON.stringify([provider, connection_label ?? null]);
+        if (labels.has(name)) throw new TypeError('Ambiguous Router recipient');
+        labels.add(name);
+        return { choice_id, provider, connection_label };
+    });
+    if (providers.some(provider => !choices.some(c => c.provider === provider && !c.connection_label))
+        || (providers.length === 1 && !choices.some(c => c.connection_label))) {
+        throw new TypeError('Incomplete Router recipients');
+    }
+    return choices;
 }
 
 function readImageParameter(name: string, rule: unknown): RouterImageParameter {
@@ -142,7 +171,7 @@ export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatal
                         || typeof publication.publication_id !== 'string' || !/^[0-9a-f]{64}$/.test(publication.publication_id)
                         || !isChatProfile(publication.profile)
                         || typeof publication.version !== 'string' || !publication.version.trim()
-                        || !Array.isArray(publication.providers) || publication.providers.length < 2
+                        || !Array.isArray(publication.providers) || !publication.providers.length
                         || publication.providers.length > 16 || publication.providers[0] !== provider
                         || publication.providers.some((id: unknown) => typeof id !== 'string' || !id.trim())
                         || new Set(publication.providers).size !== publication.providers.length) {
@@ -151,6 +180,7 @@ export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatal
                     route.publication = {
                         publication_id: publication.publication_id, profile: publication.profile,
                         version: publication.version, providers: publication.providers,
+                        choices: recipientChoices(publication.choices, publication.providers, publication.publication_id, byok),
                     };
                 }
                 if (image_parameters == null) return route;

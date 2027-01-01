@@ -1,18 +1,18 @@
-"""Exchange a signed platform operation for a short-lived, generation-bound permit."""
+"""Resolve credentials or a local placement and reserve an authorized inference operation."""
 
 import hmac
 from hashlib import sha256
 from urllib.parse import quote, urlencode
 from uuid import UUID
 
+from linnex_native import inference_digest, trusted_router_url
+
 from core.ai.company_settings.schema import CompanyAIProviders
 from core.ai.inference_contracts import (
     KINDS,
     Intent,
-    Permit,
     dimension_probe,
     json_body,
-    wire_digest,
 )
 from core.ai.platform_config import require_ai_platform
 from core.ai.provider_balances import (
@@ -32,14 +32,11 @@ from core.ai.providers import (
     AICapability,
 )
 from core.ai.resolver import resolve_ai_model
-from core.ai.router_access import InvalidRouterKey, RouterAccessDenied, RouterApplicationAccess
+from core.ai.router_access import RouterAccessDenied, RouterApplicationAccess
+from core.ai.router_identity import InvalidRouterKey
 from core.ai.router_network import network_policy
 from core.billing.router import RouterAdmission
-from core.capabilities.tokens import (
-    execution_token_exp,
-    issue_execution_token,
-    verify_execution_claims,
-)
+from core.capabilities.tokens import verify_execution_claims
 from core.clients.speech_provider_catalog import cloud_ru_stt_model_ids, cloud_ru_tts_model_ids
 from core.config import get_settings
 from core.config.llm_openai_compat import (
@@ -60,7 +57,6 @@ from core.models.inference_model import InferenceModel
 from core.models.router_operation import RouterOperation
 from core.provider_balances import balance_company
 from core.types import JsonObject
-from core.utils.http_origin import trusted_router_url
 
 
 def _connection_headers(values: JsonObject) -> JsonObject:
@@ -273,12 +269,12 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
     if call != {"method": intent.method, "digest": intent.digest}:
         raise RouterAccessDenied
     # User chat must have a signed Router turn with a free-pool grant and receipt.
-    if intent.method == "chat/completions" and intent.purpose != "warmup":
+    if intent.method == "chat/completions" or intent.purpose == "warmup" or intent.target_revision is not None:
         raise RouterAccessDenied
     if intent.method == "balance" or intent.purpose in ("balance", "free_limits"):
         if (intent.method != "balance" or intent.purpose not in ("balance", "free_limits")
                 or intent.units is not None or intent.target_generation is not None
-                or intent.digest != wire_digest("application/json", json_body({"model": intent.model}))):
+                or intent.digest != inference_digest("application/json", json_body({"model": intent.model}))):
             raise RouterAccessDenied
         profile = f"balance_{intent.provider}"
         if intent.purpose == "free_limits":
@@ -322,18 +318,23 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
     if intent.method == "models" or intent.purpose == "discovery":
         if (intent.method != "models" or intent.purpose != "discovery" or intent.byok
                 or intent.units is not None or intent.target_generation is not None
-                or intent.digest != wire_digest("application/json", json_body({"model": intent.model}))):
+                or intent.digest != inference_digest("application/json", json_body({"model": intent.model}))):
             raise RouterAccessDenied
-        if intent.provider != PROVIDER_INFERENCE:
-            return {"attempt": intent.attempt, "catalog": await _catalog_connection(access, intent)}
-        if intent.model != "catalog":
+        if intent.provider == PROVIDER_INFERENCE:
             raise RouterAccessDenied
-    if intent.purpose == "probe" and intent.digest != wire_digest("application/json", json_body(dimension_probe(intent.model))):
-        raise RouterAccessDenied
+        return {"attempt": intent.attempt, "catalog": await _catalog_connection(access, intent)}
+    if intent.purpose == "probe":
+        if (intent.provider == PROVIDER_INFERENCE or intent.units is not None or intent.target_generation is not None
+                or intent.digest != inference_digest("application/json", json_body(dimension_probe(intent.model)))):
+            raise RouterAccessDenied
+        probe = _probe_connection(intent)
+        _ = await _external_path(access, intent.provider, probe, intent.company)
+        return {"attempt": intent.attempt, "external": probe}
+    grants = None
     if intent.purpose in ("execute", "cache"):
-        await access.authorize_inference(intent.company, intent.principal)
+        grants = await access.authorize_inference(intent.company, intent.principal)
     pinned = intent.purpose == "execute" and intent.method == "rerank"
-    if not pinned and intent.purpose != "warmup" and intent.target_generation is not None:
+    if not pinned and intent.target_generation is not None:
         raise RouterAccessDenied
     generation = revision = ""
     path = access.control.egress.inference_path()
@@ -342,10 +343,6 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
     mode: ProviderEgress | None = None
     profile = None
     if intent.provider != PROVIDER_INFERENCE:
-        if intent.purpose == "probe":
-            probe = _probe_connection(intent)
-            _ = await _external_path(access, intent.provider, probe, intent.company)
-            return {"attempt": intent.attempt, "external": probe}
         company = await Company.get(intent.company)
         if company is None:
             raise RouterAccessDenied
@@ -362,27 +359,23 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
                     "model": intent.model}
     elif intent.byok:
         raise RouterAccessDenied
-    elif intent.method != "models":
-        if intent.purpose == "probe" and intent.method != "embeddings":
-            raise RouterAccessDenied
+    else:
         row = await InferenceModel.by_api_model_id(intent.model)
-        if row is not None and intent.purpose == "warmup":
-            row = row.for_warmup(intent.target_generation)
-        status = "warming" if intent.purpose == "warmup" else "ready"
-        if row is None or row.kind != KINDS[intent.method] or row.status != status or not row.generation:
-            raise RouterAccessDenied
-        if status == "ready" and not row.routable:
+        if row is None or row.kind != KINDS[intent.method] or not row.routable or not row.generation:
             raise RouterAccessDenied
         generation = row.generation
         revision = row.artifact_revision or ""
     if intent.purpose == "cache":
-        if intent.method != "rerank" or intent.digest != wire_digest("application/json", json_body({"model": intent.model})):
+        if grants is None:
+            raise RouterAccessDenied
+        await grants.verify()
+        if intent.expired() or intent.method != "rerank" or intent.digest != inference_digest("application/json", json_body({"model": intent.model})):
             raise RouterAccessDenied
         scope = sha256(json_body({
             "company": intent.company, "project": project, "model": intent.model,
             "generation": generation, "revision": revision,
         })).hexdigest()
-        return {"cache": {"generation": generation, "scope": scope}}
+        return {"attempt": intent.attempt, "cache": {"generation": generation, "scope": scope}}
     if pinned and intent.target_generation is not None and intent.target_generation != generation:
         raise RouterAccessDenied
     grant: JsonObject = {"attempt": intent.attempt}
@@ -390,12 +383,9 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         path, mode = await _external_path(access, intent.provider, external, intent.company)
         grant["external"] = external
     else:
-        grant["permit"] = issue_execution_token(Permit(
-            exp=min(intent.exp, execution_token_exp(15)), audience="inference.execute", intent=intent,
-            generation=generation, revision=revision,
-        ))
+        grant["local"] = {"generation": generation, "revision": revision}
     if intent.purpose == "execute":
-        if intent.units is None or not revision:
+        if grants is None or intent.units is None or not revision:
             raise RouterAccessDenied
         request = RouterAdmission(
             operation_id=UUID(hex=intent.attempt), request_digest=intent.digest, endpoint=intent.method,
@@ -410,7 +400,7 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         )
 
         def bind(company: Company) -> tuple[RouterAdmission, None]:
-            if company.status != "active":
+            if company.status != "active" or intent.expired():
                 raise RouterAccessDenied
             if profile is not None and profile != CompanyAIProviders.from_metadata(company.metadata):
                 raise RouterAccessDenied
@@ -422,7 +412,8 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
                 raise RouterAccessDenied
 
         operation, _ = await access.control.admit(
-            intent.company, path, bind, before_commit=verify_network if external is not None else None,
+            intent.company, path, bind, lock_principal=grants.lock,
+            before_commit=verify_network if external is not None else None,
         )
         grant["operation_id"] = operation.operation_id
     return grant

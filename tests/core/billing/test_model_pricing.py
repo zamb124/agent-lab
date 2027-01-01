@@ -1,14 +1,14 @@
 """Долларовые расходы Managed и фиксация условий до начала вызова."""
 
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import pytest
 
 import core.tracing.attributes as attr
 from core.billing.cbr_rate_provider import validate_usd_to_rub_rate
 from core.billing.default_settlement_rules import default_settlement_rules_document
-from core.billing.model_pricing import ModelTariff
+from core.billing.model_pricing import ModelTariff, unit_total
 from core.billing.service import BillingService
 from core.billing.settlement_rules import (
     SettlementApplicationMode,
@@ -62,6 +62,25 @@ def test_invalid_money_rejected(bad: float) -> None:
         _ = ModelTariff.capture(TariffPlan.BASIC, 1, rate(bad))
     with pytest.raises(ValueError):
         _ = ModelTariff.capture(TariffPlan.BASIC, 1, rate()).charge(bad)
+
+
+def test_native_rates_retain_missing_zero_and_inherited_values() -> None:
+    plan = TariffPlan.BASIC
+    service = BillingService(
+        tariff_prices={plan: {"llm": {"*": 1.25, "cache_read": 0.0}}}, resource_base_prices={},
+    )
+    with pytest.raises(ValueError, match="Missing default"):
+        _ = service.token_tariff(plan, {"llm": {"output": 1.0}})
+    catalog = {"llm": {"*": 0.2, "cache_write": 0.8, "cache_write_5m": 0.0}}
+    with localcontext() as context:
+        context.prec = 2
+        tariff = service.token_tariff(plan, catalog)
+        assert tariff.input_rub == tariff.output_rub == tariff.cache_read_rub == Decimal("0.25")
+        assert tariff.cache_write_5m_rub == 0 and tariff.cache_write_1h_rub is None
+        assert tariff.quote(4, 0, None, 4, write_5m=1, write_1h=3).total == 3
+        assert unit_total(Decimal("0.12345678901234567890123456789"), 1001) == Decimal("123.58024580135802458013580245789")
+        assert service.catalog_unit(catalog, plan, "llm", "cache_read") == 0
+        assert service.catalog_unit(catalog, plan, "other", "none") is None
 
 
 def test_tariff_by_plan_and_stale_rate() -> None:

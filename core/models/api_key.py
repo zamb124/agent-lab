@@ -5,23 +5,56 @@ import json
 import secrets
 from base64 import urlsafe_b64encode
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import ClassVar, Literal, Self
 from uuid import UUID
 
 from oxyde import Field as DbField
-from oxyde import Q, atomic
-from pydantic import SerializerFunctionWrapHandler, model_serializer
+from oxyde import atomic, execute_raw
+from oxyde.db.transaction import get_active_transaction
+from pydantic import PrivateAttr, SerializerFunctionWrapHandler, model_serializer
 
 from core.context import require_active_company
+from core.models.base import StrictBaseModel
 from core.models.platform_model import PlatformModel, instant_field
 from core.models.router_key import ROUTER_KEY_PREFIX, ROUTER_SCOPE, RouterKeyPolicy
 from core.models.router_key_change import RouterKeyAction, RouterKeyChange
-from core.types import JsonObject, model_json_object, require_serializer_json_object
-from core.utils.time import utcnow
+from core.types import (
+    JsonObject,
+    model_json_object,
+    require_json_object,
+    require_serializer_json_object,
+)
+from core.utils.time import Instant, format_instant, utcnow
 
 
 class KeyStateConflict(Exception):
     """The administrator must review the current revision or expiration."""
+
+
+class RouterKeyAccess(StrictBaseModel):
+    """Only the presented key generation. No API key, hash, name or adjacent generation."""
+
+    key_id: str
+    company_id: str
+    created_by: str
+    revision: int
+    policy: RouterKeyPolicy
+    last_used: Instant | None
+    observed_at: Instant
+    valid_until: Instant
+    _deadline: float = PrivateAttr(default=0.0)
+
+    @classmethod
+    def from_snapshot(cls, data: str, started: float) -> Self:
+        access = cls.model_validate_json(data)
+        # Start *before* the read. The account lock or even the DB round trip
+        # can outlive the overlap. A slow host clock must not prolong a grant.
+        access._deadline = started + (access.valid_until - access.observed_at).total_seconds()
+        return access
+
+    def valid(self) -> bool:
+        return monotonic() < self._deadline and utcnow() < self.valid_until
 
 
 class ApiKeyRecord(PlatformModel):
@@ -134,38 +167,114 @@ class ApiKeyRecord(PlatformModel):
     async def active_by_hash(cls, key_hash: str) -> Self | None:
         return await cls.objects.filter(key_hash=key_hash, revoked=False, router_policy__isnull=True).get_or_none()
 
-    def accepts_router_generation(self, token: str) -> bool:
-        """Check the presented generation again after waiting for the account lock."""
-        return self._generation_current(hashlib.sha256(token.encode()).hexdigest(), utcnow())
-
-    def _generation_current(self, digest: str, now: datetime) -> bool:
-        return self.key_hash == digest or (
-            self.previous_hash == digest and self.previous_valid_until is not None and now < self.previous_valid_until
+    @classmethod
+    async def router_generation(
+        cls, record: RouterKeyAccess, *, previous: bool, mark_used: bool, projected: bool = False,
+    ) -> RouterKeyAccess | None:
+        """Resolve only the signed generation. No credential material leaves the database."""
+        if mark_used and get_active_transaction("shared") is None:
+            raise RuntimeError("Router key use requires an admission transaction")
+        started = monotonic()
+        rows = await execute_raw(
+            """
+            SELECT router_invocation_scope(router_key_access((
+                SELECT CASE WHEN $3 THEN previous_hash ELSE key_hash END
+                  FROM api_keys WHERE key_id = $1 AND revision = $2
+            ), $4), CASE WHEN $5::text IS NOT NULL THEN ARRAY(
+                SELECT jsonb_array_elements_text($5::text::jsonb)
+            ) END)::text AS grant_data
+            """,
+            [record.key_id, record.revision, previous, mark_used,
+             json.dumps(list(record.policy.grants)) if projected else None], using="shared",
         )
+        data = require_json_object(rows[0], "Router key")["grant_data"]
+        if data is None:
+            return None
+        if not isinstance(data, str):
+            raise TypeError("Invalid Router key projection")
+        access = RouterKeyAccess.from_snapshot(data, started)
+        return access if access.valid() else None
 
     @classmethod
-    async def active_router_key(cls, token: str, *, mark_used: bool = False) -> Self | None:
-        if not token.startswith(ROUTER_KEY_PREFIX):
-            return None
-        digest = hashlib.sha256(token.encode()).hexdigest()
-        query = cls.objects.filter(revoked=False, paused=False, router_policy__isnull=False).filter(
-            Q(key_hash=digest) | Q(previous_hash=digest)
+    async def router_catalog_key(cls, key_id: str) -> RouterKeyAccess | None:
+        """The publisher needs the grant, never either credential or digest."""
+        started = monotonic()
+        rows = await execute_raw(
+            "SELECT router_key_access(key_hash, false)::text AS grant_data FROM api_keys WHERE key_id = $1",
+            [key_id], using="shared",
         )
-        # Admission holds this lock until the reservation commits. Check the clock
-        # after waiting for a concurrent rotation, including at the exact cutoff.
-        record = await (query.for_update() if mark_used else query).get_or_none()
-        if record is None:
-            return None
-        now = utcnow()
-        if not record._generation_current(digest, now):
-            return None
-        if mark_used and record.key_hash == digest:
-            record.last_used = now
-            _ = await record.save(update_fields=["last_used"])
-        elif mark_used:
-            record.previous_last_used = now
-            _ = await record.save(update_fields=["previous_last_used"])
-        return record
+        data = require_json_object(rows[0])["grant_data"] if rows else None
+        return RouterKeyAccess.from_snapshot(data, started) if isinstance(data, str) else None
+
+    @classmethod
+    async def router_catalog_stamp(cls, grant: RouterKeyAccess, dependencies: list[str]) -> str | None:
+        rows = await execute_raw(
+            """
+            SELECT router_catalog_stamp(a, ARRAY(SELECT jsonb_array_elements_text($3::text::jsonb)))::text AS stamp
+              FROM api_keys a WHERE a.key_id = $1 AND a.revision = $2
+               AND a.company_id = $4 AND a.created_by = $5 AND a.router_policy = $6::text::jsonb
+            """,
+            [grant.key_id, grant.revision, json.dumps(dependencies), grant.company_id, grant.created_by,
+             grant.policy.model_dump_json()], using="shared",
+        )
+        stamp = require_json_object(rows[0])["stamp"] if rows else None
+        return stamp if isinstance(stamp, str) else None
+
+    @classmethod
+    async def save_router_catalog(
+        cls, grant: RouterKeyAccess, release: str, dependencies: list[str], stamp: str,
+        until: Instant, models: list[JsonObject], bindings: dict[str, JsonObject],
+    ) -> bool:
+        rows = await execute_raw(
+            """
+            WITH inputs AS (SELECT ARRAY(SELECT jsonb_array_elements_text($3::text::jsonb)) AS ids)
+            INSERT INTO router_catalogs(key_id, release, model_ids, stamp, valid_until, models, bindings)
+            SELECT a.key_id, $2, inputs.ids, $4::text::jsonb, $5::text::timestamptz, $6::text::jsonb, $8::text::jsonb
+              FROM api_keys a CROSS JOIN inputs
+             WHERE a.key_id = $1 AND a.revision = $7 AND NOT a.revoked AND NOT a.paused
+               AND router_catalog_stamp(a, inputs.ids) = $4::text::jsonb
+               AND clock_timestamp() < $5::text::timestamptz
+            ON CONFLICT (key_id, release) DO UPDATE SET
+                model_ids = excluded.model_ids, stamp = excluded.stamp,
+                valid_until = excluded.valid_until, models = excluded.models, bindings = excluded.bindings
+            RETURNING key_id
+            """,
+            [grant.key_id, release, json.dumps(dependencies), stamp, format_instant(until), json.dumps(models),
+             grant.revision, json.dumps(bindings)], using="shared",
+        )
+        return bool(rows)
+
+    @classmethod
+    async def router_catalog_current(
+        cls, key_id: str, release: str, publication_id: str, bindings: JsonObject,
+    ) -> bool:
+        """Revalidate the exact publication inside the reservation transaction."""
+        rows = await execute_raw(
+            """
+            SELECT 1 FROM router_catalogs p JOIN api_keys a USING (key_id)
+             WHERE p.key_id = $1 AND p.release = $2
+               AND p.valid_until > clock_timestamp()
+               AND p.stamp = router_catalog_stamp(a, p.model_ids)
+               AND p.publication_id = $3::text::uuid AND p.bindings @> $4::text::jsonb
+             FOR SHARE OF p
+            """, [key_id, release, publication_id, json.dumps(bindings)], using="shared",
+        )
+        return bool(rows)
+
+    @classmethod
+    async def pending_router_catalogs_by_key_id_asc(cls, release: str, after: str, limit: int) -> list[str]:
+        rows = await execute_raw(
+            """
+            SELECT a.key_id FROM api_keys a
+              LEFT JOIN router_catalogs p ON p.key_id = a.key_id AND p.release = $1
+             WHERE a.key_id > $2 AND a.router_policy IS NOT NULL AND NOT a.revoked AND NOT a.paused
+               AND (a.router_policy->>'expires_at')::timestamptz > statement_timestamp()
+               AND (p.bindings IS NULL OR p.valid_until <= statement_timestamp()
+                    OR p.stamp IS DISTINCT FROM router_catalog_stamp(a, p.model_ids))
+             ORDER BY a.key_id LIMIT $3
+            """, [release, after, limit], using="shared",
+        )
+        return [str(require_json_object(row)["key_id"]) for row in rows]
 
     @classmethod
     async def touch_last_used(cls, key_id: str, company_id: str) -> None:
@@ -228,9 +337,19 @@ class ApiKeyRecord(PlatformModel):
             return key, secret
 
     @classmethod
-    async def revoke_for_authority_by_key_id_asc(cls, company_id: str, actor_id: str) -> int:
-        """Caller holds the same company lock as issuance. Include paused and overlapping keys."""
-        keys = await cls.objects.filter(company_id=company_id, revoked=False).order_by("key_id").for_update().all()
+    async def lock_for_authority_by_key_id_asc(cls, company_id: str) -> list[Self]:
+        """Lock every live generation, including paused keys, before the company."""
+        return await cls.objects.filter(company_id=company_id, revoked=False).order_by("key_id").for_update().all()
+
+    @classmethod
+    async def revoke_locked_for_authority(cls, company_id: str, actor_id: str, keys: list[Self]) -> int:
+        """Caller holds all returned rows and the same company lock as issuance."""
+        if any(key.company_id != company_id or key.revoked for key in keys):
+            raise ValueError("Invalid authority key set")
+        # Locked rows cannot disappear or change company. Any extra row was
+        # issued while we waited. Never acquire that key after the company.
+        if await cls.objects.filter(company_id=company_id, revoked=False).count() != len(keys):
+            raise KeyStateConflict
         for key in keys:
             await key._revoke(actor_id)
         return len(keys)

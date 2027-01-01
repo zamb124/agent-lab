@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -17,7 +16,6 @@ from core.ai.free_pool import (
     parse_platform_free_models,
     serialize_platform_free_models,
 )
-from core.ai.free_quota import free_quota_wait
 from core.ai.free_spend import (
     FreeSpendConfirmation,
     FreeSpendDecision,
@@ -378,23 +376,3 @@ async def test_fetch_skips_unconfigured_provider_and_keeps_configured(
             stored_row = await AIModelRecord.by_provider_and_model_id(provider, model_id)
             if stored_row is not None:
                 _ = await stored_row.delete()
-
-async def test_atomic_free_admission_across_projects_and_replicas(unique_id: str, platform_redis_client: RedisClient) -> None:
-    limit = FreeProviderQuota(requests_per_minute=3, requests_per_day=3, project_requests_per_minute=2)
-    replica = RedisClient(get_settings().database.redis_url)
-
-    async def submit(i: int, company: str) -> int:
-        return await free_quota_wait(
-            replica if i % 2 else platform_redis_client, unique_id, limit,
-            project=(company, "project"), operation_id=f"{unique_id}-{i}",
-        )
-
-    try:
-        waits = await asyncio.gather(*(submit(i, "first") for i in range(10)))
-        assert waits.count(0) == 2 and all(0 <= wait <= 60 for wait in waits)
-        assert await free_quota_wait(replica, unique_id, limit) == 0
-        assert await submit(10, "second") == 0
-        assert 60 < await submit(11, "third") <= 86400
-        assert 60 < await free_quota_wait(platform_redis_client, unique_id, limit) <= 86400
-    finally:
-        await replica.close()

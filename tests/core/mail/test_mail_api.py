@@ -5,20 +5,22 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pytest
+from httpx2 import AsyncClient
 
-from core.ai.company_settings import encrypt_secret
 from core.mail.models import (
     CompanyMailConnection,
     IspmanagerProvisionConfig,
     MailConnectionStatus,
     MailProvider,
 )
+from core.secrets.credentials import encrypt_secret
+from core.types import parse_json_object
 
 
 @pytest.mark.asyncio
 async def test_mail_connection_get_and_bindings_list(
-    frontend_client,
-    auth_headers_system,
+    frontend_client: AsyncClient,
+    auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
     now = datetime.now(timezone.utc)
@@ -54,7 +56,7 @@ async def test_mail_connection_get_and_bindings_list(
         headers=auth_headers_system,
     )
     assert get_response.status_code == 200, get_response.text
-    body = get_response.json()
+    body = parse_json_object(get_response.content)
     assert body["company_id"] == "system"
     assert body["mail_domain"] == "linnex.io"
     assert body["has_ispmanager_auth"] is True

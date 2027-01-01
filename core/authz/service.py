@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Final, Protocol
 
 from core.authz.client import OpenFgaAuthzClient
+from core.authz.company_grants import CompanyGrants, snapshot
 from core.authz.errors import AuthzConfigError, AuthzDenied, AuthzUnavailable
 from core.authz.models import (
     AuthzCheckItem,
@@ -19,6 +20,7 @@ from core.authz.types import AuthzConsistency, AuthzObjectType, AuthzRelation
 from core.context import get_context, require_active_company
 from core.imports import typed_view
 from core.logging import get_logger
+from core.models.company_grant_epoch import CompanyGrantEpoch
 
 logger = get_logger(__name__)
 
@@ -230,6 +232,29 @@ class AuthzService:
             consistency=consistency,
         )
 
+    async def check_grant_storage(self) -> None:
+        self._assert_enabled()
+        _ = await CompanyGrantEpoch.objects.filter().exists()
+
+    async def check_company_grants(
+        self, company_id: str, user_ids: set[str], *, admin_id: str | None = None,
+    ) -> CompanyGrants:
+        """Record versions before Check. A later mutation invalidates this exact decision."""
+        self._assert_enabled()
+        if not user_ids or (admin_id is not None and admin_id not in user_ids):
+            raise AuthzDenied("Missing principal")
+        company = AuthzObject.company(company_id)
+        versions: list[tuple[str, str, int]] = []
+        for user_id in sorted(user_ids):
+            relation = AuthzRelation.CAN_ADMIN if user_id == admin_id else AuthzRelation.CAN_VIEW
+            versions.append(await snapshot(company, user_id))
+            if not await self.check(
+                AuthzSubject.user(user_id), relation, company,
+                consistency=AuthzConsistency.HIGHER_CONSISTENCY,
+            ):
+                raise AuthzDenied("Company permission denied")
+        return CompanyGrants(tuple(versions))
+
     async def check_company_admin(
         self,
         *,
@@ -331,24 +356,19 @@ class AuthzService:
         )
 
     async def write(self, tuples: Sequence[AuthzTuple]) -> None:
-        if not tuples:
-            return
-        self._assert_enabled()
-        await self._client.write_and_delete(tuples, ())
+        await self.write_and_delete(tuples, ())
 
     async def delete(self, tuples: Sequence[AuthzTuple]) -> None:
-        if not tuples:
-            return
-        self._assert_enabled()
-        await self._client.write_and_delete((), tuples)
+        await self.write_and_delete((), tuples)
 
     async def write_and_delete(
         self,
         writes: Sequence[AuthzTuple],
         deletes: Sequence[AuthzTuple],
     ) -> None:
-        if writes or deletes:
-            self._assert_enabled()
+        if not writes and not deletes:
+            return
+        self._assert_enabled()
         await self._client.write_and_delete(writes, deletes)
 
     async def expand(

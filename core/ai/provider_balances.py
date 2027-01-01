@@ -6,7 +6,7 @@ from functools import partial
 
 from pydantic import Field
 
-from core.ai.company_settings.crypto import decrypt_secret
+from core.ai.company_settings import decrypt_secret
 from core.ai.company_settings.schema import (
     CompanyAIProviders,
 )

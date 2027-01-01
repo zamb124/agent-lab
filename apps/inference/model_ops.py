@@ -32,7 +32,7 @@ def _silence() -> bytes:
     return out.getvalue()
 
 
-async def _warm(row: InferenceModel) -> None:
+async def _warm(runtime: Runtime, row: InferenceModel) -> None:
     method: Method = next(method for method, kind in KINDS.items() if kind == row.kind)
     payload: JsonObject = {"model": row.api_model_id}
     audio = None
@@ -60,7 +60,10 @@ async def _warm(row: InferenceModel) -> None:
         case "vad":
             audio = bytes(32000)
             payload["sample_rate"] = 16000
-    response = await invoke(method, payload, audio=audio, timeout=300, purpose="warmup", target_generation=row.generation)
+    response = await invoke(
+        method, payload, audio=audio, timeout=300, purpose="warmup",
+        target_generation=row.generation, warmup_key=runtime.warmup_key, target_revision=row.artifact_revision,
+    )
     _ = response.raise_for_status()
     _check_probe(row, response)
 
@@ -136,7 +139,7 @@ async def prepare_placement(
             if current is None or current.for_warmup(row.generation) is None:
                 await release_snapshots(row.profile())
                 return
-            await _warm(row)
+            await _warm(runtime, row)
             await asyncio.to_thread(runtime.check_reserve, runtime.devices[row.kind])
     except Exception as exc:
         if isinstance(exc, SnapshotSpaceError):

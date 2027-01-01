@@ -5,7 +5,7 @@
 import { sendKeys, sendMouse } from '@web/test-runner-commands';
 
 import { describePointerThemes, whilePressed } from '../helpers/pointer.js';
-import { fixture, html, expect, oneEvent } from '../helpers/render.js';
+import { fixture, html, expect, oneEvent, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';

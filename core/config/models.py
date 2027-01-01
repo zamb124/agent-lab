@@ -2143,7 +2143,7 @@ class ZeroSpendApproval(BaseModel):
 
 
 class FreeProviderQuota(BaseModel):
-    """One account across all its API keys. Windows slide on Redis time."""
+    """One account across all its API keys. Windows slide on the shared PostgreSQL clock."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", strict=True)
     requests_per_minute: int = Field(ge=1)

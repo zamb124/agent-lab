@@ -62,6 +62,7 @@ export class NetworkleGraphSearchPill extends PlatformElement {
             }
 
             .pill {
+                --price-chip-target: var(--graph-action-size, var(--control-height-dense));
                 flex: none;
                 width: clamp(16rem, 21cqi, 20rem);
                 pointer-events: auto;

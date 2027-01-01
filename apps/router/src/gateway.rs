@@ -4,14 +4,19 @@ mod catalog;
 mod control;
 mod errors;
 mod fallback;
+mod identity;
 mod inference;
+mod permit;
+mod plan;
+mod recovery;
 mod response;
+mod storage;
 
 use crate::{
     admission::{self, Route},
     metrics::Metrics,
     providers::{self, Operation, media::Upload},
-    transport::{Transport, trusted_url},
+    transport::Transport,
 };
 use axum::Extension;
 use axum::{
@@ -25,6 +30,7 @@ use axum::{
 use catalog::{model, models};
 use control::{Outcome, ready};
 use errors::RequestContext;
+use linnex_http_core::trusted_url;
 use response::Receipt;
 use serde_json::{Value, json};
 use std::{env, net::SocketAddr, sync::Arc};
@@ -35,6 +41,15 @@ pub struct Config {
     pub listen: SocketAddr,
     control: String,
     service_key: String,
+}
+
+fn public_key(name: &str) -> Result<Option<linnex_capabilities::Verifier>, &'static str> {
+    env::var_os(name)
+        .map(|value| {
+            linnex_capabilities::Verifier::from_encoded(&value.to_string_lossy())
+                .map_err(|_| "Invalid Router verification key")
+        })
+        .transpose()
 }
 
 impl Config {
@@ -61,9 +76,27 @@ impl Config {
     }
 }
 
+#[derive(Clone, Default)]
+pub struct Drain {
+    pending: tokio_util::task::TaskTracker,
+    stopping: tokio_util::sync::CancellationToken,
+}
+
+impl Drain {
+    pub async fn finish(&self) {
+        self.stopping.cancel();
+        self.pending.close();
+        self.pending.wait().await;
+    }
+}
+
 struct Gateway {
+    drain: Drain,
     replica: Option<inference::Replica>,
+    callers: Option<linnex_capabilities::Verifier>,
     metrics: Metrics,
+    identity: Option<identity::Identity>,
+    recovery: Option<recovery::Recovery>,
     transport: Transport,
     control: String,
     service_key: String,
@@ -79,13 +112,30 @@ pub struct Failure {
 }
 
 const NO_ROUTE: Failure = Failure::new(StatusCode::SERVICE_UNAVAILABLE, "egress_unavailable");
+const DRAINING: Failure = Failure::new(StatusCode::SERVICE_UNAVAILABLE, "router_draining");
 const UNAVAILABLE: Failure = Failure::new(StatusCode::SERVICE_UNAVAILABLE, "control_unavailable");
 const UNKNOWN: Failure = Failure::new(StatusCode::BAD_GATEWAY, "upstream_outcome_unknown");
 const INVALID: Failure = Failure::new(StatusCode::BAD_REQUEST, "invalid_request");
+const DENIED: Failure = Failure::new(StatusCode::FORBIDDEN, "access_denied");
 const UNAUTHORIZED: Failure = Failure::new(StatusCode::UNAUTHORIZED, "invalid_api_key");
 
-pub fn router(config: &Config) -> Result<Router, Box<dyn std::error::Error>> {
+pub fn router(config: &Config, drain: &Drain) -> Result<Router, Box<dyn std::error::Error>> {
     let telemetry = Metrics::new()?;
+    let callers = public_key("ROUTER_INTENT_PUBLIC_KEY")?;
+    let gateway = Arc::new(Gateway {
+        drain: drain.clone(),
+        replica: inference::Replica::configured(callers)?,
+        callers,
+        transport: Transport::new(telemetry.proxy_connect.clone())?,
+        metrics: telemetry,
+        identity: identity::Identity::configured()?,
+        recovery: recovery::Recovery::configured()?,
+        control: config.control.clone(),
+        service_key: config.service_key.clone(),
+    });
+    if gateway.recovery.is_some() {
+        drain.pending.spawn(recovery::run(gateway.clone()));
+    }
     Ok(Router::new()
         .route(
             "/internal/inference/v1/audio/vad/stream",
@@ -109,14 +159,11 @@ pub fn router(config: &Config) -> Result<Router, Box<dyn std::error::Error>> {
         .route("/v1/audio/transcriptions", post(multipart_request))
         .route("/v1/images/edits", post(multipart_request))
         .layer(DefaultBodyLimit::max(MAX_BODY))
-        .layer(axum::middleware::from_fn(errors::boundary))
-        .with_state(Arc::new(Gateway {
-            replica: inference::Replica::configured()?,
-            transport: Transport::new(telemetry.proxy_connect.clone())?,
-            metrics: telemetry,
-            control: config.control.clone(),
-            service_key: config.service_key.clone(),
-        })))
+        .layer(axum::middleware::from_fn_with_state(
+            drain.clone(),
+            errors::boundary,
+        ))
+        .with_state(gateway))
 }
 
 async fn metrics(State(g): State<Shared>) -> Result<Response, Failure> {
@@ -158,9 +205,7 @@ async fn json_request(
             Ok(bytes) => bytes,
             Err(e) => return Failure::rejection(e.status()).into_response(),
         };
-        let mut hash = crate::fingerprint::Fingerprint::new(b"router-flow-body-v1");
-        hash.add(&raw);
-        wire_digest = Some(hash.finish());
+        wire_digest = Some(linnex_capabilities::turn_body_digest(&raw));
         Json::<Value>::from_bytes(&raw)
     } else {
         Json::<Value>::from_request(request, &g).await
@@ -197,6 +242,23 @@ async fn multipart_request(
         .unwrap_or_else(IntoResponse::into_response)
 }
 
+fn retry_key(headers: &HeaderMap) -> Result<Option<String>, ()> {
+    let mut values = headers.get_all("idempotency-key").iter();
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    let bytes = value.as_bytes();
+    if values.next().is_some()
+        || !(1..=255).contains(&bytes.len())
+        || !bytes.iter().all(|b| b.is_ascii_graphic() && *b != b',')
+    {
+        return Err(());
+    }
+    let mut hash = linnex_capabilities::Fingerprint::new(b"router-key-v1");
+    hash.add(bytes);
+    Ok(Some(hash.finish()))
+}
+
 async fn dispatch(
     g: Shared,
     mut headers: HeaderMap,
@@ -211,7 +273,11 @@ async fn dispatch(
         .filter(|s| !s.trim().is_empty())
         .ok_or(Failure::new(StatusCode::BAD_REQUEST, "missing_model"))?
         .to_owned();
-    let signed = wire_digest.is_some();
+    let turn = wire_digest
+        .as_deref()
+        .map(|digest| permit::Turn::verify(g.callers, &headers, digest, path, &model))
+        .transpose()?;
+    let signed = turn.is_some();
     let chain = fallback::ModelChain::take(&mut data, &model, path, signed)?;
     let streaming = match data.get("stream") {
         None => false,
@@ -221,10 +287,10 @@ async fn dispatch(
         Operation::parse(path, &headers, &mut data, streaming).ok_or(INVALID)?;
     shape.normalize_caller(&mut headers).ok_or(UNAUTHORIZED)?;
     let fields = admission::fields(&data).ok_or(INVALID)?;
-    let retry_key = crate::fingerprint::retry_key(&headers)
+    let retry_key = retry_key(&headers)
         .map_err(|_| Failure::new(StatusCode::BAD_REQUEST, "invalid_idempotency_key"))?;
     let normalized = serde_json::to_vec(&data).map_err(|_| INVALID)?;
-    let mut fingerprint = crate::fingerprint::Fingerprint::new(b"router-operation-v1");
+    let mut fingerprint = linnex_capabilities::Fingerprint::new(b"router-operation-v1");
     fingerprint.add(path.as_bytes());
     fingerprint.add(&serde_json::to_vec(&shape.version()).map_err(|_| INVALID)?);
     fingerprint.add(&normalized);
@@ -266,8 +332,10 @@ async fn dispatch(
     if let Some(digest) = wire_digest {
         call["wire_digest"] = Value::String(digest);
         if path == "chat/completions" && streaming {
-            call["inference_digest"] =
-                Value::String(inference::digest("application/json", &normalized));
+            call["inference_digest"] = Value::String(linnex_capabilities::inference_digest(
+                "application/json",
+                &normalized,
+            ));
         }
     }
     // Reuse the fingerprint buffer. Even with a list, the first attempt never
@@ -280,12 +348,10 @@ async fn dispatch(
     let mut proxy_replaced = false;
     loop {
         let next = chain.as_ref().and_then(|plan| plan.models.get(index + 1));
-        let admission_timer = g.metrics.admissions.start_timer();
-        let mut admission =
-            tokio::time::timeout_at(deadline, g.control("admit", Some(&headers), &call))
+        let (mut admission, expected) =
+            tokio::time::timeout_at(deadline, g.control_decision("admit", Some(&headers), &call))
                 .await
                 .map_err(|_| UNAVAILABLE)??;
-        admission_timer.observe_duration();
         let op = call["operation_id"].as_str().ok_or(UNAVAILABLE)?;
         if admission
             .as_object_mut()
@@ -297,12 +363,13 @@ async fn dispatch(
             return Err(UNAVAILABLE);
         }
         let mut receipt = Receipt::new(g.clone(), context.clone(), op.to_owned(), &shape);
-        let local_chat =
-            admission.get("permit").is_some() && call.get("inference_digest").is_some();
-        let bound = if local_chat {
+        let local_chat = admission.get("local").is_some() && call.get("inference_digest").is_some();
+        let bound = if expected.is_some_and(|grant| !grant.accepts(&mut admission)) {
+            None
+        } else if local_chat {
             g.replica
                 .as_ref()
-                .and_then(|replica| replica.chat_route(&admission))
+                .and_then(|replica| replica.chat_route(turn.as_ref()?, &call, &admission))
         } else {
             Route::bind(admission, &shape, path, &mut data)
         };

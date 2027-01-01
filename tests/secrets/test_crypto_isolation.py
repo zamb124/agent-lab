@@ -98,3 +98,57 @@ async def test_repository_company_isolation(unique_id: str) -> None:
     assert still_b.payload.base.value == value_b
     deleted_b = await SecretVariable.delete_by_company_and_variable_key(company_b, variable_key)
     assert deleted_b is True
+
+
+def test_stored_secrets_keep_their_key_domains(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from core.secrets import credentials as providers
+    from core.secrets import crypto as variables
+
+    # Synthetic records produced by both writers at 8261a8aa6.
+    variable = (
+        "gAAAAABrNs63udWkEThM_sbK9oKjyZxJCEqKXdB8n69ltONpjjDlkzFdHe0piZQjy55a"
+        "guuUBDy-e-LPuzIaNo8OK9RyeL1_kr-LAsaWn_3Rrx4ndde1Vxk="
+    )
+    provider = (
+        "gAAAAABrNs64yKaoV8j_8hCwioWi8ZrssvZykosdnaZ14GbUvdrMKVl10fyZ8_NJIbVU"
+        "Q-HCxeD4d8D2HY0zrgSk4EHFQjz7iBOmrCEibuxID7-G6JAll8Q="
+    )
+    auth = SimpleNamespace(jwt_secret_key=" provider-fixture ", secret_key="alternate-fixture")
+    secrets = SimpleNamespace(encryption_key="variables-fixture")
+    monkeypatch.setattr(variables, "get_settings", lambda: SimpleNamespace(secrets=secrets))
+    monkeypatch.setattr(providers, "require_brand_resolver", lambda: SimpleNamespace(auth=auth))
+    assert decrypt_secret(variable) == providers.decrypt_secret(provider) == "пример-demo-1234"
+    assert providers.mask_encrypted_secret(provider) == "**** 1234"
+    with pytest.raises(ValueError):
+        _ = decrypt_secret(provider)
+    with pytest.raises(ValueError):
+        _ = providers.decrypt_secret(variable)
+    auth.jwt_secret_key = " "
+    with pytest.raises(ValueError):
+        _ = providers.decrypt_secret(provider)
+    assert decrypt_secret(variable) == "пример-demo-1234"
+    alternate = providers.encrypt_secret("test-key")
+    assert providers.decrypt_secret(alternate) == "test-key"
+    auth.secret_key = ""
+    with pytest.raises(ValueError):
+        _ = providers.encrypt_secret("test-key")
+    secrets.encryption_key = None
+    with pytest.raises(ValueError):
+        _ = decrypt_secret(variable)
+
+
+def test_secret_masks_never_return_short_values() -> None:
+    from core.secrets.codec import SecretCodec
+
+    codec = SecretCodec(lambda: "test-fixture")
+    for value in ("a", "123", "1234", "  1234 ", "🔑"):
+        assert codec.mask(codec.encrypt(value)) == "****"
+    assert codec.mask(None) == codec.mask("  ") == "****"
+    assert codec.mask(codec.encrypt("demo-key-1234")) == "**** 1234"
+    for invalid in ("", " ", "demo-broken", "чужой"):
+        with pytest.raises(ValueError) as exc:
+            _ = codec.decrypt(invalid)
+        if invalid.strip():
+            assert invalid not in str(exc.value)

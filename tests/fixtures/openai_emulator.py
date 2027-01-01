@@ -12,13 +12,13 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from linnex_native import turn_body_digest
 
 from core.ai.router_flow import (
     ProxyScope,
     ProxyTurn,
     SignedRoute,
     authenticate_turn,
-    turn_body_digest,
 )
 from core.types import JsonObject, parse_json_object
 from tests.fixtures.emulators import EmulatorServer
@@ -59,7 +59,7 @@ class OpenAIEmulator:
         if respond is None:
             return JSONResponse({"error": f"unexpected model {model}"}, status_code=404)
         response = respond()
-        response.headers.setdefault("x-request-id", str(uuid4()))
+        _ = response.headers.setdefault("x-request-id", str(uuid4()))
         return response
 
 

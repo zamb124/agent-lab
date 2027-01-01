@@ -1,8 +1,9 @@
 """Извлечение аудиодорожки из видеоконтейнера через ffmpeg."""
 
-import subprocess
 import tempfile
 from pathlib import Path
+
+from core.files.media.process import run_media_tool
 
 
 def extract_audio_from_video(*, video_bytes: bytes, base_name: str) -> tuple[bytes, str]:
@@ -27,11 +28,11 @@ def extract_audio_from_video(*, video_bytes: bytes, base_name: str) -> tuple[byt
 def _decode(source: Path, start_ms: int, options: list[str]) -> bytes:
     # Seeking to zero can skip the first packets of an FLV with staggered stream starts.
     seek = ["-ss", f"{start_ms / 1000:.3f}"] if start_ms else []
-    command = [
-        "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
+    args = [
+        "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
         *seek, "-i", str(source), *options, "pipe:1",
     ]
-    result = subprocess.run(command, check=False, capture_output=True)
+    result = run_media_tool("ffmpeg", args)
     if result.returncode or not result.stdout:
         raise RuntimeError(f"Media extraction failed: {result.stderr[:400].decode(errors='replace')}")
     return result.stdout

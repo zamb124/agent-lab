@@ -43,6 +43,7 @@ _STATIC = frozenset({"static"})
 _NETWORK = frozenset({"network"})
 
 GATES: tuple[Gate, ...] = (
+    Gate("backend.http_transport", _py("scripts.gates.backend.http_transport"), _LINT),
     Gate("backend.strict_agent_architecture", _py("scripts.gates.backend.strict_agent_architecture"), _LINT),
     Gate("backend.sandbox_exec_isolation", _py("scripts.gates.backend.sandbox_exec_isolation"), _LINT),
     Gate("backend.wider_repo_strictness", _py("scripts.gates.backend.wider_repo_strictness"), _LINT),

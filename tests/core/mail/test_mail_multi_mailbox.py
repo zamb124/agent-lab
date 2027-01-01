@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pytest
+from httpx2 import AsyncClient
 
-from core.ai.company_settings import encrypt_secret
 from core.mail.models import (
     CompanyMailConnection,
     IspmanagerProvisionConfig,
@@ -15,6 +15,7 @@ from core.mail.models import (
     MailConnectionStatus,
     MailProvider,
 )
+from core.secrets.credentials import encrypt_secret
 
 
 @pytest.mark.asyncio
@@ -92,8 +93,8 @@ async def test_list_by_user_and_default(unique_id: str) -> None:
 
 @pytest.mark.asyncio
 async def test_mail_api_bindings_me_and_admin_list(
-    frontend_client,
-    auth_headers_system,
+    frontend_client: AsyncClient,
+    auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
     """API list bindings: company connection для system (partial unique на scope=company).

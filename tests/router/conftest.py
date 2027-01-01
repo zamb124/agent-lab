@@ -1,12 +1,15 @@
 """Official SDK → compiled Router → HTTP control and provider, with no external calls."""
 
+import asyncio
 from base64 import b64encode
 from collections.abc import AsyncIterator
+from hashlib import file_digest
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.datastructures import UploadFile
 
 from core.ai.router_control import RouterCall, RouterControl
@@ -14,8 +17,8 @@ from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.router import (
     RouterBinding,
     RouterConflictError,
+    RouterDelivery,
     RouterProjectQuotaExceeded,
-    RouterReceipt,
 )
 from core.config.models import InferenceInfraConfig, InferenceTextModelEntry
 from core.http.router_egress import NetworkPath
@@ -24,7 +27,7 @@ from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_gateway import catalog_router as catalog_router
 from tests.fixtures.router_gateway import control as control
 from tests.fixtures.router_gateway import router_executable as router_executable
-from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, router_identity_env
 from tests.router.application import CONTROL
 from tests.router.client import Router, running_router
 from tests.router.media import PNG, REFERENCE_PNG, WAV
@@ -34,6 +37,12 @@ from tests.router.provider_events import (
     install_messages_provider,
     response_events,
 )
+
+
+@pytest.fixture(scope="session")
+def router_binary_sha256(router_executable: Path) -> str:
+    with router_executable.open("rb") as binary:
+        return file_digest(binary, "sha256").hexdigest()
 
 
 @pytest.fixture
@@ -58,14 +67,22 @@ def admissions() -> list[RouterCall]:
 
 
 @pytest.fixture
+def receipt_failures() -> list[tuple[int, int | None]]:
+    """HTTP failures before opening the settlement transaction, in arrival order."""
+    return []
+
+
+@pytest.fixture
 async def router_control_url(
     billing_bindings: dict[str, RouterBinding], admissions: list[RouterCall], control: RouterControl,
-    emulator_server: EmulatorServer, approved_proxy_routes: dict[str, list[str]]
+    emulator_server: EmulatorServer, approved_proxy_routes: dict[str, list[str]],
+    receipt_failures: list[tuple[int, int | None]],
 ) -> AsyncIterator[Router]:
     app = FastAPI()
     sends: list[str] = []
     receipts: list[JsonObject] = []
     failed_ack: dict[str, str] = {}
+    stalled: dict[str, asyncio.Event] = {}
     grants: dict[str, NetworkPath] = {}
     billed: set[str] = set()
     with emulator_server.serve(app) as url:
@@ -117,7 +134,10 @@ async def router_control_url(
             if body["endpoint"] == "rerank":
                 assert dimensions == {"passages": 2}
             key = request.headers["authorization"]
-            if key in {"Bearer wrong-ack", "Bearer negative-ack"}:
+            if key in {
+                "Bearer wrong-ack", "Bearer negative-ack", "Bearer lost-ack", "Bearer outage",
+                "Bearer retry-later", "Bearer stalled-ack", "Bearer stalled-body",
+            }:
                 failed_ack[str(body["operation_id"])] = key
             if key == "Bearer denied":
                 return JSONResponse({}, status_code=403)
@@ -212,21 +232,53 @@ async def router_control_url(
             assert request.url.query == ("alt=sse" if stream else "")
             return gemini_events(parse_json_object(await request.body()), stream=stream)
 
-        @app.post("/finish")
-        async def finish(request: Request) -> JsonObject:
+        @app.post("/finish", response_model=None)
+        async def finish(request: Request, response: Response) -> JsonObject | Response:
             assert request.headers["x-linnex-service"] == TEST_ROUTER_CONTROL_TOKEN
             assert "authorization" not in request.headers
-            receipt = parse_json_object(await request.body(), "outcome")
+            raw = await request.body()
+            delivery = RouterDelivery.from_wire(raw)
+            measurement = delivery.receipt
+            receipt = parse_json_object(raw, "outcome")
             receipts.append(receipt)
             operation_id = str(receipt["operation_id"])
+            if receipt_failures:
+                status, delay = receipt_failures.pop(0)
+                return Response(status_code=status, headers={"Retry-After": str(delay)} if delay is not None else {})
             if operation_id in billed:
-                _ = await control.finish(RouterReceipt.model_validate(receipt))
+                _ = await control.finish(delivery)
             elif selected := grants.pop(operation_id, None):
-                measurement = RouterReceipt.model_validate(receipt)
                 await control.egress.observe(
                     selected, measurement.proxy_connect_us, failed=measurement.proxy_connect_failed is True,
                 )
-            fault = failed_ack.get(str(receipt["operation_id"]))
+            if previous := stalled.pop(operation_id, None):
+                previous.set()
+            fault = failed_ack.get(operation_id)
+            if fault in {"Bearer stalled-ack", "Bearer stalled-body"}:
+                del failed_ack[operation_id]
+                released = stalled[operation_id] = asyncio.Event()
+
+                async def wait_for_replay() -> None:
+                    async with asyncio.timeout(6):
+                        _ = await released.wait()
+
+                async def partial_ack() -> AsyncIterator[bytes]:
+                    yield b'{"recorded":'
+                    await wait_for_replay()
+                    yield b'false}'
+
+                if fault == "Bearer stalled-body":
+                    return StreamingResponse(partial_ack(), media_type="application/json")
+                await wait_for_replay()
+            if fault in {"Bearer lost-ack", "Bearer outage"}:
+                if fault == "Bearer lost-ack":
+                    del failed_ack[operation_id]
+                response.status_code = 503
+                return {}
+            if fault == "Bearer retry-later":
+                response.status_code = 503
+                response.headers["Retry-After"] = "30"
+                return {}
             if fault == "Bearer wrong-ack":
                 return {"recorded": True, "operation_id": "different"}
             if fault == "Bearer negative-ack":
@@ -385,15 +437,40 @@ async def router_url(router_executable: Path, router_control_url: Router) -> Asy
 async def application_url(router_executable: Path, emulator_server: EmulatorServer, frontend_app: FastAPI) -> AsyncIterator[str]:
     """One gateway per frontend. Each application still owns its keys and provider routes."""
     with emulator_server.serve(frontend_app, strip_prefix=True) as origin:
-        async with running_router(router_executable, origin + CONTROL) as (url, _):
+        async with running_router(router_executable, origin + CONTROL, identity=router_identity_env()) as (url, _):
             yield url
 
 
 @pytest.fixture
+def publication_release() -> str:
+    return uuid4().hex
+
+
+@pytest.fixture
+async def planned_url(
+    router_executable: Path, emulator_server: EmulatorServer, frontend_app: FastAPI, publication_release: str,
+) -> AsyncIterator[str]:
+    with emulator_server.serve(frontend_app, strip_prefix=True) as origin:
+        env = {**router_identity_env(), "ROUTER_CATALOG_REVISION": publication_release}
+        async with running_router(router_executable, origin + CONTROL, identity=env) as (url, _):
+            yield url
+
+
+@pytest.fixture
+async def offline_catalog(router_executable: Path, publication_release: str) -> AsyncIterator[tuple[str, str]]:
+    revision = publication_release
+    env = {**router_identity_env(), "ROUTER_CATALOG_REVISION": revision}
+    async with running_router(router_executable, "http://127.0.0.1:1/unreachable", identity=env) as (url, _):
+        yield revision, url
+
+
+@pytest.fixture
 def live_embedding_model(local_model_slot: None) -> InferenceTextModelEntry:
+    _ = local_model_slot
     return InferenceInfraConfig().embedding_models[0]
 
 
 @pytest.fixture
 def live_rerank_model(local_model_slot: None) -> InferenceTextModelEntry:
+    _ = local_model_slot
     return InferenceInfraConfig().rerank_models[0]

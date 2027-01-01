@@ -7,10 +7,10 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
-import subprocess
 import tempfile
 from pathlib import Path
+
+from core.files.media.process import MediaToolUnavailable, run_media_tool
 
 
 class AudioTranscodeError(RuntimeError):
@@ -91,7 +91,7 @@ def resolve_ios_transcode_source(
     return False, ".bin"
 
 
-def _transcode_sync(data: bytes, ffmpeg: str, source_suffix: str) -> bytes:
+def _transcode_sync(data: bytes, source_suffix: str) -> bytes:
     if len(data) == 0:
         raise ValueError("Empty data for audio transcoding.")
     suffix = source_suffix if source_suffix.startswith(".") else f".{source_suffix}"
@@ -102,9 +102,9 @@ def _transcode_sync(data: bytes, ffmpeg: str, source_suffix: str) -> bytes:
         src = work / f"source{suffix}"
         dst = work / "out.m4a"
         _ = src.write_bytes(data)
-        result = subprocess.run(
+        result = run_media_tool(
+            "ffmpeg",
             [
-                ffmpeg,
                 "-hide_banner",
                 "-loglevel",
                 "error",
@@ -122,12 +122,9 @@ def _transcode_sync(data: bytes, ffmpeg: str, source_suffix: str) -> bytes:
                 "+faststart",
                 str(dst),
             ],
-            capture_output=True,
-            text=True,
-            check=False,
         )
         if result.returncode != 0:
-            stderr = (result.stderr or "").strip()
+            stderr = result.stderr.decode(errors="replace").strip()
             raise AudioTranscodeError(f"ffmpeg failed to transcode audio for iOS: {stderr[:1200]}")
         if not dst.is_file():
             raise AudioTranscodeError("ffmpeg did not create the .m4a output file.")
@@ -145,9 +142,7 @@ async def transcode_audio_bytes_to_m4a_aac(data: bytes, source_suffix: str) -> b
         RuntimeError: нет ffmpeg или сбой ffmpeg.
         ValueError: пустой вход.
     """
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
-        raise AudioTranscodeError(
-            "ffmpeg was not found in PATH: cannot transcode voice audio for iOS."
-        )
-    return await asyncio.to_thread(_transcode_sync, data, ffmpeg, source_suffix)
+    try:
+        return await asyncio.to_thread(_transcode_sync, data, source_suffix)
+    except MediaToolUnavailable as exc:
+        raise AudioTranscodeError("ffmpeg was not found in PATH: cannot transcode voice audio for iOS.") from exc

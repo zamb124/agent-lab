@@ -11,7 +11,7 @@ import { prices, signIn } from '../helpers/company-prices.js';
 import billingRu from '../../../../core/i18n/translations/ru/billing.json' with { type: 'json' };
 import billingEn from '../../../../core/i18n/translations/en/billing.json' with { type: 'json' };
 import { shot } from '../helpers/screenshot.js';
-import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, settleAnimations, type TestEl } from '../helpers/dom.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
@@ -883,10 +883,17 @@ describe('Router application grants', function () {
             const projects = () => Promise.resolve({ items: [project], total: 1 });
             const terms = mode === 'byok' ? byokTerms : managedTerms;
             const otherTerms = mode === 'managed' ? byokTerms : usdTerms;
+            const providers = mode === 'byok' ? ['openai', 'custom:second'] : ['openai', 'second'];
             const publication = {
                 publication_id: 'a'.repeat(64), version: 'lab/V3',
                 profile: mode === 'managed' ? 'text_chat_v1' : locale === 'ru' ? 'function_chat_v1' : 'vision_chat_v1',
-                providers: mode === 'byok' ? ['custom:lab', 'custom:second'] : ['openai', 'second'],
+                providers, choices: [
+                    ...providers.map((provider, i) => ({ choice_id: (i ? 'b' : 'c').repeat(64), provider })),
+                    ...mode === 'byok' ? [
+                        { choice_id: 'd'.repeat(64), provider: 'openai', connection_label: 'Sales' },
+                        { choice_id: 'e'.repeat(64), provider: 'openai', connection_label: 'Support' },
+                    ] : [],
+                ],
             };
             const catalog = () => Promise.resolve({
                 items: [{ project_id: 'support', budget: project, [mode]: {
@@ -896,7 +903,8 @@ describe('Router application grants', function () {
                     ],
                     'test/Vector': [{ ...terms, offer_id: '3'.repeat(64), method: 'embeddings', provider: mode === 'byok' ? 'custom:team' : 'openai', provider_label: mode === 'byok' ? 'Team' : 'OpenAI' }],
                     'test/Version': [{ ...terms, offer_id: '8'.repeat(64), method: 'chat/completions',
-                        provider: publication.providers[0], provider_label: 'Lab', publication }],
+                        provider: publication.providers[0], byok_task: mode === 'byok' ? 'llm_chat' : null,
+                        provider_label: 'Lab', publication }],
                 }, [mode === 'managed' ? 'byok' : 'managed']: {
                     'test/Canvas': [{
                         ...otherTerms, offer_id: '4'.repeat(64), method: 'images/generations', provider: mode === 'managed' ? 'custom:studio' : 'openrouter',
@@ -1007,6 +1015,35 @@ describe('Router application grants', function () {
             expect(root.querySelectorAll('.grant [data-recipient]')).to.have.length(2);
             expect(root.querySelector('.grant a')).to.equal(null);
             await toggle('chat/completions');
+            const recipient = () => qs(root, '[data-recipient-model="test/Version"]');
+            expect(recipient().value).to.equal(publication.publication_id);
+            const pin = (mode === 'byok' ? 'e' : 'b').repeat(64);
+            recipient().scrollIntoView({ block: 'center', behavior: 'instant' });
+            await elementUpdated(recipient());
+            const menu = shadow(qs(shadow(recipient()), 'platform-field-enum'));
+            qs(menu, 'button').click();
+            const target = `[data-enum-value="${pin}"]`;
+            await waitUntil(() => !!menu.querySelector(target)?.getBoundingClientRect().width);
+            await settleAnimations(qs(menu, 'platform-popover'));
+            const option = qs(menu, target);
+            expect(menu.querySelector('[data-enum-value=""]')).to.equal(null);
+            expect(menu.querySelectorAll('[data-enum-value]')).to.have.length(publication.choices.length + 1);
+            const rect = option.getBoundingClientRect();
+            expect(rect.left).to.be.at.least(0);
+            expect(rect.right).to.be.at.most(width + 1);
+            expect(rect.bottom).to.be.at.most(845);
+            expect(option.textContent).to.contain(mode === 'byok' ? 'Support' : 'second');
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/router-choices-${width}.png`, x: 0, y: 0, width, height: 844,
+            });
+            option.click();
+            await waitUntil(() => recipient().value === pin);
+            await settleAnimations(qs(menu, 'platform-popover'));
+            for (const value of ['unknown', '']) {
+                recipient().dispatchEvent(new CustomEvent('change', { detail: { value } }));
+                await elementUpdated(el);
+                expect(recipient().value).to.equal(pin);
+            }
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/router-version-${width}.png`, x: 0, y: 0, width, height: 844,
             });
@@ -1055,7 +1092,7 @@ describe('Router application grants', function () {
             expect(record.router_policy?.grants).to.deep.equal({
                 'test/Chat': ['chat/completions', 'responses'], 'test/Version': ['chat/completions'],
             });
-            expect(record.router_policy?.publications).to.deep.equal({ 'test/Version': publication.publication_id });
+            expect(record.router_policy?.publications).to.deep.equal({ 'test/Version': pin });
             expect(record.router_policy?.daily_limit_rub).to.equal(mode === 'managed' ? '20.50' : undefined);
             expect(record).not.to.have.property('secret');
             expect(state.lastSecret?.secret).to.equal(issuedSecret);
@@ -1462,8 +1499,8 @@ describe('Router application grants', function () {
             expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(6);
             expect(qs(shadow(page), '.catalog [data-publication]').textContent).to.contain('lab/V3');
             const links = shadow(page).querySelectorAll<HTMLAnchorElement>('.catalog [data-recipient] a');
-            expect(Array.from(links, link => new URL(link.href).searchParams.get('provider')))
-                .to.deep.equal(mode === 'byok' ? ['lab', 'second'] : []);
+            expect(Array.from(links, link => new URL(link.href).search))
+                .to.deep.equal(mode === 'byok' ? ['?capability=llm_chat&builtin=openai', '?provider=second'] : []);
             const task = qs(shadow(page), '[data-field=model-task]');
             expect(task.getBoundingClientRect().height).to.be.greaterThan(0);
             for (const [value, count] of [['image_gen', 1], ['image_edit', mode === 'byok' ? 1 : 0], ['', 6]] as const) {

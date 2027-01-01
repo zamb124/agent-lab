@@ -1,6 +1,7 @@
 """Exercise the compiled gateway and both HTTP boundaries with no external model traffic."""
 
 import asyncio
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,7 +27,7 @@ from core.ai.runtime import create_embedding_client_from_runtime
 from core.api.router_control import RouterControlHttp
 from core.authz import AuthzService
 from core.authz.company_sync import sync_company_member_roles
-from core.billing.router import RouterProjectLimits, RouterReceipt
+from core.billing.router import RouterDelivery, RouterProjectLimits, RouterReceipt
 from core.clients.redis_client import RedisClient
 from core.config import BaseSettings, ProxyConfig, get_settings
 from core.config.models import InferenceInfraConfig
@@ -41,15 +42,22 @@ from core.models.identity_models import Company, User
 from core.models.inference_model import InferenceModel
 from core.models.router_operation import RouterOperation
 from core.rag.post_retrieval_rerank import RerankResolution, RerankScoreCache, score_rerank_passages
-from core.types import JsonObject
+from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
+from core.utils.time import utcnow
 from tests.fixtures.audio_bytes import minimal_wav_silence
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.financial import post_test_movement
 from tests.fixtures.router_billing import admission
 from tests.fixtures.services import LiveStack
-from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, TEST_ROUTER_INFERENCE_TOKEN
+from tests.fixtures.test_database_env import (
+    TEST_PERMIT_PUBLIC,
+    TEST_ROUTER_CONTROL_TOKEN,
+    TEST_ROUTER_INFERENCE_TOKEN,
+    TEST_WARMUP_PRIVATE,
+)
 from tests.rag.semantic_retrieval import assert_semantic_paraphrases
 from tests.router.client import running_router
+from tests.router.load_probe import router_metrics
 
 
 def test_proxy_origins_are_exact_and_unique() -> None:
@@ -158,7 +166,7 @@ async def test_catalog_grants_only_named_sections(
         assert calls == expected
         monkeypatch.setattr(get_settings().server, "router_service_url", f"http://127.0.0.1:{unused_tcp_port}")
         with pytest.raises(AIProviderAdapterError, match="Router"):
-            await adapter.list_models(probe_embeddings=False)
+            _ = await adapter.list_models(probe_embeddings=False)
         assert calls == expected
 
 
@@ -203,7 +211,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
     cfg = InferenceInfraConfig(
         backend="transformers" if real_weights else "placeholder", accelerator="cpu",
     )
-    runtime = Runtime(cfg, replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
+    runtime = Runtime(cfg, permit_public_key=TEST_PERMIT_PUBLIC, warmup_key=SecretStr(TEST_WARMUP_PRIVATE), replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
     row = InferenceModel(model_id="placement", kind="embedding", api_model_id="local/embedding",
                          hf_model_id=cfg.embedding_models[0].hf_model_id if real_weights else "test/model",
                          status="warming", params={"dimension": dimension, "context_length": 64},
@@ -236,9 +244,13 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                                 headers={"content-type": "multipart/form-data; boundary=recording"},
                             )
                             assert boundary.status_code == status
+                assert attempts == ["embeddings"]  # direct request without a grant
+                attempts.clear()
+                # Only the replica knows the current generation. A probe cannot load a warming model.
                 denied = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
                 assert denied.status_code == 403 and attempts == ["embeddings"]
-                warm = await invoke("embeddings", payload, timeout=180, purpose="warmup", target_generation=row.generation)
+                assert not runtime.residents and not runtime.profiles
+                warm = await invoke("embeddings", payload, timeout=180, purpose="warmup", warmup_key=SecretStr(TEST_WARMUP_PRIVATE), target_revision=row.artifact_revision, target_generation=row.generation)
                 assert warm.status_code == 200, warm.text
                 assert len(warm.headers["x-linnex-attempt"]) == 32
                 row.status = "ready"
@@ -253,10 +265,13 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                 ]
                 response = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
                 assert response.status_code == 200, response.text
-                assert all(len(v["embedding"]) == dimension for v in response.json()["data"])
-                assert [v["index"] for v in response.json()["data"]] == [0]
+                vector, = require_json_array(parse_json_object(response.content)["data"])
+                probe = require_json_object(vector)
+                assert len(require_json_array(probe["embedding"])) == dimension
+                assert probe["index"] == 0
+                assert attempts[before:] == ["models", "embeddings"]
                 invalid = await invoke("embeddings", payload, timeout=10, purpose="probe")
-                assert invalid.status_code == 403
+                assert invalid.status_code == 403 and attempts[before:] == ["models", "embeddings"]
                 assert len(runtime.residents) == 1
                 with patch("core.ai.inference.get_context", return_value=scope):
                     forbidden = await invoke("embeddings", payload, timeout=10)
@@ -264,18 +279,24 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                     await sync_company_member_roles(authz, company_id=company, user_id=principal, roles=["owner"])
                     embedded = await invoke("embeddings", payload, timeout=10)
                     assert embedded.status_code == 200, embedded.text
-                    assert [v["index"] for v in embedded.json()["data"]] == [0, 1]
+                    output = parse_json_object(embedded.content)
+                    vectors = [require_json_object(v) for v in require_json_array(output["data"])]
+                    assert [v["index"] for v in vectors] == [0, 1]
+                    assert all(len(require_json_array(v["embedding"])) == dimension for v in vectors)
                     operation = await RouterOperation.get(str(UUID(hex=embedded.headers["x-linnex-attempt"])))
                     assert operation and operation.state == "settled" and operation.project_id == "inference"
                     assert operation.charged_rub == 0 and operation.held_rub == 0
                     receipt = RouterReceipt.model_validate(operation.receipt)
                     assert receipt.inference_units == 2
-                    assert (await ledger.finish(receipt)).usage_id == operation.usage_id
+                    assert (await ledger.finish(RouterDelivery(receipt))).usage_id == operation.usage_id
                     usage = await UsageRecord.by_span_and_rule(operation.operation_id, "router:inference")
                     assert usage and usage.quantity == 2 and usage.cost == 0
-                    assert embedded.json()["usage"] == {"prompt_tokens": 2, "total_tokens": 2}
+                    assert output["usage"] == {"prompt_tokens": 2, "total_tokens": 2}
                     async with httpx2.AsyncClient(trust_env=False) as client:
                         metrics = await client.get(url.removesuffix("/v1") + "/metrics")
+                    counts = router_metrics(metrics.text)
+                    assert int(counts["router_inference_admission_seconds_count"]) >= 2
+                    assert counts["router_admission_seconds_count"] == "0"
                     for stage in ("queue", "compute"):
                         assert f"router_inference_embedding_{stage}_seconds_count 1" in metrics.text
                     embedding = create_embedding_client_from_runtime(
@@ -297,12 +318,14 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                             ledger, company, "embeddings", {"model": row.api_model_id, "input": ["ok", "word " * 80]},
                         )
                 row.ready_until = None
+                before = len(attempts)
                 expired = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
                 assert expired.status_code == 403
                 row.ready_until = InferenceModel.deadline()
                 row.generation = "g2"
                 stale = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
                 assert stale.status_code == 503
+                assert attempts[before:] == ["embeddings", "embeddings"]
                 assert len(runtime.residents) == 1
                 _ = runtime.drop(row.api_model_id)
                 assert not runtime.residents
@@ -326,9 +349,10 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
             app.router.routes.remove(route)
 
 
+@pytest.mark.parametrize("interrupt", [False, True])
 async def test_router_shared_vad_streams(
     router_executable: Path, emulator_server: EmulatorServer, control: RouterControl, live_stack: LiveStack,
-    live_vad_model: str, system_user_id: str, authz_service: AuthzService,
+    interrupt: bool, live_vad_model: str, system_user_id: str, authz_service: AuthzService,
 ) -> None:
     """Two independent recurrent states on the already warmed ONNX session."""
     company = (await admission(system_user_id)).company_id
@@ -342,9 +366,32 @@ async def test_router_shared_vad_streams(
     app = FastAPI()
     app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
     with emulator_server.serve(app) as origin, patch("core.ai.inference.get_context", return_value=scope):
-        async with running_router(router_executable, origin + "/control", replica=live_stack.http("inference")) as (url, _):
+        async with running_router(router_executable, origin + "/control", replica=live_stack.http("inference")) as (url, process):
             with patch.object(get_settings().server, "router_service_url", url.removesuffix("/v1")):
-                await _assert_live_vad(live_vad_model, control, company)
+                if not interrupt:
+                    await _assert_live_vad(live_vad_model, control, company)
+                    return
+                stream = VadStream(live_vad_model, 10)
+                try:
+                    assert await stream.probability(bytes(1024), 16000) < 0.5
+                    _ = await RouterOperation.objects.filter(company_id=company).update(
+                        created_at=utcnow() - timedelta(hours=1),
+                    )
+                    notice, = await RouterOperation.flag_overdue(company)
+                    assert notice["reason"] == "open_stream"
+                    current, = (await control.billing.router_project_activity(company, "inference")).items
+                    assert current.state == "admitted" and current.charged_rub is None
+                    assert await stream.probability(bytes(1024), 16000) < 0.5
+                    process.terminate()
+                    assert await asyncio.wait_for(process.wait(), timeout=6) == 0
+                finally:
+                    await stream.close()
+                page = await control.billing.router_project_activity(company, "inference")
+                item, = page.items
+                assert item.endpoint == "audio/vad/stream" and item.state == "reconciliation"
+                assert item.charged_rub is None and not item.reconciled
+                overdue, = await RouterOperation.flag_overdue(company)
+                assert overdue["operation_id"] == notice["operation_id"] and overdue["reason"] == "unknown_outcome"
 
 
 async def _assert_live_vad(live_vad_model: str, control: RouterControl, company: str) -> None:
@@ -363,7 +410,7 @@ async def _assert_live_vad(live_vad_model: str, control: RouterControl, company:
         assert await stream.probability(pcm[:1024], 16000) == first
         assert await other.probability(pcm[:1024], 16000) == second
     finally:
-        await asyncio.gather(stream.close(), other.close())
+        _ = await asyncio.gather(stream.close(), other.close())
     async with asyncio.timeout(5):
         while True:
             page = await control.billing.router_project_activity(company, "inference")
@@ -406,7 +453,7 @@ async def _check_rerank_cache(row: InferenceModel, attempts: list[str], scope: S
         row.generation = generation
         row.status = "warming"
         response = await invoke("rerank", {"model": "rank", "query": "warmup", "passages": ["warmup"]},
-                                purpose="warmup", target_generation=generation, timeout=180)
+                                purpose="warmup", warmup_key=SecretStr(TEST_WARMUP_PRIVATE), target_revision=row.artifact_revision, target_generation=generation, timeout=180)
         assert response.status_code == 200
         row.status = "ready"
         row.ready_until = InferenceModel.deadline()
@@ -423,11 +470,10 @@ async def _check_rerank_cache(row: InferenceModel, attempts: list[str], scope: S
 
     await publish("first")
     initial = await rerank_scope("rank", 10)
-    tenant = scope.active_company
-    scope.active_company = SimpleNamespace(company_id=(await admission(principal)).company_id)
-    await sync_company_member_roles(authz, company_id=scope.active_company.company_id, user_id=principal, roles=["owner"])
-    other = await rerank_scope("rank", 10)
-    scope.active_company = tenant
+    other_id = (await admission(principal)).company_id
+    with patch.object(scope, "active_company", SimpleNamespace(company_id=other_id)):
+        await sync_company_member_roles(authz, company_id=other_id, user_id=principal, roles=["owner"])
+        other = await rerank_scope("rank", 10)
     assert other.scope != initial.scope
     calls = len(attempts)
     first, duplicate = await score([relevant, relevant])
@@ -463,7 +509,7 @@ async def test_router_cloud_speech(
     settings = get_settings()
     deployment = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference")
     access = RouterApplicationAccess(authz_service, control, deployment, settings.llm, ProxyConfig())
-    requests = []
+    requests: list[tuple[str, str]] = []
     wav = minimal_wav_silence(duration_sec=1.0)
     speech: JsonObject = {"model": "openai/tts-1", "input": "Test", "voice": "alloy", "response_format": "wav"}
     origin = emulator_server.origin
@@ -561,13 +607,13 @@ async def test_router_cloud_speech(
             blocked = await invoke("audio/transcriptions", {"model": "openai/whisper-large-v3", "language": "ru"},
                                    provider="cloud_ru", audio=wav, file_name="question.wav", content_type="audio/wav", timeout=10)
             with pytest.raises(httpx2.HTTPStatusError) as denial:
-                blocked.raise_for_status()
+                _ = blocked.raise_for_status()
             assert blocked.status_code == 402
             assert router_billing_error(denial.value) == "billing_balance_blocked"
             assert router_billing_error(await synthesize(False)) == "billing_balance_blocked"
             assert len((await control.billing.router_project_activity(cid, "inference")).items) == 6
         with pytest.raises(httpx2.RequestError):
-            await synthesize(False)
+            _ = await synthesize(False)
         assert requests == [
             ("/supplier/transcriptions", "Bearer test-platform"), ("/supplier/speech", "Bearer test-platform"),
             ("/supplier/speech", "Bearer company-a"), ("/supplier/speech", "Bearer company-b"),
@@ -601,7 +647,7 @@ async def test_router_company_text_models(
     access = RouterApplicationAccess(authz_service, control, deployment, settings.llm, ProxyConfig())
     origin = emulator_server.origin
     app = emulator_server.app
-    calls = []
+    calls: list[tuple[str, str]] = []
 
     async def save_profile(key: str, tenant: str = "alpha", field: str = "X-Tenant", *, base: str = origin) -> None:
         company.metadata = {METADATA_KEY: {
@@ -610,10 +656,10 @@ async def test_router_company_text_models(
             "rerank": {"provider": "openrouter", "model": "sort", "base_url": origin + "/rerank",
                        "extra_request_headers": {field: tenant}, "api_key_encrypted": encrypt_secret(key)},
         }}
-        await Company.set(company)
+        _ = await Company.set(company)
 
     async def supplier(request: Request) -> Response:
-        body = await request.json()
+        body = parse_json_object(await request.body())
         calls.append((request.url.path, request.headers["authorization"]))
         if request.url.path == "/v1/embeddings":
             assert "x-tenant" not in request.headers
@@ -701,7 +747,7 @@ async def test_router_company_text_models(
             await save_profile("fixture-b", base="http://127.0.0.1:1")
             await _check_inference_proxy(access, "http://127.0.0.1:1", cid, direct_first=True)
         with pytest.raises(PlatformUnavailableError, match="Embedding request failed"):
-            await client.generate_embeddings(["first", "second"])
+            _ = await client.generate_embeddings(["first", "second"])
         assert await adapter.probe_embedding_dimension("vectors") is None
         assert calls == [("/v1/embeddings", "Bearer catalog-only"), ("/embeddings", "Bearer fixture-a"), ("/rerank", "Bearer fixture-b"),
                          ("/embeddings", "Bearer fixture-b"), ("/embeddings", "Bearer fixture-b")]

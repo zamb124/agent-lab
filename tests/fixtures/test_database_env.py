@@ -18,24 +18,35 @@ import os
 from collections.abc import MutableMapping
 from pathlib import Path
 
+from core.secrets.signing import derive_execution_token_keypair_from_secret
 
-def _service_port(name: str, default: int) -> int:
-    key = f"TEST_{name}_PORT"
-    port = int(os.environ.get(key, default))
-    if not 1 <= port <= 65535:
-        raise ValueError(f"{key} must be between 1 and 65535")
-    return port
+
+def _service_ports(**defaults: int) -> dict[str, int]:
+    ports: dict[str, int] = {}
+    owners: dict[int, str] = {}
+    for name, default in defaults.items():
+        key = f"TEST_{name}_PORT"
+        port = int(os.environ.get(key, default))
+        if not 1 <= port <= 65535:
+            raise ValueError(f"{key} must be between 1 and 65535")
+        if port in owners:
+            raise ValueError(f"{owners[port]} and {key} must differ (both {port})")
+        owners[port] = key
+        ports[name] = port
+    return ports
 
 
 TEST_ROUTER_CONTROL_TOKEN = "test-only-router-control-service-token"
 TEST_ROUTER_INFERENCE_TOKEN = "test-only-router-inference-replica-token"
-TEST_ROUTER_PROVIDER_PORT = _service_port("ROUTER_PROVIDER", 19031)
-TEST_FLOWS_PORT = _service_port("FLOWS", 9001)
-TEST_RAG_PORT = _service_port("RAG", 9002)
-TEST_NETWORKLE_PORT = _service_port("NETWORKLE", 9003)
-TEST_SANDBOX_PORT = _service_port("SANDBOX", 9029)
-if len({TEST_FLOWS_PORT, TEST_RAG_PORT, TEST_NETWORKLE_PORT, TEST_SANDBOX_PORT, TEST_ROUTER_PROVIDER_PORT}) != 5:
-    raise ValueError("TEST_FLOWS_PORT, TEST_RAG_PORT, TEST_NETWORKLE_PORT, TEST_SANDBOX_PORT and TEST_ROUTER_PROVIDER_PORT must differ")
+TEST_WARMUP_PRIVATE, TEST_WARMUP_PUBLIC = derive_execution_token_keypair_from_secret("test-only-replica-warmup")
+TEST_IDENTITY_PRIVATE, TEST_IDENTITY_PUBLIC = derive_execution_token_keypair_from_secret("test-only-router-identity")
+TEST_PERMIT_PRIVATE, TEST_PERMIT_PUBLIC = derive_execution_token_keypair_from_secret("test-only-router-permits")
+_PORTS = _service_ports(FLOWS=9001, RAG=9002, NETWORKLE=9003, SANDBOX=9029, ROUTER_PROVIDER=19031)
+TEST_FLOWS_PORT = _PORTS["FLOWS"]
+TEST_RAG_PORT = _PORTS["RAG"]
+TEST_NETWORKLE_PORT = _PORTS["NETWORKLE"]
+TEST_SANDBOX_PORT = _PORTS["SANDBOX"]
+TEST_ROUTER_PROVIDER_PORT = _PORTS["ROUTER_PROVIDER"]
 
 
 # Match the IPv4-only port published by docker-compose-test.yaml for every service.
@@ -46,6 +57,12 @@ _OPENFGA_TEST_ENV_PATH = _ROOT / "reports" / "openfga-test.env"
 
 # HS256 в PyJWT требует >=32 байт для platform auth / execution tokens.
 TEST_HS256_JWT_SECRET = "platform-test-hs256-jwt-secret-32b!"
+TEST_ROUTER_SIGNING_ENV = {
+    "ROUTER_WARMUP_PUBLIC_KEY": TEST_WARMUP_PUBLIC,
+    "ROUTER_PERMIT_PRIVATE_KEY": TEST_PERMIT_PRIVATE,
+    "ROUTER_PERMIT_PUBLIC_KEY": TEST_PERMIT_PUBLIC,
+    "ROUTER_INTENT_PUBLIC_KEY": derive_execution_token_keypair_from_secret(TEST_HS256_JWT_SECRET)[1],
+}
 # LiveKit server (current image) rejects API secrets shorter than 32 characters.
 TEST_LIVEKIT_API_SECRET = "platform-test-livekit-secret-32b!"
 TEST_OFFICE_JWT_SECRET = "test-onlyoffice-jwt-secret"
@@ -58,6 +75,7 @@ _BYPASS = ("localhost", "127.0.0.1", "::1", ".localhost", "lvh.me", ".lvh.me", "
 
 # Controller, xdist workers, applications and service probes share the same endpoints.
 _TEST_SERVICE_ENV: dict[str, str] = {
+    "ROUTER_IDENTITY_PUBLIC_KEY": TEST_IDENTITY_PUBLIC,
     # Локальные сервисы тест-стека не должны идти через внешний HTTP_PROXY.
     # `.invalid` — зарезервированный TLD фейковых доменов тестов: через прокси
     # он даёт 502/ProxyError вместо детерминированного ConnectError.
@@ -164,6 +182,23 @@ def load_openfga_test_env_overlay() -> dict[str, str]:
         if key.startswith(("OPENFGA__", "TRACING__")):
             overlay[key] = value
     return overlay
+
+
+TEST_IDENTITY_ROLE = "test_router_identity"
+TEST_IDENTITY_PASSWORD = "test-only-identity-db-local"
+
+
+def router_identity_env() -> dict[str, str]:
+    overlay = load_openfga_test_env_overlay()
+    return {
+        "ROUTER_IDENTITY_DSN": (
+            f"postgresql://{TEST_IDENTITY_ROLE}:{TEST_IDENTITY_PASSWORD}@127.0.0.1:{TEST_POSTGRES_PORT}/platform_shared?sslmode=disable"
+        ),
+        "ROUTER_IDENTITY_PRIVATE_KEY": TEST_IDENTITY_PRIVATE,
+        **{name: overlay[name] for name in (
+            "OPENFGA__API_URL", "OPENFGA__STORE_ID", "OPENFGA__AUTHORIZATION_MODEL_ID", "OPENFGA__API_TOKEN",
+        ) if name in overlay},
+    }
 
 
 TEST_DATABASE_ENV: dict[str, str] = {

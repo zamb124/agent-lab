@@ -14,6 +14,15 @@ def test_protocol_action_and_schema_tag_do_not_hide_provider_literals() -> None:
     assert provider_literals(metadata + 'select(provider="openai")') == {"openai"}
 
 
+def test_router_environment_can_filter_credentials_but_cannot_call_the_replica() -> None:
+    from scripts.gates.ai.company_ai_canon import check_inference_boundary
+
+    path = "scripts/dev/router_env.py"
+    assert not check_inference_boundary(path, 'allowed = {"ROUTER_INFERENCE_URL", "ROUTER_INFERENCE_TOKEN"}')
+    assert check_inference_boundary(path, 'url = "http://inference:8014/v1/models"')
+    assert check_inference_boundary(path, 'url = "/internal/inference/v1/embeddings"')
+
+
 def test_private_inference_transport_has_one_platform_entrypoint() -> None:
     from scripts.gates.ai.company_ai_canon import check_inference_boundary
 

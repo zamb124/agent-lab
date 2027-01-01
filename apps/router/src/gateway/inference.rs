@@ -1,10 +1,7 @@
 //! Private calls share control authentication, transport, body limits and error boundaries.
 use super::{Failure, INVALID, NO_ROUTE, Outcome, Receipt, RequestContext, Shared, UNKNOWN};
 use crate::providers::{Adapter, Credential, Operation};
-use crate::{
-    fingerprint::Fingerprint,
-    transport::{Egress, connect_failed_before_send, read_body, send_upstream},
-};
+use crate::transport::{Egress, connect_failed_before_send, read_body, send_upstream};
 use axum::{
     body::Bytes,
     extract::{Path, State},
@@ -17,21 +14,43 @@ use std::{env, time::Duration};
 pub(super) struct Replica {
     base: String,
     token: String,
+    pub(super) permits: super::permit::Permits,
 }
 
-pub(super) fn digest(mime: &str, body: &[u8]) -> String {
-    let mut digest = Fingerprint::new(b"router-inference-v1");
-    digest.add(mime.as_bytes());
-    digest.add(body);
-    digest.finish()
+const DIMENSION_INPUT: &str = "dimension probe";
+
+/// Only this exact system request may use the currently resident embedding
+/// without a reservation. Canonical bytes also rule out duplicate fields.
+pub(super) fn dimension_probe(model: &serde_json::Value, body: &[u8]) -> bool {
+    #[derive(serde::Serialize)]
+    struct Probe<'a> {
+        model: &'a str,
+        input: &'static str,
+    }
+    let Some(model) = model
+        .as_str()
+        .filter(|s| !s.trim().is_empty() && s.chars().count() <= 256)
+    else {
+        return false;
+    };
+    serde_json::to_vec(&Probe {
+        model,
+        input: DIMENSION_INPUT,
+    })
+    .is_ok_and(|fixed| fixed == body)
 }
 
 impl Replica {
-    pub(super) fn chat_route(&self, grant: &serde_json::Value) -> Option<super::Route> {
+    pub(super) fn chat_route(
+        &self,
+        caller: &super::permit::Turn,
+        call: &serde_json::Value,
+        grant: &serde_json::Value,
+    ) -> Option<super::Route> {
         if grant.as_object()?.len() != 2 || grant["reservation_id"].as_str()?.trim().is_empty() {
             return None;
         }
-        let permit = grant["permit"].as_str()?;
+        let permit = self.permits.chat(caller, call, &grant["local"]).ok()?;
         let mut headers = HeaderMap::new();
         let mut auth = header::HeaderValue::from_str(&format!("Bearer {permit}")).ok()?;
         auth.set_sensitive(true);
@@ -50,7 +69,9 @@ impl Replica {
         })
     }
 
-    pub(super) fn configured() -> Result<Option<Self>, &'static str> {
+    pub(super) fn configured(
+        callers: Option<linnex_capabilities::Verifier>,
+    ) -> Result<Option<Self>, &'static str> {
         let Ok(base) = env::var("ROUTER_INFERENCE_URL") else {
             return Ok(None);
         };
@@ -65,13 +86,26 @@ impl Replica {
         {
             return Err("Invalid Inference configuration");
         }
-        Ok(Some(Self { base, token }))
+        let key = |name| env::var(name).map_err(|_| "Missing Router permit configuration");
+        let permits = super::permit::Permits::new(
+            &key("ROUTER_PERMIT_PRIVATE_KEY")?,
+            &key("ROUTER_PERMIT_PUBLIC_KEY")?,
+            callers.ok_or("Missing Router intent key")?,
+            &key("ROUTER_WARMUP_PUBLIC_KEY")?,
+        )?;
+        Ok(Some(Self {
+            base,
+            token,
+            permits,
+        }))
     }
 }
 
 /// A warmup reaches the replica through its Service, which may have no endpoints yet.
 pub(super) async fn ready(State(g): State<Shared>) -> Result<StatusCode, Failure> {
-    let _ = super::control::ready(State(g.clone())).await?;
+    if g.drain.stopping.is_cancelled() {
+        return Err(super::DRAINING);
+    }
     let replica = g.replica.as_ref().ok_or(NO_ROUTE)?;
     let response = g
         .transport
@@ -81,7 +115,7 @@ pub(super) async fn ready(State(g): State<Shared>) -> Result<StatusCode, Failure
         .send()
         .await
         .map_err(|_| NO_ROUTE)?;
-    if response.status() == StatusCode::OK {
+    if response.status() == StatusCode::OK && !g.drain.stopping.is_cancelled() {
         Ok(StatusCode::OK)
     } else {
         Err(NO_ROUTE)
@@ -136,6 +170,7 @@ fn prepare<'a>(
     mime: &str,
     body: Bytes,
     grant: &'a serde_json::Value,
+    local_permit: Option<&str>,
     replacement: Option<Egress>,
 ) -> Result<Prepared<'a>, Failure> {
     let attempt = grant["attempt"].as_str().ok_or(NO_ROUTE)?;
@@ -170,13 +205,9 @@ fn prepare<'a>(
         }
         if let Some(format) = probe {
             let model = target["model"].as_str().ok_or(NO_ROUTE)?;
-            let data: serde_json::Value = serde_json::from_slice(&body).map_err(|_| INVALID)?;
-            if data["model"] != model || data["input"] != "dimension probe" {
-                return Err(INVALID);
-            }
             let payload = match format {
-                "embeddings" => json!({"model": model, "input": data["input"]}),
-                "feature-extraction" => json!({"inputs": data["input"]}),
+                "embeddings" => json!({"model": model, "input": DIMENSION_INPUT}),
+                "feature-extraction" => json!({"inputs": DIMENSION_INPUT}),
                 _ => return Err(NO_ROUTE),
             };
             body = serde_json::to_vec(&payload).map_err(|_| INVALID)?.into();
@@ -210,7 +241,7 @@ fn prepare<'a>(
         }
     } else {
         let replica = g.replica.as_ref().ok_or(NO_ROUTE)?;
-        let permit = grant["permit"].as_str().ok_or(NO_ROUTE)?;
+        let permit = local_permit.ok_or(NO_ROUTE)?;
         g.transport
             .direct()
             .post(format!("{}/v1/{}", replica.base, method))
@@ -412,35 +443,13 @@ pub(super) async fn execute(
     if !valid || headers.get_all(header::CONTENT_TYPE).iter().count() != 1 {
         return Err(INVALID);
     }
-    let grant = g
-        .control(
-            "inference",
-            Some(&headers),
-            &json!({
-                "method": method, "digest": digest(mime, &body)
-            }),
-        )
-        .await?;
+    let digest = linnex_capabilities::inference_digest(mime, &body);
+    let (grant, local_permit) =
+        super::permit::admit(&g, &context, &headers, &method, &digest, &body).await?;
     if grant.get("catalog").is_some() {
-        let balance = grant["catalog"]["catalog_profile"]
-            .as_str()
-            .is_some_and(|profile| profile.starts_with("balance_"));
-        let expected = if balance { "balance" } else { "models" };
-        if method != expected
-            || ["operation_id", "external", "permit"]
-                .iter()
-                .any(|key| grant.get(*key).is_some())
-        {
-            return Err(NO_ROUTE);
-        }
         return catalog(&g, &grant).await;
     }
-    if method == "balance" {
-        return Err(NO_ROUTE);
-    }
-    if method == "rerank"
-        && let Some(cache) = grant.get("cache")
-    {
+    if let Some(cache) = grant.get("cache") {
         return Ok((
             [(header::CACHE_CONTROL, "no-store")],
             axum::Json(cache.clone()),
@@ -458,7 +467,15 @@ pub(super) async fn execute(
             request,
             attempt,
             text_operation,
-        } = match prepare(&g, &method, mime, body.clone(), &grant, replacement.take()) {
+        } = match prepare(
+            &g,
+            &method,
+            mime,
+            body.clone(),
+            &grant,
+            local_permit.as_deref(),
+            replacement.take(),
+        ) {
             Ok(prepared) => prepared,
             Err(error) => {
                 if let Some(receipt) = receipt {
@@ -510,6 +527,13 @@ pub(super) async fn execute(
             receipt.finish(Outcome::Rejected).await?;
         }
         return Err(match status {
+            StatusCode::FORBIDDEN
+                if external.is_none()
+                    && method == "embeddings"
+                    && grant.get("operation_id").is_none() =>
+            {
+                super::DENIED
+            }
             StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => INVALID,
             StatusCode::SERVICE_UNAVAILABLE | StatusCode::TOO_MANY_REQUESTS => NO_ROUTE,
             _ => UNKNOWN,
@@ -592,23 +616,12 @@ pub(super) async fn vad_stream(
     use tokio_tungstenite::tungstenite::{Message as Frame, client::IntoClientRequest};
 
     let replica = g.replica.as_ref().ok_or(NO_ROUTE)?;
-    let mut digest = Fingerprint::new(b"router-inference-v1");
-    digest.add(b"application/octet-stream");
-    digest.add(b"");
-    let grant = g
-        .control(
-            "inference",
-            Some(&headers),
-            &json!({
-                "method":"audio/vad/stream","digest":digest.finish()
-            }),
-        )
-        .await?;
-    let receipt = grant["operation_id"]
-        .as_str()
-        .map(|id| Receipt::start(g.clone(), context, id.to_owned(), false));
-    let permit = grant["permit"].as_str().ok_or(NO_ROUTE)?;
-    let receipt = receipt.ok_or(NO_ROUTE)?;
+    let digest = linnex_capabilities::inference_digest("application/octet-stream", b"");
+    let (grant, permit) =
+        super::permit::admit(&g, &context, &headers, "audio/vad/stream", &digest, b"").await?;
+    let permit = permit.ok_or(NO_ROUTE)?;
+    let id = grant["operation_id"].as_str().ok_or(NO_ROUTE)?;
+    let receipt = Receipt::start(g.clone(), context, id.to_owned(), false);
     let address = format!(
         "{}/v1/audio/vad/stream",
         replica.base.replacen("http:", "ws:", 1)
@@ -633,7 +646,13 @@ pub(super) async fn vad_stream(
         .max_message_size(1033)
         .on_upgrade(move |mut client| async move {
             let mut closed = false;
-            while let Ok(Some(Ok(frame))) = timeout(Duration::from_secs(60), client.recv()).await {
+            loop {
+                let received = tokio::select! {
+                    biased;
+                    _ = g.drain.stopping.cancelled() => break,
+                    result = timeout(Duration::from_secs(60), client.recv()) => result,
+                };
+                let Ok(Some(Ok(frame))) = received else { break };
                 let bytes = match frame {
                     Message::Binary(bytes) if matches!(bytes.len(), 521 | 1033) => bytes,
                     Message::Ping(_) | Message::Pong(_) => continue,
@@ -643,10 +662,8 @@ pub(super) async fn vad_stream(
                     }
                     _ => break,
                 };
-                if upstream.send(Frame::Binary(bytes)).await.is_err() {
-                    break;
-                }
                 let response = timeout(Duration::from_secs(5), async {
+                    upstream.send(Frame::Binary(bytes)).await.ok()?;
                     while let Some(Ok(frame)) = upstream.next().await {
                         match frame {
                             Frame::Binary(bytes) if bytes.len() == 12 => return Some(bytes),
@@ -660,14 +677,19 @@ pub(super) async fn vad_stream(
                 let Ok(Some(bytes)) = response else {
                     break;
                 };
-                if client.send(Message::Binary(bytes)).await.is_err() {
+                if !matches!(
+                    timeout(Duration::from_secs(5), client.send(Message::Binary(bytes))).await,
+                    Ok(Ok(()))
+                ) {
                     break;
                 }
             }
-            let _ = upstream.close(None).await;
             if closed {
                 let _ = receipt.complete_inference(1).await;
+            } else {
+                let _ = receipt.finish(Outcome::Unknown).await;
             }
+            let _ = upstream.close(None).await;
             let _ = client.send(Message::Close(None)).await;
         }))
 }

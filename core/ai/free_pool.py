@@ -14,7 +14,6 @@ from pydantic import BaseModel, ValidationError
 from core.ai.adapters.catalog_base import AIProviderAdapterError, catalog_error_fields
 from core.ai.adapters.model_catalog import create_model_catalog_adapter_registry
 from core.ai.adapters.openrouter import OpenRouterModelCatalogAdapter
-from core.ai.free_quota import FreeQuotaExceeded, free_quota_wait
 from core.ai.free_spend import FreeSpendPolicy, free_spend_policies
 from core.ai.inference_contracts import CHAT_PARAMETERS
 from core.ai.llm_config import router_connection_id
@@ -61,6 +60,7 @@ from core.context import get_context
 from core.logging import get_logger
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.models.inference_model import InferenceModel
+from core.models.router_operation import RouterOperation
 from core.types import (
     JsonArray,
     JsonObject,
@@ -735,16 +735,6 @@ class PlatformFreeModelsCache:
         self._redis: RedisClient = redis_client
         self._settings: BaseSettings = settings
 
-    async def reserve_quota(
-        self, quota: FreeProviderQuota | None, provider: str, company_id: str, project_id: str, operation_id: str,
-    ) -> None:
-        if quota is not None:
-            wait = await free_quota_wait(
-                self._redis, provider, quota, project=(company_id, project_id), operation_id=operation_id,
-            )
-            if wait:
-                raise FreeQuotaExceeded(wait)
-
     async def _diagnostics(self, snapshot: FreePoolSnapshot) -> dict[str, FreeProviderDiagnostics]:
         """System-only summary of the actual selection. No network probes or credentials."""
         llm = self._settings.llm
@@ -752,16 +742,18 @@ class PlatformFreeModelsCache:
         now = utcnow()
         result: dict[str, FreeProviderDiagnostics] = {}
         proxy = await scoped_proxy(self._settings.proxy)
-        for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
-            route = _pool_route(llm, proxy, provider)
+        routes: dict[str, FreeRoute] = {name: _pool_route(llm, proxy, name) for name in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER}
+        waits = await RouterOperation.free_waits({
+            name: quota for name, route in routes.items()
+            if route != "not_configured" and (quota := snapshot.policies[name].quota) is not None
+        })
+        for provider, route in routes.items():
             policy = snapshot.policies[provider]
-            quota = policy.quota
-            wait = await free_quota_wait(self._redis, provider, quota) if quota and route != "not_configured" else 0
             records = [row for (name, _), row in snapshot.catalog.items() if name == provider]
             result[provider] = FreeProviderDiagnostics(
                 version=policy.version, managed=policy.managed, key_count=policy.key_count, spend=policy.spend,
                 valid_until=policy.valid_until, quota=policy.quota, quota_required=policy.quota_required,
-                quota_managed=policy.quota_managed, route=route, quota_wait_seconds=wait,
+                quota_managed=policy.quota_managed, route=route, quota_wait_seconds=waits.get(provider, 0),
                 eligible=sum(row.provider == provider for row in snapshot.records) if pool.enabled else 0,
                 charge_review=sum(row.free_policy == "charge_review" for row in records),
                 expired=sum(_price_block(row, now=now, pool=pool) == "price_expired" for row in records),
@@ -773,9 +765,9 @@ class PlatformFreeModelsCache:
         return result
 
     async def read_records(
-        self, llm: LLMConfig, *, proxy: ProxyConfig | None = None,
+        self, llm: LLMConfig, *, proxy: ProxyConfig | None = None, policies: Mapping[str, FreeSpendPolicy] | None = None,
     ) -> list[PlatformFreeModelRecord]:
-        return await self._read_records(llm, await free_spend_policies(llm), proxy=proxy)
+        return await self._read_records(llm, policies if policies is not None else await free_spend_policies(llm), proxy=proxy)
 
     async def _read_records(
         self, llm: LLMConfig, policies: Mapping[str, FreeSpendPolicy], *, proxy: ProxyConfig | None = None,
@@ -831,12 +823,13 @@ class PlatformFreeModelsCache:
         """Skip exhausted accounts during selection. Router reserves atomically at admission."""
         policies = await free_spend_policies(llm)
         records = await self._read_records(llm, policies)
-        exhausted: set[str] = set()
+        quotas: dict[str, FreeProviderQuota] = {}
         for provider in {row.provider for row in records}:
             quota = llm.platform_free_pool.quotas.get(provider) if provider == PROVIDER_INFERENCE else policies[provider].quota
-            if quota and await free_quota_wait(self._redis, provider, quota):
-                exhausted.add(provider)
-        return [row for row in records if row.provider not in exhausted]
+            if quota is not None:
+                quotas[provider] = quota
+        waits = await RouterOperation.free_waits(quotas)
+        return [row for row in records if not waits.get(row.provider)]
 
     async def read_linnex_llms_model_options(self) -> list[JsonObject]:
         return linnex_llms_model_options_from_records(await self.available_records(self._settings.llm))
@@ -888,9 +881,7 @@ class PlatformFreeModelsCache:
                 local_blocks.append("pool_disabled")
             elif local is None:
                 local_blocks.append("local_unavailable")
-            elif (quota := pool.quotas.get(PROVIDER_INFERENCE)) and await free_quota_wait(
-                self._redis, PROVIDER_INFERENCE, quota,
-            ):
+            elif (quota := pool.quotas.get(PROVIDER_INFERENCE)) and (await RouterOperation.free_waits({PROVIDER_INFERENCE: quota})).get(PROVIDER_INFERENCE):
                 local_blocks.append("quota_wait")
             # Use the verified placement's window, even before the next SQL catalog sync.
             profile = AIModelRecord(

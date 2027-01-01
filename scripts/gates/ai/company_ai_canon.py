@@ -439,6 +439,7 @@ def check_inference_boundary(path: str, source: str) -> list[str]:
         f"{path}:{source.count(chr(10), 0, match.start()) + 1}: use core.ai.inference through Router"
         for match in _PRIVATE_INFERENCE.finditer(source)
         if not (path == "core/ai/inference.py" and match.group() == "/internal/inference/v1")
+        and not (path == "scripts/dev/router_env.py" and match.group() in {"ROUTER_INFERENCE_TOKEN", "ROUTER_INFERENCE_URL"})
     ]
 
 

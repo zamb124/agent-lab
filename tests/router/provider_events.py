@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from core.types import JsonObject, parse_json_object
+from tests.router.load_probe import probe_prompt
 
 DETAILS: JsonObject = {
     "reasoning_details": [
@@ -322,6 +323,10 @@ def install_chat_provider(app: FastAPI, sends: list[str]) -> None:
                 headers={"server-timing": "queue;dur=123, compute;dur=456"},
                 media_type="text/event-stream",
             )
+        # A tenant's synthetic upstream key must match the request under concurrent load.
+        credential = request.headers["authorization"]
+        marker = "Bearer tenant-key-"
+        expected = probe_prompt(int(credential.removeprefix(marker)) if credential.startswith(marker) else None)
         return JSONResponse(
             {
                 "id": "r",
@@ -333,8 +338,8 @@ def install_chat_provider(app: FastAPI, sends: list[str]) -> None:
                         "index": 0,
                         "message": {
                             "role": "assistant",
-                            "content": "x" * 1024 if body["messages"] == [
-                                {"role": "user", "content": "x" * 1024}
+                            "content": expected if body["messages"] == [
+                                {"role": "user", "content": expected}
                             ] else "ok",
                         },
                         "finish_reason": "stop",

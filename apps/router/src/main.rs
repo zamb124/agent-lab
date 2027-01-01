@@ -1,6 +1,5 @@
 //! Linnex AI Router. The control plane owns identity, route policy and charging.
 mod admission;
-mod fingerprint;
 mod gateway;
 mod metrics;
 mod providers;
@@ -11,12 +10,38 @@ mod usage;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = gateway::Config::from_env()?;
-    let server = gateway::router(&config)?;
+    let drain = gateway::Drain::default();
+    let server = gateway::router(&config, &drain)?;
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     eprintln!("Linnex AI Router listening on {}", listener.local_addr()?);
-    axum::serve(listener, server)
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    let stop_accepting = tokio_util::sync::CancellationToken::new();
+    let mut serving = std::pin::pin!(
+        axum::serve(listener, server)
+            .with_graceful_shutdown(stop_accepting.clone().cancelled_owned())
+            .into_future()
+    );
+    let result = tokio::select! {
+        result = &mut serving => Some(result),
+        _ = shutdown() => None,
+    };
+    // Keep probes and metrics available while streams and detached acknowledgements finish.
+    // Leave room inside the pod grace period for the final connection shutdown.
+    tokio::time::timeout(std::time::Duration::from_secs(315), async {
+        let (_, result) = tokio::join!(
+            async {
+                drain.finish().await;
+                stop_accepting.cancel();
+            },
+            async {
+                match result {
+                    Some(result) => result,
+                    None => serving.await,
+                }
+            },
+        );
+        result
+    })
+    .await??;
     Ok(())
 }
 

@@ -12,6 +12,7 @@ from apps.inference.scheduler import Overloaded
 from core.ai.inference_contracts import Intent, Permit
 from core.config.models import InferenceInfraConfig
 from core.models.inference_model import InferenceModel
+from tests.fixtures.test_database_env import TEST_PERMIT_PUBLIC, TEST_WARMUP_PRIVATE
 
 pytestmark = pytest.mark.inference_cpu
 
@@ -42,7 +43,7 @@ async def test_oom_stops_only_failed_generation_and_survives_cancel(
 
     runtime = Runtime(
         InferenceInfraConfig(backend="placeholder", accelerator="cpu"),
-        replica_token=SecretStr("test"),
+        permit_public_key=TEST_PERMIT_PUBLIC, warmup_key=SecretStr(TEST_WARMUP_PRIVATE), replica_token=SecretStr("test"),
     )
     row = InferenceModel(
         model_id=uuid4().hex, kind="embedding", api_model_id=f"oom-{unique_id}", hf_model_id="test/shared",
@@ -131,7 +132,7 @@ async def test_chat_oom_waits_for_the_other_slot_to_release_before_unloading(
 
     runtime = Runtime(
         InferenceInfraConfig(backend="placeholder", accelerator="cpu"),
-        replica_token=SecretStr("test"),
+        permit_public_key=TEST_PERMIT_PUBLIC, warmup_key=SecretStr(TEST_WARMUP_PRIVATE), replica_token=SecretStr("test"),
     )
     row = InferenceModel(
         model_id=uuid4().hex, kind="chat", api_model_id=f"chat-{unique_id}", hf_model_id="test/chat",

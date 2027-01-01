@@ -1,19 +1,21 @@
 //! One error boundary, including extractor, routing and post-dispatch failures.
 //! Never echo provider bodies, request headers, filenames or internal endpoints.
-use super::Failure;
+use super::{DRAINING, Drain, Failure};
 use axum::{
     Json,
-    extract::Request,
+    extract::{Request, State},
     http::{StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Response},
 };
 use serde_json::json;
+use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
 #[derive(Clone)]
 pub(super) struct RequestContext {
     pub id: String,
+    attempt: Option<Arc<OnceLock<Uuid>>>,
     format: Format,
     ru: bool,
 }
@@ -26,6 +28,16 @@ enum Format {
 }
 
 impl RequestContext {
+    // Only the signed ingress can supply an operation ID. In particular a
+    // malformed admission must never replace it with an unrelated ID.
+    pub(super) fn bind_attempt(&self, id: Uuid) -> Result<(), Failure> {
+        self.attempt
+            .as_ref()
+            .ok_or(super::INVALID)?
+            .set(id)
+            .map_err(|_| super::INVALID)
+    }
+
     pub(super) fn interrupted(&self) -> axum::body::Bytes {
         let Json(error) = Failure::new(StatusCode::BAD_GATEWAY, "outcome_unknown").body(self);
         let prefix = if matches!(self.format, Format::Messages) {
@@ -240,6 +252,10 @@ impl Failure {
                 "Outcome unknown. Keep the request ID and verify usage before retrying.",
                 "Результат неизвестен. Сохраните ID запроса и проверьте расход перед повтором.",
             ),
+            "router_draining" => (
+                "This Router instance is shutting down. No new request was sent.",
+                "Этот экземпляр Router завершает работу. Новый запрос не отправлен.",
+            ),
             "control_unavailable" => (
                 "Router could not verify the operation. Keep the request ID for support.",
                 "Router не смог подтвердить операцию. Сохраните ID запроса для поддержки.",
@@ -375,7 +391,15 @@ fn prefers_russian(headers: &axum::http::HeaderMap) -> bool {
 #[derive(Clone)]
 pub(super) struct ModelRefused;
 
-pub(super) async fn boundary(mut request: Request, next: Next) -> Response {
+pub(super) async fn boundary(
+    State(drain): State<Drain>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    // Register before checking the shutdown flag. A live handler can create a
+    // receipt even after the control request has left this process.
+    let probe = matches!(request.uri().path(), "/health" | "/metrics");
+    let _request = (!probe).then(|| drain.pending.token());
     let id = Uuid::new_v4().to_string();
     let ru = prefers_russian(request.headers());
     let format = match request.uri().path() {
@@ -383,9 +407,26 @@ pub(super) async fn boundary(mut request: Request, next: Next) -> Response {
         path if path.starts_with("/v1beta/") => Format::Gemini,
         _ => Format::Compatible,
     };
-    let context = RequestContext { id, ru, format };
+    let attempt = request
+        .uri()
+        .path()
+        .starts_with("/internal/inference/v1/")
+        .then(|| Arc::new(OnceLock::new()));
+    let mut context = RequestContext {
+        id,
+        ru,
+        format,
+        attempt,
+    };
     request.extensions_mut().insert(context.clone());
-    let mut response = next.run(request).await;
+    let mut response = if !probe && drain.stopping.is_cancelled() {
+        DRAINING.into_response()
+    } else {
+        next.run(request).await
+    };
+    if let Some(operation) = context.attempt.as_ref().and_then(|slot| slot.get()) {
+        context.id = operation.to_string();
+    }
     let status = response.status();
     if status.is_client_error() || status.is_server_error() {
         let failure = response
