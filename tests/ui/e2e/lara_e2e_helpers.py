@@ -1,11 +1,13 @@
 """Match each visible action to its own persisted result in the current Lara turn."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from playwright.async_api import Page, expect
 
+from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.frontend.di import FrontendDi
 from core.clients.llm.mock import MockLLMQueuedResponse
 from core.i18n import t
@@ -77,6 +79,45 @@ async def check_reply(
     return operations
 
 
+def reviewed_names(commands: dict[str, JsonObject]) -> list[str]:
+    catalog = builtin_tools()
+    return [
+        name for name, args in commands.items()
+        if catalog[name].confirmation_floor in {"preview", "approval"} and not name.startswith("local_")
+        and (name != "networkle_memory_import" or args.get("preview_digest"))
+    ]
+
+
+async def decide_tools(
+    page: Page, selector: str, names: list[str], folder: Path, request: FunctionRequest, *, accept: bool,
+    check: Callable[[str], Awaitable[None]] | None = None, turn: int = 0,
+) -> None:
+    chat = page.locator(selector)
+    panel = chat.locator(".tool-review")
+    choice = "accept" if accept else "reject"
+    for name in names:
+        action = panel.locator(f'[data-review="{name}"]')
+        await expect(action).to_be_visible(timeout=25_000)
+        await expect(action.locator("strong")).to_contain_text(t(f"flow_ui.tool_title_{name}", Language.RU))
+        await expect(chat.locator(".composer textarea")).not_to_be_visible()
+        await expect(chat.locator(".interrupt-card")).to_have_count(0)
+        await expect(action.locator("mark").first).to_be_visible()
+        if name == "mail_connect_personal":
+            await expect(action).to_contain_text("***")
+        for button in ("accept", "reject"):
+            control = panel.locator(f'[data-choice="{button}"]')
+            await expect(control).to_be_enabled()
+            await expect(control).to_be_in_viewport(ratio=0.99)
+        assert not await panel.evaluate("(e) => e.scrollWidth > e.clientWidth + 1")
+        if check is not None:
+            await check(name)
+        key = f"decision-{choice}-{name}-{request.node.name}-{turn}"
+        _ = await chat.screenshot(path=folder / f"{key}.png", animations="disabled")
+        await panel.locator(f'[data-choice="{choice}"]').click()
+        await expect(action).to_have_count(0, timeout=20_000)
+        observe(request, "decision", name, key)
+
+
 @dataclass
 class LaraChat:
     page: Page
@@ -85,11 +126,41 @@ class LaraChat:
     request: FunctionRequest
     selector: str = LARA_CHAT
     turn: int = 0
+    before_accept: Callable[[str], Awaitable[None]] | None = None
+
+    async def decline(
+        self, skills: tuple[str, ...], prompt: str, commands: dict[str, JsonObject], names: list[str],
+    ) -> None:
+        chat = self.page.locator(self.selector)
+        answer = "Действия отклонены."
+        await self.seed([
+            *load_skills(*skills), *(tool_call(name, **commands[name]) for name in names),
+            text_response(answer),
+        ])
+        await flows_chat_send_message(self.page, prompt, chat_selector=self.selector)
+        await decide_tools(self.page, self.selector, names, self.folder, self.request, accept=False, turn=self.turn + 1)
+        await expect(chat.locator("article.task").last.locator(".bubble.assistant").last).to_contain_text(answer, timeout=20_000)
+        await expect(chat.locator(".typing")).to_have_count(0, timeout=20_000)
+        turn = chat.locator("article.task").last
+        steps = turn.locator(".fu-chip[data-kind=tool][data-status=rejected]")
+        await flows_reveal_activity(steps.first, timeout=10_000)
+        await expect(steps).to_have_count(len(names))
+        task_id = await turn.get_attribute("data-task-id")
+        assert task_id
+        receipts = await tool_receipts(ui_e2e_company_id(), task_id)
+        assert [r.name for r in receipts.values() if r.status == "rejected"] == names
+        key = f"decision-declined-{self.request.node.name}-{self.turn}"
+        _ = await chat.screenshot(path=self.folder / f"{key}.png", animations="disabled")
+        for name in names:
+            observe(self.request, "decision", name, key)
 
     async def __call__(
         self, skills: tuple[str, ...], prompt: str, answer: str,
         nested: tuple[MockLLMQueuedResponse, ...] = (), /, **commands: JsonObject,
     ) -> dict[str, JsonObject]:
+        reviews = reviewed_names(commands)
+        if reviews:
+            await self.decline(skills, prompt, commands, reviews)
         self.turn += 1
         stem = f"drawer-{self.request.node.name.removeprefix('test_lara_')}-{self.turn}"
         chat = self.page.locator(self.selector)
@@ -98,6 +169,10 @@ class LaraChat:
             *nested, text_response(answer),
         ])
         await flows_chat_send_message(self.page, prompt, chat_selector=self.selector)
+        await decide_tools(
+            self.page, self.selector, reviews, self.folder, self.request,
+            accept=True, check=self.before_accept, turn=self.turn,
+        )
         _ = await flows_chat_wait_reply(chat, answer, timeout=60_000)
         receipts = await check_reply(
             self.page, tuple(commands), answer, self.folder / f"{stem}.png", self.request, selector=self.selector,

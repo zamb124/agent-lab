@@ -10,6 +10,8 @@ from httpx2 import AsyncClient
 from playwright.async_api import Page, expect
 
 from apps.flows.di import FlowsDi
+from apps.flows.src.models.a2a_projection import A2ATaskProjection
+from core.mail.models import MailboxBinding
 from core.models.identity_models import Company, User
 from core.types import JsonObject
 from tests.capabilities.requests_factory import assert_meeting_schedule, meeting_window
@@ -130,7 +132,9 @@ async def test_builtin_assistant(agent: LaraChat, flows_ui: AppUI, auth_token_sy
             (text_response("Проверочный запуск создан."),),
             flows_run_assistant={"flow_id": key, "version": version, "message": "Отправлено?"},
         )
-        assert started["flows_run_assistant"]["task_id"] and started["flows_run_assistant"]["version"] == version
+        task_id = started["flows_run_assistant"]["task_id"]
+        assert isinstance(task_id, str) and started["flows_run_assistant"]["version"] == version
+        assert await A2ATaskProjection.any_task_in_company(company_id=ui_e2e_company_id(), task_id=task_id)
     finally:
         _ = await flows_api_delete_flow(flows_ui.origin, auth_token_system, key)
 
@@ -187,6 +191,8 @@ async def test_builtin_mailbox(agent: LaraChat, di: FlowsDi, unique_id: str, col
         mail_patch_binding={**ref, "sync_enabled": False}, mail_add_member={**member, "role": "member"}, mail_list_members=ref,
     )
     assert initial["mail_patch_binding"]["sync_enabled"] is False
+    stored = await MailboxBinding.by_mailbox_binding_id(company.company_id, str(ref["mailbox_binding_id"]))
+    assert stored and stored.email_address.startswith(f"team{unique_id}@") and not stored.sync_enabled
     assert colleague in str(initial["mail_list_members"]["items"])
     final = await agent(
         (), "Отзови доступ и проверь состав.", "Коллега удалён из списка участников.",

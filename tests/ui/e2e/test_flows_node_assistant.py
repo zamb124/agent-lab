@@ -125,6 +125,7 @@ async def test_lara_node_change_requires_review(
         await review.locator('[data-action="apply"] button').click()
         _ = await flows_chat_wait_reply(conversation, "Проверьте изменение.", timeout=20_000)
         await expect(review).to_have_count(0)
+        await expect(conversation.locator(".typing")).to_have_count(0, timeout=20_000)
         await expect(panel.locator(".cm-lara-addition, .cm-lara-removed")).to_have_count(0)
         await expect(feedback).to_be_visible()
         await expect(feedback).to_contain_text("Lara")
@@ -138,7 +139,6 @@ async def test_lara_node_change_requires_review(
             await expect(content.locator(".cm-line:not(.cm-lara-line)").first).to_contain_text("async def")
             hint = panel.locator('platform-help-hint:has([data-debug="start"]) .hint-root')
             await expect(hint).to_have_attribute("aria-expanded", "false")
-            await expect(conversation.locator(".typing")).to_have_count(0, timeout=20_000)
             restored = await panel.locator(".editor-header").bounding_box()
             assert restored and initial and abs(initial["y"] - restored["y"]) <= 2
         _ = await page.screenshot(path=tmp_path / f"{prefix}-applied.png", animations="disabled")

@@ -83,6 +83,8 @@ from apps.flows.src.runtime.state_merge import merge_parallel_branch
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.services.client_tool_dispatch import ClientToolPresenceStore
 from apps.flows.src.services.client_tool_wave_projection import client_tool_replies
+from apps.flows.src.services.tool_preview import mask_secret_like_args
+from apps.flows.src.services.tool_review import REVIEW_TOOL, review_decision, review_request
 from apps.flows.src.state import (
     ClientToolsInterrupt,
     ExecutionExceptionRecord,
@@ -144,6 +146,7 @@ from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
 from core.files.reader.models import ReadFileEnvelope
 from core.files.reader.parts import parts_from_file_results, strip_envelope_nested_bytes
+from core.i18n import t
 from core.identity.employee_turn import TURN_TTL
 from core.llm_context import (
     LLMContextBlock,
@@ -835,6 +838,29 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 return True
         return False
 
+    async def _resume_tool_review(
+        self, state: ExecutionState, body: ClientToolsInterrupt, emitter: BaseEmitter | None,
+    ) -> None:
+        # Only the last assistant wave in this task can supply executable arguments.
+        proposed: dict[str, LLMToolCall] = {}
+        for msg in reversed(state.messages):
+            if msg.task_id != state.task_id or msg.role != ROLE_AGENT:
+                continue
+            calls = _get_tool_calls_metadata(_get_message_metadata(msg), "message.metadata")
+            if calls:
+                proposed = {call.id: call for call in calls}
+                if len(proposed) != len(calls):
+                    raise ValueError("Duplicate tool call in review")
+                break
+        for spec in body.calls:
+            if spec.name != REVIEW_TOOL or spec.tool_call_id not in proposed:
+                raise ValueError("Review does not match the pending assistant wave")
+            call = proposed.pop(spec.tool_call_id)
+            if self._tool_result_already_written(state, call.id):
+                continue
+            result = await self._execute_single_tool(call, state, emitter=emitter, decision=spec)
+            await self._write_wave_tool_results(state, [result], [call], emitter)
+
     async def _handle_client_tools_resume(
         self,
         state: ExecutionState,
@@ -859,10 +885,13 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             received=len(state.client_tool_results or []),
             user_takeover=bool(user_content),
         )
-        for spec, reply, outcome in client_tool_replies(state, body, context_id=context_id, task_id=task_id):
-            await self._append_session_message(state, reply)
-            if emitter is not None:
-                await emitter.emit_tool_result(spec.name, get_message_text(reply), spec.tool_call_id, outcome=outcome)
+        if body.calls[0].name == REVIEW_TOOL:
+            await self._resume_tool_review(state, body, emitter)
+        else:
+            for spec, reply, outcome in client_tool_replies(state, body, context_id=context_id, task_id=task_id):
+                await self._append_session_message(state, reply)
+                if emitter is not None:
+                    await emitter.emit_tool_result(spec.name, get_message_text(reply), spec.tool_call_id, outcome=outcome)
 
         if user_content:
             _ = await self._append_user_turn(state, user_content, sid)
@@ -1298,7 +1327,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 )
 
                                 await emitter.emit_tool_call(
-                                    tool_name, tool_args, tool_call_id, react_role
+                                    tool_name, mask_secret_like_args(tool_args), tool_call_id, react_role
                                 )
 
                             try:
@@ -2068,7 +2097,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 if not merged_question:
                     merged_question = body.question
             first_client_interrupt = client_tool_interrupts[0]
-            executors = {spec.requires_device for spec in merged_calls}
+            executors = {(spec.requires_device, spec.name == REVIEW_TOOL) for spec in merged_calls}
             if len(executors) != 1:
                 # Таб и Desktop не разделяют аренду. Модель может отправить два отдельных запроса.
                 for spec in merged_calls:
@@ -2153,6 +2182,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         emitter: BaseEmitter | None = None,
         *,
         wave_tools: tuple[BaseTool, ...] | None = None,
+        decision: ClientToolCallSpec | None = None,
     ) -> ToolResultPayload:
         """Выполняет один tool."""
         tracer = get_tracer()
@@ -2175,6 +2205,21 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 "outcome": ClientToolOutcome.ERROR,
             }
         tool_name = tool.name
+
+        if decision is not None:
+            outcome = review_decision(decision, tc, tool, state, self._source_node_id())
+            if outcome != ClientToolOutcome.OK:
+                return {
+                    "tool_call_id": tc.id, "outcome": outcome,
+                    "content": f"[{outcome}] Action not executed. Do not retry without a new user request.",
+                }
+        elif REVIEW_TOOL in state.client_tool_names:
+            review = review_request(tool, tc, state, self._source_node_id())
+            if review is not None:
+                raise FlowInterrupt(
+                    body=ClientToolsInterrupt(question=t("flow_ui.review_prompt"), calls=[review]),
+                    tool_call=LLMToolCall(name=tool_name, id=tc.id),
+                )
 
         nested_flow_tool = tool.is_nested_flow_tool
         input_payload = require_json_object(

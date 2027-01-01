@@ -6,6 +6,12 @@
 
 ## Модерация в России
 
+**1 января, 15:24 UTC.** В GitVerse оба PR открыты, [сервер №36](https://gitverse.ru/marketplace/mcp/pulls/36) и [навык №25](https://gitverse.ru/marketplace/skills/pulls/25) по 0/1. Поиск Linnex по всем категориям NeuralDeep пуст, в чате только наше сообщение о сервере и 28 навыках. В ProMCP поиск без результатов. В картах RusMcp, MCPCLI, MCPishka, SkillFoxx, MCPHive, mcp-katalog.ru и в проверенном файле TopMCP новых адресов Linnex не нашли. 1 января в 15:12 с info отправили [запрос «Сам Решу»](../kit/outreach-2027-01-01.md#сам-решу) по OAuth и каталогу. Ответа ещё нет.
+
+Оба адреса Linnex и bugaga вернули HTTP 200 на `initialize` и `tools/list` в 15:06 UTC, в каждом списке 33 инструмента. У [Toolpulse](https://toolpulse.avanciq.com/s/io-linnex-linnex-9e6c6e/) вверху и в [API проверки](https://toolpulse.avanciq.com/v1/check?server=io.linnex/linnex) результат 1 января 10:03 UTC, 33 инструмента. Внизу осталась запись за 21 декабря с HTTP 401. Повторно не писали.
+
+По GitHub сверены 61 обращение и состояние проверок 45 открытых PR. Открыты также девять Issues, приняты четыре PR, ещё три обращения закрыты. Для 16 PR запуск должен разрешить сопровождающий. У [№11146](https://github.com/punkpeye/awesome-remote-mcp-servers/pull/11146) осталась метка `endpoint-unreachable` даже при статусе слияния CLEAN. Не считать одобрением.
+
 **1 января, 14:43 UTC.** [MCPRush](https://mcprush.com/linnex/linnex-mcp) включил сервер в каталог. В России [BotBot](../market-ru.md#россия) получил статус «Письмо отправлено». На GitVerse у [сервера №36](https://gitverse.ru/marketplace/mcp/pulls/36) и [навыка №25](https://gitverse.ru/marketplace/skills/pulls/25) по-прежнему 0/1 по обоим условиям одобрения. В чате NeuralDeep в 14:32 UTC виден запрос по серверу и 28 навыкам, ответа нет.
 
 В 14:18 UTC на основном и корпоративном адресах повторно проверены initialize и tools/list без входа. На обоих HTTP 200 и по 33 описания, включая rag_search, networkle_memory_recall и wiki_search. У Toolpulse по-прежнему видна проверка 21 декабря с HTTP 401. Ждём обновления со стороны каталога.

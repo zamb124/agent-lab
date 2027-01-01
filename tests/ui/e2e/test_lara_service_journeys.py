@@ -4,17 +4,24 @@ from collections.abc import AsyncIterator
 from datetime import timedelta
 
 import pytest
+from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
 from apps.frontend.di import FrontendDi
 from core.integrations.models import IntegrationCredential, IntegrationProvider
-from core.mail.models import MailboxBindingCreatePayload, MailboxBindingKind
+from core.mail.models import (
+    MailboxBinding,
+    MailboxBindingCreatePayload,
+    MailboxBindingKind,
+    StoredMailMessage,
+)
 from core.models.identity_models import Company, User
 from core.types import JsonObject
 from core.utils.time import utcnow
 from tests.core.mail.accounts import connect_greenmail
 from tests.core.mail.greenmail import imap_uids, smtp_deliver
 from tests.fixtures.google_api_emulator.handle import OAUTH_USER_TOKEN
+from tests.fixtures.office_files import download_flow_file
 from tests.fixtures.services import LiveStack
 from tests.flows.agent_skills_harness import employee_context, tool_rows
 from tests.sync.api._helpers import seed_namespace_via_repo
@@ -312,13 +319,23 @@ async def test_lara_catalog(chat: LaraChat, colleague: str) -> None:
     assert disabled["documents_catalog_rag_status"]["enabled"] is False
 
 
-async def test_lara_files(chat: LaraChat, unique_id: str) -> None:
+async def test_lara_files(
+    chat: LaraChat, unique_id: str, flows_client_http: AsyncClient, auth_headers_system: dict[str, str],
+) -> None:
     skills = ("business-services", "company-files", "document-workspace")
     created = await chat(
         skills, "Создай текстовую памятку по оплате.", "Подготовила текстовый файл.",
         create_file={"original_name": f"pay_{unique_id}.txt", "content_mode": "raw", "content": "Оплата"},
     )
-    ref: JsonObject = {"file_id": created["create_file"]["file_id"]}
+    key = created["create_file"]["file_id"]
+    assert isinstance(key, str)
+    ref: JsonObject = {"file_id": key}
+
+    async def verify(action: str) -> None:
+        previous = {"replace_file": "Оплата", "edit_file": "Оплата завтра", "delete_file": "Оплата сегодня"}
+        assert (await download_flow_file(flows_client_http, auth_headers_system, key)).decode() == previous[action]
+
+    chat.before_accept = verify
     edited = await chat(
         skills, "Замени текст на «Оплата завтра», затем исправь срок на сегодня и сверь файл.",
         "В файле указана оплата сегодня.",
@@ -330,6 +347,8 @@ async def test_lara_files(chat: LaraChat, unique_id: str) -> None:
         skills, "Удали тестовую памятку.", "Тестовый файл удалён.", delete_file=ref,
     )
     assert removed["delete_file"]["deleted"] is True
+    absent = await flows_client_http.get(f"/frontend/api/v1/files/download/{key}", headers=auth_headers_system)
+    assert absent.status_code == 404
 
 
 @pytest.fixture
@@ -442,6 +461,8 @@ async def test_lara_mail(chat: LaraChat, di: FlowsDi, unique_id: str, colleague:
         mail_list_messages={**ref, "folder": "INBOX"},
     )
     assert "INBOX" in str(listing["mail_list_folders"]) and listing["mail_set_default_binding"]["is_default"] is True
+    default = await MailboxBinding.by_mailbox_binding_id(company.company_id, binding.mailbox_binding_id)
+    assert default and default.is_default
     msg = next(row for row in tool_rows(listing["mail_list_messages"]["items"]) if row["subject"] == subject)
     message: JsonObject = {**ref, "folder": "INBOX", "uid": str(msg["uid"])}
     result = await chat(
@@ -452,13 +473,28 @@ async def test_lara_mail(chat: LaraChat, di: FlowsDi, unique_id: str, colleague:
     )
     assert "ведомости" in str(result["mail_get_message"])
     assert subject in str(result["mail_get_thread"]) and subject in str(result["mail_search_messages"])
+    stored = await StoredMailMessage.by_binding_folder_uid(
+        binding.mailbox_binding_id, folder="INBOX", uid=int(str(msg["uid"])),
+    )
+    assert stored and stored.unread is False
     out = f"reply-{unique_id}"
+
+    async def verify(action: str) -> None:
+        if action in ("mail_save_draft", "mail_send"):
+            assert not await imap_uids(address, account.password, folder="INBOX", subject=out)
+            drafts = await imap_uids(address, account.password, folder="Drafts", subject=out)
+            assert len(drafts) == int(action == "mail_send")
+        if action == "mail_move_message":
+            assert await imap_uids(address, account.password, folder="INBOX", subject=subject)
+            assert not await imap_uids(address, account.password, folder="Trash", subject=subject)
+
+    chat.before_accept = verify
     mail: JsonObject = {**ref, "to_addresses": [address], "subject": out, "body_text": "Проверено"}
     _ = await chat(
         skills, "Сохрани черновик и отправь тестовое письмо себе.", "Черновик сохранён, письмо отправлено.",
         mail_save_draft=mail, mail_send=mail,
     )
-    assert await imap_uids(address, account.password, folder="INBOX", subject=out, timeout=10)
+    assert len(await imap_uids(address, account.password, folder="INBOX", subject=out, timeout=10)) == 1
     moved = await chat(
         skills, "Перемести исходное письмо в корзину и обнови почту.", "Письмо в корзине, обновление запущено.",
         mail_move_message={**message, "destination_folder": "Trash"}, mail_sync_now=ref,

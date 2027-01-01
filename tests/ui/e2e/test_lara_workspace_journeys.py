@@ -13,7 +13,15 @@ from playwright.async_api import expect
 from apps.frontend.di import FrontendDi
 from apps.networkle.di import NetworkleDi
 from apps.stock.di import StockDi
-from apps.stock.models import StockLayoutPreset, StockMove, StockOperationCode, StockRemovalStrategy
+from apps.stock.models import (
+    StockDecision,
+    StockLayoutPreset,
+    StockMove,
+    StockOperationCode,
+    StockRemovalStrategy,
+    StockTransfer,
+    StockTransferState,
+)
 from core.catalog.models import CatalogUom
 from core.models.identity_models import Company, User
 from core.types import JsonObject, require_json_object
@@ -23,7 +31,7 @@ from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.auth import Principal, service_client_asgi_auth_context
 from tests.fixtures.datasources import CustomerDatasource
 from tests.fixtures.office_files import docx_bytes, docx_text, download_flow_file, xlsx_bytes
-from tests.flows.agent_skills_harness import employee_context, text_response, tool_rows
+from tests.flows.agent_skills_harness import employee_context, text_response, tool_json, tool_rows
 from tests.networkle.memory_test_helpers import (
     SUBJECT,
     create_memory_entity,
@@ -138,12 +146,13 @@ async def test_lara_relations(chat: LaraChat, unique_id: str) -> None:
     merged = await chat(
         skills, "Это дубликаты. Удали связь, объедини карточки, оставь первое название и второго партнёра.",
         "Карточки объединены, проверила результат.",
-        networkle_delete_relationship={"relationship_id": key},
+        networkle_delete_relationship={"relationship_id": key}, networkle_list_relationships=ref,
         networkle_merge_entities={"survivor_entity_id": left, "source_entity_id": right,
                                   "scalar_choices": {"name": "survivor"}, "attribute_choices": {"partner": "source"}},
         networkle_get_entity=ref,
     )
     assert merged["networkle_delete_relationship"]["status"] == "deleted"
+    assert key and str(key) not in str(merged["networkle_list_relationships"]["items"])
     record = require_json_object(merged["networkle_get_entity"]["entity"])
     assert record["name"] == title and require_json_object(record["attributes"])["partner"] == "B"
 
@@ -212,6 +221,9 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
         stock_transfers_create=receipt,
     )
     old = one["stock_transfers_create"]["transfer_id"]
+    assert isinstance(old, str)
+    pending = await StockTransfer.by_id(company, old)
+    assert pending and pending.state == StockTransferState.DRAFT
     retry = await chat(
         skills, "Отмени пробную поставку и создай новую с тем же количеством.",
         "Отменила пробную поставку. Новая поставка создана.",
@@ -220,7 +232,24 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
     assert retry["stock_transfers_cancel"]["state"] == "cancel"
     transfer = retry["stock_transfers_create"]["transfer_id"]
     assert isinstance(transfer, str) and transfer != old
+    cancelled = await StockTransfer.by_id(company, old)
+    assert cancelled and cancelled.state == StockTransferState.CANCEL
     (move,) = await StockMove.list_for_transfer_by_created_at_asc(company, transfer)
+
+    async def verify(action: str) -> None:
+        before = await StockTransfer.by_id(company, str(transfer))
+        assert before
+        if action == "stock_move_apply_decision":
+            assert before.state == StockTransferState.DRAFT
+        if action == "stock_transfers_confirm":
+            applied = await StockDecision.latest_for_transfer_by_created_at_desc(company, str(transfer))
+            assert applied and applied.move_id == move.move_id and applied.chosen_location_id == move.location_dest_id
+        if action == "stock_transfers_assign":
+            assert before.state == StockTransferState.CONFIRMED
+        if action == "stock_transfers_validate":
+            assert before.state == StockTransferState.ASSIGNED
+
+    chat.before_accept = verify
     ref: JsonObject = {"transfer_id": transfer}
     posted = await chat(
         skills, "Выбери место назначения по умолчанию и проведи приёмку.", "Приёмка проведена.",
@@ -229,6 +258,8 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
     )
     assert posted["stock_move_apply_decision"]["chosen_location_id"] == move.location_dest_id
     assert posted["stock_transfers_validate"]["state"] == "done"
+    done = await StockTransfer.by_id(company, transfer)
+    assert done and done.state == StockTransferState.DONE
     saved = await chat(
         skills, "Сверь остатки и стоимость по складу.", "На складе 3 карандаша общей стоимостью 21.",
         stock_valuation_product_value={**location, "product_id": product}, stock_warehouse_pulse=location,
@@ -238,7 +269,9 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
     assert str(product) in str(saved["stock_warehouse_pulse"]["quants"])
 
 
-async def test_lara_comparison(chat: LaraChat, unique_id: str) -> None:
+async def test_lara_comparison(
+    chat: LaraChat, unique_id: str, flows_client_http: AsyncClient, auth_headers_system: dict[str, str],
+) -> None:
     skills = ("documents-platform", "document-workspace")
     refs: list[JsonObject] = []
     for version in ("май", "июнь"):
@@ -253,16 +286,21 @@ async def test_lara_comparison(chat: LaraChat, unique_id: str) -> None:
     )
     diff = compared["compare_files"]
     assert diff["changed"] is True and diff["complete"] is True
-    assert require_json_object(diff["file"])["file_id"] not in [r["file_id"] for r in refs]
+    key = require_json_object(diff["file"])["file_id"]
+    assert isinstance(key, str) and key not in [r["file_id"] for r in refs]
+    text = (await download_flow_file(flows_client_http, auth_headers_system, key)).decode()
+    assert "май" in text and "июнь" in text
 
 
-async def test_lara_diagram(chat: LaraChat) -> None:
+async def test_lara_diagram(chat: LaraChat, flows_client_http: AsyncClient, auth_headers_system: dict[str, str]) -> None:
     skills = ("documents-platform", "diagrams-viz")
     created = await chat(
         skills, "Покажи схему от заказа до оплаты.", "Схема готова.",
         create_viz={"kind": "flowchart", "engine": "mermaid", "title": "Заказ", "source": "flowchart LR\n Order --> Payment"},
     )
     first = require_json_object(created["create_viz"]["file"])["file_id"]
+    assert isinstance(first, str)
+    assert tool_json((await download_flow_file(flows_client_http, auth_headers_system, first)).decode())["title"] == "Заказ"
     changed = await chat(
         skills, "Назови схему «Оплата».", "Переименовала схему.", update_viz={"file_id": first, "title": "Оплата"},
     )
@@ -274,6 +312,9 @@ async def test_lara_diagram(chat: LaraChat) -> None:
     )
     assert tool_rows(saved["viz_open_file"]["blocks"])[0]["title"] == "Оплата"
     assert saved["export_viz"]["source_file_id"] == current and saved["export_viz"]["format"] == "json"
+    exported = require_json_object(saved["export_viz"]["file"])["file_id"]
+    assert isinstance(exported, str)
+    assert tool_json((await download_flow_file(flows_client_http, auth_headers_system, exported)).decode())["title"] == "Оплата"
 
 
 @pytest.mark.parametrize("decision", ["apply", "reject"])
@@ -363,7 +404,7 @@ async def test_lara_text(chat: LaraChat, tool: str, field: str, expected: str) -
     args: JsonObject = {"text": "Мы оплатили этот заказ."}
     result = await chat(
         ("documents-platform", "document-workspace"), "Подготовь короткий текст по сообщению об оплате.",
-        "Подготовила текст.", (text_response(expected),), **{tool: args},
+        expected, (text_response(expected),), **{tool: args},
     )
     assert result[tool][field] == expected
 

@@ -330,6 +330,7 @@ export class FlowUIConversation extends LitElement {
 
     private _interrupt(turn: ConversationTurn) {
         const interrupt = turn.interrupt;
+        if (interrupt?.kind === 'client_tools' && this.host?.client?.review && this.host.store.activeTaskId === turn.taskId) return nothing;
         if (!interrupt || (interrupt.kind === 'operator_task' && interrupt.question.trim() === turn.user?.text.trim())) return nothing;
         if (interrupt.kind === 'user_message') {
             const question = interrupt.question.trim();
@@ -514,6 +515,7 @@ export class FlowUIConversation extends LitElement {
         const host = this.host;
         if (!host) return nothing;
         const editing = host.editing === true;
+        if (!editing && host.client?.review) return nothing;
         const showModels = !editing && host.hitlMode === null && host.modelPicker && host.client?.canSelectChatModel;
         const waitingOperator = !editing && host.userHandoff?.mode === 'single_reply';
         if (host.effectiveReadonly && !editing && !waitingOperator) return nothing;

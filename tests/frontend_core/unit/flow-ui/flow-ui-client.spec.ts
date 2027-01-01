@@ -355,7 +355,7 @@ describe('FlowUIClient.send', () => {
         }
         expect(sent.method).toBe('SendStreamingMessage');
         expect(sent.params?.message).toMatchObject({ role: 'ROLE_USER', contextId: client.contextId, parts: [{ text: 'hello' }] });
-        expect(dig(sent, 'params', 'metadata')).toEqual({ branch: 'sales', variables: { lang: 'ru' } });
+        expect(dig(sent, 'params', 'metadata')).toEqual({ branch: 'sales', variables: { lang: 'ru' }, client_tools: ['platform_review_tool'] });
         expect(dig(server.rpcCalls('SendStreamingMessage')[0], 'headers', 'Accept')).toBe('text/event-stream');
         expect(events).toMatchObject({ frame: 6, state: [{ greeting: 'hi' }], ui: ['render'], task: ['TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING', 'TASK_STATE_WORKING', 'TASK_STATE_WORKING', 'TASK_STATE_WORKING', 'TASK_STATE_COMPLETED'], error: [] });
         for (const frame of frames) {
@@ -395,7 +395,7 @@ describe('FlowUIClient.send', () => {
         await client.send({ action: { action: 'submit', source: 'btn', fields: { name: 'Ann' }, payload: {} } });
         const sent = dig(server.rpcCalls('SendStreamingMessage')[0], 'body', 'params');
         expect(dig(sent, 'message', 'parts')).toEqual([{ data: { action: 'submit', source: 'btn', fields: { name: 'Ann' }, payload: {} }, mediaType: 'application/vnd.platform.ui-action+json' }]);
-        expect(digOr(sent, 'metadata')).toBeUndefined();
+        expect(digOr(sent, 'metadata')).toEqual({ client_tools: ['platform_review_tool'] });
         expect(client.store.edits).toEqual({ note: 'keep me' });
         expect(client.store.state).toEqual({ name: 'Ann' });
 
@@ -621,7 +621,7 @@ describe('FlowUIClient tail, cancel, context and share', () => {
 
 describe('FlowUIClient client-tools claim choreography', () => {
 
-    function clientToolsInterruptFrame(taskId: string, contextId: string, callId = 'c1') {
+    function clientToolsInterruptFrame(taskId: string, contextId: string, callId = 'c1', review = false) {
         return statusFrame(taskId, 'TASK_STATE_INPUT_REQUIRED', {
             contextId,
             message: {
@@ -634,13 +634,48 @@ describe('FlowUIClient client-tools claim choreography', () => {
                         body: {
                             kind: 'client_tools',
                             question: 'Выполнить на компьютере?',
-                            calls: [{ tool_call_id: callId, name: 'local_write', arguments: { path: 'a.txt' }, node_id: 'main', workspace_revision: 'unbound' }],
+                            calls: review ? [{
+                                tool_call_id: callId, name: 'platform_review_tool', node_id: 'main',
+                                arguments: { decision_id: 'fresh', tool: 'mail_send', fields: { subject: 'Agenda' } },
+                            }] : [{ tool_call_id: callId, name: 'local_write', arguments: { path: 'a.txt' }, node_id: 'main', workspace_revision: 'unbound' }],
                         },
                     },
                 },
             },
         });
     }
+
+    it.each([true, false])('only sends one current server decision (accept=%s)', async accepted => {
+        const server = fakeServer();
+        server.handlers.SubscribeToTask = (_params, init) => sseResponse([], init.signal, { hang: true });
+        server.handlers.SendStreamingMessage = (params, init) => {
+            const message = submittedMessage(params);
+            const contextId = String(message.contextId);
+            return sseResponse(server.rpcCalls('SendStreamingMessage').length === 1
+                ? [submittedTaskFrame('t1', message), clientToolsInterruptFrame('t1', contextId, 'review', true)]
+                : [statusFrame('t1', 'TASK_STATE_COMPLETED', { contextId })], init.signal);
+        };
+        const client = createClient();
+        await client.open();
+        await client.send({ text: 'send the agenda' });
+        expect(client.review?.[0]?.arguments?.tool).toBe('mail_send');
+        expect(client.clientToolsWaiting).toBeNull();
+        await client.decideReview(['stale'], accepted);
+        await client.decideReview([], accepted);
+        expect(server.rpcCalls('SendStreamingMessage')).toHaveLength(1);
+        await Promise.all([client.decideReview(['fresh'], accepted), client.decideReview(['fresh'], accepted)]);
+        await client.decideReview(['fresh'], accepted);
+        const requests = server.rpcCalls('SendStreamingMessage');
+        expect(requests).toHaveLength(2);
+        const message = dig(requests[1], 'body', 'params', 'message');
+        const result = accepted ? { outcome: 'ok', output: 'fresh' } : { outcome: 'rejected' };
+        expect(message).toMatchObject({
+            taskId: 't1', parts: [{ data: { results: [{ tool_call_id: 'review', ...result }] } }],
+        });
+        expect(JSON.stringify(message)).not.toContain('Agenda');
+        expect(client.review).toBeNull();
+        client.dispose();
+    });
 
     function toolRequest(message: Record<string, unknown>, signal: AbortSignal | undefined) {
         return sseResponse([

@@ -50,6 +50,7 @@ import { FlowUIStore, type ApplyFrameResult, type FlowUiDocument, type FlowUiInt
 import { frameArtifactId, requireFrame, statusState } from './frame-readers.js';
 import { taskInterrupt } from './operator-handoff-from-task.js';
 
+const REVIEW_TOOL = 'platform_review_tool';
 const EVENT_TYPES = new Set(['frame', 'task', 'ui', 'state', 'error']);
 
 /** Исполнитель клиентских инструментов внутри сессии (окно Linnex Agent, вкладка редактора flow). */
@@ -309,13 +310,19 @@ export class FlowUIClient {
     }
 
     /** Ход пользователя — текст с файлами либо действие блока. */
-    async send({ text = '', files = [], action = null, taskId = null }: FlowUiSendInput = {}): Promise<A2aAccumulatedTask | null> {
+    send(input: FlowUiSendInput = {}): Promise<A2aAccumulatedTask | null> {
+        return this._send(input);
+    }
+
+    private async _send({ text = '', files = [], action = null, taskId = null }: FlowUiSendInput,
+        decisions?: ClientToolResultItem[]): Promise<A2aAccumulatedTask | null> {
         if (this._streamAbort !== null || this.store.cancelling) throw new Error('flow-ui: a turn is already streaming');
         const contextId = this.contextId;
         // Повтор HTTP-запроса на транспорте должен сохранить ту же пару taskId + messageId.
         const active = this.store.task(this.store.activeTaskId);
         const id = taskId ?? (active && taskInterrupt(active) ? active.id : randomUuid());
-        const message = buildUserMessage({ contextId, taskId: id, text, files, action });
+        const message = decisions ? buildClientToolResultsMessage({ contextId, taskId: id, results: decisions })
+            : buildUserMessage({ contextId, taskId: id, text, files, action });
         const abort = new ClientToolTurn();
         this._streamAbort = abort;
         this.store.setStreaming(true);
@@ -323,14 +330,14 @@ export class FlowUIClient {
         this.stopTail();
         // A reply to a clarification belongs after the existing question until history confirms it.
         const createdTaskId = this.store.task(id) ? null : id;
-        this.store.setPending({ text, files, action, createdTaskId, messageId: message.messageId });
+        if (!decisions) this.store.setPending({ text, files, action, createdTaskId, messageId: message.messageId });
         let deviceTask: string | null = null;
         try {
             const fields = action && isPlainRecord(action.fields) ? Object.keys(action.fields) : [];
             await this._streamMessage(message, abort.signal, fields);
             if (this.disposed || this.contextId !== contextId) return null;
             let task = this.store.task(this.store.activeTaskId);
-            if (!abort.signal.aborted && task && this._clientTools && clientToolsInterruptOf(task)) {
+            if (!abort.signal.aborted && task && this._clientTools && clientToolsInterruptOf(task) && !this.review) {
                 if (this._clientTools.deviceName) deviceTask = task.id;
                 task = await this._drainClientToolRounds(task, this._clientTools, abort);
             }
@@ -443,7 +450,8 @@ export class FlowUIClient {
             llmSelection: this.canSelectChatModel ? this._getLlmSelection() : null,
             deviceName: this._clientTools === null ? null : this._clientTools.deviceName,
             workspaceRevision: this._clientTools?.workspaceRevision?.() ?? null,
-            clientTools: this._clientTools?.clientToolNames ?? null,
+            clientTools: this._canReview ? [...(this._clientTools?.clientToolNames ?? []), REVIEW_TOOL]
+                : this._clientTools?.clientToolNames ?? null,
         };
     }
 
@@ -535,12 +543,39 @@ export class FlowUIClient {
         this._tailTaskId = '';
     }
 
+    private get _canReview() {
+        const viewer = this.store.interface?.viewer;
+        return !this.target.embedId && isPlainRecord(viewer) && viewer.auth_mode === 'platform' && viewer.can_interact === true;
+    }
+
+    get review() {
+        if (!this._canReview) return null;
+        const batch = clientToolsInterruptOf(this.store.task(this.store.activeTaskId));
+        return batch?.calls.every(call => call.name === REVIEW_TOOL) ? batch.calls : null;
+    }
+
+    async decideReview(expected: readonly string[], accepted: boolean) {
+        const calls = this.review;
+        if (!calls || this.disposed || this._streamAbort || this.store.cancelling || this.store.offline
+            || calls.length !== expected.length || calls.some((c, i) => !expected[i] || expected[i] !== c.arguments?.decision_id)) return;
+        const results: ClientToolResultItem[] = calls.map(({ tool_call_id }, i) => accepted
+            ? { tool_call_id, outcome: 'ok', output: expected[i]! }
+            : { tool_call_id, outcome: 'rejected' });
+        try {
+            await this._send({ taskId: this.store.activeTaskId }, results);
+        } catch (error) {
+            if (!this.disposed) this.store.setError(error);
+        }
+    }
+
     private _handles(interrupt: ClientToolsInterruptWire, tools: ClientToolsHandler): boolean {
+        if (interrupt.calls.some(call => call.name === REVIEW_TOOL)) return false;
         if (tools.deviceName || !tools.clientToolNames) return true;
         return interrupt.calls.every(call => tools.clientToolNames?.includes(call.name));
     }
 
     get clientToolsWaiting(): ClientToolsInterruptWire | null {
+        if (this.review) return null;
         const interrupt = clientToolsInterruptOf(this.store.task(this.store.activeTaskId));
         const device = this.store.executingDevice;
         if (interrupt && device) return { ...interrupt, phase: 'executing', device, deadlineAt: null };

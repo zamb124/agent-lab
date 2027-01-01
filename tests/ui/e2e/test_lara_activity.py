@@ -27,7 +27,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     open_current_lara_chat,
 )
 from tests.ui.e2e.lara_e2e_helpers import LARA_CHAT as _CHAT
-from tests.ui.e2e.lara_e2e_helpers import check_reply
+from tests.ui.e2e.lara_e2e_helpers import check_reply, decide_tools
 from tests.ui.e2e.stock_e2e_helpers import stock_rest
 from tests.ui.e2e.wiki_e2e_helpers import (
     wiki_api_create_page,
@@ -233,6 +233,7 @@ async def test_lara_wiki_saved_text(
     async with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/flows/api/v1/lara")) as outgoing:
         await flows_chat_send_message(page, "Добавь проверку адреса в инструкцию и проверь версии и комментарии.", chat_selector=_CHAT)
     assert await (await outgoing.value).header_value("X-Platform-Namespace") == namespace
+    await decide_tools(page, _CHAT, ["wiki_update_markdown"], tmp_path, request, accept=True)
     _ = await flows_chat_wait_reply(page.locator(_CHAT), answer, timeout=60_000)
     _ = await check_reply(page, names, answer, tmp_path / "drawer-wiki_get_page.png", request)
     await wiki_e2e_open_page(page, wiki_ui.origin, page_id)

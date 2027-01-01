@@ -10,7 +10,7 @@ import { memoryBanksOfInterface } from '../runtime/memory-activity.js';
 import { taskActivity, type FlowUiActivityItem } from '../runtime/conversation.js';
 import { shown, blockText as text, blockUrl } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
-import { flowUISkillTitle, flowUIText } from '../utils/text.js';
+import { flowUIField, flowUISkillTitle, flowUIText } from '../utils/text.js';
 import type { FlowUiBlockRenderer } from '../runtime/flow-ui-store.js';
 
 function initials(name: string): string {
@@ -216,9 +216,6 @@ export const PLATFORM_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Ob
         const changes = params.changes ?? params.flow_changes;
         const entries = Object.entries(isPlainRecord(changes) ? changes : params).filter(([key]) => key !== 'pending_action_id');
         const previous = isPlainRecord(changes) && isPlainRecord(params.previous) ? params.previous : {};
-        const field = (key: string) => key === 'code' ? flowUIText(ctx.locale, 'decision_code')
-            : ['name', 'description', 'namespace', 'note_date', 'tags', 'variables', 'prompt'].includes(key)
-                ? flowUIText(ctx.locale, 'decision_field_' + key) : key.replaceAll('_', ' ');
         const id = params.pending_action_id;
         const status = typeof id === 'string' ? ctx.store.localState('decision:' + id).status : undefined;
         const settled = status === 'applied' || status === 'rejected' || status === 'sending';
@@ -226,7 +223,7 @@ export const PLATFORM_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Ob
             <div class="head"><span>${title}</span>${settled ? nothing : html`<span class="fu-badge" data-tone="info">${flowUIText(ctx.locale, 'action_preview_label')}</span>`}</div>
             ${settled ? html`<span class="fu-status" role="status" data-tone=${status === 'applied' ? 'success' : 'info'}>${flowUIText(ctx.locale, 'decision_' + status)}</span>`
                 : html`<p>${status === 'failed' ? flowUIText(ctx.locale, 'decision_failed') : summary}</p>`}
-            ${entries.length > 0 ? html`<dl>${entries.map(([key, value]) => html`<dt>${field(key)}</dt><dd>${key === 'code' || typeof value === 'object'
+            ${entries.length > 0 ? html`<dl>${entries.map(([key, value]) => html`<dt>${flowUIField(ctx.locale, key)}</dt><dd>${key === 'code' || typeof value === 'object'
                 ? html`<details><summary>${flowUIText(ctx.locale, 'decision_details')}</summary><pre class="fu-code">${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre></details>`
                 : !id ? String(value) : html`${typeof previous[key] === 'string' ? html`<del>${previous[key]}</del>` : nothing}
                     <ins>${key === 'namespace' && value === 'default' ? flowUIText(ctx.locale, 'decision_field_default_space') : String(value)}</ins>`}</dd>`)}</dl>` : ''}

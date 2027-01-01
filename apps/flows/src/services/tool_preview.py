@@ -7,7 +7,7 @@ from apps.flows.src.tools.provider_schema import compile_openai_strict_parameter
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue, require_json_object
 
-_SECRET_KEY_FRAGMENTS: tuple[str, ...] = ("secret", "token", "password", "api_key")
+_SECRET_KEY_FRAGMENTS: tuple[str, ...] = ("secret", "token", "password", "api_key", "authorization", "cookie", "credential", "private_key")
 
 
 class ToolPreviewModelView(StrictBaseModel):
@@ -35,6 +35,18 @@ class ToolPreviewResponse(StrictBaseModel):
     execution_plan: ToolPreviewExecutionPlan
 
 
+def requires_review(tool: BaseTool) -> bool:
+    return tool.confirmation_floor in {"preview", "approval"}
+
+
+def _mask_value(value: JsonValue) -> JsonValue:
+    if isinstance(value, dict):
+        return mask_secret_like_args(value)
+    if isinstance(value, list):
+        return [_mask_value(entry) for entry in value]
+    return value
+
+
 def mask_secret_like_args(args: JsonObject) -> JsonObject:
     """Redact values whose keys look like secrets (secret/token/password/api_key)."""
     masked: JsonObject = {}
@@ -43,11 +55,7 @@ def mask_secret_like_args(args: JsonObject) -> JsonObject:
         if any(fragment in key_lower for fragment in _SECRET_KEY_FRAGMENTS):
             masked[key] = "***"
             continue
-        if isinstance(value, dict):
-            nested = require_json_object(value, f"args.{key}")
-            masked[key] = mask_secret_like_args(nested)
-            continue
-        masked[key] = value
+        masked[key] = _mask_value(value)
     return masked
 
 
@@ -76,7 +84,7 @@ def build_tool_preview(
 
     parameters = compile_openai_strict_parameters(tool.parameters)
     confirmation_floor = tool.confirmation_floor
-    requires_approval = confirmation_floor in {"preview", "approval"}
+    requires_approval = requires_review(tool)
 
     return ToolPreviewResponse(
         model_view=ToolPreviewModelView(

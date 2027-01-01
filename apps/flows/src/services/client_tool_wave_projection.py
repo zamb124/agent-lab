@@ -20,6 +20,7 @@ from apps.flows.src.models.client_tool_wave import (
     ClientToolWaveCloseReason,
 )
 from apps.flows.src.runtime.a2a_messages import build_tool_result_message
+from apps.flows.src.services.tool_review import REVIEW_TOOL
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import ClientToolsInterrupt
 from core.a2a import mapping_from_struct
@@ -55,7 +56,11 @@ def client_tool_replies(
         if spec.tool_call_id in written:
             continue
         item = results.get(spec.tool_call_id)
-        if item is not None:
+        if spec.name == REVIEW_TOOL:
+            # Failed resume: a browser consent nonce is never a successful server result.
+            content = "[error] Server action result unavailable. Verify state before retrying."
+            item = None
+        elif item is not None:
             content = client_tool_result_content(item)
             for ref in item.files:
                 upsert_state_file(state, ref)

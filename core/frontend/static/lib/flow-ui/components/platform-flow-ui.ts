@@ -48,6 +48,7 @@ import './flow-ui-conversation.js';
 import './flow-ui-error-boundary.js';
 import './flow-ui-turn-toasts.js';
 import './flow-ui-files-panel.js';
+import { renderToolReview } from './flow-ui-review.js';
 import { renderWaitingBanner } from './flow-ui-waiting-banner.js';
 import './flow-ui-task-controls.js';
 import { keyed } from 'lit/directives/keyed.js';
@@ -710,6 +711,7 @@ export class PlatformFlowUI extends LitElement {
                 ${renderWaitingBanner(locale, this.client?.clientToolsWaiting ?? null, this.userHandoff, this.store)}
                 <flow-ui-page .host=${this} .page=${page} .selectedBlockId=${this.editing ? this.selectedBlockId : ''} ?editing=${this.editing} ?fluid=${fitDocument} ?show-title=${chromeMode !== 'full' && !pageFillsViewport(page)}></flow-ui-page>
                 ${this._hostComposer(page)}
+                ${!this.effectiveReadonly && this.client && !this.editing ? renderToolReview(this.client, locale) : nothing}
             </main>
             ${chromeMode === 'full' ? html`<footer class="statusbar"><span class="status" role="status"><span class="dot ${offline ? 'pending' : this.store.error ? 'error' : ''}"></span>${flowUIText(locale, status)}</span></footer>` : nothing}
             ${toasts.length > 0 ? html`<flow-ui-turn-toasts .toasts=${toasts} locale=${locale} @turn-toast-cancel=${() => this.requestTaskCancellation()}></flow-ui-turn-toasts>` : nothing}

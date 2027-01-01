@@ -51,6 +51,12 @@ export function flowUISkillTitle(locale: string, id: string, fallback = id): str
     return flowUIText(locale, 'assistant_skill', { name });
 }
 
+export function flowUIField(locale: string, field: string): string {
+    if (field === 'code') return flowUIText(locale, 'decision_code');
+    const key = 'decision_field_' + field;
+    return Object.hasOwn(FLOW_UI_TEXT.ru, key) ? flowUIText(locale, key) : field.replaceAll('_', ' ');
+}
+
 export function flowUIToolTitle(locale: string, name: string): string {
     if (name === 'search') return flowUIText(locale, 'assistant_search');
     const key = 'tool_title_' + name;

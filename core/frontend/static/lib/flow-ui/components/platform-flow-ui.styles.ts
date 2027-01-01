@@ -106,6 +106,33 @@ export const platformFlowUIStyles = css`
         .readonly-pill { padding: 4px 10px; border: 1px solid var(--flow-ui-border); border-radius: var(--flow-ui-radius-full); color: var(--flow-ui-muted); font-size: 11.5px; font-weight: 550; white-space: nowrap; }
         .viewport { container-type: inline-size; }
         flow-ui-page { flex: 1 1 0; min-height: 0; }
+        .tool-review {
+            flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; max-height: 55%;
+            background: var(--flow-ui-card); border-radius: var(--flow-ui-radius-xl);
+            border: 1px solid color-mix(in srgb, var(--flow-ui-accent) 28%, var(--flow-ui-border));
+            margin: 4px 10px 12px; box-shadow: 0 5px 18px rgb(0 0 0 / 6%); overflow: hidden;
+        }
+        .review-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 15px 4px; }
+        .tool-review strong { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 620; }
+        .tool-review strong svg { flex: none; color: var(--flow-ui-accent); }
+        .tool-review dl { margin: 9px 0; display: grid; grid-template-columns: fit-content(36%) minmax(0,1fr);
+            gap: 6px 12px; font-size: 13px; overflow-wrap: anywhere; }
+        .tool-review dt { color: var(--flow-ui-muted); }
+        .tool-review dd { margin: 0; white-space: pre-wrap; user-select: text; }
+        .tool-review mark { background: color-mix(in srgb, var(--flow-ui-success) 11%, transparent);
+            color: inherit; border-radius: var(--flow-ui-radius-xs); padding: 1px 3px; box-decoration-break: clone; }
+        .review-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; padding: 8px 11px 11px; }
+        .review-actions button {
+            display: inline-flex; gap: 5px; align-items: center; justify-content: center;
+            font: inherit; font-size: 13px; font-weight: 580; min-height: 38px; min-width: 0;
+            border: 1px solid var(--flow-ui-border); background: transparent; padding: 6px 14px;
+            color: var(--flow-ui-text); border-radius: var(--flow-ui-radius-full); cursor: pointer;
+        }
+        .review-actions button[data-choice="accept"] { color: var(--flow-ui-on-accent); background: var(--flow-ui-accent); border-color: transparent; }
+        .review-actions button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
+        .review-actions button:not(:disabled):hover { filter: brightness(.91); }
+        .review-actions button:disabled { opacity: .58; cursor: default; }
+        @container (max-width: 420px) { .review-actions button { min-height: 44px; flex: 1 1 auto; padding-inline: 8px; } }
         .input-required-banner {
             flex: 0 0 auto;
             display: flex;
