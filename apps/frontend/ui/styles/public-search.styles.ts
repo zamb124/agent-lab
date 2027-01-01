@@ -282,7 +282,7 @@ export const publicSearchPageStyles = css`
         gap: var(--space-5);
         margin: var(--space-4) 0 calc(-1 * var(--space-3));
         flex-wrap: wrap;
-        row-gap: 0;
+        row-gap: var(--toolbar-group-gap);
     }
     .answer-actions button:first-child, .examples platform-icon { color: var(--accent); }
     .question nav button:hover, .answer-actions button:hover, .examples button:hover,

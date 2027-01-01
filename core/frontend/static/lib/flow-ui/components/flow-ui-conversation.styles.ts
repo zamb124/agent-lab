@@ -164,7 +164,7 @@ export const conversationStyles = css`
         .memory-sources .entity-name { min-height: var(--flow-ui-tap); }
     }
     .bubble-observability-actions {
-        display: flex; align-items: center; flex-wrap: wrap; gap: 2px;
+        display: flex; align-items: center; flex-wrap: wrap; gap: var(--flow-ui-space-1);
         margin-block-start: calc(var(--flow-ui-space-1) - var(--flow-ui-space-3)); margin-inline-start: -6px;
     }
     @media (hover: hover) and (pointer: fine) {

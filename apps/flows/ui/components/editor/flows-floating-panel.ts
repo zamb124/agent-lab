@@ -232,10 +232,6 @@ export class FlowsFloatingPanel extends PlatformElement {
                 cursor: default;
             }
 
-            :host([data-collapsed]) .panel-actions {
-                gap: 0;
-            }
-
             .header-actions-host {
                 display: flex;
                 align-items: center;

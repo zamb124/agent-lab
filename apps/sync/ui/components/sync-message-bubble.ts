@@ -667,7 +667,7 @@ export class SyncMessageBubble extends PlatformElement {
             border: 1px solid var(--glass-border-medium);
             border-radius: var(--radius-full);
             padding: 2px 6px;
-            gap: 2px;
+            gap: var(--toolbar-action-gap);
             box-shadow: var(--glass-shadow-medium);
             z-index: 10;
             pointer-events: none;

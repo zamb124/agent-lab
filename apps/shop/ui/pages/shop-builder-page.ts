@@ -240,7 +240,7 @@ export class ShopBuilderPage extends PlatformPage {
             .feed-row .finfo { flex: 1; min-width: 0; }
             .feed-row .finfo .fname { font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
             .feed-row .finfo .fsub { font-size: var(--text-xs); color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-            .feed-row .fbtns { display: flex; gap: 2px; flex-shrink: 0; }
+            .feed-row .fbtns { display: flex; gap: var(--toolbar-action-gap); flex-shrink: 0; }
             .feed-row .fbtns button {
                 border: 0; background: transparent; color: var(--text-tertiary);
                 width: var(--inline-action-size); height: var(--inline-action-size); border-radius: var(--radius-full);

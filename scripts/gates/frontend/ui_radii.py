@@ -220,10 +220,23 @@ _ICON_DIMENSION = re.compile(
 _DECLARATION_BLOCK = re.compile(r"\{([^{}]*)\}")
 
 
-def _icon_size_findings(blocks: str, component: str) -> Iterator[tuple[int, str]]:
-    """Check both axes even when the shape comes from a mixin or a different CSS block."""
+_COMMAND_GROUP = re.compile(
+    r"\.(?:[\w-]+-)?(?:actions|commands|controls|toolbar|buttons|fbtns|tool-group|search-scope|quick-reactions)"
+    r"(?:--compact)?(?:\:has\([^{}]*\))?$"
+)
+_TIGHT_GAP = re.compile(r"(?:^|;)\s*(?:column-|row-)?gap\s*:\s*(?:0|[0-3]px)\s*(?:!important\s*)?(?=;|$)")
+
+
+def _command_geometry_findings(blocks: str, component: str) -> Iterator[tuple[int, str]]:
+    """Inspect adjacent commands and both axes of individual buttons."""
     for match in _DECLARATION_BLOCK.finditer(blocks):
         body = match[1]
+        if "gap" in body and _TIGHT_GAP.search(body):
+            start = max(blocks.rfind(c, 0, match.start()) for c in "};`{")
+            for selector in blocks[start + 1:match.start()].split(","):
+                if _COMMAND_GROUP.search(selector.strip()):
+                    yield blocks.count("\n", 0, match.start()) + 1, f"{selector.strip()} требует зазор не меньше --toolbar-action-gap"
+                    break
         if "width" not in body and "inline-size" not in body:
             continue
         if "height" not in body and "block-size" not in body:
@@ -322,14 +335,14 @@ def radius_findings(
     source: str, rel: str, pattern: re.Pattern[str], scale: Mapping[str, str],
 ) -> Iterator[tuple[int, str]]:
     """Inspect declarations, including inline styles and styles in server-rendered HTML."""
-    if not any(key in source for key in ("radius", "Radius", "width", "inline-size")):
+    if not any(key in source for key in ("radius", "Radius", "width", "inline-size", "gap")):
         return
     css = re.sub(r"/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), source, flags=re.S)
     path = Path(rel)
     # A Lit mixin such as ${graphFrame} isn't a CSS block. Preserve offsets
     # so the selector, value and line number still refer to the same rule.
     blocks = re.sub(r"\$\{[^{}`]*\}", lambda m: " " * len(m[0]), css) if path.suffix in {".ts", ".js", ".mjs"} else css
-    yield from _icon_size_findings(blocks, path.name)
+    yield from _command_geometry_findings(blocks, path.name)
     for match in pattern.finditer(css):
         name = match["name"]
         value = match["value"].strip().removesuffix("!important").strip()

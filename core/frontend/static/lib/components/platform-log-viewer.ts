@@ -143,7 +143,7 @@ export class PlatformLogViewer extends PlatformElement {
             .log-actions {
                 display: flex;
                 align-items: flex-start;
-                gap: 2px;
+                gap: var(--toolbar-action-gap);
                 padding-top: 0;
             }
             .log-copy-btn {

@@ -345,11 +345,8 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 color: var(--text-secondary);
             }
             :host([inline-prose]:focus-within) #codemirror-container .cm-scroller { color: var(--text-primary); }
-            :host([prose]) .tool-btn {
-                min-width: 48px;
-                min-height: 48px;
-                font-size: var(--text-sm);
-            }
+            :host([prose]) .format-toolbar { --format-action-size: var(--control-min-tap-target); }
+            :host([prose]) .tool-btn { font-size: var(--text-sm); }
             :host([prose]) .format-toolbar:focus-within,
             :host([prose]) .editor-wrapper:focus-within .format-toolbar {
                 border-bottom-color: var(--accent);
@@ -531,6 +528,8 @@ export class PlatformMarkdownEditor extends PlatformElement {
             }
 
             .format-toolbar {
+                --format-action-size: var(--dense-action-size);
+                --dictation-size: var(--format-action-size);
                 display: flex;
                 align-items: center;
                 gap: var(--space-1);
@@ -566,8 +565,8 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                min-width: var(--control-height-dense);
-                height: var(--control-height-dense);
+                min-width: var(--format-action-size);
+                height: var(--format-action-size);
                 padding: 0 var(--space-2);
                 border: 0;
                 border-radius: var(--radius-full);
@@ -705,7 +704,6 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 .tool-group {
                     padding-right: var(--space-1);
                     margin-right: 0;
-                    gap: 0;
                 }
                 .tool-btn { padding-inline: 2px; }
                 .tool-long { display: none; }
@@ -713,8 +711,11 @@ export class PlatformMarkdownEditor extends PlatformElement {
             }
 
             @container markdown (max-width: 320px) {
-                .format-toolbar { gap: 0; }
-                .tool-btn { min-width: var(--control-height-micro); padding-inline: 0; }
+                .tool-group { border-right: 0; }
+                .tool-btn { padding-inline: 0; }
+                @media (hover: hover) and (pointer: fine) {
+                    .format-toolbar { --format-action-size: var(--inline-action-size); }
+                }
             }
 
             /* compose / wysiwyg surface */

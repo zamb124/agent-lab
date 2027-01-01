@@ -220,7 +220,7 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 bottom: 2px;
                 display: flex;
                 flex-direction: row;
-                gap: 2px;
+                gap: var(--toolbar-action-gap);
                 z-index: 1;
             }
             .avatar-overlay-btn {

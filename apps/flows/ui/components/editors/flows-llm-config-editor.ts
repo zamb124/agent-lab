@@ -210,7 +210,7 @@ export class FlowsLlmConfigEditor extends PlatformElement {
             .fallback-actions {
                 display: inline-flex;
                 align-items: center;
-                gap: 2px;
+                gap: var(--toolbar-action-gap);
             }
             .fallback-body {
                 padding: 0 var(--space-2) var(--space-2);

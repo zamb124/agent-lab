@@ -525,7 +525,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 .summary-text, .summary-tags { grid-column: 1 / -1; }
                 .context-rail > summary { display: flex; }
                 .date-input { width: 100%; }
-                .journal-actions { gap: 0; }
+                .journal-actions { gap: var(--toolbar-action-gap); }
                 .journal-filters { margin-bottom: var(--space-1); }
                 .day-heading { padding-inline: 0; }
                 .note-card { padding: var(--space-3) 0; gap: var(--space-1); }

@@ -107,7 +107,7 @@ export class FlowsStickyNote extends PlatformElement {
             .header-actions {
                 display: flex;
                 align-items: center;
-                gap: 2px;
+                gap: var(--toolbar-action-gap);
                 flex-shrink: 0;
             }
             .header-actions platform-button[data-active] {

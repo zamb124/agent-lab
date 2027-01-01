@@ -268,7 +268,6 @@ export class FlowsCodeEditor extends PlatformElement {
             @container debugger (max-width: 28rem) {
                 .debug-pause-label, .debug-time platform-icon { display: none; }
                 .debug-time { padding-inline: var(--space-1) 0; }
-                .debug-controls { gap: 0; }
                 .debug-tools, .debug-info { column-gap: var(--space-1); }
             }
             @container debugger (max-width: 24rem) {

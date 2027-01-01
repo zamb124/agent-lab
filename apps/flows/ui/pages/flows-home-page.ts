@@ -286,7 +286,7 @@ export class FlowsHomePage extends PlatformPage {
                     padding: var(--space-3);
                     gap: var(--space-2);
                 }
-                .flow-card .card-actions { grid-area: 1 / 2; margin: 0; gap: 0; }
+                .flow-card .card-actions { grid-area: 1 / 2; margin: 0; gap: var(--toolbar-action-gap); }
                 .flow-card .card-desc { grid-column: 1 / -1; }
                 .flow-card .card-heading { gap: var(--space-2); }
                 .home-scroll {

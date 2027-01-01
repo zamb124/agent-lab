@@ -1329,7 +1329,7 @@ export class PlatformMailModal extends PlatformModal {
             .compose-header-actions {
                 display: inline-flex;
                 align-items: center;
-                gap: 2px;
+                gap: var(--toolbar-action-gap);
                 flex-shrink: 0;
             }
             .compose-title {

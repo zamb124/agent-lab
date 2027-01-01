@@ -674,7 +674,7 @@ export class PlatformCalendar extends PlatformElement {
 
             .toolbar--compact {
                 --calendar-toolbar-control-size: max(var(--control-height), var(--toolbar-action-height));
-                gap: 0;
+                gap: var(--toolbar-group-gap);
                 padding: var(--space-1) var(--space-2);
                 border: none;
             }
@@ -682,10 +682,10 @@ export class PlatformCalendar extends PlatformElement {
             .toolbar--compact .toolbar-left {
                 flex: 1;
                 min-width: 0;
-                gap: 0;
+                gap: var(--toolbar-action-gap);
             }
 
-            .toolbar--compact .toolbar-right { gap: 0; }
+            .toolbar--compact .toolbar-right { gap: var(--toolbar-action-gap); }
             .toolbar--compact .btn-icon, .period-date-btn, .strip-day {
                 border: none;
                 background: transparent;

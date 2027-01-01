@@ -475,7 +475,7 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                 .mobile-controls platform-icon { flex-shrink: 0; }
                 .loading-overlay { top: auto; bottom: var(--space-2); }
                 @container networkle-graph (max-width: 374px) {
-                    .mobile-controls:has(> :nth-child(6)) { gap: 0; padding-inline: 0; }
+                    .mobile-controls:has(> :nth-child(6)) { margin-inline: 0; padding-inline: 0; }
                     .mobile-controls:has(> :nth-child(6)) [data-panel="search"] { justify-content: center; }
                     .mobile-controls:has(> :nth-child(6)) span { display: none; }
                 }

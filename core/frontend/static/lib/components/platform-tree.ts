@@ -129,7 +129,7 @@ export class PlatformTree extends PlatformElement {
                 align-items: center;
                 gap: var(--space-1);
                 min-height: var(--dense-action-size);
-                padding-right: var(--space-2);
+                padding-inline-end: var(--space-1);
                 border-radius: var(--radius-md);
                 color: var(--text-secondary);
                 cursor: pointer;
@@ -213,10 +213,11 @@ export class PlatformTree extends PlatformElement {
             .label {
                 flex: 1;
                 min-width: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
+                padding-block: var(--space-1);
+                white-space: normal;
+                overflow-wrap: anywhere;
                 font-size: var(--text-sm);
+                line-height: var(--leading-tight);
             }
 
             .count {
@@ -624,7 +625,7 @@ export class PlatformTree extends PlatformElement {
                 aria-level=${depth + 1}
                 aria-selected=${node.id === this.selectedId ? 'true' : 'false'}
                 aria-expanded=${hasChildren ? String(expanded) : nothing}
-                style=${`padding-left:${depth * 14 + 4}px`}
+                style=${`padding-inline-start:min(${depth * 14 + 4}px, 20%)`}
                 draggable=${this.draggableNodes ? 'true' : 'false'}
                 @click=${() => this._select(node)}
                 @contextmenu=${(event: MouseEvent) => this._onContextMenu(node, event)}
