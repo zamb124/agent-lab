@@ -161,6 +161,9 @@ describe('networkle templates — agent memory template card', function () {
 
         const page = document.querySelector('networkle-templates-page');
         if (!(page instanceof HTMLElement) || !page.shadowRoot) throw new Error('templates page required');
+        const createTemplateButton = page.shadowRoot.querySelector('.panel-header > platform-button')?.shadowRoot?.querySelector('button');
+        if (!createTemplateButton) throw new Error('Missing template action');
+        expect(getComputedStyle(createTemplateButton).borderRadius).to.equal('9999px');
         const text = page.shadowRoot.textContent ?? '';
 
         // Шаблон памяти — в общем списке рядом с рабочими шаблонами, человеческими именами

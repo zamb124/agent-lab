@@ -34,6 +34,75 @@ describe('flows-code-editor paused inspection', () => {
     });
     afterEach(() => fixtureCleanup());
 
+    it('keeps icon controls stable on narrow screens and explains shortcuts on focus', async function () {
+        this.timeout(18000);
+        await setViewport({width: 390, height: 640});
+        const editor = await mount('python', sources.python);
+        const root = shadow(editor);
+        const bar = qs(root, '.debug-tools');
+        const command = (name: string) => qs(bar, '[data-debug="' + name + '"]');
+        const ready = async (control: TestEl) => {
+            const button = qs(shadow(control), 'button');
+            expect(button.textContent?.trim()).to.equal('');
+            expect(button.getAttribute('aria-label')).to.equal(control.getAttribute('aria-label'));
+            expect(button.hasAttribute('title')).to.equal(false);
+            await waitUntil(() => q(shadow(qs(button, 'platform-icon')), 'svg path'), 'loaded command icon');
+            return button;
+        };
+        expect((await ready(command('start'))).getAttribute('aria-label')).to.equal('Запустить отладку');
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/flows-debug-start.png', x: 8, y: 8, width: 374, height: 150,
+        });
+        editor._debugId = 'running';
+        editor._seconds = 97;
+        await elementUpdated(editor);
+        try {
+            const controls = qsa(bar, '[data-debug]');
+            expect(controls.map(c => c.getAttribute('icon'))).to.deep.equal(['play', 'step-over', 'step-into', 'step-out', 'stop']);
+            const buttons = await Promise.all(controls.map(ready));
+            expect(buttons.map(b => b.getAttribute('aria-keyshortcuts'))).to.deep.equal(['F5','F10','F11','Shift+F11','Shift+F5']);
+            const positions = () => buttons.map(button => button.getBoundingClientRect().left);
+            const before = positions();
+            expect(new Set(buttons.map(b => b.getBoundingClientRect().top)).size).to.equal(1);
+            expect(buttons.every(b => b.getBoundingClientRect().width >= 36)).to.equal(true);
+            expect(bar.scrollWidth).to.be.at.most(bar.clientWidth);
+            expect(qs(bar, '.debug-time').textContent).to.contain('1:37');
+            const stepKey = (options: KeyboardEventInit) => {
+                const event = new KeyboardEvent('keydown', {bubbles: true, composed: true, cancelable: true, key: 'F10', ...options});
+                editor._editorView.contentDOM.dispatchEvent(event);
+                return event.defaultPrevented;
+            };
+            expect(stepKey({repeat: true})).to.equal(true);
+            expect(stepKey({altKey: true})).to.equal(false);
+            const into = command('into');
+            into.focus();
+            const hint = shadow(qs(bar, 'platform-help-hint:has([data-debug="into"])'));
+            await waitUntil(() => q(hint, '.platform-help-hint-portal-summary'));
+            expect(qs(hint, '.platform-help-hint-portal-summary').textContent).to.equal('Шаг внутрь · F11');
+            const bubble = qs(hint, '.platform-help-hint-portal-bubble');
+            await waitUntil(() => bubble.getBoundingClientRect().width > 0);
+            await nextFrame();
+            const rect = bubble.getBoundingClientRect();
+            expect(rect.top).to.be.at.least(0);
+            expect(rect.right).to.be.at.most(390);
+            expect(rect.bottom <= bar.getBoundingClientRect().top || rect.top >= bar.getBoundingClientRect().bottom).to.equal(true);
+            await executeServerCommand('review-screenshot', {
+                path: '/tmp/flows-debug-toolbar.png', x: 8, y: 8, width: 374, height: 420,
+            });
+            editor._snapshot = null;
+            await elementUpdated(editor);
+            expect(buttons.map(button => button.hasAttribute('disabled'))).to.deep.equal([true, true, true, true, false]);
+            expect(positions()).to.deep.equal(before);
+            expect(q(bar, '.debug-time')).to.equal(null);
+            expect(stepKey({})).to.equal(true);
+            editor._debugId = '';
+            await elementUpdated(editor);
+            expect(stepKey({})).to.equal(false);
+        } finally {
+            editor._debugId = '';
+        }
+    });
+
     for (const [language, source] of Object.entries(sources)) {
         it(language + ' displays live values and pending assignments with LSP offline', async function () {
             this.timeout(25000);

@@ -275,6 +275,8 @@ describe('Support queue', function () {
         await click('Ждут ответа');
         await waitUntil(() => root.querySelectorAll('article').length === 1);
         const filter = root.querySelector('.filters .current')!;
+        expectToolbarGeometry(Array.from(root.querySelectorAll('.desk > header > platform-button'),
+            item => qs(shadow(item), 'button')));
         expectToolbarGeometry(Array.from(root.querySelectorAll('.filters > platform-button'),
             item => qs(shadow(item), 'button')));
         expect(filter.textContent).to.contain('Ждут ответа');

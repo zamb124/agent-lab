@@ -514,8 +514,8 @@ export class LinnexLocalModelsPage extends PlatformPage {
                 ${item.status === 'ready' && item.kind === 'embedding' ? html`<p class="meta-value">${this.t('models.reindex')}</p>` : nothing}
                 ${item.routable && item.kind !== 'embedding' && ['idle', 'failed'].includes(String(item.candidate_status)) ? html`
                     <div class="model-header">
-                        <platform-button variant="ghost" @click=${() => this._start(item)}>${this.t('models.replace')}</platform-button>
-                        ${item.previous_source ? html`<platform-button variant="ghost" @click=${() => this._rollback(item)}>${this.t('models.restore')}</platform-button>` : nothing}
+                        <platform-button toolbar density="compact" variant="ghost" @click=${() => this._start(item)}>${this.t('models.replace')}</platform-button>
+                        ${item.previous_source ? html`<platform-button toolbar density="compact" variant="ghost" @click=${() => this._rollback(item)}>${this.t('models.restore')}</platform-button>` : nothing}
                     </div>` : nothing}
                 <div class="model-footer">
                     <div class="meta-row">

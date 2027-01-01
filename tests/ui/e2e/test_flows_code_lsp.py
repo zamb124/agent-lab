@@ -531,6 +531,52 @@ async def test_debug_breakpoint_and_step(
 
 @pytest.mark.asyncio
 @pytest.mark.e2e
+@pytest.mark.timeout(150)
+async def test_debug_toolbar_navigates_calls_and_keeps_keyboard_focus(
+    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
+) -> None:
+    page = ui_page_system
+    flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
+    try:
+        editor = page.locator("flows-code-workbench flows-code-editor").first
+        await flows_set_code_node_source(page, """def double(value):
+    doubled = value * 2
+    return doubled
+
+async def run(args, state):
+    total = double(7)
+    total += 1
+    return total""")
+        controls = editor.get_by_role("group", name="Отладка", exact=True)
+        active = editor.locator(".cm-debug-line")
+        stack = editor.locator(".debug-stack")
+        start = controls.get_by_role("button", name="Запустить отладку")
+        await start.click()
+        await expect(active).to_contain_text("double(7)", timeout=FIRST_START_SECONDS * 1000)
+        await expect(controls.get_by_role("button")).to_have_count(5)
+        into = controls.get_by_role("button", name="Шаг внутрь")
+        await into.hover()
+        await expect(controls.get_by_role("tooltip").filter(has_text="Шаг внутрь")).to_contain_text("F11")
+        await into.click()
+        await expect(stack).to_have_text("double ← run")
+        await expect(active).to_contain_text("value * 2")
+        await page.keyboard.press("Shift+F11")
+        await expect(stack).to_have_text("run")
+        await expect(active).to_contain_text("total += 1")
+        await expect(editor.locator(".cm-debug-hint")).to_have_text("total = 14")
+        await page.keyboard.press("F10")
+        await expect(active).to_contain_text("return total")
+        await expect(editor.locator(".cm-debug-hint")).to_have_text("total = 15")
+        await page.keyboard.press("Shift+F5")
+        await expect(start).to_be_visible()
+        await expect(active).to_have_count(0)
+        await expect(editor.locator(".debug-message")).to_have_text("Остановлено")
+    finally:
+        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
 async def test_real_hover_after_document_replacement(
     flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
 ) -> None:

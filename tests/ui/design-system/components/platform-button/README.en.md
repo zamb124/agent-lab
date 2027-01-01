@@ -19,7 +19,7 @@ The component provides the shared platform interface for button. The implementat
 
 ## Public contract
 
-- Public reactive properties: `icon`, `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `expandedState`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
+- Public reactive properties: `icon`, `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `keyShortcuts`, `expandedState`, `pressedState`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
 - Use `density="touch"` for a minimum button height and icon button size of `--control-min-tap-target`.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `button`, `platform-spinner`.
@@ -33,6 +33,8 @@ The component provides the shared platform interface for button. The implementat
 ## Keyboard and accessibility
 
 Use a single click handler. Enter and Space activate the native button. The focus outline remains independent of depth. Supply a descriptive `aria-label` or `title` with `icon`. The browser contract covers both themes, keyboard activation, contrast on filled variants and live changes to reduced motion.
+
+A button placed directly inside `platform-help-hint` keeps its accessible name. The surrounding hint supplies the only tooltip. The native button receives `aria-keyshortcuts`. The command owner handles the shortcut.
 
 ## Mobile
 

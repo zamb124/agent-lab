@@ -221,7 +221,15 @@ describe('platform-calendar-modal', () => {
         if (!first || !second) throw new Error('missing meeting');
         expect(first.right).to.be.at.most(second.left);
         expect(qs(root, '.day-timeline-scroll').scrollTop).to.be.greaterThan(0);
-        expect(qs(root, '.toolbar').scrollWidth).to.be.at.most(320);
+        const toolbar = qs(root, '.toolbar');
+        expect(toolbar.scrollWidth).to.be.at.most(toolbar.clientWidth);
+        const size = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 44;
+        for (const selector of ['.period-date-btn', '.btn-calendar-create', '.btn-icon']) {
+            const action = qs(toolbar, selector);
+            expect(action.offsetHeight, selector).to.equal(size);
+            if (selector !== '.period-date-btn') expect(action.offsetWidth, selector).to.equal(size);
+            expect(getComputedStyle(action).borderRadius, selector).to.equal('9999px');
+        }
         const meeting = qs(root, '.day-event-block');
         meeting.setPointerCapture = () => {};
         const pointer = (type: string, dy: number) => meeting.dispatchEvent(new PointerEvent(type, {

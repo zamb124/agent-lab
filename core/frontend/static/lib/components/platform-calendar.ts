@@ -499,7 +499,7 @@ export class PlatformCalendar extends PlatformElement {
                 min-height: 0;
                 min-width: 0;
                 height: 100%;
-                --calendar-toolbar-control-size: 34px;
+                --calendar-toolbar-control-size: var(--toolbar-action-height);
             }
 
             .calendar-shell-wrap {
@@ -673,7 +673,7 @@ export class PlatformCalendar extends PlatformElement {
             }
 
             .toolbar--compact {
-                --calendar-toolbar-control-size: 44px;
+                --calendar-toolbar-control-size: max(var(--control-height), var(--toolbar-action-height));
                 gap: 0;
                 padding: var(--space-1) var(--space-2);
                 border: none;
@@ -686,12 +686,6 @@ export class PlatformCalendar extends PlatformElement {
             }
 
             .toolbar--compact .toolbar-right { gap: 0; }
-            .toolbar--compact .btn.btn-calendar-create {
-                background: radial-gradient(circle closest-side, var(--accent) 79%, transparent 81%);
-                box-shadow: none;
-                border: none;
-            }
-
             .toolbar--compact .btn-icon, .period-date-btn, .strip-day {
                 border: none;
                 background: transparent;
@@ -701,6 +695,7 @@ export class PlatformCalendar extends PlatformElement {
             }
 
             .toolbar--compact .period-date-btn {
+                border-radius: var(--radius-full);
                 display: flex;
                 align-items: center;
                 flex: 1;
@@ -765,12 +760,8 @@ export class PlatformCalendar extends PlatformElement {
             .strip-day[aria-pressed="true"] .weekday-name { color: inherit; }
             @container calendar (max-width: 360px) {
                 .week-strip { padding-inline: var(--space-1); gap: 0; }
-                .toolbar--compact { --calendar-toolbar-control-size: 40px; padding-inline: var(--space-1); }
+                .toolbar--compact { padding-inline: var(--space-1); }
                 .toolbar--compact .period-date-btn { font-size: var(--text-base); padding-left: var(--space-1); }
-                .toolbar--compact .btn-icon, .toolbar--compact .btn-calendar-create {
-                    width: 40px;
-                    min-width: 40px;
-                }
             }
             @media (max-height: 480px) {
                 .week-strip { padding-bottom: var(--space-1); }

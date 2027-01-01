@@ -146,8 +146,14 @@ describe('Linnex Agents mobile', function () {
         await waitUntil(() => utilities.getBoundingClientRect().height > 0);
         expect(tools.getAttribute('aria-expanded')).to.equal('true');
         const commands = utilities.querySelectorAll('platform-button');
+        const price = qs(shadow(qs(utilities, 'platform-price-chip')), 'button');
+        expect(price.offsetWidth).to.equal(price.offsetHeight);
+        expect(price.offsetHeight).to.equal(switchButton.offsetHeight);
         expect(commands).to.have.length(3);
         for (const command of commands) {
+            const face = qs(shadow(command), 'button');
+            expect(getComputedStyle(face).borderRadius).to.equal('9999px');
+            expect(face.offsetHeight).to.equal(price.offsetHeight);
             const rect = command.getBoundingClientRect();
             const icon = qs(command, 'platform-icon').getBoundingClientRect();
             expect(rect.top).to.be.closeTo(utilities.getBoundingClientRect().top, 1);

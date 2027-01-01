@@ -633,7 +633,7 @@ export class CompanyAiProviders extends PlatformElement {
 
     private _settingsLinkButton() {
         const label = this.t('embed_code_modal.copy_page_url');
-        return html`<platform-button icon="copy" variant="ghost" aria-label=${label} @click=${this._copySettingsLink}>
+        return html`<platform-button toolbar density="compact" icon="copy" variant="ghost" aria-label=${label} @click=${this._copySettingsLink}>
             ${label}
         </platform-button>`;
     }
@@ -773,7 +773,7 @@ export class CompanyAiProviders extends PlatformElement {
 
     private _addProvider(supported: string[], slot = '') {
         const label = this.t('settings_page.ai_providers.add_custom_provider');
-        return html`<platform-button slot=${slot} icon="plus" variant="secondary" aria-label=${label}
+        return html`<platform-button toolbar density="compact" slot=${slot} icon="plus" variant="secondary" aria-label=${label}
             @click=${() => this._openCustomProviderModal(supported)}>${label}</platform-button>`;
     }
 

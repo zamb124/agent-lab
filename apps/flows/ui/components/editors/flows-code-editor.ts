@@ -215,7 +215,7 @@ export class FlowsCodeEditor extends PlatformElement {
                 overflow: auto;
             }
             .debug-tools, .lsp-status { background: var(--island-panel-bg); }
-            .debug-tools, .debug-controls, .debug-position, .debug-time, .debug-points {
+            .debug-tools, .debug-controls, .debug-info, .debug-position, .debug-time, .debug-points {
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
@@ -230,7 +230,7 @@ export class FlowsCodeEditor extends PlatformElement {
                 font: var(--text-xs)/1.5 var(--font-sans);
                 font-variant-numeric: tabular-nums;
             }
-            .debug-controls { gap: var(--space-1); }
+            .debug-controls { flex-wrap: wrap; gap: var(--space-1); }
             .debug-controls platform-help-hint:last-child:not(:only-child)::before {
                 content: '';
                 align-self: center;
@@ -246,8 +246,8 @@ export class FlowsCodeEditor extends PlatformElement {
                 background: var(--success-bg);
             }
             .debug-controls [data-debug="stop"] { background: var(--error-bg); }
+            .debug-info { margin-inline-start: auto; }
             .debug-position {
-                margin-inline-start: auto;
                 color: var(--accent);
                 font-weight: 600;
             }
@@ -267,13 +267,12 @@ export class FlowsCodeEditor extends PlatformElement {
             .debug-message[data-state="failed"], .debug-message[data-state="timeout"] { color: var(--error); }
             @container debugger (max-width: 28rem) {
                 .debug-pause-label, .debug-time platform-icon { display: none; }
-                .debug-time { padding-inline-end: 0; }
+                .debug-time { padding-inline: var(--space-1) 0; }
                 .debug-controls { gap: 0; }
-                .debug-tools { column-gap: var(--space-1); }
+                .debug-tools, .debug-info { column-gap: var(--space-1); }
             }
-            @container debugger (max-width: 20rem) {
-                .debug-position { margin-inline-start: 0; }
-                .debug-controls:not(:has([data-debug="start"])) { flex-basis: 100%; }
+            @container debugger (max-width: 24rem) {
+                .debug-position platform-icon { display: none; }
             }
             .debug-state {
                 flex: 0 1 auto;
@@ -1023,19 +1022,21 @@ export class FlowsCodeEditor extends PlatformElement {
                     ${this._debugId ? debugControls.map(control => this._debugButton(control)) : this._debugButton(startControl)}
                 </div>
                 ${this._debugId ? html`
-                    <span class="debug-position" role="status">
+                    <div class="debug-info">
+                        <span class="debug-position" role="status">
+                            ${pause ? html`
+                                <platform-icon name="pause" size="14" aria-hidden="true"></platform-icon>
+                                <span class="debug-pause-label">${this.t('code_editor.paused')} ·</span>
+                                <span>${this.t('code_editor.line')} ${pause.line}</span>
+                            ` : this.t('code_editor.' + (this._outcome || (this._previous ? 'running' : 'starting')))}
+                        </span>
                         ${pause ? html`
-                            <platform-icon name="pause" size="14" aria-hidden="true"></platform-icon>
-                            <span class="debug-pause-label">${this.t('code_editor.paused')} ·</span>
-                            <span>${this.t('code_editor.line')} ${pause.line}</span>
-                        ` : this.t('code_editor.' + (this._outcome || (this._previous ? 'running' : 'starting')))}
-                    </span>
-                    ${pause ? html`
-                        <span class="debug-time" role="timer" data-low=${this._seconds <= 15}
-                            title=${this.t('code_editor.time_left')} aria-label=${this.t('code_editor.time_left')}>
-                            <platform-icon name="clock" size="14" aria-hidden="true"></platform-icon>
-                            ${Math.floor(this._seconds / 60)}:${String(this._seconds % 60).padStart(2, '0')}
-                        </span>` : nothing}
+                            <span class="debug-time" role="timer" data-low=${this._seconds <= 15}
+                                title=${this.t('code_editor.time_left')} aria-label=${this.t('code_editor.time_left')}>
+                                <platform-icon name="clock" size="14" aria-hidden="true"></platform-icon>
+                                ${Math.floor(this._seconds / 60)}:${String(this._seconds % 60).padStart(2, '0')}
+                            </span>` : nothing}
+                    </div>
                 ` : html`
                     <span class="debug-message" role="status" data-state=${this._outcome}>
                         ${this.t('code_editor.' + (this._outcome || 'breakpoints'))}

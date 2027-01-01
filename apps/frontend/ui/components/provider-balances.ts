@@ -188,7 +188,7 @@ export class ProviderBalancesPanel extends PlatformElement {
         return html`
             <header>
                 <div><h2>${this._label('title')}</h2><p>${this._label(this._owner === 'system' ? 'subtitle' : 'byok')}</p></div>
-                <platform-button variant="secondary" icon="refresh" aria-label=${this._label('refresh')} .loading=${this._load.busy}
+                <platform-button toolbar density="compact" variant="secondary" icon="refresh" aria-label=${this._label('refresh')} .loading=${this._load.busy}
                     @click=${() => this._load.run()}></platform-button>
             </header>
             ${this._load.error ? html`<p class="notice" role="alert">${this._label('failed')}</p>`

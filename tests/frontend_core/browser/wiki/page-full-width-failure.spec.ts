@@ -134,6 +134,10 @@ describe('wiki page full width failure', function () {
         seedWikiTranslations();
         expect(widthSwitch().hasAttribute('checked')).to.equal(false);
 
+        const edited = qs(shadow(viewRoot()), '[data-wiki-edited-by]');
+        expect(getComputedStyle(edited).borderRadius).to.equal('9999px');
+        expect(edited.offsetHeight).to.equal(36);
+
         widthSwitch().dispatchEvent(new CustomEvent('change', { detail: { value: true }, bubbles: true }));
         await waitUntil(() => shadow(viewRoot()).textContent?.includes('Saving…') === true && widthSwitch().hasAttribute('checked'));
         seedWikiTranslations();

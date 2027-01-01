@@ -10,6 +10,7 @@ import { describePointerThemes, whilePressed } from '../helpers/pointer.js';
 import { fixture, html, expect, oneEvent } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/tag-input.js';
 import '@platform/lib/components/glass-toast.js';
@@ -232,6 +233,22 @@ describe('platform-button', () => {
         const button = qs(shadow(el), 'button');
         expect(button.getAttribute('aria-label')).to.equal('Apply');
         expect(button.getAttribute('title')).to.equal('Apply');
+    });
+
+    it('keeps the shortcut on the focusable button without duplicating an enclosing hint', async () => {
+        const hint = await fixture<TestEl>(html`
+            <platform-help-hint summary="Step into">
+                <platform-button icon-only icon="step-into" aria-label="Step into" aria-keyshortcuts="F11"></platform-button>
+            </platform-help-hint>
+        `);
+        const control = qs(hint, 'platform-button');
+        const button = qs(shadow(control), 'button');
+        expect(button.getAttribute('aria-label')).to.equal('Step into');
+        expect(button.getAttribute('aria-keyshortcuts')).to.equal('F11');
+        expect(button.hasAttribute('title')).to.equal(false);
+        control.removeAttribute('aria-keyshortcuts');
+        await control.updateComplete;
+        expect(button.hasAttribute('aria-keyshortcuts')).to.equal(false);
     });
 
     it('icon-only compact uses 32px chrome control size', async () => {

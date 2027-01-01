@@ -80,7 +80,11 @@ export class ChatPage extends PlatformPage {
         }
         .label platform-icon { flex: none; margin-inline-start: var(--space-1); color: var(--text-secondary); }
         .utilities { display: grid; grid-template-columns: var(--platform-bottom-nav-tap-target) repeat(3, minmax(0, 1fr)); }
-        .utilities platform-price-chip { justify-content: center; margin: 0; }
+        .utilities platform-price-chip {
+            --price-chip-target: var(--control-min-tap-target);
+            place-self: center;
+            margin: 0;
+        }
         .utilities span, platform-button[slot=actions] span { display: grid; width: 100%; justify-items: center; text-align: center; gap: var(--space-1); font-size: var(--text-sm); }
     `];
     private _flows: ControllerFor<'flows/flows'>;
@@ -314,7 +318,7 @@ export class ChatPage extends PlatformPage {
         const action = (icon: string, title: string, click: (event: Event) => void, label = title, disabled = false) => html`
             <platform-button slot=${mobile ? nothing : 'actions'} class=${icon === 'user' ? 'profile' : nothing}
                 variant="ghost" density=${mobile ? 'touch' : 'default'}
-                ?block=${mobile} ?icon-only=${!mobile} ?disabled=${disabled} aria-label=${mobile ? label : title}
+                ?toolbar=${mobile} ?block=${mobile} ?icon-only=${!mobile} ?disabled=${disabled} aria-label=${mobile ? label : title}
                 title=${title} @click=${click}>
                 <span><platform-icon name=${icon} size="18"></platform-icon>${mobile ? label : nothing}</span>
             </platform-button>`;

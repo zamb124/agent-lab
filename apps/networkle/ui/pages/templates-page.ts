@@ -27,6 +27,7 @@ import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-icon-picker.js';
 import '@platform/lib/components/platform-empty-state.js';
+import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-palette-color-picker.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -1077,16 +1078,14 @@ export class NetworkleTemplatesPage extends PlatformPage {
                         <platform-icon name="folder" size="18"></platform-icon>
                         ${this.t('templates_page.section_templates')}
                     </span>
-                    <button
-                        class="btn ${this._showCreateForm ? 'btn-secondary' : 'btn-primary'}"
-                        type="button"
+                    <platform-button toolbar density="compact" variant=${this._showCreateForm ? 'secondary' : 'primary'}
                         ?disabled=${this._creatingTemplate}
                         @click=${this._toggleCreateForm}
                     >
                         ${this._showCreateForm
                             ? this.t('templates_page.btn_cancel')
                             : this.t('templates_page.create_btn')}
-                    </button>
+                    </platform-button>
                 </div>
                 ${this._showCreateForm ? this._renderCreateForm() : ''}
                 ${this._templates.loading && templates.length === 0
@@ -1325,13 +1324,11 @@ export class NetworkleTemplatesPage extends PlatformPage {
                     </span>
                     <span class="actions-row" style="flex-wrap: nowrap; align-items: center;">
                         <span class="chip">${this.t('templates_page.types_count', { count: String(types.length) })}</span>
-                        <button
-                            class="btn btn-secondary"
-                            type="button"
+                        <platform-button toolbar density="compact" variant="secondary"
                             @click=${() => this.openModal('networkle.entity_type_create_mode')}
                         >
                             ${this.t('templates_page.action_new_type')}
-                        </button>
+                        </platform-button>
                     </span>
                 </div>
                 ${types.length > 0 ? html`
@@ -1391,26 +1388,18 @@ export class NetworkleTemplatesPage extends PlatformPage {
             <div class="panel">
                 <div class="panel-header">
                     <span class="panel-title">
-                        <button
-                            class="btn btn-secondary sm icon-only"
-                            type="button"
-                            title=${this.t('templates_page.back_to_types')}
+                        <platform-button toolbar density="compact" icon-only variant="secondary" icon="chevron-left"
                             aria-label=${this.t('templates_page.back_to_types')}
-                            @click=${this._resetTypeDraft}
-                        >
-                            <platform-icon name="chevron-left" size="18"></platform-icon>
-                        </button>
+                            @click=${this._resetTypeDraft}></platform-button>
                         <platform-icon name="list" size="18"></platform-icon>
                         ${this.t('templates_page.types_section')}
                     </span>
                     <span class="actions-row" style="flex-wrap: nowrap; align-items: center;">
-                        <button
-                            class="btn btn-secondary"
-                            type="button"
+                        <platform-button toolbar density="compact" variant="secondary"
                             @click=${this._resetTypeDraft}
                         >
                             ${this.t('templates_page.btn_cancel')}
-                        </button>
+                        </platform-button>
                     </span>
                 </div>
                 <networkle-entity-type-editor

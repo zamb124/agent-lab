@@ -19,7 +19,7 @@
 
 ## Публичный контракт
 
-- Публичные реактивные свойства: `icon`, `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `expandedState`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
+- Публичные реактивные свойства: `icon`, `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `keyShortcuts`, `expandedState`, `pressedState`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
 - Для действий под палец `density="touch"` задаёт минимальную высоту и размер кнопки с иконкой через `--control-min-tap-target`.
 - Реализация не отправляет собственных DOM-событий.
 - Значимые элементы шаблона: `button`, `platform-spinner`.
@@ -33,6 +33,8 @@
 ## Клавиатура и доступность
 
 Подпишитесь только на click. Нативная кнопка обрабатывает Enter и пробел. У клавиатурного фокуса свой контур. Для `icon` задайте понятный `aria-label` или `title`. Браузерный контракт проверяет обе темы, клавиатурное нажатие, контраст залитых вариантов и смену системной настройки движения.
+
+Если кнопка вложена непосредственно в `platform-help-hint`, она сохраняет доступное имя. Подсказку показывает только `platform-help-hint`. Атрибут `aria-keyshortcuts` передаётся нативной кнопке. Обработчик сочетания клавиш задаёт владелец команды.
 
 ## Мобильные устройства
 

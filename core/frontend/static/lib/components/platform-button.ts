@@ -114,6 +114,10 @@ export class PlatformButton extends PlatformElement {
             --btn-padding: var(--space-3) var(--space-1);
         }
 
+        :host([density="touch"][block][toolbar]) {
+            --btn-padding: 0 var(--space-1);
+        }
+
         :host([density="compact"]) {
             --button-height: var(--control-height-compact);
             --btn-radius: var(--control-radius-compact);
@@ -207,6 +211,7 @@ export class PlatformButton extends PlatformElement {
         iconOnly: { type: Boolean, attribute: 'icon-only', reflect: true },
         block: { type: Boolean, reflect: true },
         ariaLabel: { type: String, attribute: 'aria-label' },
+        keyShortcuts: { type: String, attribute: 'aria-keyshortcuts' },
         expandedState: { type: String, attribute: 'aria-expanded' },
         pressedState: { type: String, attribute: 'aria-pressed' },
         primary: { type: Boolean, reflect: true },
@@ -225,6 +230,7 @@ export class PlatformButton extends PlatformElement {
     declare iconOnly: boolean;
     declare block: boolean;
     declare ariaLabel: string;
+    declare keyShortcuts: string | null;
     declare expandedState: string | null;
     declare pressedState: string | null;
     declare primary: boolean;
@@ -244,6 +250,7 @@ export class PlatformButton extends PlatformElement {
         this.iconOnly = false;
         this.block = false;
         this.ariaLabel = '';
+        this.keyShortcuts = null;
         this.expandedState = null;
         this.pressedState = null;
         this.primary = false;
@@ -323,6 +330,7 @@ export class PlatformButton extends PlatformElement {
                 class="btn ${this._effectiveVariant()}"
                 aria-busy=${this.loading ? 'true' : nothing}
                 aria-label=${label.length > 0 ? label : nothing}
+                aria-keyshortcuts=${this.keyShortcuts || nothing}
                 aria-expanded=${this.expandedState === null ? nothing : this.expandedState}
                 aria-pressed=${this.pressedState === null ? nothing : this.pressedState}
                 title=${label && this.parentElement?.localName !== 'platform-help-hint' ? label : nothing}
