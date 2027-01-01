@@ -337,10 +337,12 @@ else
     check_step_with_output \
       "inference process health" \
       "$K exec -n $PLATFORM_NS $INFERENCE_POD -- curl -fsS --max-time 15 http://127.0.0.1:8014/health >/dev/null"
-    check_step_with_output \
-      "inference enabled models and capabilities published by Router" \
-      "$K exec -i -n $PLATFORM_NS $INFERENCE_POD -- python - < '$SCRIPT_DIR/check_inference_models.py'"
   done
+  # The catalog is shared. Only a client with the execution signing key can
+  # request discovery. Inference has a separate, warm-up-only identity.
+  check_step_with_output \
+    "inference enabled models and capabilities published by Router" \
+    "$K exec -i -n $PLATFORM_NS deploy/frontend -c frontend -- python - < '$SCRIPT_DIR/check_inference_models.py'"
 fi
 
 # 17. Platform brand API (multi-apex)
