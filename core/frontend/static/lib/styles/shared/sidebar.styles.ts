@@ -475,8 +475,8 @@ export const sidebarSectionStyles = css`
     }
 
     .section-action-btn {
-        width: 22px;
-        height: 22px;
+        width: var(--inline-action-size);
+        height: var(--inline-action-size);
         display: flex;
         align-items: center;
         justify-content: center;

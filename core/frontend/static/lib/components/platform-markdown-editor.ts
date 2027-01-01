@@ -495,7 +495,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
             .mode-switch {
                 display: inline-flex;
                 align-items: center;
-                gap: 2px;
+                gap: var(--toolbar-action-gap);
                 padding: 3px;
                 border: 1px solid var(--border-subtle);
                 border-radius: var(--radius-full);
@@ -546,7 +546,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 display: inline-flex;
                 flex: none;
                 align-items: center;
-                gap: 2px;
+                gap: var(--toolbar-action-gap);
                 padding-right: var(--space-2);
                 margin-right: var(--space-1);
                 border-right: 1px solid var(--border-subtle);
@@ -714,7 +714,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
 
             @container markdown (max-width: 320px) {
                 .format-toolbar { gap: 0; }
-                .tool-btn { min-width: 28px; padding-inline: 0; }
+                .tool-btn { min-width: var(--control-height-micro); padding-inline: 0; }
             }
 
             /* compose / wysiwyg surface */
@@ -767,8 +767,8 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                min-width: 32px;
-                height: 32px;
+                min-width: var(--control-height-dense);
+                height: var(--control-height-dense);
                 padding: 0 var(--space-2);
                 border: none;
                 border-radius: var(--radius-full);

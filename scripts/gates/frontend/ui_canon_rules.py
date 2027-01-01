@@ -273,7 +273,7 @@ RULES: tuple[UiCanonRule, ...] = (
         RADIUS_PATTERN,
         ("apps", "lib"),
         "hard",
-        "Используйте токен радиуса из tokens.css по роли элемента",
+        "Используйте токены радиуса и размера команды из tokens.css по роли элемента",
         path_include=r"^(?:apps/[^/]+/ui/|core/frontend/|docs/assets/|mobile/scripts/|scripts/|(?:apps|core)/.*\.(?:py|json)$)",
         multiline=True,
     ),

@@ -351,6 +351,9 @@ export class FlowsCodeEditor extends PlatformElement {
                 margin-inline-start: auto;
                 flex: none;
             }
+            @media (max-width: 360px) {
+                .editor-header { padding-inline: 0; }
+            }
             @container code-toolbar (max-width: 450px) {
                 .editor-header-trailing { order: -1; }
                 ::slotted(flows-code-language-segment) { order: -2; }

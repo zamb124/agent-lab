@@ -214,7 +214,7 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
             .ki-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
             .ki-file-remove {
                 display: inline-flex; align-items: center; justify-content: center;
-                width: 24px; height: 24px;
+                width: var(--inline-action-size); height: var(--inline-action-size);
                 background: transparent; color: var(--text-tertiary);
                 border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-full);

@@ -122,8 +122,8 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 40px;
-                height: 40px;
+                width: var(--control-height);
+                height: var(--control-height);
                 padding: 0;
                 border-radius: var(--radius-full);
                 border: 1px solid var(--border-subtle);
@@ -227,8 +227,8 @@ export class SyncChannelEditModal extends PlatformFormModal {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 20px;
-                height: 20px;
+                width: var(--hint-action-size);
+                height: var(--hint-action-size);
                 padding: 0;
                 border: none;
                 border-radius: var(--radius-full);

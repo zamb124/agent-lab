@@ -181,13 +181,12 @@ export class NetworkleMiniGraph extends PlatformElement {
                 display: flex;
                 align-items: center;
                 flex-wrap: wrap;
-                gap: var(--space-2);
+                gap: var(--toolbar-group-gap);
                 padding: var(--space-2);
                 flex: none;
             }
 
             .mini-tools > * { flex: none; }
-            .mini-tools platform-segmented-control::part(group) { gap: var(--space-1); }
             .mini-pair, .mini-open-full, .mini-tools platform-segmented-control::part(group) {
                 ${graphFrame}
                 border-radius: var(--radius-full);
@@ -196,7 +195,7 @@ export class NetworkleMiniGraph extends PlatformElement {
                 display: flex;
                 align-items: center;
                 padding: 3px;
-                gap: var(--space-1);
+                gap: var(--toolbar-action-gap);
                 font-size: var(--text-xs);
                 font-variant-numeric: tabular-nums;
             }

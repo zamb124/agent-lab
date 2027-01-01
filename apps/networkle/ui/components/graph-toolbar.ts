@@ -63,7 +63,7 @@ export class NetworkleGraphToolbar extends PlatformElement {
                 display: flex;
                 flex-direction: column;
                 ${graphSurface}
-                gap: 2px;
+                gap: var(--toolbar-action-gap);
                 padding: var(--space-1);
                 pointer-events: auto;
                 max-height: calc(100% - var(--graph-toolbar-max-height-slop, 88px));

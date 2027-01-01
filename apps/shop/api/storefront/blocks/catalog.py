@@ -38,8 +38,8 @@ CSS: str = """.tabs{position:sticky;top:env(safe-area-inset-top);z-index:5;displ
 .add i{font-style:normal;font-weight:800;font-size:17px;line-height:1;margin-right:-3px}
 .add:hover{box-shadow:0 2px 12px color-mix(in srgb,var(--accent) 45%,transparent)}
 .add:active{transform:scale(.94)}
-.stepper{display:inline-flex;align-items:center;gap:2px;background:var(--card2);border-radius:var(--radius-full);padding:3px}
-.stepper button{width:32px;height:32px;border-radius:var(--radius-full);border:0;background:var(--accent);color:var(--on-accent);font-size:18px;font-weight:700;cursor:pointer;line-height:1}
+.stepper{display:inline-flex;align-items:center;gap:var(--toolbar-action-gap);background:var(--card2);border-radius:var(--radius-full);padding:3px}
+.stepper button{width:var(--dense-action-size);height:var(--dense-action-size);border-radius:var(--radius-full);border:0;background:var(--accent);color:var(--on-accent);font-size:18px;font-weight:700;cursor:pointer;line-height:1}
 .stepper button.ghost{background:transparent;color:var(--afg)}
 .stepper span{min-width:26px;text-align:center;font-weight:650;font-variant-numeric:tabular-nums}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding-top:10px}

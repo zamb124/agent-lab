@@ -21,6 +21,7 @@
 
 - Публичные реактивные свойства: `icon`, `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `keyShortcuts`, `expandedState`, `pressedState`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
 - Для действий под палец `density="touch"` задаёт минимальную высоту и размер кнопки с иконкой через `--control-min-tap-target`.
+- Для нативной ссылки и кнопки в одной строке используйте `compactIconAction` из `button.styles.ts`. Обе команды совпадают по размеру с `platform-button icon-only density="compact"` и сохраняют круг при касании.
 - Реализация не отправляет собственных DOM-событий.
 - Значимые элементы шаблона: `button`, `platform-spinner`.
 

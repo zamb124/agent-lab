@@ -332,8 +332,8 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 background: transparent;
                 color: var(--text-secondary);
                 border-radius: var(--radius-full);
-                width: 48px;
-                height: 48px;
+                width: var(--control-min-tap-target);
+                height: var(--control-min-tap-target);
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
@@ -403,8 +403,8 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 mask: var(--networkle-summary-spark-mask) center / contain no-repeat;
             }
             .summary-refresh-btn {
-                width: 48px;
-                height: 48px;
+                width: var(--control-min-tap-target);
+                height: var(--control-min-tap-target);
                 border-radius: var(--radius-full);
                 border: none;
                 background: transparent;

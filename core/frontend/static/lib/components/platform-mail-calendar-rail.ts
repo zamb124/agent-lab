@@ -69,8 +69,8 @@ export class PlatformMailCalendarRail extends PlatformElement {
             }
             :host([inline]) .rail-spacer { display: none; }
             .rail-btn {
-                width: 44px;
-                height: 44px;
+                width: var(--control-height);
+                height: var(--control-height);
                 border-radius: var(--radius-full);
                 border: 1px solid transparent;
                 background: transparent;

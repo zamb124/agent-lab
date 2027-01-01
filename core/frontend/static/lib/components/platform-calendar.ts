@@ -1816,8 +1816,8 @@ export class PlatformCalendar extends PlatformElement {
                 cursor: pointer;
                 font-size: 12px;
                 line-height: 1;
-                width: 20px;
-                height: 20px;
+                width: var(--inline-action-size);
+                height: var(--inline-action-size);
                 border-radius: var(--radius-full);
                 display: inline-flex;
                 align-items: center;
@@ -1912,8 +1912,8 @@ export class PlatformCalendar extends PlatformElement {
                 color: var(--text-tertiary);
                 cursor: pointer;
                 font-size: 12px;
-                width: 16px;
-                height: 16px;
+                width: var(--inline-action-size);
+                height: var(--inline-action-size);
                 border-radius: var(--radius-full);
                 display: inline-flex;
                 align-items: center;

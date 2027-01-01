@@ -243,7 +243,7 @@ export class ShopBuilderPage extends PlatformPage {
             .feed-row .fbtns { display: flex; gap: 2px; flex-shrink: 0; }
             .feed-row .fbtns button {
                 border: 0; background: transparent; color: var(--text-tertiary);
-                width: 22px; height: 22px; border-radius: var(--radius-full);
+                width: var(--inline-action-size); height: var(--inline-action-size); border-radius: var(--radius-full);
                 cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
             }
             .feed-row .fbtns button:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 6%, transparent); }

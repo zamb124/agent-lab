@@ -116,9 +116,9 @@ export class SyncChatList extends PlatformElement {
                 display: inline-flex;
                 flex-shrink: 0;
                 align-items: center;
-                gap: 0;
+                gap: var(--toolbar-action-gap);
                 padding: 2px;
-                margin-left: 2px;
+                margin-left: var(--toolbar-action-gap);
                 border-radius: var(--radius-full);
                 background: color-mix(in srgb, var(--glass-tint-medium) 65%, transparent);
             }
@@ -126,8 +126,8 @@ export class SyncChatList extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 26px;
-                height: 26px;
+                width: var(--control-height-micro);
+                height: var(--control-height-micro);
                 padding: 0;
                 border: none;
                 border-radius: var(--radius-full);

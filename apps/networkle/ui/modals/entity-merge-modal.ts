@@ -199,8 +199,8 @@ export class NetworkleEntityMergeModal extends PlatformModal {
                 justify-content: center;
             }
             .swap-btn {
-                width: 36px;
-                height: 36px;
+                width: var(--control-height-compact);
+                height: var(--control-height-compact);
                 border-radius: var(--radius-full);
                 border: 1px solid var(--networkle-stroke);
                 background: var(--networkle-surface);

@@ -101,7 +101,7 @@ export class PlatformSegmentedControl extends PlatformElement {
             .root {
                 display: inline-flex;
                 align-items: stretch;
-                gap: 2px;
+                gap: var(--toolbar-action-gap);
                 padding: 3px;
                 border-radius: var(--radius-full);
                 border: 1px solid var(--border-subtle);
@@ -169,7 +169,7 @@ export class PlatformSegmentedControl extends PlatformElement {
             :host(:not([density])),
             :host([density='default']) { --segment-height: var(--control-height-compact); }
             :host([density='dense']) { --segment-height: var(--control-height-dense); }
-            :host([density='compact']) { --segment-height: 28px; }
+            :host([density='compact']) { --segment-height: var(--control-height-micro); }
             :host([density='dense']) .segment {
                 padding: 0 var(--space-2);
             }

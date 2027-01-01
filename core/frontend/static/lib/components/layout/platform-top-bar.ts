@@ -92,7 +92,7 @@ export class PlatformTopBar extends PlatformElement {
                 display: flex;
                 align-items: center;
                 gap: var(--space-1);
-                min-width: 36px;
+                min-width: var(--toolbar-action-height);
             }
 
             .slot-center {
@@ -115,8 +115,8 @@ export class PlatformTopBar extends PlatformElement {
             }
 
             .icon-btn {
-                width: 36px;
-                height: 36px;
+                width: var(--toolbar-action-height);
+                height: var(--toolbar-action-height);
                 display: flex;
                 align-items: center;
                 justify-content: center;

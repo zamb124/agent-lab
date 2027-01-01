@@ -5,7 +5,8 @@
 import { fixture, html, expect, oneEvent, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-tree.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { expectToolbarGeometry, expectControlSpacing } from '../helpers/control-geometry.js';
+import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 const NODES = [
     { id: 'root', label: 'База знаний', parent_id: null, icon: 'folder' },
@@ -342,6 +343,13 @@ describe('platform-tree', () => {
             menuItems: () => [{ id: 'delete', label: 'Удалить', danger: true }],
         });
 
+        await ensureTokensLoaded();
+        const root = rowById(el, 'root');
+        const actions = [qs(root, '.twisty'), qs(root, '.row-menu')];
+        expectToolbarGeometry(actions);
+        expectControlSpacing(actions, 4);
+        expectControlSpacing(rows(el), 4);
+        expect(getComputedStyle(root).borderRadius).to.equal('12px');
         expect(rows(el).every((row) => q(row!, '.row-menu') !== null)).to.be.true;
 
         // Выбор узла по кнопке меню срабатывать не должен.

@@ -406,8 +406,8 @@ export class StockTsdHomePage extends PlatformPage {
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                width: 44px;
-                height: 44px;
+                width: var(--control-min-tap-target);
+                height: var(--control-min-tap-target);
                 border: none;
                 border-radius: var(--radius-full);
                 background: transparent;
@@ -526,8 +526,8 @@ export class StockTsdHomePage extends PlatformPage {
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                width: 40px;
-                height: 40px;
+                width: var(--control-min-tap-target);
+                height: var(--control-min-tap-target);
                 border: 1px solid var(--border-default);
                 border-radius: var(--radius-full);
                 background: var(--bg-surface);

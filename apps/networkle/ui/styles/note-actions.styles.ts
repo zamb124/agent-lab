@@ -4,8 +4,8 @@ import { css } from 'lit';
 export const noteActionStyles = css`
     /* Действия заметки */
     .round-btn {
-        width: 48px;
-        height: 48px;
+        width: var(--control-min-tap-target);
+        height: var(--control-min-tap-target);
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -39,7 +39,7 @@ export const noteActionStyles = css`
         gap: 8px;
         padding: var(--space-2) var(--space-6);
         white-space: nowrap;
-        height: 48px;
+        height: var(--control-min-tap-target);
         background: var(--accent);
         color: var(--text-on-accent);
         border: none;

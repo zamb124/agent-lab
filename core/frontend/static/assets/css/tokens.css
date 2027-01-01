@@ -470,7 +470,12 @@
     --control-height: 44px;
     --control-height-compact: 36px;
     --toolbar-action-height: var(--control-height-compact);
+    --toolbar-action-gap: var(--space-1);
+    --toolbar-group-gap: var(--space-2);
     --control-height-dense: 32px;
+    --control-height-micro: 28px;
+    --inline-action-size: 24px;
+    --hint-action-size: 20px;
     --dense-action-size: var(--control-height-dense);
     --control-height-touch: 64px;
     --control-radius: 10px;
@@ -685,7 +690,7 @@
         0 0 12px color-mix(in srgb, var(--accent-secondary) 35%, transparent);
     --flows-employee-chip-active-bg: color-mix(in srgb, var(--accent) 16%, var(--glass-solid-medium));
     --flows-employee-chip-active-border: color-mix(in srgb, var(--accent) 45%, var(--border-subtle));
-    --flows-micro-control-size: 28px;
+    --flows-micro-control-size: var(--control-height-micro);
     --flows-card-action-size: var(--flows-micro-control-size);
 
     /* Mail workspace (platform.mail) — Gmail/Superhuman-like 3-pane density */
@@ -705,7 +710,7 @@
     --markdown-editor-body-max-height: 40vh;
     --markdown-editor-action-bar-height: 48px;
 
-    --flows-chrome-control-size: 32px;
+    --flows-chrome-control-size: var(--control-height-dense);
     --flows-chrome-row-min-height: 40px;
     --flows-editor-chrome-row-min-height: var(--flows-chrome-row-min-height);
     --flows-editor-chrome-gap: var(--space-2);

@@ -117,8 +117,8 @@ export class ShopHoursEditor extends PlatformElement {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 32px;
-                height: 32px;
+                width: var(--dense-action-size);
+                height: var(--dense-action-size);
                 border-radius: var(--radius-full);
                 padding: 0;
             }

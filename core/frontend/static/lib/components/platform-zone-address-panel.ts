@@ -144,8 +144,8 @@ export class PlatformZoneAddressPanel extends PlatformElement {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 24px;
-            height: 24px;
+            width: var(--inline-action-size);
+            height: var(--inline-action-size);
             border: none;
             border-radius: var(--radius-full);
             background: transparent;

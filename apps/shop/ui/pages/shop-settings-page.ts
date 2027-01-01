@@ -4,6 +4,7 @@
  * маршрута `shop_settings`; правки копятся в sticky-панель «Сохранить».
  */
 
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import { optionRow } from '../styles/shop-shared.styles.js';
 import { html, css, nothing } from 'lit';
@@ -311,20 +312,7 @@ export class ShopSettingsPage extends PlatformPage {
                 min-width: 0;
             }
             .link-chip .url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-            .icon-btn {
-                border: 0;
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 28px;
-                height: 28px;
-                border-radius: var(--radius-full);
-                padding: 0;
-            }
-            .icon-btn:hover { color: var(--accent); }
+            .icon-btn { ${compactIconAction} }
             .progress-row { display: flex; align-items: baseline; gap: var(--space-2); }
             .progress-title { font-weight: var(--font-semibold); color: var(--text-primary); }
             .progress-count { font-size: var(--text-sm); color: var(--text-tertiary); }

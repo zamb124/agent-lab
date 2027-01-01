@@ -233,15 +233,23 @@ def _icon_size_findings(blocks: str, component: str) -> Iterator[tuple[int, str]
             if width not in sizes or height not in sizes:
                 continue
             x, y = sizes[width], sizes[height]
-            if x == y or (x.endswith("px") and y.endswith("px") and float(x[:-2]) == float(y[:-2])):
+            if x == y and not x.endswith("px"):
                 continue
+            round_action = (
+                x == y and "var(--radius-full)" in body
+                and re.search(r"\bcursor\s*:\s*pointer\b", body)
+            )
             boundary = max(blocks.rfind(c, 0, match.start()) for c in "};`{")
             for selector in blocks[boundary + 1:match.start()].split(","):
                 role = selector.strip()
-                if _ROUND_COMMAND.search(role) or role.endswith((
+                if round_action or _ROUND_COMMAND.search(role) or role.endswith((
                     ".icon-btn", ".btn-icon", ".icon-button", ".icon-only", ".devices button", ".selection .align button",
                 )) or (component == "office-explorer-tree.ts" and role == ".toggle"):
-                    yield blocks.count("\n", 0, match.start()) + 1, f"{role} требует одинаковые {width} и {height} ({x}, {y})"
+                    reason = (
+                        "задайте размер команды токеном платформы"
+                        if x == y else f"требует одинаковые {width} и {height} ({x}, {y})"
+                    )
+                    yield blocks.count("\n", 0, match.start()) + 1, f"{role} {reason}"
                     break
 
 

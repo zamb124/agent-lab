@@ -35,7 +35,7 @@ export class PlatformCatalogSourceBadge extends PlatformElement {
             :host { display: inline-flex; }
             .badge {
                 display: inline-flex; align-items: center; gap: var(--space-1);
-                padding: 0 var(--space-2); height: 18px;
+                padding: 0 var(--space-2); min-height: var(--inline-action-size);
                 border-radius: var(--radius-full);
                 font-size: var(--text-xs); line-height: 1;
                 background: var(--glass-tint-medium); color: var(--text-tertiary);
@@ -51,7 +51,7 @@ export class PlatformCatalogSourceBadge extends PlatformElement {
             }
             button.reset {
                 display: inline-flex; align-items: center; justify-content: center;
-                width: 16px; height: 16px; margin-inline-end: -4px;
+                width: var(--hint-action-size); height: var(--hint-action-size); margin-inline-end: -4px;
                 border: none; border-radius: var(--radius-full);
                 background: transparent; color: inherit; cursor: pointer;
                 padding: 0;

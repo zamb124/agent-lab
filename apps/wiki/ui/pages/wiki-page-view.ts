@@ -321,8 +321,8 @@ export class WikiPageView extends PlatformPage {
                 align-items: center;
                 justify-content: center;
                 flex-shrink: 0;
-                width: 48px;
-                height: 48px;
+                width: var(--control-min-tap-target);
+                height: var(--control-min-tap-target);
                 margin: 0;
                 border: none;
                 border-radius: var(--radius-full);

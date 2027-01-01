@@ -6,7 +6,7 @@ import { fixture, html, expect, oneEvent, elementUpdated, aTimeout, waitUntil } 
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-rich-editor.js';
 import { StyleCache } from '@platform/lib/utils/style-cache.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 /** ProseMirror и CodeMirror загружаются динамически при первом открытии. */
 async function waitForEditor(el: TestEl) {
@@ -581,6 +581,7 @@ describe('platform-rich-editor', () => {
     });
 
     it('кнопки блока достаточно крупные для захвата', async () => {
+        await ensureTokensLoaded();
         // Стили ручек в prosemirror.css — в light DOM теста их нет, как на странице
         // сервиса лист живёт в shadow root.
         const { el } = await mountEditorInShadowRoot({ value: docWithText('Строка') });

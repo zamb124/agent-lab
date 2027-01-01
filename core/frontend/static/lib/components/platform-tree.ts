@@ -20,6 +20,7 @@
  * ></platform-tree>
  */
 
+import { compactIconAction } from '../styles/shared/button.styles.js';
 import { css, html, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 
@@ -116,14 +117,20 @@ export class PlatformTree extends PlatformElement {
                 min-width: 0;
             }
 
+            [role="tree"] {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                gap: var(--toolbar-action-gap);
+            }
+
             .row {
                 position: relative;
                 display: flex;
                 align-items: center;
                 gap: var(--space-1);
-                min-height: 30px;
+                min-height: var(--dense-action-size);
                 padding-right: var(--space-2);
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-md);
                 color: var(--text-secondary);
                 cursor: pointer;
                 user-select: none;
@@ -176,27 +183,10 @@ export class PlatformTree extends PlatformElement {
                 bottom: -1px;
             }
 
+            .twisty, .row-menu { ${compactIconAction} }
             .twisty {
-                flex-shrink: 0;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 22px;
-                height: 22px;
-                border: none;
-                border-radius: var(--radius-full);
-                background: transparent;
                 color: var(--text-secondary);
-                cursor: pointer;
-                transition:
-                    transform 120ms ease,
-                    background 120ms ease,
-                    color 120ms ease;
-            }
-
-            .twisty:hover {
-                background: var(--glass-tint-subtle);
-                color: var(--text-primary);
+                transition: var(--motion-transition-interactive);
             }
 
             .row.is-selected .twisty {
@@ -238,36 +228,13 @@ export class PlatformTree extends PlatformElement {
 
             /* Меню строки: правая кнопка мыши есть не у всех (тач, трекпад),
                поэтому те же действия открывает видимая кнопка. */
-            .row-menu {
-                flex-shrink: 0;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 20px;
-                height: 20px;
-                border: none;
-                border-radius: var(--radius-full);
-                background: transparent;
-                color: var(--text-tertiary);
-                opacity: 0.55;
-                cursor: pointer;
-                transition: var(--motion-transition-interactive);
-            }
+            .row-menu { opacity: 0.55; }
 
             .row:hover .row-menu,
             .row.is-selected .row-menu,
             .row-menu:hover,
             .row-menu:focus-visible {
                 opacity: 1;
-            }
-
-            .row-menu:hover {
-                background: var(--glass-tint-medium);
-                color: var(--text-primary);
-            }
-
-            .row-menu:focus-visible {
-                outline: var(--focus-outline);
             }
 
             .empty {

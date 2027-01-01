@@ -6,6 +6,7 @@
  * Данные живут в ops `shop/tables_*`, владелец перезагружает список сам.
  */
 
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { optionRow } from '../styles/shop-shared.styles.js';
 import { html, css } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
@@ -49,22 +50,7 @@ export class ShopTablesEditor extends PlatformElement {
                 border-top: 1px solid color-mix(in srgb, var(--text-primary) 6%, transparent);
             }
             .table-label { flex: 1; min-width: 0; }
-            .icon-btn {
-                border: 0;
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 28px;
-                height: 28px;
-                border-radius: var(--radius-full);
-                padding: 0;
-                text-decoration: none;
-            }
-            .icon-btn:hover { color: var(--accent); }
-            .icon-btn.danger:hover { color: var(--error); }
+            .icon-btn { ${compactIconAction} }
             .add-row { display: flex; gap: var(--space-3); align-items: center; }
             .add-row > platform-field { flex: 1; min-width: 0; }
             .hint { font-size: var(--text-xs); color: var(--text-tertiary); line-height: 1.5; }

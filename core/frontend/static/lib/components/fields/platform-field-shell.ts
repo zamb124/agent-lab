@@ -125,7 +125,7 @@ export class PlatformFieldShell extends PlatformElement {
         for (const node of path) {
             if (node === this.renderRoot?.querySelector('fieldset')) break;
             if (node instanceof HTMLElement
-                && node.matches('input, textarea, select, button, a[href], [tabindex], [contenteditable="true"], platform-help-hint')) {
+                && node.matches('input, textarea, select, button, a[href], [tabindex], [contenteditable="true"], platform-help-hint, platform-popover')) {
                 return;
             }
         }

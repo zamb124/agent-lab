@@ -137,8 +137,8 @@ export class PlatformTraceViewer extends PlatformElement {
             }
             .toggle {
                 border-radius: var(--radius-full);
-                width: 22px;
-                height: 22px;
+                width: var(--inline-action-size);
+                height: var(--inline-action-size);
                 padding: 0;
                 border: none;
                 background: transparent;

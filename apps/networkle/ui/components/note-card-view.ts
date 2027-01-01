@@ -38,6 +38,7 @@
  * Markdown: edit через `<platform-markdown-editor>`; view — `markdownToHtml` + mention chips.
  */
 
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { renderProgress } from '@platform/lib/components/progress.js';
 import { contextProgressStyles } from '@platform/lib/components/llm/context-progress.js';
@@ -923,22 +924,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                 color: var(--networkle-note-text-muted);
                 font-weight: 400;
             }
-            .semantics-clear {
-                width: 28px;
-                height: 28px;
-                border: none;
-                border-radius: var(--radius-full);
-                background: transparent;
-                color: var(--networkle-note-text-muted);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                cursor: pointer;
-            }
-            .semantics-clear:hover {
-                background: var(--networkle-note-action-bg);
-                color: var(--text-primary);
-            }
+            .semantics-clear { ${compactIconAction} }
             .view-meta-ribbon {
                 display: flex;
                 flex-wrap: wrap;
@@ -3349,7 +3335,6 @@ export class NetworkleNoteCardView extends PlatformElement {
                         title=${this.t('note_view.summary_refresh')}
                         ?disabled=${this.aiAnalyzing}
                         @click=${() => this.emit('refresh-summary')}
-                        style="width: 36px; height: 36px;"
                     >
                         <span
                             class=${`summary-refresh-icon ${this.aiAnalyzing ? 'spinning' : ''}`}

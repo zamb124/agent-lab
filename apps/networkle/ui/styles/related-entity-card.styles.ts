@@ -155,8 +155,8 @@ export const relatedEntityCardSharedStyles = css`
         z-index: 1;
         flex-shrink: 0;
         margin-top: 0;
-        width: 36px;
-        height: 36px;
+        width: var(--control-height-compact);
+        height: var(--control-height-compact);
         display: inline-flex;
         align-items: center;
         justify-content: center;

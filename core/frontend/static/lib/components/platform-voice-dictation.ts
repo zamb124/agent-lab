@@ -69,10 +69,10 @@ export class PlatformVoiceDictation extends PlatformElement {
                 transition: var(--motion-transition-interactive);
             }
 
-            .price-action { --price-target: var(--dictation-size, 28px); }
+            .price-action { --price-target: var(--dictation-size, var(--control-height-micro)); }
             :host([density='dense']) button {
-                width: 28px;
-                height: 28px;
+                width: var(--control-height-micro);
+                height: var(--control-height-micro);
             }
 
             button:hover:not(:disabled) {

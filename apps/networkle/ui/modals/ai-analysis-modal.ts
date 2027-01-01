@@ -32,6 +32,7 @@
  *      suggested entities/relationships.
  */
 
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { contextProgressStyles } from '@platform/lib/components/llm/context-progress.js';
 import { activeNoteAnalysis, analysisFailureCode, analysisSelection, analysisSettingsLink, analysisStartError, lastAnalysisError, renderAnalysisProgress, analysisNoticeStyles, renderAnalysisNotice } from '../_helpers/note-analysis.js';
@@ -265,9 +266,6 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                 font-size: var(--text-xs);
                 white-space: pre-wrap;
             }
-            .apply-error-banner .icon-btn {
-                flex-shrink: 0;
-            }
             .apply-error-banner .apply-error-actions {
                 display: inline-flex;
                 align-items: center;
@@ -317,7 +315,8 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                 min-width: 0;
             }
             .attr-field-row .icon-btn {
-                margin-top: 6px;
+                align-self: start;
+                margin-top: max(0px, (var(--control-height) - var(--dense-action-size)) / 2);
             }
             .attr-field-main {
                 display: grid;
@@ -534,19 +533,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                 gap: 4px;
                 align-items: center;
             }
-            .icon-btn {
-                width: 24px;
-                height: 24px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                background: transparent;
-                border: none;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                border-radius: var(--radius-full);
-            }
-            .icon-btn:hover { background: var(--networkle-surface-muted); color: var(--text-primary); }
+            .icon-btn { ${compactIconAction} }
 
             .badge {
                 display: inline-flex;

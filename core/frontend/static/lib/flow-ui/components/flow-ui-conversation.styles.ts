@@ -272,7 +272,7 @@ export const conversationStyles = css`
         .composer .offline-note { flex-basis: 100%; }
     }
     .composer textarea::placeholder { color: var(--flow-ui-muted); }
-    .composer .actions { display: flex; align-items: center; gap: 2px; }
+    .composer .actions { display: flex; align-items: center; gap: var(--flow-ui-space-1); }
     .composer .actions .spacer { flex: 1 1 auto; min-width: 8px; }
     .composer flow-ui-model-picker { max-width: 230px; min-width: 0; margin-left: 4px; }
     .icon-btn, flow-ui-task-controls::part(control) {

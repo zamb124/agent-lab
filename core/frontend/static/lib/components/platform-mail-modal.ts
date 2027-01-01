@@ -855,8 +855,8 @@ export class PlatformMailModal extends PlatformModal {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 28px;
-                height: 28px;
+                width: var(--control-height-micro);
+                height: var(--control-height-micro);
                 margin: 0;
                 padding: 0;
                 border: none;
@@ -1680,8 +1680,8 @@ export class PlatformMailModal extends PlatformModal {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 36px;
-                height: 36px;
+                width: var(--toolbar-action-height);
+                height: var(--toolbar-action-height);
                 border: none;
                 border-radius: var(--radius-full);
                 background: transparent;

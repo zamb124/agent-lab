@@ -25,7 +25,7 @@ export const priceActionStyles = css`
         display: grid;
         position: relative;
         margin: 0;
-        min-inline-size: var(--price-target, 32px);
+        min-inline-size: var(--price-target, var(--control-height-dense));
         border-start-end-radius: inherit;
         border-end-end-radius: inherit;
     }

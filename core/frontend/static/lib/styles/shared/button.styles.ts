@@ -217,6 +217,36 @@ export const iconOnlyShape = css`
     border-radius: var(--radius-full);
 `;
 
+/** Independent row command, for native buttons and links alike. */
+export const compactIconAction = css`
+    ${iconOnlyShape}
+    --button-height: var(--dense-action-size);
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    background: transparent;
+    color: var(--text-tertiary);
+    text-decoration: none;
+    cursor: pointer;
+    transition: var(--motion-transition-colors);
+
+    &:focus-visible {
+        outline: var(--focus-outline);
+        outline-offset: var(--space-1);
+    }
+    @media (hover: hover) and (pointer: fine) {
+        &:is(:enabled, a[href]):hover {
+            background: var(--glass-solid-medium);
+            color: var(--text-primary);
+        }
+        &.danger:enabled:hover { color: var(--error); }
+    }
+    &:is(:enabled, a[href]):active { ${surfacePressStyles} }
+    &:disabled { cursor: not-allowed; opacity: var(--opacity-disabled); }
+`;
+
 export const buttonStyles = css`
     .btn {
         box-sizing: border-box;
@@ -278,11 +308,10 @@ export const iconButtonStyles = css`
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 36px;
-        height: 36px;
-        padding: 0;
+        ${iconOnlyShape}
+        --button-height: var(--control-height-compact);
+        box-sizing: border-box;
         border: 1px solid var(--border-default);
-        border-radius: var(--radius-full);
         color: var(--text-secondary);
         background: var(--glass-tint-subtle);
         cursor: pointer;
@@ -321,13 +350,11 @@ export const iconButtonStyles = css`
     }
 
     .btn-icon.sm {
-        width: 28px;
-        height: 28px;
+        --button-height: var(--control-height-micro);
     }
 
     .btn-icon.lg {
-        width: 44px;
-        height: 44px;
+        --button-height: var(--control-height);
     }
 
     .btn-icon.primary {

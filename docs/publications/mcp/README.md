@@ -6,10 +6,11 @@
 
 ## Опубликовано
 
-31 декабря проверены страницы из таблицы, GitHub Releases и официальный Registry. Установки и тесты с авторизацией учитываем по дате последнего прогона. В таблице разделены официальные выпуски, карточки и отчёты сторонних сервисов. Один сервер `io.linnex/linnex` может встречаться в нескольких каталогах. Поддомены компаний в них отдельно не подаём.
+31 декабря проверены страницы, GitHub Releases и официальный Registry. Новые публикации за 1 января отмечены отдельно. Установки и тесты с авторизацией учитываем по дате последнего прогона. В таблице разделены официальные выпуски, карточки и отчёты сторонних сервисов. Один сервер `io.linnex/linnex` может встречаться в нескольких каталогах. Поддомены компаний в них отдельно не подаём.
 
 | Где найти | Что доступно без входа | Что ещё проверить |
 |---|---|---|
+| [ever-works №299](https://mcpserver.ever.works/ru/items/linnex-mcp) | 1 января в 08:11 UTC [PR №299](https://github.com/ever-works/awesome-mcp-servers-data/pull/299) принят. Карточка открывается без входа. На русской странице английский текст, пример rag_search, networkle_memory_recall и wiki_search. Ссылка на [документацию](https://linnex.io/documentation/en/mcp/) работает | 7 января проверить поддержку перевода описания и поиск по названию |
 | [Idea Card · 21 декабря](https://ideacard.app/2026-12-21/mcp.html) | В обзоре есть io.linnex/linnex, описание RAG и памяти, ссылки на сайт и плагины | Архивное упоминание обнаружено 31 декабря. Повторная подача не нужна |
 | [Awesome MCP Servers · Knowledge Management](https://github.com/Sagargupta16/awesome-mcp-servers#knowledge-management) | [PR №2467](https://github.com/Sagargupta16/awesome-mcp-servers/pull/2467) принят 31 декабря в 21:22 UTC. В main проверена строка Linnex с прямой ссылкой на документацию, тип Remote. Все проверки прошли. С согласия владельца zamb124 поставлена звезда | [Сайт каталога](https://sagargupta.online/awesome-mcp-servers/?q=Linnex) показывает карточку Linnex в Knowledge Management с прямой ссылкой на руководство. Проверено в 21:40 UTC |
 | [askill №706648](https://askill.sh/skills/706648) | 31 декабря проиндексирован один навык из zamb124/linnex-skills. Публичная карточка вернула HTTP 200. CLI нашёл запись и по linnex-contract-compare, и по linnex. Установка в отдельный проект Codex прошла, SHA-256 файла совпал с GitHub | 7 января проверить сохранение карточки. Команда установки `askill add gh:zamb124/linnex-skills@linnex-contract-compare -a codex`. MIT только для этого навыка |
@@ -35,7 +36,7 @@
 
 На основном адресе и действующем поддомене tools/list без авторизации вернул HTTP 200 и по 33 схемы. Среди них rag_search, networkle_memory_recall и wiki_search. Данные клиентов не запрашивали.
 
-GitVerse показывает два открытых PR. В картах TopMCP, RusMcp, MCPHive, MCPishka, mcp-katalog.ru, NeuralDeep и SkillFoxx адресов Linnex не найдено. Отсутствие URL не означает отказа. В GitHub среди прежних 47 обращений изменился статус AM №3270. Новый запрос №4 в Нейро.PRO учтён отдельно. Из 48 обращений и PR 42 открыты, три PR приняты, три обращения закрыты, включая успешно выполненный AM.
+GitVerse показывает два открытых PR. В картах TopMCP, RusMcp, MCPHive, MCPishka, mcp-katalog.ru, NeuralDeep и SkillFoxx адресов Linnex не найдено. Отсутствие URL не означает отказа. В GitHub среди прежних 47 обращений изменился статус AM №3270. Новый запрос №4 в Нейро.PRO учтён отдельно. После принятия [ever-works №299](https://github.com/ever-works/awesome-mcp-servers-data/pull/299) из 48 обращений и PR 41 остаётся открытым, четыре PR приняты, три обращения закрыты, включая успешно выполненный AM.
 
 ## Повторная проверка 28 декабря
 
@@ -163,7 +164,6 @@ GitVerse показывает два открытых PR. В картах TopMCP
 | [Collabnix №897](https://github.com/collabnix/awesome-mcp-lists/pull/897) | Открыт 31 декабря, Knowledge Management, строка 31. Проверить решение 7 января |
 | [Awesome Public MCP №306](https://github.com/bhavyshekhaliya/awesome-public-mcp-servers/pull/306) | Открыт 31 декабря, Search and Research. Указаны Streamable HTTP и OAuth. Проверить решение 7 января |
 | [win4r №187](https://github.com/win4r/Awesome-Claude-MCP-Servers/pull/187) | Открыт 31 декабря, Knowledge & Memory. Проверить решение 7 января |
-| [ever-works №299](https://github.com/ever-works/awesome-mcp-servers-data/pull/299) | Открыт 31 декабря в источнике данных [каталога](https://github.com/ever-works/awesome-mcp-servers). Проверены категория, теги и совпадение Markdown с YAML. Проверить слияние и генерацию 7 января |
 | [junminhong №239](https://github.com/junminhong/awesome-agent-skills/pull/239) | Открыт PR в Productivity & Organization. Описание Linnex Contract Compare на английском и китайском, коммит cff37af проверен GitHub. 7 января сверить оба README |
 | [philipbankier №212](https://github.com/philipbankier/awesome-agent-skills/pull/212) | Открыт PR в Domain-Specific. Указана зависимость от Linnex MCP и прав на источники. 7 января проверить ответ и ссылку на навык |
 | [jqueryscript №17](https://github.com/jqueryscript/awesome-agent-skills/pull/17) | Открыт PR в Industry Skills. Указан фактический счётчик звёзд 0. 7 января проверить решение редактора |

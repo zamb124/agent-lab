@@ -7,6 +7,7 @@
  * `.head` и собственные табличные правила запрещены.
  */
 
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { css } from 'lit';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 
@@ -99,21 +100,7 @@ export const stockPageStyles = css`
         color: var(--text-primary);
     }
 
-    .icon-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 28px;
-        height: 28px;
-        border: none;
-        border-radius: var(--radius-full);
-        background: transparent;
-        color: var(--text-tertiary);
-        cursor: pointer;
-        padding: 0;
-    }
-    .icon-btn:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
-    .icon-btn.danger:hover { color: var(--error); }
+    .icon-btn { ${compactIconAction} }
 
     /* --- Бейджи состояний (волны, партии, рефлекс-решения) --- */
     .lot-badge, .wave-state, .decision-status {
@@ -151,10 +138,6 @@ export const stockPageStyles = css`
 
     @container (max-width: 767px) {
         .section { flex-wrap: wrap; }
-        .icon-btn {
-            width: var(--platform-bottom-nav-tap-target);
-            height: var(--platform-bottom-nav-tap-target);
-        }
         .toolbar platform-searchable-combobox { max-width: none; flex: 1 1 100%; }
         .control-row.decision-apply { flex-direction: column; align-items: stretch; }
         .control-row platform-field.grow { max-width: none; }

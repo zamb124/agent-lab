@@ -21,6 +21,7 @@ The component provides the shared platform interface for button. The implementat
 
 - Public reactive properties: `icon`, `variant`, `disabled`, `loading`, `type`, `density`, `iconOnly`, `block`, `ariaLabel`, `keyShortcuts`, `expandedState`, `pressedState`, `primary`, `accent`, `secondary`, `danger`, `ghost`.
 - Use `density="touch"` for a minimum button height and icon button size of `--control-min-tap-target`.
+- Use `compactIconAction` from `button.styles.ts` for native links and buttons in the same row. Both match `platform-button icon-only density="compact"` and keep a circular touch target.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `button`, `platform-spinner`.
 

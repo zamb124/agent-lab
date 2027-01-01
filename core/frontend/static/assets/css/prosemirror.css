@@ -179,8 +179,8 @@
 
 .pm-editor .pm-toggle-chevron {
     flex: 0 0 auto;
-    width: 22px;
-    height: 22px;
+    width: var(--inline-action-size);
+    height: var(--inline-action-size);
     margin-top: 2px;
     border: none;
     border-radius: var(--radius-full);
@@ -423,8 +423,8 @@
 .pm-bubble {
     display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 4px;
+    gap: var(--toolbar-action-gap);
+    padding: var(--space-1);
 }
 
 .pm-bubble-sep {
@@ -438,8 +438,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    height: 30px;
+    width: var(--control-height-dense);
+    height: var(--control-height-dense);
     border: none;
     border-radius: var(--radius-full);
     background: transparent;
@@ -489,8 +489,8 @@
 }
 
 .pm-highlight-swatch {
-    width: 22px;
-    height: 22px;
+    width: var(--inline-action-size);
+    height: var(--inline-action-size);
     border: 1px solid var(--glass-border-subtle);
     border-radius: var(--radius-full);
     background: var(--swatch);
@@ -621,7 +621,7 @@
     gap: 4px;
     padding-right: 4px;
     box-sizing: border-box;
-    height: 28px;
+    height: var(--control-height-micro);
     pointer-events: none;
 }
 
@@ -632,8 +632,8 @@
     justify-content: center;
     box-sizing: border-box;
     flex-shrink: 0;
-    width: 28px;
-    height: 28px;
+    width: var(--control-height-micro);
+    height: var(--control-height-micro);
     padding: 0;
     border: none;
     border-radius: var(--radius-full);

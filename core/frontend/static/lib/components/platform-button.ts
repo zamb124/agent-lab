@@ -133,21 +133,22 @@ export class PlatformButton extends PlatformElement {
         }
 
         :host([icon-only]) button {
-            min-height: var(--platform-button-icon-size, 36px);
-            width: var(--platform-button-icon-size, 36px);
-            min-width: var(--platform-button-icon-size, 36px);
-            height: var(--platform-button-icon-size, 36px);
+            --_icon-side: var(--platform-button-icon-size, var(--control-height-compact));
+            min-height: var(--_icon-side);
+            width: var(--_icon-side);
+            min-width: var(--_icon-side);
+            height: var(--_icon-side);
             padding: 0;
             border-radius: inherit;
             line-height: 1;
         }
 
         :host([icon-only][density="compact"]) {
-            --platform-button-icon-size: 32px;
+            --platform-button-icon-size: var(--control-height-dense);
         }
 
         :host([icon-only][density="dense"]) {
-            --platform-button-icon-size: 28px;
+            --platform-button-icon-size: var(--control-height-micro);
         }
         
         :host([toolbar]) { border-radius: var(--radius-full); }

@@ -6,6 +6,7 @@
  * в очередь geo — тяжёлая работа только в воркере.
  */
 
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { geoDirectoryStyles } from '../styles/geo-shared.styles.js';
 import { html, css } from 'lit';
@@ -71,25 +72,10 @@ export class GeoSourcesPage extends PlatformPage {
             .pill.warn { background: var(--warning-bg); color: var(--warning); }
             .pill.err { background: var(--error-bg); color: var(--error); }
             .row-actions { display: flex; gap: var(--space-1); }
-            .icon-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 28px;
-                height: 28px;
-                border: none;
-                border-radius: var(--radius-full);
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                transition: background 0.15s ease, color 0.15s ease;
-            }
-            .icon-btn:hover { background: var(--glass-solid-medium); color: var(--text-primary); }
-            .icon-btn.danger:hover { color: var(--error); }
+            .icon-btn { ${compactIconAction} }
             .empty { padding: var(--space-4); text-align: center; color: var(--text-tertiary); font-size: var(--text-sm); }
             @media (max-width: 767px) {
                 .card-actions platform-button { flex: 1 1 auto; }
-                .icon-btn { width: var(--platform-bottom-nav-tap-target); height: var(--platform-bottom-nav-tap-target); }
                 .stats-row { flex-wrap: wrap; }
                 .stats-items, .import-status td { overflow-wrap: anywhere; }
                 .import-status, .import-status tbody, .import-status tr { display: block; }

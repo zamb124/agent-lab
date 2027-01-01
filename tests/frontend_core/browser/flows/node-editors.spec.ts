@@ -628,6 +628,8 @@ describe('node editors — top-level NodeConfig contract', () => {
         const reset = oneEvent(workbench, 'code-workbench-change');
         qs(shadow(picker), '[data-enum-value=""]').click();
         expect((await reset).detail).to.deep.equal({ type: 'entrypoint', value: null });
+        await elementUpdated(picker);
+        expect(input.getAttribute('aria-expanded'), 'выбор по клику закрывает список функций').to.equal('false');
         workbench.language = 'go';
         workbench.entrypoint = '';
         workbench.code = 'package main\nfunc Start(';

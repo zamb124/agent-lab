@@ -540,8 +540,8 @@ export class SyncCallOverlayModal extends PlatformModal {
             .crown { display: inline-flex; color: var(--warning); }
             .tile-btn {
                 position: absolute;
-                width: 34px;
-                height: 34px;
+                width: var(--control-height-compact);
+                height: var(--control-height-compact);
                 border-radius: var(--radius-full);
                 border: none;
                 background: color-mix(in srgb, var(--sync-call-tile) 55%, transparent);
@@ -560,7 +560,7 @@ export class SyncCallOverlayModal extends PlatformModal {
             .tile-actions { top: var(--space-2); left: var(--space-2); }
             .tile-action-menu {
                 position: absolute;
-                top: 46px;
+                top: calc(var(--space-2) + var(--control-height-compact) + var(--toolbar-action-gap));
                 left: var(--space-2);
                 width: min(220px, 100% - 2 * var(--space-2));
                 box-sizing: border-box;
@@ -610,7 +610,7 @@ export class SyncCallOverlayModal extends PlatformModal {
             }
             .chat-header > span { margin-inline-end: auto; }
             .chat-close {
-                width: 44px; height: 44px;
+                width: var(--control-height); height: var(--control-height);
                 border: 1px solid var(--sync-call-border-strong);
                 background: var(--sync-call-surface);
                 color: var(--sync-call-text);

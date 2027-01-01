@@ -128,8 +128,8 @@ export class PlatformJsonTree extends PlatformElement {
             }
             .image-toggle {
                 flex-shrink: 0;
-                width: 24px;
-                height: 24px;
+                width: var(--inline-action-size);
+                height: var(--inline-action-size);
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;

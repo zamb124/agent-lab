@@ -123,8 +123,8 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                 display: none;
             }
             .note-mobile-header-btn {
-                width: 36px;
-                height: 36px;
+                width: var(--toolbar-action-height);
+                height: var(--toolbar-action-height);
                 border: none;
                 border-radius: var(--radius-full);
                 background: var(--glass-tint-subtle);

@@ -103,7 +103,7 @@ export class LandingHero extends PlatformElement {
             .search-line {
                 min-height: 58px;
                 display: grid;
-                grid-template-columns: 44px minmax(0, 1fr) 44px;
+                grid-template-columns: var(--control-height) minmax(0, 1fr) var(--control-height);
                 align-items: center;
                 gap: 4px;
             }
@@ -124,8 +124,8 @@ export class LandingHero extends PlatformElement {
 
             .send-button,
             .icon-tool {
-                width: 44px;
-                height: 44px;
+                width: var(--control-height);
+                height: var(--control-height);
                 border: 0;
                 display: grid;
                 place-items: center;
@@ -204,8 +204,8 @@ export class LandingHero extends PlatformElement {
             }
 
             .icon-tool {
-                width: 36px;
-                height: 36px;
+                width: var(--control-height-compact);
+                height: var(--control-height-compact);
                 background: var(--marketing-cosmic-glass);
                 border: 1px solid var(--marketing-cosmic-panel-border);
                 color: var(--marketing-cosmic-muted);
@@ -260,8 +260,8 @@ export class LandingHero extends PlatformElement {
             }
 
             .file-remove {
-                width: 24px;
-                height: 24px;
+                width: var(--inline-action-size);
+                height: var(--inline-action-size);
                 border: 0;
                 border-radius: var(--radius-full);
                 display: grid;
@@ -382,7 +382,7 @@ export class LandingHero extends PlatformElement {
             }
             @media (max-width: 370px) {
                 .search-icon { display: none; }
-                .search-line { grid-template-columns: minmax(0, 1fr) 44px; }
+                .search-line { grid-template-columns: minmax(0, 1fr) var(--control-height); }
                 input[type='search'] { font-size: 16px; }
             }
             @media (prefers-reduced-motion: reduce) {

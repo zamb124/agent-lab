@@ -10,6 +10,7 @@
  * версий у активной страницы растёт с каждым сохранением.
  */
 
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { toolbarAction } from '../styles/wiki-shared.styles.js';
 import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
@@ -131,23 +132,7 @@ export class WikiPagePanel extends PlatformElement {
                 padding: 0 0 var(--space-4);
             }
 
-            .close-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 28px;
-                height: 28px;
-                border: none;
-                border-radius: var(--radius-full);
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: pointer;
-            }
-
-            .close-btn:hover {
-                background: var(--wiki-surface-muted);
-                color: var(--text-primary);
-            }
+            .close-btn { ${compactIconAction} }
 
             .outline-item {
                 display: block;

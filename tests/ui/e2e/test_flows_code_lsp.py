@@ -550,7 +550,8 @@ async def run(args, state):
         picker = page.locator("flows-code-workbench .entrypoint").first
         field = picker.get_by_role("combobox")
         await field.click()
-        await picker.locator('[data-enum-value="run"]').click()
+        await picker.get_by_role("option", name="run", exact=True).click()
+        await expect(field).to_have_attribute("aria-expanded", "false")
         await expect(field).to_have_value("run")
         controls = editor.get_by_role("group", name="Отладка", exact=True)
         active = editor.locator(".cm-debug-line")

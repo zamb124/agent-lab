@@ -812,8 +812,8 @@ export class FlowsFlowCanvas extends PlatformElement {
             }
             .node-tool-chip {
                 --tool-accent: var(--node-accent);
-                width: 28px;
-                height: 28px;
+                width: var(--control-height-micro);
+                height: var(--control-height-micro);
                 border-radius: var(--radius-full);
                 border: 1px solid color-mix(in oklab, var(--tool-accent) 22%, var(--glass-border-subtle));
                 display: flex;

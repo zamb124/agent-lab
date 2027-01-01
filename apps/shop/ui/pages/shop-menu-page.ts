@@ -331,7 +331,7 @@ export class ShopMenuPage extends PlatformPage {
             .badge-add platform-field { min-width: 200px; }
             .icon-grid { display: flex; flex-wrap: wrap; gap: var(--space-1); max-width: 340px; }
             .icon-pick {
-                width: 30px; height: 30px; border-radius: var(--radius-full);
+                width: var(--control-height-dense); height: var(--control-height-dense); border-radius: var(--radius-full);
                 border: 1px solid var(--border-default); background: var(--bg-surface);
                 color: var(--text-secondary); cursor: pointer; display: inline-flex;
                 align-items: center; justify-content: center;

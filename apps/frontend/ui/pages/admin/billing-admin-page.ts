@@ -484,8 +484,8 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 box-sizing: border-box;
             }
             .match-mode-btn {
-                width: 24px;
-                height: 24px;
+                width: var(--inline-action-size);
+                height: var(--inline-action-size);
                 min-width: 24px;
                 display: inline-flex;
                 align-items: center;

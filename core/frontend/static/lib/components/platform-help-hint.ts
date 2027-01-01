@@ -110,8 +110,8 @@ export class PlatformHelpHint extends PlatformElement {
             }
 
             .hint-btn {
-                width: 20px;
-                height: 20px;
+                width: var(--hint-action-size);
+                height: var(--hint-action-size);
                 padding: 0;
                 margin: 0;
                 display: inline-flex;
@@ -132,8 +132,8 @@ export class PlatformHelpHint extends PlatformElement {
             }
 
             :host([size='md']) .hint-btn {
-                width: 32px;
-                height: 32px;
+                width: var(--control-height-dense);
+                height: var(--control-height-dense);
                 font-size: 14px;
             }
 

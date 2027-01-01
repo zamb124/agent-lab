@@ -6,7 +6,8 @@ import { FLOW_UI_HTML_THEME_FALLBACKS, readThemeTokens } from '@platform/lib/flo
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-price-chip.js';
-import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { expectControlSpacing, expectToolbarGeometry } from '../helpers/control-geometry.js';
+import { buttonStyles, compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 
 describe('Геометрия элементов UI Kit', () => {
@@ -29,6 +30,27 @@ describe('Геометрия элементов UI Kit', () => {
             expect(FLOW_UI_HTML_THEME_FALLBACKS[name]).to.equal(value);
             host.style.setProperty(name, '13px');
             expect(readThemeTokens(host)[name]).to.equal('13px');
+        }
+    });
+
+    it('выравнивает ссылку, нативную и платформенную кнопки в строке', async () => {
+        const row = await fixture<HTMLElement>(html`<div class="row-test">
+            <style>
+                .row-test { display: flex; align-items: center; gap: var(--toolbar-action-gap); }
+                .row-test > :is(a, button) { ${compactIconAction.cssText} }
+            </style>
+            <a href="#qr" aria-label="QR">↗</a>
+            <button type="button" aria-label="Remove">×</button>
+            <platform-button icon-only density="compact" icon="refresh" aria-label="Refresh"></platform-button>
+        </div>`);
+        const controls = [qs(row, 'a'), qs(row, 'button'), qs(shadow(qs(row, 'platform-button')), 'button')];
+        expectToolbarGeometry(controls);
+        expectControlSpacing(controls, 4);
+        const touch = matchMedia('(pointer: coarse), (hover: none)').matches;
+        for (const control of controls) {
+            const size = touch ? 48 : 32;
+            expect(control.getBoundingClientRect().width).to.equal(size);
+            expect(control.getBoundingClientRect().height).to.equal(size);
         }
     });
 
