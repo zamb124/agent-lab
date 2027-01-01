@@ -453,6 +453,16 @@ interface _OpCtx {
     onFailure: ((ctx: EffectCtx, err: unknown, event: PlatformEvent) => void) | null;
 }
 
+// Only the public part may enter the event log, lastRequest and success events.
+// The transport consumes private fields exactly once for this specific request.
+const privateFields = new WeakMap<object, Record<string, unknown>>();
+
+export function privateWsPayload(publicData: Record<string, unknown>, fields: Record<string, unknown>) {
+    const payload = { ...publicData };
+    privateFields.set(payload, fields);
+    return payload;
+}
+
 async function _runEffect(event: PlatformEvent, ctx: EffectCtx, opts: _OpCtx): Promise<void> {
     if (event.type !== opts.events.REQUESTED) return;
     const payload = event.payload;
@@ -460,12 +470,16 @@ async function _runEffect(event: PlatformEvent, ctx: EffectCtx, opts: _OpCtx): P
     try {
         if (opts.transport === 'ws' && !opts.request) {
             // Presentation flags belong to this operation, never to the WS command contract.
-            let body = payload;
+            let body: unknown = payload;
             if (isPlainRecord(payload) && ('suppressSuccessToast' in payload || 'suppressErrorToast' in payload)) {
                 const fields = { ...payload };
                 delete fields.suppressSuccessToast;
                 delete fields.suppressErrorToast;
                 body = fields;
+            }
+            if (isPlainRecord(payload) && privateFields.has(payload)) {
+                body = { ...(isPlainRecord(body) ? body : payload), ...privateFields.get(payload) };
+                privateFields.delete(payload);
             }
             result = await transportRequest({
                 transport: 'ws',

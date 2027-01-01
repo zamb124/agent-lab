@@ -12,7 +12,8 @@ from core.billing.router import (
     Identifier,
     RouterAdmission,
     RouterBinding,
-    RouterReceipt,
+    RouterConflictError,
+    RouterDelivery,
 )
 from core.billing.service import BillingService
 from core.http.router_egress import NetworkPath, RouterEgress
@@ -187,7 +188,8 @@ class RouterCall(StrictBaseModel):
             user_id=binding.user_id, company_id=binding.company_id, project_id=binding.project_id,
             principal_id=binding.principal_id, connection_revision=binding.connection_revision,
             model_selection=binding.model_selection,
-            free_provider=binding.free_provider, cost_origin=binding.cost_origin, maximum_usd=binding.maximum_usd,
+            free_provider=binding.free_provider, free_quota=binding.free_quota,
+            cost_origin=binding.cost_origin, maximum_usd=binding.maximum_usd,
             maximum_token_rub=binding.maximum_token_rub, daily_limit_rub=binding.daily_limit_rub,
         )
         if self.chain and (attempt := self.chain.models.index(self.model)):
@@ -216,11 +218,11 @@ class RouterControl:
             lock_principal=lock_principal, before_commit=before_commit,
         )
 
-    async def finish(self, receipt: RouterReceipt) -> RouterOperation:
-        operation = await RouterOperation.get(str(receipt.operation_id))
-        if operation is None or operation.network_path is None:
-            raise ValueError("Missing Router network binding")
-        path = NetworkPath.model_validate(operation.network_path)
+    async def finish(self, delivery: RouterDelivery) -> RouterOperation:
+        receipt = delivery.receipt
+        operation_id = str(receipt.operation_id)
+        company_id, binding = await RouterOperation.receipt_binding(operation_id)
+        path = NetworkPath.model_validate(binding)
         failed_primary = None
         if receipt.proxy_attempt and (path.alternate_proxy or (path.alternate_direct and not path.can_replace)):
             # Inference binds both routes up front. Observe the first failure only on fresh settlement.
@@ -230,11 +232,11 @@ class RouterControl:
             path.failed_proxy = path.proxy
             path.proxy = path.alternate_proxy
         if bool(receipt.proxy_attempt) != bool(path.failed_proxy or path.failed_direct):
-            raise ValueError("Stale Router proxy attempt")
+            raise RouterConflictError(operation_id, changed=True)
         failed = receipt.proxy_connect_failed is True
         self.egress.validate(path, receipt.proxy_connect_us, failed=failed)
         settled, fresh = await self.billing.settle_router_operation(
-            operation.company_id, receipt, expected_path=operation.network_path,
+            company_id, receipt, expected_path=binding, wire_digest=delivery.wire_digest,
         )
         if fresh:
             if failed_primary is not None:

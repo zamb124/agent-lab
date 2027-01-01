@@ -6,6 +6,13 @@ import { formatBillingNumber } from '@platform/lib/utils/company-prices.js';
 import type { BalanceAmount, ProviderBalance } from '@platform/lib/events/wire/frontend.gen.js';
 import '@platform/lib/components/platform-button.js';
 
+export function balanceAmount(balance: BalanceAmount, locale: string, label: (key: string) => string) {
+    const { amount, unit } = balance;
+    const credits = unit === 'credits' || unit === 'plan_credits' || unit === 'caps';
+    const numeric = formatBillingNumber(amount, locale, credits ? 0 : 2);
+    return html`${balance.estimated ? html`<span title=${label('estimated')}>≈ </span>` : nothing}${numeric} <small>${credits ? label(unit) : unit}</small>`;
+}
+
 export class ProviderBalancesPanel extends PlatformElement {
     static i18nNamespace = 'frontend';
     static override styles: CSSResultGroup = [PlatformElement.styles, css`
@@ -125,13 +132,6 @@ export class ProviderBalancesPanel extends PlatformElement {
         return this.t('settings_page.balances.' + key);
     }
 
-    private _amount(balance: BalanceAmount) {
-        const { amount, unit } = balance;
-        const credits = unit === 'credits' || unit === 'plan_credits' || unit === 'caps';
-        const numeric = formatBillingNumber(amount, this.platformLocale, credits ? 0 : 2);
-        return html`${balance.estimated ? html`<span title=${this._label('estimated')}>≈ </span>` : nothing}${numeric} <small>${credits ? this._label(unit) : unit}</small>`;
-    }
-
     private _row(row: ProviderBalance) {
         const { status, balance, measured_at, checked_at } = row;
         const empty = status === 'ok' && balance && Number(balance.amount) <= 0;
@@ -142,7 +142,7 @@ export class ProviderBalancesPanel extends PlatformElement {
             <strong>${row.label}${row.capability
                 ? html`<br><small>${this.t('settings_page.ai_providers.cap_' + row.capability)}</small>` : nothing}
                 ${balance?.period_budget ? html`<br><small>${this._label('api_budget')}</small>` : nothing}</strong>
-            <b class="amount">${balance ? this._amount(balance) : '—'}</b>
+            <b class="amount">${balance ? balanceAmount(balance, this.platformLocale, key => this._label(key)) : '—'}</b>
             <span class="state">${this._label(empty ? Number(balance.amount) < 0 ? 'negative' : 'empty' : status)}</span>
             ${when ? html`<time datetime=${when} title=${formatPlatformDateTime(when, this.platformLocale)}>
                 <span>${this._label(measured_at && status !== 'ok' ? 'previous' : 'checked')}</span>

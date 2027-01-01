@@ -2,19 +2,19 @@
 
 from hmac import compare_digest
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from core.ai.free_quota import FreeQuotaExceeded
 from core.ai.inference_admission import admit_inference
 from core.ai.router_access import (
     AdmissionTiming,
-    InvalidRouterKey,
     RouterAccessDenied,
     RouterApplicationAccess,
 )
 from core.ai.router_control import RouterCall, UnsupportedImageParameter, UnsupportedRouteProfile
+from core.ai.router_identity import ApplicationIdentity, InvalidRouterKey
 from core.api.router_protocol import (
     ROUTER_ADMISSION_ACTIONS,
     ROUTER_BEARER_ACTIONS,
@@ -22,9 +22,16 @@ from core.api.router_protocol import (
     ROUTER_INFERENCE_ACTION,
 )
 from core.billing.exceptions import BillingBalanceBlockedError
-from core.billing.router import RouterConflictError, RouterProjectQuotaExceeded, RouterReceipt
+from core.billing.router import (
+    FreeQuotaExceeded,
+    RouterConflictError,
+    RouterDelivery,
+    RouterProjectQuotaExceeded,
+)
+from core.errors.boundary import PlatformAccessDeniedError, PlatformUnavailableError
 from core.http.router_egress import NoRouterProxy
 from core.models.router_operation import RouterOperation
+from core.secrets.signing import encode, public_key
 from core.types import JsonObject, parse_json_object
 
 _MAX_CONTROL_BYTES = 64 * 1024
@@ -35,7 +42,8 @@ def _response(status: int, payload: JsonObject) -> JSONResponse:
 
 
 class RouterControlHttp:
-    def __init__(self, access: RouterApplicationAccess | None) -> None:
+    def __init__(self, access: RouterApplicationAccess | None, *, identity_public_key: str | None = None) -> None:
+        self.issuer: Ed25519PublicKey | None = public_key(identity_public_key) if identity_public_key else None
         self.access: RouterApplicationAccess | None = access
 
     async def handle(self, request: Request, action: str) -> JSONResponse:
@@ -50,31 +58,41 @@ class RouterControlHttp:
             return _response(503, {})
         auth = request.headers.getlist("authorization")
         token = ""
-        if action in ROUTER_BEARER_ACTIONS:
+        signed = auth == ["Linnex-Identity"] and action in ("catalog", *ROUTER_ADMISSION_ACTIONS)
+        if action in ROUTER_BEARER_ACTIONS and not signed:
             if len(auth) != 1 or not auth[0].startswith("Bearer "):
                 return _response(401, {})
             token = auth[0][7:]
             if not token or not token.isascii() or any(c.isspace() for c in token):
                 return _response(401, {})
-        elif auth:
+        elif auth and not signed:
             return _response(400, {})
         if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
             return _response(415, {})
         body = bytearray()
         async for chunk in request.stream():
-            if len(body) + len(chunk) > _MAX_CONTROL_BYTES:
+            if len(body) + len(chunk) > _MAX_CONTROL_BYTES * (4 if signed else 1):
                 return _response(413, {})
             body.extend(chunk)
 
         timing = AdmissionTiming()
-        response = await self._dispatch(access, action, token, body, timing)
+        identity = None
+        if signed:
+            try:
+                identity, payload = ApplicationIdentity.verify(self.issuer, action, body)
+            except InvalidRouterKey:
+                return _response(401, {})
+            body = bytearray(payload, "utf-8")
+            if len(body) > _MAX_CONTROL_BYTES:
+                return _response(413, {})
+        response = await self._dispatch(access, action, token, body, timing, identity)
         if action == "admit" and (intervals := timing.server_timing()):
             response.headers["Server-Timing"] = intervals
         return response
 
-    @staticmethod
     async def _dispatch(
-        access: RouterApplicationAccess, action: str, token: str, body: bytearray, timing: AdmissionTiming,
+        self, access: RouterApplicationAccess, action: str, token: str, body: bytearray, timing: AdmissionTiming,
+        identity: ApplicationIdentity | None,
     ) -> JSONResponse:
         try:
             if action == ROUTER_INFERENCE_ACTION:
@@ -88,21 +106,34 @@ class RouterControlHttp:
                     return _response(400, {})
                 if action == "ready":
                     await RouterOperation.check_storage()
-                    return _response(200, {"ready": True})
-                return _response(200, {"models": list(await access.catalog(token))})
+                    await access.authz.check_grant_storage()
+                    if self.issuer is None and access.deployment.routes:
+                        return _response(503, {})
+                    ready: JsonObject = {"ready": True}
+                    if self.issuer is not None:
+                        ready["identity_key"] = encode(self.issuer.public_bytes_raw())
+                    return _response(200, ready)
+                if identity is None:
+                    raise InvalidRouterKey
+                return _response(200, {"models": list(await access.catalog(identity))})
             if action in ROUTER_ADMISSION_ACTIONS:
                 call = RouterCall.model_validate_json(body)
-                _, grant = await access.admit(token, call, timing, reconnect=action == "reconnect")
+                _, grant = await access.admit(identity or token, call, timing, reconnect=action == "reconnect")
                 return _response(200, grant)
             if action != "finish":
                 return _response(404, {})
-            receipt = RouterReceipt.model_validate_json(body)
-            settled = await access.control.finish(receipt)
+            try:
+                delivery = RouterDelivery.from_wire(body)
+            except ValueError:
+                return _response(400, {})
+            settled = await access.control.finish(delivery)
             return _response(200, {"recorded": True, "operation_id": settled.operation_id})
         except InvalidRouterKey:
             return _response(401, {})
-        except RouterAccessDenied:
+        except (RouterAccessDenied, PlatformAccessDeniedError):
             return _response(403, {})
+        except PlatformUnavailableError:
+            return _response(503, {})
         except RouterConflictError as exc:
             return _response(409, {"code": str(exc)})
         except FreeQuotaExceeded as exc:

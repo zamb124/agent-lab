@@ -1,0 +1,3 @@
+[workspace]
+resolver = "3"
+members = ["authz/native", "capabilities/native", "billing/native", "http/native", "http/transport", "native/python"]

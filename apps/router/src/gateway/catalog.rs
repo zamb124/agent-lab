@@ -51,8 +51,16 @@ fn image_parameters(raw: &Value) -> Option<Value> {
 }
 
 async fn catalog(g: &Gateway, headers: &HeaderMap) -> Result<Vec<Value>, Failure> {
-    let result = g.control("catalog", Some(headers), &json!({})).await?;
-    let items = result["models"].as_array().ok_or(UNAVAILABLE)?;
+    let result = if let Some(identity) = &g.identity
+        && let Some(revision) = &identity.catalog_revision
+    {
+        let token = super::control::bearer(headers)?;
+        let _timer = g.metrics.catalogs.start_timer();
+        identity.catalog(token, revision).await?
+    } else {
+        g.control("catalog", Some(headers), &json!({})).await?["models"].take()
+    };
+    let items = result.as_array().ok_or(UNAVAILABLE)?;
     let mut seen = HashSet::with_capacity(items.len());
     let mut public = Vec::with_capacity(items.len());
     for item in items {

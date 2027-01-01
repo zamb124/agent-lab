@@ -9,8 +9,23 @@ import httpx2
 import pytest
 
 from core.http.client import ProxyStrategy, get_httpx_client
-from core.http.proxy_pool import ConnectionTrace, ProxyPool, proxy_pool
+from core.http.proxy_pool import ConnectionTrace, ProxyPool, approved_proxies, proxy_pool
 from tests.core.http_proxy_helpers import live_proxy_configs
+
+
+def test_proxy_approval_deduplicates_before_ranking_and_honours_destination() -> None:
+    routes = [
+        "https://first:secret@Proxy.test:443", "https://rotated:other@proxy.test.",
+        "http://tunnel.test:3128", "http://127.0.0.1:8080", "socks5://socks.test:1080",
+    ]
+    proxy, local = approved_proxies(routes).values()
+    assert proxy.username == "first" and proxy.server == "https://proxy.test"
+    assert not proxy.connect_only and "secret" not in repr(proxy)
+    assert local.server == "http://127.0.0.1:8080"
+    assert list(approved_proxies(routes, allow_http_connect=True, secure_destination=False).values()) == [local]
+    secure, tunnel, loopback = approved_proxies(routes, allow_http_connect=True).values()
+    assert (secure, loopback) == (proxy, local)
+    assert tunnel.connect_only and tunnel.server == "http://tunnel.test:3128"
 
 
 def test_speed_failure_cooldown_and_expiry() -> None:

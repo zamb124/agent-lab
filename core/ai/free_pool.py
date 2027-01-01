@@ -15,7 +15,6 @@ from pydantic import BaseModel, ValidationError
 from core.ai.adapters.catalog_base import AIProviderAdapterError, catalog_error_fields
 from core.ai.adapters.model_catalog import create_model_catalog_adapter_registry
 from core.ai.adapters.openrouter import OpenRouterModelCatalogAdapter
-from core.ai.free_quota import FreeQuotaExceeded, free_quota_wait
 from core.ai.inference_contracts import CHAT_PARAMETERS
 from core.ai.llm_config import router_connection_id
 from core.ai.model_limits import ModelTokenLimits, positive_tokens
@@ -62,6 +61,7 @@ from core.context import get_context
 from core.logging import get_logger
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.models.inference_model import InferenceModel
+from core.models.router_operation import RouterOperation
 from core.types import (
     JsonArray,
     JsonObject,
@@ -703,17 +703,6 @@ class PlatformFreeModelsCache:
         self._redis: RedisClient = redis_client
         self._settings: BaseSettings = settings
 
-    async def reserve_quota(
-        self, llm: LLMConfig, provider: str, company_id: str, project_id: str, operation_id: str,
-    ) -> None:
-        quota = llm.platform_free_pool.quotas.get(provider)
-        if quota is not None:
-            wait = await free_quota_wait(
-                self._redis, provider, quota, project=(company_id, project_id), operation_id=operation_id,
-            )
-            if wait:
-                raise FreeQuotaExceeded(wait)
-
     async def diagnostics(self, snapshot: FreePoolSnapshot) -> dict[str, FreeProviderDiagnostics]:
         """System-only summary of the actual selection. No network probes or credentials."""
         llm = self._settings.llm
@@ -721,13 +710,14 @@ class PlatformFreeModelsCache:
         now = utcnow()
         result: dict[str, FreeProviderDiagnostics] = {}
         proxy = await scoped_proxy(self._settings.proxy)
-        for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
-            route = _pool_route(llm, proxy, provider)
-            quota = pool.quotas.get(provider)
-            wait = await free_quota_wait(self._redis, provider, quota) if quota and route != "not_configured" else 0
+        routes: dict[str, FreeRoute] = {name: _pool_route(llm, proxy, name) for name in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER}
+        waits = await RouterOperation.free_waits({
+            name: pool.quotas[name] for name, route in routes.items() if route != "not_configured" and name in pool.quotas
+        })
+        for provider, route in routes.items():
             records = [row for (name, _), row in snapshot.catalog.items() if name == provider]
             result[provider] = FreeProviderDiagnostics(
-                route=route, quota_wait_seconds=wait, spend=_spend_status(llm, provider),
+                route=route, quota_wait_seconds=waits.get(provider, 0), spend=_spend_status(llm, provider),
                 eligible=sum(row.provider == provider for row in snapshot.records) if pool.enabled else 0,
                 charge_review=sum(row.free_policy == "charge_review" for row in records),
                 expired=sum(
@@ -794,12 +784,9 @@ class PlatformFreeModelsCache:
     async def available_records(self, llm: LLMConfig) -> list[PlatformFreeModelRecord]:
         """Skip exhausted accounts during selection. Router reserves atomically at admission."""
         records = await self.read_records(llm)
-        exhausted: set[str] = set()
-        for provider in {row.provider for row in records}:
-            quota = llm.platform_free_pool.quotas.get(provider)
-            if quota and await free_quota_wait(self._redis, provider, quota):
-                exhausted.add(provider)
-        return [row for row in records if row.provider not in exhausted]
+        quotas = llm.platform_free_pool.quotas
+        waits = await RouterOperation.free_waits({row.provider: quotas[row.provider] for row in records if row.provider in quotas})
+        return [row for row in records if not waits.get(row.provider)]
 
     async def read_linnex_llms_model_options(self) -> list[JsonObject]:
         return linnex_llms_model_options_from_records(await self.available_records(self._settings.llm))

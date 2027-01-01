@@ -11,7 +11,7 @@ import { prices, signIn } from '../helpers/company-prices.js';
 import billingRu from '../../../../core/i18n/translations/ru/billing.json' with { type: 'json' };
 import billingEn from '../../../../core/i18n/translations/en/billing.json' with { type: 'json' };
 import { shot } from '../helpers/screenshot.js';
-import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, settleAnimations, type TestEl } from '../helpers/dom.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
@@ -24,7 +24,7 @@ import { apiKeysResource, routerActivityOp, routerKeyPauseOp, routerKeyRotationO
 import '../../../../apps/frontend/ui/pages/api-keys/api-keys-page.js';
 
 import {
-    aiProvidersLoadOp, aiProviderNetworkPutOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
+    aiProvidersLoadOp, aiConnectionChangeOp, providerBalancesLoadOp, aiProviderNetworkPutOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
     aiProviderLlmContextPutOp, aiProviderLlmContextDeleteOp, aiCustomProviderDeleteOp,
 } from '../../../../apps/frontend/ui/events/resources/settings.resource.js';
 import '../../../../apps/frontend/ui/components/company-ai-providers.js';
@@ -42,7 +42,7 @@ describe('Router application grants', function () {
         resetPlatformState();
         setDefaultI18nNamespace('frontend');
         bootstrapTestBus({ factories: [llmContextResolveParentOp, flowsListOp, apiKeysResource, routerActivityOp, routerKeyPauseOp, routerKeyRotationOp, routerKeyHistoryOp, routerKeyArchiveOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp,
-            aiProvidersLoadOp, aiProviderNetworkPutOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
+            aiProvidersLoadOp, aiConnectionChangeOp, providerBalancesLoadOp, aiProviderNetworkPutOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
             aiProviderLlmContextPutOp, aiProviderLlmContextDeleteOp, aiCustomProviderDeleteOp] });
         await ensureTokensLoaded();
         bodyStyles = document.body.style.cssText;
@@ -307,6 +307,7 @@ describe('Router application grants', function () {
         const root = shadow(page);
         await waitUntil(() => Boolean(root.querySelector('provider-network')));
         const ui = shadow(qs(root, 'provider-network'));
+        qs(ui, 'summary').click();
         expect(qs(ui, '.notice').textContent).to.contain(ru.provider_network.conflict);
         expect(ui.querySelector('[aria-pressed=true]')).to.equal(null);
         expect(ui.querySelectorAll('.route:disabled')).to.have.length(3);
@@ -325,6 +326,98 @@ describe('Router application grants', function () {
         await elementUpdated(page);
         expect(calls).to.have.length(2);
     });
+
+    for (const [width, theme] of [[1280, 'light'], [390, 'dark']] as const) {
+        it(`connects a key and returns to a separate task assignment at ${width}px`, async () => {
+            await setViewport({ width, height: 900 });
+            const bus = getPlatformBus();
+            bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, {
+                locale: 'ru', bundle: { ...bus.getState().i18n.translations.ru, platform: platformRu, frontend: ru, billing: billingRu },
+            }, { source: 'system' });
+            bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru', default_namespace: 'frontend' }, { source: 'system' });
+            document.documentElement.dataset.theme = theme;
+            const providers = ['AITUNNEL', 'BotHub', 'Caila', 'Cerebras', 'Cloud.ru', 'DeepInfra', 'OpenAI', 'OpenRouter']
+                .map(label => ({ label, provider: label.toLowerCase(), active: 'direct', override: null,
+                    inherited: 'direct', choices: ['direct', 'proxy', 'blocked'] }));
+            const catalog = [{ value: 'openai', label: 'OpenAI', kind: 'platform', models: ['gpt-4.1-mini'], byok_allowed: true }];
+            const tasks = ['llm_chat', 'llm_summarize', 'llm_format_markdown', 'llm_vision', 'embedding'];
+            const saved: unknown[] = [];
+            const assignments: unknown[] = [];
+            const secret = 'fixture-credential-1234';
+            const events: unknown[] = [];
+            const stop = bus.subscribeType(aiConnectionChangeOp.events.REQUESTED, event => { events.push(event.payload); });
+            platformWs.request = opts => {
+                if (opts.type === 'frontend/ai_providers/snapshot_requested') return Promise.resolve({
+                    network: { system: false, proxy_configured: true, providers },
+                    catalog: Object.fromEntries(tasks.map(task => [task, catalog])),
+                    capabilities: tasks.map((capability, i) => ({
+                        capability, provider: i ? null : 'openai', model: i ? null : 'gpt-4.1-mini',
+                        configured: i === 0, cost_origin: assignments.length && !i ? 'company' : 'platform',
+                        connection_ref: assignments.length && !i ? 'account-a' : null,
+                        platform_default_provider: i === 4 ? 'inference' : 'linnex_llm',
+                        platform_default_model: i === 4 ? 'bge-m3' : 'auto',
+                    })), custom_capabilities: tasks, custom_providers: [],
+                    connections: saved.length ? [{
+                        provider: 'openai', ref: 'account-a', version: 'v1', label: 'Sales',
+                        base_url: null, key_masked: '****1234',
+                    }] : [],
+                });
+                if (opts.type === 'frontend/provider_balances/list_requested') return Promise.resolve({ items: [] });
+                if (opts.type === 'frontend/ai_providers/connection_change_requested') saved.push(opts.payload);
+                else if (opts.type === 'frontend/ai_providers/capability_update_requested') assignments.push(opts.payload);
+                else throw new Error('Unexpected request ' + opts.type);
+                return Promise.resolve({ success: true });
+            };
+            bus.dispatch(CoreEvents.AUTH_LOGIN_SUCCEEDED, {
+                user: { user_id: 'owner', company_id: 'company', canAdmin: true },
+            }, { source: 'local' });
+            const page = await fixture<TestEl>(html`<company-ai-providers style="box-sizing:border-box;padding:16px;"></company-ai-providers>`);
+            const root = shadow(page);
+            await waitUntil(() => !!root.querySelector('company-provider-keys'));
+            const network = shadow(qs(root, 'provider-network'));
+            const keys = () => shadow(qs(root, 'company-provider-keys'));
+            const field = (type: string) => qs(keys(), 'platform-field' + type);
+            const change = (value: string) => new CustomEvent('change', { detail: { value } });
+            expect(root.querySelectorAll('.task')).to.have.length(tasks.length);
+            expect(root.querySelector('platform-llm-config-editor')).to.equal(null);
+            expect(qs<HTMLDetailsElement>(network, 'details').open).to.equal(false);
+            expect(qs(keys(), '[data-save-key]').disabled).to.equal(true);
+            await aTimeout(120);
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/company-providers-${width}.png`, x: 0, y: 0, width, height: 900,
+            });
+            expect(page.scrollWidth).to.be.at.most(width + 1);
+            field('[input-type=password]').dispatchEvent(change('discard-me'));
+            qs(root, '.task summary').click();
+            await elementUpdated(page);
+            qs(root, '[data-connect]').click();
+            await waitUntil(() => qs(root, 'company-provider-keys').provider === 'openai');
+            expect(field('[input-type=password]').value).to.equal('');
+            field(':first-child').dispatchEvent(change('Sales'));
+            await elementUpdated(qs(root, 'company-provider-keys'));
+            field('[input-type=password]').dispatchEvent(change(secret));
+            await elementUpdated(qs(root, 'company-provider-keys'));
+            qs(keys(), '[data-save-key]').click();
+            await waitUntil(() => qs(root, '.connection-choice platform-field').value === 'account-a');
+            expect(saved).to.have.length(1);
+            expect(saved[0]).to.include({ company_id: 'company', label: 'Sales', provider: 'openai', api_key: secret });
+            expect(events).to.have.length(1);
+            expect(JSON.stringify(events)).not.to.include(secret);
+            expect(JSON.stringify(aiConnectionChangeOp.selectors.lastRequest(bus.getState()))).not.to.include(secret);
+            expect(keys().querySelector('[input-type=password]')).to.equal(null);
+            expect(keys().textContent).to.include('****1234');
+            expect(assignments).to.have.length(0);
+            expect(qs(root, 'platform-llm-config-editor').costOrigin).to.equal('company');
+            qs(root, '.capability-card .actions platform-button').click();
+            await waitUntil(() => !!keys().querySelector('.links platform-button'));
+            expect(assignments).to.deep.equal([{ capability: 'llm_chat', provider: 'openai',
+                connection_ref: 'account-a', model: 'gpt-4.1-mini' }]);
+            expect(keys().querySelector('[data-remove-key]')).to.equal(null);
+            expect(qs(root, '.task .payer').textContent).to.include('Свой ключ');
+            expect(page.scrollWidth).to.be.at.most(width + 1);
+            stop();
+        });
+    }
 
     for (const [mode, width, locale, theme] of [
         ['byok', 390, 'ru', 'light'], ['managed', 1200, 'ru', 'dark'], ['managed', 320, 'en', 'dark'],
@@ -388,6 +481,8 @@ describe('Router application grants', function () {
             };
             let panel = qs(root, 'provider-network');
             let ui = shadow(panel);
+            expect(qs<HTMLDetailsElement>(ui, 'details').open).to.equal(false);
+            qs(ui, 'summary').click();
             const option = (route: string) => qs<HTMLButtonElement>(ui, '[data-mode="' + route + '"]');
             expect(option('direct').getAttribute('aria-pressed')).to.equal('true');
             option('proxy_then_direct').click();
@@ -408,6 +503,7 @@ describe('Router application grants', function () {
                 await navigate('');
                 panel = qs(root, 'provider-network');
                 ui = shadow(panel);
+                qs(ui, 'summary').click();
             }
             await waitUntil(() => option('proxy_then_direct').getAttribute('aria-pressed') === 'true');
             expect(changes).to.deep.equal([{ provider: 'aitunnel', expected: null, mode: 'proxy_then_direct' }]);
@@ -560,6 +656,13 @@ describe('Router application grants', function () {
                 calls.push(opts.type);
                 if (calls.length === 1) return Promise.reject(new WsTransportError('Offline'));
                 return Promise.resolve({
+                    network: { system: true, proxy_configured: true, providers: ['custom:support', 'openai', 'openrouter'].map((provider, i) => ({
+                        provider, label: ['Support', 'OpenAI', 'OpenRouter'][i], active: 'direct', override: null,
+                        inherited: 'direct', choices: ['direct', 'blocked'],
+                    })) },
+                    connections: ['openai', 'openrouter'].map(provider => ({
+                        ref: provider + '-key', provider, version: 'v1', label: 'Main', base_url: null, key_masked: '***42',
+                    })),
                     catalog: { llm_chat: [{ value: 'openai', label: 'OpenAI', kind: 'platform',
                         models: [{ value: 'old', label: 'Archive', unavailable_reason: 'disabled' }, 'current'] },
                         { value: 'openrouter', label: 'OpenRouter', kind: 'platform', models: ['vendor/chat'] },
@@ -567,7 +670,7 @@ describe('Router application grants', function () {
                             models: [{ value: 'auto', label: 'Auto', unavailable_reason: 'no_models' }] },
                         { value: 'custom:support', label: 'Support', kind: 'custom', models: ['internal'] }] },
                     custom_capabilities: ['llm_chat'],
-                    capabilities: [{ capability: 'llm_chat', configured: true, cost_origin: 'company', key_masked: '***42', provider: 'openai' }],
+                    capabilities: [{ capability: 'llm_chat', configured: true, cost_origin: 'company', key_masked: '***42', provider: 'openai', connection_ref: 'openai-key' }],
                     custom_providers: [{
                         label: 'Support', id: 'support', key_masked: '***42', base_url: 'https://models.example.org/v1',
                         capabilities: ['llm_chat'], model_by_capability: { llm_chat: 'support/' + 'instruct'.repeat(8) },
@@ -581,7 +684,11 @@ describe('Router application grants', function () {
             const root = shadow(page);
             await waitUntil(() => Boolean(root.querySelector('[role=alert]')));
             qs(root, 'platform-button').click();
-            await waitUntil(() => Boolean(root.querySelector('.capability-card')));
+            await waitUntil(() => Boolean(root.querySelector('.task summary')));
+            expect(root.querySelector('.capability-card')).to.equal(null);
+            qs(root, '.task summary').click();
+            qs(shadow(qs(root, 'provider-network')), '[data-provider="custom:support"]').click();
+            await elementUpdated(page);
             expect(qs(root, 'dd').textContent).to.include('support/instruct');
             const catalogEditor = qs<PlatformLlmConfigEditor>(root, 'platform-llm-config-editor');
             expect(catalogEditor.costOrigin).to.equal('company');
@@ -642,14 +749,14 @@ describe('Router application grants', function () {
                     expect(editor.providerFixed).to.equal(true);
                     expect(editor.config.provider).to.equal(builtin);
                     if (builtin === 'openrouter') {
-                        expect(editor.config).to.deep.equal({ provider: builtin, model: '', api_key: '' });
-                        expect(editor.keyMasked).to.equal(null);
+                        expect(editor.config).to.deep.equal({ provider: builtin, model: '', connection_ref: '' });
+                        expect(shadow(editor).querySelector('platform-field[input-type=password]')).to.equal(null);
                         expect(editor.clearable).to.equal(false);
                         await executeServerCommand('review-screenshot', {
                             path: `/tmp/lr9-builtin-${width}.png`, x: 0, y: 0, width, height: 844,
                         });
                         expect(page.scrollWidth).to.be.at.most(width + 1);
-                    } else expect(editor.keyMasked).to.equal('***42');
+                    } else expect(editor.config.connection_ref).to.equal('openai-key');
                 } else {
                     expect(editor).to.equal(null);
                     expect(root.querySelector('[role=status]')).to.exist;
@@ -696,15 +803,14 @@ describe('Router application grants', function () {
             expect(calls).to.have.length(2);
             expect(root.querySelector('.custom-provider-card')).not.to.equal(null);
             const editor = qs(root, 'platform-llm-config-editor');
-            editor.config = { ...editor.config, api_key: 'draft', base_url: 'https://models.example.org/v1',
+            editor.config = { ...editor.config, base_url: 'https://models.example.org/v1',
                 folder_id: 'test', extra_request_headers: { group: 'billing' } };
             editor._onProviderChange(new CustomEvent('change', { detail: { value: 'openrouter' } }));
             await elementUpdated(page);
-            expect(editor.config.api_key).to.equal(null);
+            expect(editor.config.connection_ref).to.equal('');
             expect(editor.config.extra_request_headers).to.equal(null);
             expect(editor.config.base_url).to.equal(null);
             expect(editor.config.folder_id).to.equal(null);
-            expect(editor.keyMasked).to.equal(null);
             expect(editor.costOrigin).to.equal('platform');
             await elementUpdated(editor);
             const pricing = () => qs(shadow(editor), 'platform-price-chip');
@@ -731,7 +837,7 @@ describe('Router application grants', function () {
             expect(save.disabled).to.equal(false);
             editor._onFallbackProviderChange(0, choose('custom:support'));
             expect(editor.config.fallback_models).to.deep.equal([{ provider: 'openai', model: 'current' }]);
-            editor._onApiKeyChange(choose('edited-key'));
+            qs(editor, '.connection-choice platform-field').dispatchEvent(choose('openrouter-key'));
             await elementUpdated(page);
             await elementUpdated(editor);
             expect(editor.costOrigin).to.equal('company');
@@ -743,7 +849,7 @@ describe('Router application grants', function () {
             editor._onFallbackModelChange(0, choose('internal'));
             await elementUpdated(page);
             expect(save.disabled).to.equal(false);
-            editor._onApiKeyChange(choose(''));
+            qs(editor, '.connection-choice platform-field').dispatchEvent(choose('platform'));
             await elementUpdated(page);
             expect(save.disabled).to.equal(true);
             editor._onFallbackProviderChange(0, choose('openrouter'));
@@ -772,10 +878,17 @@ describe('Router application grants', function () {
             const projects = () => Promise.resolve({ items: [project], total: 1 });
             const terms = mode === 'byok' ? byokTerms : managedTerms;
             const otherTerms = mode === 'managed' ? byokTerms : usdTerms;
+            const providers = mode === 'byok' ? ['openai', 'custom:second'] : ['openai', 'second'];
             const publication = {
                 publication_id: 'a'.repeat(64), version: 'lab/V3',
                 profile: mode === 'managed' ? 'text_chat_v1' : locale === 'ru' ? 'function_chat_v1' : 'vision_chat_v1',
-                providers: mode === 'byok' ? ['custom:lab', 'custom:second'] : ['openai', 'second'],
+                providers, choices: [
+                    ...providers.map((provider, i) => ({ choice_id: (i ? 'b' : 'c').repeat(64), provider })),
+                    ...mode === 'byok' ? [
+                        { choice_id: 'd'.repeat(64), provider: 'openai', connection_label: 'Sales' },
+                        { choice_id: 'e'.repeat(64), provider: 'openai', connection_label: 'Support' },
+                    ] : [],
+                ],
             };
             const catalog = () => Promise.resolve({
                 items: [{ project_id: 'support', budget: project, [mode]: {
@@ -785,7 +898,8 @@ describe('Router application grants', function () {
                     ],
                     'test/Vector': [{ ...terms, offer_id: '3'.repeat(64), method: 'embeddings', provider: mode === 'byok' ? 'custom:team' : 'openai', provider_label: mode === 'byok' ? 'Team' : 'OpenAI' }],
                     'test/Version': [{ ...terms, offer_id: '8'.repeat(64), method: 'chat/completions',
-                        provider: publication.providers[0], provider_label: 'Lab', publication }],
+                        provider: publication.providers[0], byok_task: mode === 'byok' ? 'llm_chat' : null,
+                        provider_label: 'Lab', publication }],
                 }, [mode === 'managed' ? 'byok' : 'managed']: {
                     'test/Canvas': [{
                         ...otherTerms, offer_id: '4'.repeat(64), method: 'images/generations', provider: mode === 'managed' ? 'custom:studio' : 'openrouter',
@@ -896,6 +1010,35 @@ describe('Router application grants', function () {
             expect(root.querySelectorAll('.grant [data-recipient]')).to.have.length(2);
             expect(root.querySelector('.grant a')).to.equal(null);
             await toggle('chat/completions');
+            const recipient = () => qs(root, '[data-recipient-model="test/Version"]');
+            expect(recipient().value).to.equal(publication.publication_id);
+            const pin = (mode === 'byok' ? 'e' : 'b').repeat(64);
+            recipient().scrollIntoView({ block: 'center', behavior: 'instant' });
+            await elementUpdated(recipient());
+            const menu = shadow(qs(shadow(recipient()), 'platform-field-enum'));
+            qs(menu, 'button').click();
+            const target = `[data-enum-value="${pin}"]`;
+            await waitUntil(() => !!menu.querySelector(target)?.getBoundingClientRect().width);
+            await settleAnimations(qs(menu, 'platform-popover'));
+            const option = qs(menu, target);
+            expect(menu.querySelector('[data-enum-value=""]')).to.equal(null);
+            expect(menu.querySelectorAll('[data-enum-value]')).to.have.length(publication.choices.length + 1);
+            const rect = option.getBoundingClientRect();
+            expect(rect.left).to.be.at.least(0);
+            expect(rect.right).to.be.at.most(width + 1);
+            expect(rect.bottom).to.be.at.most(845);
+            expect(option.textContent).to.contain(mode === 'byok' ? 'Support' : 'second');
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/router-choices-${width}.png`, x: 0, y: 0, width, height: 844,
+            });
+            option.click();
+            await waitUntil(() => recipient().value === pin);
+            await settleAnimations(qs(menu, 'platform-popover'));
+            for (const value of ['unknown', '']) {
+                recipient().dispatchEvent(new CustomEvent('change', { detail: { value } }));
+                await elementUpdated(el);
+                expect(recipient().value).to.equal(pin);
+            }
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/router-version-${width}.png`, x: 0, y: 0, width, height: 844,
             });
@@ -944,7 +1087,7 @@ describe('Router application grants', function () {
             expect(record.router_policy?.grants).to.deep.equal({
                 'test/Chat': ['chat/completions', 'responses'], 'test/Version': ['chat/completions'],
             });
-            expect(record.router_policy?.publications).to.deep.equal({ 'test/Version': publication.publication_id });
+            expect(record.router_policy?.publications).to.deep.equal({ 'test/Version': pin });
             expect(record.router_policy?.daily_limit_rub).to.equal(mode === 'managed' ? '20.50' : undefined);
             expect(record).not.to.have.property('secret');
             expect(state.lastSecret?.secret).to.equal(issuedSecret);
@@ -1342,8 +1485,8 @@ describe('Router application grants', function () {
             expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(6);
             expect(qs(shadow(page), '.catalog [data-publication]').textContent).to.contain('lab/V3');
             const links = shadow(page).querySelectorAll<HTMLAnchorElement>('.catalog [data-recipient] a');
-            expect(Array.from(links, link => new URL(link.href).searchParams.get('provider')))
-                .to.deep.equal(mode === 'byok' ? ['lab', 'second'] : []);
+            expect(Array.from(links, link => new URL(link.href).search))
+                .to.deep.equal(mode === 'byok' ? ['?capability=llm_chat&builtin=openai', '?provider=second'] : []);
             const task = qs(shadow(page), '[data-field=model-task]');
             expect(task.getBoundingClientRect().height).to.be.greaterThan(0);
             for (const [value, count] of [['image_gen', 1], ['image_edit', mode === 'byok' ? 1 : 0], ['', 6]] as const) {

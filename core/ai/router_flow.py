@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
 from typing import ClassVar, Literal, override
 
+from linnex_native import turn_body_digest
 from pydantic import ConfigDict, Field
 
 from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE
@@ -58,14 +59,6 @@ def _digest(values: list[str | int | None]) -> Digest:
 
 def endpoint_digest(endpoint: str) -> Digest:
     return hashlib.sha256(endpoint.rstrip("/").encode()).hexdigest()
-
-
-def turn_body_digest(body: bytes) -> str:
-    digest = hashlib.sha256()
-    for segment in (b"router-flow-body-v1", body):
-        digest.update(len(segment).to_bytes(8, "big"))
-        digest.update(segment)
-    return digest.hexdigest()
 
 
 type TurnMethod = Literal["chat/completions", "images/generations", "generateContent"]

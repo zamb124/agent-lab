@@ -262,6 +262,7 @@ GRANIAN_RELOAD_IGNORE_DIRS = (
     "data",
     ".cursor",
     "documentation-dist",
+    "target",
     "ui",
     "ui-dist",
     "embed-dist",
@@ -432,22 +433,13 @@ def build_env(service: str) -> dict[str, str]:
     if not isinstance(extra, dict):
         raise ValueError(f"SERVICES[{service!r}].env must be dict[str,str]")
     out = dict(os.environ)
-    if service != "frontend":
-        for key in list(out):
-            if key == "ROUTER_CONTROL" or key.startswith("ROUTER_CONTROL__"):
-                del out[key]
-    if service != "router":
-        _ = out.pop("ROUTER_INFERENCE_URL", None)
-        _ = out.pop("ROUTER_CONTROL_URL", None)
-    control = out.pop("ROUTER_CONTROL_TOKEN", None)
-    replica = out.pop("ROUTER_INFERENCE_TOKEN", None)
-    if service in {"inference", "router"} and replica:
-        out["ROUTER_INFERENCE_TOKEN"] = replica
+    from scripts.dev.router_env import scope
+
+    control = out.get("ROUTER_CONTROL_TOKEN")
     if service == "frontend" and control:
         _ = out.setdefault("ROUTER_CONTROL", '{"network":"local","inference_project":"inference"}')
         out["ROUTER_CONTROL__SERVICE_TOKEN"] = control
     if service == "router" and control:
-        out["ROUTER_CONTROL_TOKEN"] = control
         _ = out.setdefault("ROUTER_CONTROL_URL", f"http://127.0.0.1:{SERVICES['frontend']['port']}/frontend/api/internal/router")
         _ = out.setdefault("ROUTER_INFERENCE_URL", f"http://127.0.0.1:{SERVICES['inference']['port']}")
     for k, v in extra.items():
@@ -472,7 +464,7 @@ def build_env(service: str) -> dict[str, str]:
             raise ValueError("realtime.centrifugo_api_key is required")
         out["CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY"] = jwt_secret.strip()
         out["CENTRIFUGO_HTTP_API_KEY"] = api_key.strip()
-    return out
+    return scope(service, out)
 
 
 def _http_ports() -> list[str]:
@@ -707,6 +699,10 @@ def run_all(exclude: set[str] | None = None) -> None:
 
     _ = os.environ.setdefault("ROUTER_CONTROL_TOKEN", secrets.token_urlsafe(32))
     _ = os.environ.setdefault("ROUTER_INFERENCE_TOKEN", secrets.token_urlsafe(32))
+    if "router" in names or "inference" in names:
+        from scripts.dev.router_env import prepare_identities
+
+        prepare_identities()
     os.execvp(mprocs_bin, [mprocs_bin, "-c", str(config_path)])
 
 

@@ -6,18 +6,15 @@ from functools import partial
 
 from pydantic import Field
 
-from core.ai.company_settings.crypto import decrypt_secret
+from core.ai.company_settings import decrypt_secret
 from core.ai.company_settings.schema import (
     CompanyAIProviders,
-    CompanyVoiceOverride,
-    task_connection_id,
 )
 from core.ai.inference import invoke
 from core.ai.llm_config import router_connection_id
 from core.ai.providers import (
     LLM_PROVIDER_DEFAULT_BASE_URLS,
     OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
-    AICapability,
     provider_display_name,
 )
 from core.ai.providers.specs import BALANCE_ENDPOINTS, CUSTOM_PROVIDER_REF_PREFIX
@@ -158,6 +155,7 @@ class _CompanyConnection:
     capability: str | None
     encrypted: str = field(repr=False)
     base_url: str | None
+    ref: str
 
     @property
     def endpoint(self) -> str | None:
@@ -170,22 +168,23 @@ class _CompanyConnection:
 
 def _company_connections(profile: CompanyAIProviders) -> dict[str, _CompanyConnection]:
     accounts: dict[str, _CompanyConnection] = {}
-    for task in AICapability:
-        override = profile.get_capability_override(task)
-        if not override or not override.provider or not override.api_key_encrypted:
-            continue
-        provider = override.provider
-        revision = task_connection_id(task, provider, override.api_key_encrypted)
+    for ref, connection in profile.connections.items():
+        provider = connection.provider
+        tasks = profile.connection_tasks(ref)
+        label = provider_display_name(provider)
+        if connection.label not in tasks:
+            label = f"{label} · {connection.label}"
+        revision = router_connection_id(f"balance/{ref}/{provider}", connection.api_key_encrypted)
         accounts[revision] = _CompanyConnection(
-            provider, provider_display_name(provider), task.value, override.api_key_encrypted,
-            None if isinstance(override, CompanyVoiceOverride) else override.base_url,
+            provider, label, tasks[0] if len(tasks) == 1 else None,
+            connection.api_key_encrypted, connection.base_url, ref,
         )
     for custom in profile.custom_providers:
         ref = f"{CUSTOM_PROVIDER_REF_PREFIX}{custom.id}"
         revision = custom.connection_id
         provider = next((name for name, url in LLM_PROVIDER_DEFAULT_BASE_URLS.items()
                          if url == custom.base_url.rstrip("/")), ref)
-        accounts[revision] = _CompanyConnection(provider, custom.label, None, custom.api_key_encrypted, custom.base_url)
+        accounts[revision] = _CompanyConnection(provider, custom.label, None, custom.api_key_encrypted, custom.base_url, ref)
     return accounts
 
 
@@ -193,7 +192,7 @@ def company_ai_accounts(profile: CompanyAIProviders, scope: CompanyScope, proxy:
     return {
         revision: BalanceAccount(
             item.provider, item.label, _source(proxy, item.provider, item.endpoint, revision, scope),
-            item.capability,
+            item.capability, item.ref,
         )
         for revision, item in _company_connections(profile).items()
     }

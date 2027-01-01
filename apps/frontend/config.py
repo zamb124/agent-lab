@@ -70,6 +70,8 @@ class FrontendSettings(BaseSettings):
     Все базовые поля (database, auth, logging, etc) доступны из родителя.
     """
 
+    router_identity_public_key: str | None = None
+    router_catalog_revision: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9._-]{1,128}$")
     router_control: RouterDeployment | None = None
     cors_allow_origins: list[str] = Field(default_factory=list)
     cors_allow_origin_regex: str | None = None

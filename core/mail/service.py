@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Final, final
 
-from core.ai.company_settings import decrypt_secret, encrypt_secret
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
 from core.authz.service import AuthzService
@@ -119,6 +118,7 @@ from core.namespace import (
 )
 from core.pagination import decode_cursor, encode_cursor
 from core.rag.models import RAGMetadata
+from core.secrets.credentials import decrypt_secret, encrypt_secret
 from core.utils.time import format_instant, utcnow
 
 logger = get_logger(__name__)

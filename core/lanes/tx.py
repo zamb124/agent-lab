@@ -18,11 +18,12 @@ from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 
-from oxyde import atomic, execute_raw
+from oxyde import atomic
 from oxyde.exceptions import UniqueViolationError
 from pydantic import BaseModel
 
 from core.config import get_settings
+from core.db.transaction import is_lock_contention, set_local_lock_timeout
 from core.errors.boundary import PlatformConflictError, PlatformUnavailableError
 from core.events.contract import PlatformEvent
 from core.lanes.models.lane_commit import LaneCommit
@@ -33,8 +34,6 @@ from core.utils.keyed_locks import KeyedLocks
 from core.utils.time import utcnow
 
 logger = get_logger(__name__)
-
-_LOCK_CONTENTION_MARKERS = ("lock timeout", "deadlock detected")
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,12 +107,6 @@ def _replayed[R: BaseModel](
     )
 
 
-def _is_lock_contention(error: RuntimeError) -> bool:
-    """Ошибка драйвера Oxyde (``DatabaseError`` — подкласс ``RuntimeError``) без SQLSTATE: только текст."""
-    message = str(error)
-    return any(marker in message for marker in _LOCK_CONTENTION_MARKERS)
-
-
 async def run_in_lanes[R: BaseModel](
     lane_ids: Sequence[str],
     *,
@@ -155,7 +148,7 @@ async def run_in_lanes[R: BaseModel](
                 raise
             return _replayed(raced, command_type, result_type)
         except RuntimeError as exc:
-            if not _is_lock_contention(exc):
+            if not is_lock_contention(exc):
                 raise
             logger.warning("lanes.lane_busy", lane_ids=ordered, command_type=command_type)
             raise PlatformUnavailableError(
@@ -177,13 +170,7 @@ async def _commit[R: BaseModel](
 ) -> LaneRun[R]:
     lock_timeout_ms = get_settings().lanes.lock_timeout_ms
     async with atomic(using=using):
-        if lock_timeout_ms <= 0:
-            raise ValueError("lanes.lock_timeout_ms must be positive")
-        _ = await execute_raw(
-            "SELECT set_config('lock_timeout', $1, true)",
-            [f"{lock_timeout_ms}ms"],
-            using=using,
-        )
+        await set_local_lock_timeout(using, lock_timeout_ms)
         wait_started = time.perf_counter()
         seqs = await LaneCursor.next_seq(ordered, company_id=company_id, using=using)
         lane_wait_ms = round((time.perf_counter() - wait_started) * 1000.0, 3)

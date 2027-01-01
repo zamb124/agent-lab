@@ -12,7 +12,7 @@ from apps.search.config import (
     SearchTavilyConfig,
     SearchTinyFishConfig,
 )
-from core.ai.company_settings.crypto import decrypt_secret
+from core.ai.company_settings import decrypt_secret
 from core.models.identity_models import Company
 from core.search.company_settings import (
     CompanyLinkupSearchProvider,

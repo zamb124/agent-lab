@@ -8,11 +8,18 @@ from uuid import uuid4
 
 import httpx2
 import tiktoken
-from pydantic import BaseModel, Field
+from linnex_native import inference_digest
+from pydantic import BaseModel, Field, SecretStr
 
-from core.ai.inference_contracts import Intent, Method, Purpose, json_body, wire_digest
+from core.ai.inference_contracts import (
+    WARMUP_PREFIX,
+    Intent,
+    Method,
+    Purpose,
+    json_body,
+)
 from core.ai.providers import PROVIDER_INFERENCE
-from core.capabilities.tokens import execution_token_exp, issue_execution_token
+from core.capabilities.tokens import execution_token_exp, issue_execution_token, sign_claims
 from core.config import get_settings
 from core.context import get_context
 from core.files.audio_probe import probe_audio_duration_ms_from_bytes
@@ -20,6 +27,7 @@ from core.http import ProxyStrategy, get_httpx_client
 from core.imports import lazy_module
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.request_scope import CompanyScope
+from core.secrets.signing import private_key
 from core.types import JsonObject
 
 if TYPE_CHECKING:
@@ -83,6 +91,7 @@ async def invoke(
     purpose: Purpose = "execute", provider: str = PROVIDER_INFERENCE, byok: bool = False,
     file_name: str = "audio", content_type: str = "application/octet-stream",
     target_generation: str | None = None, balance_scope: CompanyScope | None = None,
+    warmup_key: SecretStr | None = None, target_revision: str | None = None,
 ) -> httpx2.Response:
     model = payload.get("model")
     if not isinstance(model, str) or not model.strip():
@@ -120,7 +129,16 @@ async def invoke(
         else:
             raise ValueError("Missing operation input")
     intent = _intent(method, model, purpose, content_type, body, target_generation, units, provider, byok, balance_scope)
-    headers = {"Content-Type": content_type, "Authorization": f"Bearer {issue_execution_token(intent)}"}
+    if purpose == "warmup":
+        if warmup_key is None or not target_revision or not target_generation or byok or provider != PROVIDER_INFERENCE:
+            raise ValueError("Warmup requires a local artifact and a dedicated identity")
+        intent.target_revision = target_revision
+        token = WARMUP_PREFIX + sign_claims(intent, private_key(warmup_key.get_secret_value()))
+    else:
+        if warmup_key is not None or target_revision is not None:
+            raise ValueError("Unexpected warmup credentials")
+        token = issue_execution_token(intent)
+    headers = {"Content-Type": content_type, "Authorization": f"Bearer {token}"}
     async with get_httpx_client(timeout=timeout, strategy=ProxyStrategy.DIRECT_ONLY) as client:
         return await client.post(url, content=body, headers=headers)
 
@@ -144,7 +162,7 @@ def _intent(method: Method, model: str, purpose: Purpose,
     intent = Intent(
         exp=execution_token_exp(30), audience="router.inference", company=company, principal=principal,
         provider=provider, byok=byok, method=method, model=model, purpose=purpose, target_generation=target_generation, units=units,
-        attempt=uuid4().hex, digest=wire_digest(content_type, body),
+        attempt=uuid4().hex, digest=inference_digest(content_type, body),
     )
     return intent
 

@@ -32,6 +32,7 @@ from core.ai.providers import (
     PLATFORM_LLM_PROVIDER_ORDER,
     PROVIDER_INFERENCE,
     AICapability,
+    platform_provider_spec,
     split_linnex_llms_model_ref,
     validate_platform_provider_for_capability,
 )
@@ -81,7 +82,33 @@ def task_connection_id(task: AICapability, provider: str, encrypted: str) -> str
     return router_connection_id(f"{task.value}/{provider}", encrypted)
 
 
-class CompanyLLMOverride(BaseModel):
+class ProviderConnection(BaseModel):
+    """Company credential pinned to its original recipient, independently of task defaults."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", hide_input_in_errors=True, frozen=True)
+    provider: str
+    label: str = Field(min_length=1, max_length=128)
+    api_key_encrypted: str = Field(min_length=1, repr=False)
+    base_url: str | None = None
+
+    @model_validator(mode="after")
+    def check_provider(self) -> "ProviderConnection":
+        spec = platform_provider_spec(self.provider)
+        if not spec or spec.provider != self.provider or not spec.byok_allowed:
+            raise ValueError("This provider does not accept a company key")
+        return self
+
+    @property
+    def version(self) -> str:
+        return router_connection_id(f"edit/{self.provider}/{self.label}", self.api_key_encrypted)
+
+
+class _TaskConnection(BaseModel):
+    connection_ref: str | None = None
+    api_key_encrypted: str | None = Field(default=None, repr=False)
+
+
+class CompanyLLMOverride(_TaskConnection):
     """Override LLM-провайдера для одной capability компании.
 
     - ``provider`` платформенный (см. ``PLATFORM_LLM_PROVIDERS``) или ``custom:<id>``.
@@ -95,7 +122,6 @@ class CompanyLLMOverride(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     provider: str
-    api_key_encrypted: str | None = None
     base_url: str | None = None
     folder_id: str | None = None
     extra_request_headers: dict[str, str] | None = None
@@ -109,7 +135,7 @@ class CompanyLLMOverride(BaseModel):
     )
 
     def connection_id(self, task: AICapability) -> str | None:
-        """A company key belongs to one configured task, even when models coincide."""
+        """Router grants remain bound to the task and current credential generation."""
         if not self.api_key_encrypted:
             return None
         return task_connection_id(task, self.provider, self.api_key_encrypted)
@@ -194,13 +220,12 @@ def _validate_local_transport(
         raise ValueError("Local model transport and credentials belong to Router")
 
 
-class CompanyEmbeddingOverride(BaseModel):
+class CompanyEmbeddingOverride(_TaskConnection):
     """Override embedding-провайдера компании с явной моделью и storage dimension."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     provider: str
-    api_key_encrypted: str | None = None
     base_url: str | None = None
     extra_request_headers: dict[str, str] | None = None
     model: str
@@ -238,7 +263,7 @@ class CompanyEmbeddingOverride(BaseModel):
         return self
 
 
-class CompanyRerankOverride(BaseModel):
+class CompanyRerankOverride(_TaskConnection):
     """Override rerank capability компании.
 
     ``enabled=false`` disables rerank explicitly. Enabled rerank is always a
@@ -250,7 +275,6 @@ class CompanyRerankOverride(BaseModel):
     enabled: bool = True
     provider: str | None = None
     model: str | None = None
-    api_key_encrypted: str | None = None
     base_url: str | None = None
     extra_request_headers: dict[str, str] | None = None
 
@@ -303,13 +327,12 @@ class CompanyRerankOverride(BaseModel):
         return self
 
 
-class CompanyVoiceOverride(BaseModel):
+class CompanyVoiceOverride(_TaskConnection):
     """Override провайдера речи компании (один из stt/tts/vad)."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     provider: str
-    api_key_encrypted: str | None = None
     model: str | None = None
     voice: str | None = None
     language: str | None = None
@@ -428,6 +451,7 @@ class CompanyAIProviders(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     egress: dict[str, ProviderEgress] | None = None
+    connections: dict[str, ProviderConnection] = Field(default_factory=dict)
     custom_providers: list[CompanyCustomOpenAICompatibleProvider] = Field(default_factory=list)
 
     llm_chat: CompanyLLMOverride | None = None
@@ -448,6 +472,39 @@ class CompanyAIProviders(BaseModel):
     @classmethod
     def company_context(cls, value: LLMContextPatch | JsonObject | None) -> JsonObject | None:
         return value.model_dump(exclude_none=True) if isinstance(value, LLMContextPatch) else value
+
+    @model_validator(mode="after")
+    def _bind_connections(self) -> "CompanyAIProviders":
+        # Old per-task keys get stable, distinct references on read. No plaintext or
+        # comparison of masked keys. Persist only the reference on the next write.
+        for task in AICapability:
+            current = self.get_capability_override(task)
+            if current is None or not current.provider:
+                if current is not None and current.connection_ref is not None:
+                    raise ValueError("A connection requires a provider")
+                continue
+            ref = current.connection_ref
+            target = None if isinstance(current, CompanyVoiceOverride) else current.base_url
+            if ref is None:
+                if not current.api_key_encrypted:
+                    continue
+                ref = router_connection_id(f"import/{task.value}/{current.provider}", current.api_key_encrypted)
+                self.connections[ref] = ProviderConnection(
+                    provider=current.provider, label=task.value, base_url=target,
+                    api_key_encrypted=current.api_key_encrypted,
+                )
+            connection = self.connections.get(ref)
+            if not connection or connection.provider != current.provider or connection.base_url != target:
+                raise ValueError("Unknown connection or provider address mismatch")
+            bound = current.model_copy(update={"connection_ref": ref, "api_key_encrypted": connection.api_key_encrypted})
+            setattr(self, task.value, type(current).model_validate(bound.model_dump()))
+        return self
+
+    def connection_tasks(self, ref: str) -> list[str]:
+        return [
+            task.value for task in AICapability
+            if (item := self.get_capability_override(task)) and item.connection_ref == ref
+        ]
 
     @model_validator(mode="after")
     def _v_unique_custom_ids_and_refs(self) -> "CompanyAIProviders":
@@ -552,10 +609,14 @@ class CompanyAIProviders(BaseModel):
 
     def to_metadata_dict(self) -> JsonObject:
         """Сериализация для записи в ``Company.metadata[METADATA_KEY]``."""
-        return require_json_object(
-            self.model_dump(mode="json", exclude_none=True),
-            "CompanyAIProviders.metadata",
-        )
+        excluded: dict[str, set[str]] = {
+            task.value: {"api_key_encrypted"} for task in AICapability
+            if (item := self.get_capability_override(task)) and item.connection_ref
+        }
+        data = require_json_object(self.model_dump(mode="json", exclude_none=True, exclude=excluded))
+        if not self.connections:
+            _ = data.pop("connections", None)
+        return data
 
     def find_custom(self, custom_id: str) -> CompanyCustomOpenAICompatibleProvider:
         for p in self.custom_providers:

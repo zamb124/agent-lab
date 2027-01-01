@@ -18,6 +18,7 @@ from core.models.router_key_change import RouterKeyChange
 from core.utils.time import format_instant, utcnow
 from tests.fixtures.agreements import business_workspace
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
+from tests.fixtures.router_identity import active_router_key
 
 
 @pytest.mark.asyncio
@@ -415,14 +416,14 @@ async def test_incident_hold_revokes_paused_router_key_and_both_generations(
         assert rotated
         replacement, second = rotated
         assert second
-        assert await ApiKeyRecord.active_router_key(first) and await ApiKeyRecord.active_router_key(second)
+        assert await active_router_key(first) and await active_router_key(second)
         paused = await ApiKeyRecord.change_access(key.key_id, company_id, owner, "paused", revision=replacement.revision)
         assert paused and paused.paused
     await workspace.hold(True, actor_id=system_user_id)
     await workspace.hold(False, actor_id=system_user_id)
     with workspace.as_owner():
-        assert await ApiKeyRecord.active_router_key(first) is None
-        assert await ApiKeyRecord.active_router_key(second) is None
+        assert await active_router_key(first) is None
+        assert await active_router_key(second) is None
         assert await ApiKeyRecord.change_access(key.key_id, company_id, owner, "resumed", revision=paused.revision) is None
         last, = await RouterKeyChange.page_by_revision_desc(company_id, key.key_id, None, limit=1)
         assert last.action == "revoked" and last.actor_id == system_user_id

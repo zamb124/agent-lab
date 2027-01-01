@@ -1,11 +1,17 @@
 """API errors at the public boundary. Use HTTP instead of SDK exception mappings."""
 
+from pathlib import Path
+
 import httpx2
 import pytest
+from aiohttp import web
 
 from core.ai.router_control import RouterCall
 from core.types import parse_json_object, require_json_object
-from tests.router.client import Router
+from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
+from tests.router.client import Router, running_router
+from tests.router.load_probe import router_metrics
 from tests.router.media import PNG, WAV
 
 
@@ -287,3 +293,59 @@ async def test_context_rejection_is_typed_bounded_and_private(
     _ = check_failure(result, status, mapped)
     assert "x-linnex-model-refused" not in result.headers
     assert len(sends) == len(receipts) == 1
+
+
+async def test_cold_start_and_control_outage_do_not_grant_access(router_executable: Path) -> None:
+    """Exercise a real Rust process before, during and after a control-plane outage."""
+    online = False
+    calls: list[str] = []
+    auth = {"Authorization": "Bearer private"}
+
+    async def control(request: web.Request) -> web.Response:
+        assert request.headers["x-linnex-service"] == TEST_ROUTER_CONTROL_TOKEN
+        calls.append(request.path)
+        if not online:
+            assert request.transport is not None
+            request.transport.abort()
+            return web.Response(status=503)
+        if request.path == "/ready":
+            return web.json_response({"ready": True})
+        assert request.headers["Authorization"] == auth["Authorization"]
+        return web.json_response({"models": [{"id": "test/model", "created": 1, "owned_by": "test"}]})
+
+    async def unavailable(client: httpx2.AsyncClient) -> None:
+        assert (await client.get("/health")).status_code == 200
+        assert (await client.get("/ready")).status_code == 503
+        _ = check_failure(await client.get("/v1/models"), 401, "invalid_api_key")
+        _ = check_failure(await client.get("/v1/models", headers=auth), 503, "control_unavailable")
+        payload = {"model": "test/model", "messages": [{"role": "user", "content": "private"}]}
+        reply = await client.post("/v1/chat/completions", json=payload, headers=auth)
+        _ = check_failure(reply, 503, "control_unavailable")
+        assert TEST_ROUTER_CONTROL_TOKEN not in reply.text
+
+    app = web.Application()
+    _ = app.router.add_post("/ready", control)
+    _ = app.router.add_post("/catalog", control)
+    _ = app.router.add_post("/admit", control)
+    async with (
+        ephemeral_web_server(app) as endpoint,
+        running_router(router_executable, endpoint) as (url, process),
+        httpx2.AsyncClient(base_url=url.removesuffix("/v1"), trust_env=False) as client,
+    ):
+        await unavailable(client)
+        assert calls == ["/ready", "/catalog", "/admit"]
+        calls.clear()
+        online = True
+        assert (await client.get("/ready")).status_code == 200
+        assert (await client.get("/v1/models", headers=auth)).status_code == 200
+        assert calls == ["/ready", "/catalog"]
+        calls.clear()
+        online = False
+        await unavailable(client)
+        assert calls == ["/ready", "/catalog", "/admit"]
+        metrics = router_metrics((await client.get("/metrics")).text)
+        assert metrics["router_catalog_seconds_count"] == "3"
+        assert metrics["router_admission_seconds_count"] == "2"
+        for stage in ("confirmation", "inference_admission", "reconnect"):
+            assert metrics[f"router_{stage}_seconds_count"] == "0"
+        assert process.returncode is None

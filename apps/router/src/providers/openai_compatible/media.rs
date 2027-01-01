@@ -50,7 +50,7 @@ impl Upload {
         let mut data = json!({});
         let mut files = Vec::new();
         let mut len = 0;
-        let mut digest = crate::fingerprint::Fingerprint::new(b"router-files-v1");
+        let mut digest = linnex_capabilities::Fingerprint::new(b"router-files-v1");
         let (primary, fields): (&str, &[&str]) = match path {
             "audio/transcriptions" => ("file", &["language", "temperature"]),
             "images/edits" => (

@@ -1,11 +1,17 @@
 FROM rust:1.100.1-bookworm AS build
-WORKDIR /build
+COPY core/authz/native /build/core/authz/native
+COPY core/http/native /build/core/http/native
+COPY core/http/transport /build/core/http/transport
+COPY core/billing/native /build/core/billing/native
+COPY core/capabilities/native /build/core/capabilities/native
+WORKDIR /build/apps/router
 COPY apps/router/Cargo.toml apps/router/Cargo.lock ./
 COPY apps/router/src ./src
 RUN cargo build --locked --release
 
 FROM debian:bookworm-slim
-COPY --from=build /build/target/release/linnex-router /usr/local/bin/linnex-router
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /build/apps/router/target/release/linnex-router /usr/local/bin/linnex-router
 USER 65532:65532
 EXPOSE 8030
 ENTRYPOINT ["/usr/local/bin/linnex-router"]

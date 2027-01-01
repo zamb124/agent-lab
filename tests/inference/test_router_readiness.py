@@ -13,6 +13,7 @@ from core.config.models import InferenceInfraConfig
 from core.models.inference_model import InferenceModel
 from core.types import JsonObject
 from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.test_database_env import TEST_PERMIT_PUBLIC, TEST_WARMUP_PRIVATE
 
 pytestmark = pytest.mark.inference_cpu
 
@@ -32,7 +33,7 @@ async def test_late_router_defers_warmup_and_publishes_once(
         model_id=uuid4().hex, api_model_id=f"delayed-{unique_id}", hf_model_id="test/pinned",
         status="downloading", kind="embedding", generation=uuid4().hex, params={"dimension": 2},
     )
-    runtime = Runtime(InferenceInfraConfig(backend="placeholder", accelerator="cpu"), replica_token=SecretStr("test"))
+    runtime = Runtime(InferenceInfraConfig(backend="placeholder", accelerator="cpu"), permit_public_key=TEST_PERMIT_PUBLIC, warmup_key=SecretStr(TEST_WARMUP_PRIVATE), replica_token=SecretStr("test"))
 
     @app.get("/ready/inference")
     async def ready() -> Response:
@@ -82,7 +83,7 @@ async def test_cancelled_or_rejected_warmup_is_not_requeued(
         model_id=uuid4().hex, api_model_id=f"cancel-{unique_id}", hf_model_id="test/pinned",
         status="downloading", kind="rerank", generation=uuid4().hex,
     )
-    runtime = Runtime(InferenceInfraConfig(backend="placeholder", accelerator="cpu"), replica_token=SecretStr("test"))
+    runtime = Runtime(InferenceInfraConfig(backend="placeholder", accelerator="cpu"), permit_public_key=TEST_PERMIT_PUBLIC, warmup_key=SecretStr(TEST_WARMUP_PRIVATE), replica_token=SecretStr("test"))
     probes = 0
 
     @app.get("/ready/inference")

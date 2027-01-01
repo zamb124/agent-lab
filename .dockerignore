@@ -8,6 +8,7 @@ site
 .dockerignore
 node_modules
 **/ui-dist
+**/target
 *.tsbuildinfo
 deploy/bin
 .docker

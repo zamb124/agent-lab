@@ -1,4 +1,5 @@
 import { css, html, nothing, type CSSResultGroup } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -42,12 +43,13 @@ function name(row: AIProviderNetwork) {
 export class ProviderNetwork extends PlatformElement {
     static override properties = {
         network: { attribute: false }, provider: { attribute: false }, feedback: { attribute: false },
-        _selected: { state: true }, _query: { state: true },
+        selected: { attribute: false }, connectedProviders: { attribute: false }, _query: { state: true },
     };
     declare network: ReturnType<typeof providerNetwork>;
     declare provider: string | null;
     declare feedback: NetworkFeedback | null;
-    declare _selected: string | undefined;
+    declare selected: string | undefined;
+    declare connectedProviders: ReadonlySet<string>;
     declare _query: string | undefined;
 
     static override styles: CSSResultGroup = [PlatformElement.styles, css`
@@ -65,7 +67,23 @@ export class ProviderNetwork extends PlatformElement {
             border: 1px solid var(--glass-border-medium); border-radius: var(--radius-lg);
             margin-top: var(--space-3); background: var(--glass-tint-subtle);
         }
-        .workspace.with-list { grid-template-columns: minmax(17rem, 29%) minmax(0, 1fr); }
+        .workspace.with-list { grid-template-columns: minmax(16rem, 27%) minmax(0, 1fr); min-height: 20rem; }
+        .entry small[data-connected] { color: var(--success); }
+        details { border-top: 1px solid var(--glass-border-medium); }
+        summary {
+            display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); cursor: pointer;
+            font-size: var(--text-sm); font-weight: var(--font-medium); list-style: none;
+            min-height: var(--control-min-tap-target); padding-top: var(--space-1);
+        }
+        summary::-webkit-details-marker { display: none; }
+        summary:hover { color: var(--accent); }
+        summary .mode { margin-inline-start: auto; font-weight: var(--font-normal); color: var(--text-secondary); }
+        summary .mode.blocked { color: var(--error); }
+        details > summary::after { margin-inline-start: var(--space-1); }
+        .options { display: grid; gap: var(--space-3); padding-top: var(--space-2); }
+        .options .scope { font-size: var(--text-xs); }
+        .editor { grid-template-rows: auto 1fr auto; }
+        .editor > slot { min-width: 0; }
         .directory { display: flex; flex-direction: column; min-width: 0; min-height: 0; contain: size; padding: var(--space-3);
             gap: var(--space-2); border-inline-end: 1px solid var(--glass-border-subtle); }
         .results { overflow: auto; overscroll-behavior: contain; flex: 1; min-height: 0; scrollbar-width: thin; }
@@ -85,7 +103,7 @@ export class ProviderNetwork extends PlatformElement {
         }
         .entry[aria-current=true] .identity { color: var(--text-on-accent); background: var(--accent); }
         .empty { padding: var(--space-3); }
-        .editor { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-5); min-width: 0; }
+        .editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4) var(--space-5) var(--space-2); min-width: 0; }
         .intro { display: grid; gap: var(--space-2); }
         .compact { display: none; }
         .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
@@ -148,8 +166,19 @@ export class ProviderNetwork extends PlatformElement {
 
     private get _current() {
         const rows = this.network?.providers ?? [];
-        const key = this.provider ?? this._selected;
+        const key = this.provider ?? this.selected;
         return rows.find(row => row.provider === key) ?? (this.provider ? undefined : rows[0]);
+    }
+
+    private _select(provider: string) {
+        this.emit('provider-select', { provider });
+    }
+
+    private _status(row: AIProviderNetwork) {
+        if (row.active === 'blocked') return this.t('provider_network.blocked');
+        if (row.provider.startsWith('custom:')) return this.t('settings_page.ai_providers.own_server');
+        return this.t(this.connectedProviders.has(row.provider)
+            ? 'settings_page.ai_providers.key_saved' : 'settings_page.ai_providers.platform_access');
     }
 
     private _systemRule(row: AIProviderNetwork) {
@@ -188,15 +217,15 @@ export class ProviderNetwork extends PlatformElement {
                     .placeholder=${this.t('provider_network.search')} .value=${this._query ?? ''}
                     @change=${(event: CustomEvent<{ value: string }>) => { this._query = event.detail.value; }}
                     @keydown=${(event: KeyboardEvent) => {
-                        if (event.key === 'Enter' && visible.length === 1 && visible[0]) this._selected = visible[0].provider;
+                        if (event.key === 'Enter' && visible.length === 1 && visible[0]) this._select(visible[0].provider);
                     }}>
                 </platform-field>
                 <div class="results">
                     ${visible.map(item => html`
                         <button class="btn btn-ghost entry" type="button" aria-current=${String(item === row)}
-                            data-provider=${item.provider} tabindex=${item === tabStop ? 0 : -1} @click=${() => { this._selected = item.provider; }}>
+                            data-provider=${item.provider} tabindex=${item === tabStop ? 0 : -1} @click=${() => { this._select(item.provider); }}>
                             <span class="identity" aria-hidden="true">${item.label.slice(0, 2).toUpperCase()}</span>
-                            <span>${name(item)}<small>${this.t('provider_network.' + item.active)}</small></span>
+                            <span>${item.label}<small ?data-connected=${this.connectedProviders.has(item.provider) && item.active !== 'blocked'}>${this._status(item)}</small></span>
                             ${item.active === 'blocked' ? html`<platform-icon name="lock" size="15"></platform-icon>`
                                 : item === row ? html`<platform-icon name="arrow-right" size="16"></platform-icon>` : nothing}
                         </button>`)}
@@ -239,11 +268,10 @@ export class ProviderNetwork extends PlatformElement {
         const busy = this.feedback?.phase === 'saving';
         const feedback = this.feedback?.row === row ? this.feedback.phase : null;
         return html`
-            <header>
-                <h3>${this.t('provider_network.title')}</h3>
-                <span class="scope"><platform-icon name=${system ? 'shield' : 'users'} size="15"></platform-icon>
-                    ${system ? this.t('provider_network.system') : this.t('provider_network.company')}</span>
-            </header>
+            ${this.provider ? nothing : html`<header>
+                <h3>${this.t('settings_page.ai_providers.connections')}</h3>
+                <slot name="actions"></slot>
+            </header>`}
             <div class=${this.provider ? 'workspace' : 'workspace with-list'}>
                 ${this.provider ? nothing : this._picker(this.network.providers, row)}
                 <section class="editor">
@@ -251,16 +279,26 @@ export class ProviderNetwork extends PlatformElement {
                         ${this.provider ? nothing : html`
                             <platform-field class="compact" type="enum" mode="edit" .label=${this.t('provider_network.provider')}
                                 .value=${row.provider} .config=${{ allowBlank: false, values: this.network.providers.map(item => ({
-                                    value: item.provider, label: name(item) + ' · ' + this.t('provider_network.' + item.active),
+                                    value: item.provider, label: name(item) + ' · ' + this._status(item),
                                 })) }}
                                 @change=${(event: CustomEvent<{ value: string }>) => {
-                                    this._selected = event.detail.value;
+                                    this._select(event.detail.value);
                                     this._query = '';
                                 }}>
                             </platform-field>`}
-                        <h4>${name(row)}</h4>
-                        <p>${system ? this.t('provider_network.system_help') : this.t('provider_network.company_help')}</p>
+                        ${row.provider.startsWith('custom:') ? nothing : html`<h4>${row.label}</h4>`}
                     </div>
+                    <slot></slot>
+                    ${keyed(row.provider, html`<details>
+                    <summary>
+                        <platform-icon name="globe" size="16"></platform-icon>
+                        ${this.t('provider_network.title')}
+                        <span class=${blocked ? 'mode blocked' : 'mode'}>${this.t('provider_network.' + row.active)}</span>
+                    </summary>
+                    <div class="options">
+                        <span class="scope"><platform-icon name=${system ? 'shield' : 'users'} size="15"></platform-icon>
+                            ${system ? this.t('provider_network.system') : this.t('provider_network.company')}</span>
+                        <p>${system ? this.t('provider_network.system_help') : this.t('provider_network.company_help')}</p>
                     <div class="grid" role="group" aria-label=${this.t('provider_network.title')} aria-busy=${String(busy)}>
                         ${routes.map(mode => this._option(row, mode))}
                     </div>
@@ -296,6 +334,7 @@ export class ProviderNetwork extends PlatformElement {
                         <button type="button" class="btn btn-ghost" @click=${() => this.emit('network-reload')}>
                             ${this.t('router_limits.refresh')}
                         </button></div>` : nothing}
+                    </div></details>`)}
                 </section>
             </div>`;
     }

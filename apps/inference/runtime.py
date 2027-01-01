@@ -1,6 +1,7 @@
 """Only the device worker mutates resident artifacts and executes model code."""
 
 import gc
+import heapq
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
@@ -8,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import torch
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from fastapi import Response
 from fastapi.responses import JSONResponse
 from pydantic import SecretStr
@@ -35,6 +37,7 @@ from core.models.inference_model import (
     InferenceCatalogEntry,
     InferenceModelKind,
 )
+from core.secrets.signing import public_key
 from core.types import JsonObject
 from core.utils.background import run_with_log_context
 
@@ -68,7 +71,10 @@ def available_ram(proc: Path, cgroup: Path) -> int | None:
 
 
 class Runtime:
-    def __init__(self, cfg: InferenceInfraConfig, *, replica_token: SecretStr) -> None:
+    def __init__(self, cfg: InferenceInfraConfig, *, replica_token: SecretStr, permit_public_key: str,
+                 warmup_key: SecretStr) -> None:
+        self.warmup_key: SecretStr = warmup_key
+        self.permit_issuer: Ed25519PublicKey = public_key(permit_public_key)
         self.replica_token: SecretStr = replica_token
         self.cfg: InferenceInfraConfig = cfg
         self.devices: dict[InferenceModelKind, str] = {
@@ -77,7 +83,8 @@ class Runtime:
         self.queue: Scheduler = Scheduler(cfg.queue_capacity, cfg.request_timeout_seconds)
         self.residents: dict[Key, Resident] = {}
         self.profiles: dict[tuple[str, str], Key] = {}
-        self.used: dict[str, int] = {}
+        self._used: set[str] = set()
+        self._expirations: list[tuple[int, str]] = []
         self.sessions: dict[str, int] = {}
         # The worker adds failed bindings even after a caller disconnects. Only
         # the placement loop removes them, after the database acknowledges.
@@ -105,11 +112,17 @@ class Runtime:
 
     def consume(self, permit: Permit) -> None:
         now = int(time.time())
-        if len(self.used) >= 1024:
-            self.used = {k: v for k, v in self.used.items() if v >= now}
-        if permit.exp <= now or permit.intent.attempt in self.used or len(self.used) >= 65536:
+        # A second permit can be minted for a still-live maintenance intent.
+        # Keep the attempt until the original signature expires. No full scans.
+        while self._expirations and self._expirations[0][0] <= now:
+            _, expired = heapq.heappop(self._expirations)
+            self._used.remove(expired)
+        attempt = permit.intent.attempt
+        if (not now < permit.exp <= min(now + 15, permit.intent.exp)
+                or attempt in self._used or len(self._used) >= 65536):
             raise ValueError("Invalid or repeated attempt")
-        self.used[permit.intent.attempt] = permit.exp
+        self._used.add(attempt)
+        heapq.heappush(self._expirations, (permit.intent.exp, attempt))
 
     def drop(self, model: str, generation: str | None = None) -> Response:
         for binding in self.profiles.copy():

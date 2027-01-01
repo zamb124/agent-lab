@@ -26,14 +26,14 @@ pub(super) struct Receipt {
     context: RequestContext,
     operation_id: String,
     usage: Option<Usage>,
-    image_cost: Option<f64>,
+    image_cost: Option<serde_json::Number>,
     inference_units: Option<u64>,
     needs_output_tokens: bool,
     pub(super) needs_usd: bool,
     pub(super) chat_stream_started: Option<std::time::Instant>,
     pub(super) proxy_connection: Option<crate::transport::ConnectionSample>,
     pub(super) replacement: bool,
-    submitted: bool,
+    pending: Option<tokio_util::task::task_tracker::TaskTrackerToken>,
 }
 
 impl Receipt {
@@ -59,6 +59,7 @@ impl Receipt {
     ) -> Self {
         gateway.metrics.active.inc();
         Self {
+            pending: Some(gateway.drain.pending.token()),
             gateway,
             context,
             operation_id,
@@ -70,7 +71,6 @@ impl Receipt {
             chat_stream_started: None,
             proxy_connection: None,
             replacement: false,
-            submitted: false,
         }
     }
 
@@ -122,19 +122,23 @@ impl Receipt {
     }
 
     fn submit(&mut self, outcome: Outcome) -> tokio::task::JoinHandle<Result<(), Failure>> {
-        self.submitted = true;
+        // Include scheduler delay and all retries in one measurement per receipt.
+        let timer = self.gateway.metrics.confirmations.start_timer();
+        // Move the existing lease into the spawned task. There must be no gap
+        // where graceful shutdown can observe zero work between these owners.
+        let pending = self.pending.take();
         let gateway = self.gateway.clone();
         let id = std::mem::take(&mut self.operation_id);
         let usage = self.usage.take();
-        let image_cost = self.image_cost;
+        let image_cost = self.image_cost.take();
         let units = self.inference_units;
         let proxy_connection = self.proxy_connection;
         let replacement = self.replacement;
-        gateway.metrics.active.dec();
         if outcome == Outcome::Unknown {
             gateway.metrics.uncertain.inc();
         }
         tokio::spawn(async move {
+            let _guard = pending;
             let ack = gateway
                 .finish(
                     &id,
@@ -148,6 +152,8 @@ impl Receipt {
                     units,
                 )
                 .await;
+            gateway.metrics.active.dec();
+            timer.observe_duration();
             if ack.is_err() {
                 gateway.metrics.unacknowledged.inc();
             }
@@ -197,7 +203,7 @@ impl Receipt {
 
 impl Drop for Receipt {
     fn drop(&mut self) {
-        if !self.submitted {
+        if self.pending.is_some() {
             // No proof of a free request on downstream cancellation.
             drop(self.submit(Outcome::Unknown));
         }

@@ -1,11 +1,14 @@
 """Команды AI-провайдеров компании: capability override, custom OpenAI-compatible провайдеры, LLM-контекст.
 
 Хранилище — ``Company.metadata['ai_providers']`` (``core.ai.company_settings.schema``),
-секреты шифруются Fernet (``core.ai.company_settings.crypto``). Бренд для подписей каталога
+секреты шифруются Fernet (``core.secrets.credentials``). Бренд для подписей каталога
 резолвится по `public_host` из payload (REST — Host запроса, WS — `window.location.host`).
 """
 
 from __future__ import annotations
+
+from typing import Literal
+from uuid import uuid4
 
 from pydantic import Field, ValidationError
 
@@ -33,6 +36,7 @@ from core.ai.company_settings.platform_defaults import (
     platform_default_provider_for_capability,
 )
 from core.ai.company_settings.resolver import resolve_llm_fallback_models
+from core.ai.company_settings.schema import ProviderConnection
 from core.ai.company_settings.speech import speech_models, validate_speech_selection
 from core.ai.free_pool import PlatformFreeModelsCache, free_options_for_capability
 from core.ai.llm_models_service import selectable_model_ids
@@ -75,6 +79,16 @@ logger = get_logger(__name__)
 
 class AIProvidersSnapshotPayload(StrictBaseModel):
     public_host: str | None = Field(default=None, description="Host браузера для бренда подписей каталога")
+
+
+class AIConnectionChange(StrictBaseModel):
+    action: Literal["save", "remove"]
+    provider: str = Field(min_length=1)
+    company_id: str = Field(min_length=1)
+    ref: str | None = None
+    expected: str | None = None
+    label: str | None = Field(default=None, max_length=128)
+    api_key: str | None = Field(default=None, repr=False)
 
 
 class AIProviderNetworkUpdate(StrictBaseModel):
@@ -169,6 +183,7 @@ def _llm_override_to_public(
         "capability": capability.value,
         "kind": "llm",
         "configured": ov is not None,
+        "connection_ref": ov.connection_ref if ov else None,
         "cost_origin": override_cost_origin(ov) if ov else None,
         "provider": ov.provider if ov else None,
         "model": ov.model if ov else None,
@@ -200,6 +215,7 @@ def _embedding_override_to_public(ov: CompanyEmbeddingOverride | None) -> JsonOb
         "capability": AICapability.EMBEDDING.value,
         "kind": "embedding",
         "configured": ov is not None,
+        "connection_ref": ov.connection_ref if ov else None,
         "cost_origin": override_cost_origin(ov) if ov else None,
         "provider": ov.provider if ov else None,
         "model": ov.model if ov else None,
@@ -218,6 +234,7 @@ def _rerank_override_to_public(ov: CompanyRerankOverride | None) -> JsonObject:
         "capability": AICapability.RERANK.value,
         "kind": "rerank",
         "configured": ov is not None,
+        "connection_ref": ov.connection_ref if ov else None,
         "cost_origin": override_cost_origin(ov) if ov else None,
         "enabled": ov.enabled if ov else True,
         "provider": ov.provider if ov else None,
@@ -240,6 +257,7 @@ def _voice_override_to_public(
         "kind": "voice",
         "response_format": ov.response_format if ov else None,
         "configured": ov is not None,
+        "connection_ref": ov.connection_ref if ov else None,
         "cost_origin": override_cost_origin(ov) if ov else None,
         "provider": ov.provider if ov else None,
         "model": ov.model if ov else None,
@@ -616,6 +634,45 @@ async def _network_rows(di: Di, company: Company, aip: CompanyAIProviders) -> li
     ]
 
 
+async def op_ai_providers_connection_change(
+    payload: AIConnectionChange, *, user: User, di: Di,
+) -> AIProvidersMutationResult:
+    company = await _require_admin_company(di)
+    profile = _load_aip(company)
+    ref = payload.ref if payload.ref is not None else uuid4().hex
+    connections = profile.connections.copy()
+    previous = connections.get(ref)
+    if (company.company_id != payload.company_id or (payload.ref is not None and not previous)
+            or (previous and previous.provider != payload.provider)
+            or payload.expected != (previous.version if previous else None)):
+        raise_invalid(ValueError("Connection changed. Reload before saving."))
+    if payload.action == "remove":
+        if not previous or profile.connection_tasks(ref):
+            raise_invalid(ValueError("Unassign the connection from all tasks before removing it."))
+        del connections[ref]
+    else:
+        label = (payload.label or "").strip()
+        if not label or any(
+            key != ref and row.provider == payload.provider and row.label.casefold() == label.casefold()
+            for key, row in connections.items()
+        ):
+            raise_invalid(ValueError("A unique connection name is required."))
+        target = previous.base_url if previous else None
+        encrypted = _provider_key(payload.api_key, previous.api_key_encrypted if previous else None, target, target)
+        if not encrypted:
+            raise_invalid(ValueError("Provider key is required"))
+        try:
+            connections[ref] = ProviderConnection(
+                provider=payload.provider, label=label, api_key_encrypted=encrypted, base_url=target,
+            )
+        except ValidationError:
+            raise_invalid(ValueError("This provider does not accept a company key"))
+    await _save_aip(company, _validated_ai_providers(profile.model_copy(update={"connections": connections})))
+    logger.info("ai_providers.connection_changed", company_id=company.company_id, user_id=user.user_id,
+                provider=payload.provider, action=payload.action)
+    return AIProvidersMutationResult()
+
+
 async def op_ai_providers_network_update(
     payload: AIProviderNetworkUpdate, *, user: User, di: Di,
 ) -> AIProviderNetwork:
@@ -657,6 +714,11 @@ async def op_ai_providers_snapshot(
             )),
             "providers": [require_json_object(row.model_dump(mode="json")) for row in await _network_rows(di, company, aip)],
         },
+        "connections": [
+            {"ref": ref, "provider": entry.provider, "label": entry.label, "version": entry.version,
+             "key_masked": mask_encrypted_secret(entry.api_key_encrypted), "base_url": entry.base_url}
+            for ref, entry in aip.connections.items()
+        ],
         "capabilities": _public_capabilities(aip),
         "custom_capabilities": list(CompanyCustomOpenAICompatibleProvider.supported_capabilities),
         "custom_providers": [_custom_provider_to_public(p) for p in aip.custom_providers],
@@ -761,10 +823,19 @@ async def op_ai_providers_capability_update(
         previous = aip.get_capability_override(cap)
         if previous and previous.provider != (payload.provider or "").strip():
             previous = None
-        encrypted = _provider_key(
-            payload.api_key, previous.api_key_encrypted if previous else None,
-            previous.base_url if previous and not isinstance(previous, CompanyVoiceOverride) else None, payload.base_url,
-        )
+        ref = payload.connection_ref
+        if ref is None and previous and not (payload.api_key or "").strip():
+            ref = previous.connection_ref
+        if ref:
+            connection = aip.connections.get(ref)
+            if (not connection or connection.provider != payload.provider or (payload.api_key or "").strip()
+                    or (payload.base_url and payload.base_url != connection.base_url)
+                    or (cap in VOICE_CAPABILITIES and connection.base_url)):
+                raise ValueError("Invalid provider connection or address")
+            payload = payload.model_copy(update={"base_url": connection.base_url})
+            encrypted = connection.api_key_encrypted
+        else:
+            encrypted = _provider_key(payload.api_key, None, None, payload.base_url)
         if cap in LLM_CAPABILITIES:
             updated_override: (
                 CompanyLLMOverride | CompanyEmbeddingOverride | CompanyRerankOverride | CompanyVoiceOverride
@@ -784,6 +855,7 @@ async def op_ai_providers_capability_update(
                 updated_override.response_format = previous.response_format
         else:
             raise_invalid(ValueError(f"capability {payload.capability} is not supported"))
+        updated_override.connection_ref = ref or None
         updated_aip = _validated_ai_providers(aip.model_copy(update={cap.value: updated_override}))
     except (ValueError, ValidationError) as exc:
         raise_invalid(exc)

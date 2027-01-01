@@ -18,7 +18,7 @@ from core.ai.router_routes import RouterDeployment, RouterTarget
 from core.models.billing_resource_price import BillingResourcePrice
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.financial import post_test_movement
-from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, router_identity_env
 from tests.router.application import (
     CONTROL,
     KEYS,
@@ -115,7 +115,7 @@ async def test_same_alias_checks_the_whole_selection_before_first_send(
             assert {m.id for m in (await initial.models.list()).data} == set(models)
         _ = await AIModelRecord.set(blocked)
         with emulator_server.serve(frontend_app, strip_prefix=True) as server:
-            async with running_router(router_executable, server + CONTROL) as (replica, _proc):
+            async with running_router(router_executable, server + CONTROL, identity=router_identity_env()) as (replica, _proc):
                 for url in (application_url, replica):
                     async with sdk(url, secret) as first, sdk(url, second_key) as second:
                         assert [m.id for m in (await first.models.list()).data] == [models[0]]
@@ -199,7 +199,7 @@ async def test_project_quota_and_protocol_are_bound_before_delivery(
                 })
                 return reply.status_code
 
-        async with running_router(router_executable, server + CONTROL) as (replica, _proc):
+        async with running_router(router_executable, server + CONTROL, identity=router_identity_env()) as (replica, _proc):
             assert await ask(application_url, separate) == await messages(replica, first) == 403
             assert not chat_sends and not native_sends
             # The same alias cannot act as an implicit fallback across protocols or projects.

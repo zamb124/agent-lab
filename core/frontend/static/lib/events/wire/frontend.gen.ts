@@ -6,6 +6,20 @@
 
 
 /**
+ * AIConnectionChange
+ */
+export interface AIConnectionChange {
+    "action": "save" | "remove";
+    "provider": string;
+    "company_id": string;
+    "ref"?: string | null | undefined;
+    "expected"?: string | null | undefined;
+    "label"?: string | null | undefined;
+    "api_key"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * AIProviderErrorClass
  */
 export type AIProviderErrorClass = "rate_limited" | "payment_required" | "auth_rejected" | "probe_denied" | "timeout" | "transient" | "http_error" | "transport" | "content_filter" | "unspecified";
@@ -47,6 +61,10 @@ export interface AIProvidersCapabilityIdPayload {
 export interface AIProvidersCapabilityPayload {
     "enabled"?: boolean | null | undefined;
     "provider"?: string | null | undefined;
+    /**
+     * Company connection ID, empty string for platform billing
+     */
+    "connection_ref"?: string | null | undefined;
     "api_key"?: string | null | undefined;
     "base_url"?: string | null | undefined;
     "folder_id"?: string | null | undefined;
@@ -485,6 +503,14 @@ export interface BankReceipt {
     "payer_inn": string;
     "reference": string;
     "confirmed": boolean;
+    [key: string]: unknown;
+}
+
+/**
+ * BillingHistoryRequest
+ */
+export interface BillingHistoryRequest {
+    "offset"?: number | undefined;
     [key: string]: unknown;
 }
 
@@ -1360,6 +1386,15 @@ export type EmptyPayload = {
 };
 
 /**
+ * FiscalReceiptLink
+ */
+export interface FiscalReceiptLink {
+    "url": string;
+    "refund": boolean;
+    [key: string]: unknown;
+}
+
+/**
  * Настройки ленты и композера; ими владеет блок conversation.
  */
 export interface FlowUIConversationSettings {
@@ -1675,14 +1710,6 @@ export interface LedgerPage {
     "reference"?: string | undefined;
     "offset"?: number | undefined;
     "limit"?: number | undefined;
-    [key: string]: unknown;
-}
-
-/**
- * ListResponse[TransactionResponse]
- */
-export interface ListResponse_TransactionResponse_ {
-    "items": TransactionResponse[];
     [key: string]: unknown;
 }
 
@@ -2048,6 +2075,17 @@ export interface OffsetPage_TeamMemberResponse_ {
 }
 
 /**
+ * OffsetPage[TransactionResponse]
+ */
+export interface OffsetPage_TransactionResponse_ {
+    "items": TransactionResponse[];
+    "total": number;
+    "limit": number;
+    "offset": number;
+    [key: string]: unknown;
+}
+
+/**
  * OffsetPage[dict[str, JsonValue]]
  */
 export interface OffsetPage_dict_str__JsonValue__ {
@@ -2117,6 +2155,7 @@ export type PaymentStatus = "pending" | "success" | "failed" | "cancelled" | "re
  * Начисление гранта на баланс (только компания system).
  */
 export interface PlatformBillingBalanceGrantRequest {
+    "operation_id": string;
     /**
      * ID компании-получателя
      */
@@ -2367,6 +2406,7 @@ export interface ProviderBalance {
     "provider": string;
     "label": string;
     "capability"?: string | null | undefined;
+    "connection_ref"?: string | null | undefined;
     "group": ProviderBalanceGroup;
     "status": ProviderBalanceStatus;
     "checked_at": string | null;
@@ -2660,6 +2700,17 @@ export interface RouterPublication {
     "profile": RouterChatProfile;
     "version": ModelName;
     "providers": ModelName[];
+    "choices"?: RouterRecipientChoice[] | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * A narrower grant, scoped to one publication. Never carries a credential reference.
+ */
+export interface RouterRecipientChoice {
+    "choice_id": RouterOfferId;
+    "provider": ModelName;
+    "connection_label"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -3092,6 +3143,8 @@ export interface TransactionResponse {
     "external_payment_id": string | null;
     "created_at": string;
     "completed_at": string | null;
+    "receipts"?: FiscalReceiptLink[] | undefined;
+    "receipt_status"?: "waiting" | "error" | "ready" | null | undefined;
     /**
      * Аудит и комментарии (для гранта: granted_by_user_id, note)
      */
@@ -3123,6 +3176,7 @@ export type dict = Record<string, JsonValue>;
 export interface FrontendCommandMap {
     "frontend/ai_providers/capability_remove_requested": { payload: AIProvidersCapabilityIdPayload; result: AIProvidersMutationResult },
     "frontend/ai_providers/capability_update_requested": { payload: AIProvidersCapabilityPayload; result: AIProvidersMutationResult },
+    "frontend/ai_providers/connection_change_requested": { payload: AIConnectionChange; result: AIProvidersMutationResult },
     "frontend/ai_providers/custom_create_requested": { payload: CustomProviderCreate; result: CustomProviderCreated },
     "frontend/ai_providers/custom_remove_requested": { payload: CustomProviderIdPayload; result: AIProvidersMutationResult },
     "frontend/ai_providers/custom_update_requested": { payload: CustomProviderUpdatePayload; result: AIProvidersMutationResult },
@@ -3147,7 +3201,7 @@ export interface FrontendCommandMap {
     "frontend/badges/bind_requested": { payload: BadgeBindPayload; result: BadgeResponse },
     "frontend/badges/list_requested": { payload: BadgeListPayload; result: OffsetPage_BadgeResponse_ },
     "frontend/badges/unbind_requested": { payload: BadgeUnbindPayload; result: BadgeResponse },
-    "frontend/billing/payment_history_requested": { payload: EmptyPayload; result: ListResponse_TransactionResponse_ },
+    "frontend/billing/payment_history_requested": { payload: BillingHistoryRequest; result: OffsetPage_TransactionResponse_ },
     "frontend/billing/plan_change_requested": { payload: ChangePlanRequest; result: BillingPlanChangeResponse },
     "frontend/billing/quotes_requested": { payload: EmptyPayload; result: BillingQuotes },
     "frontend/billing/subscription_requested": { payload: EmptyPayload; result: BillingSubscription },
@@ -3233,6 +3287,9 @@ export interface FrontendEventMap {
     "frontend/ai_providers/capability_update_failed": PlatformCommandEventPayload,
     "frontend/ai_providers/capability_update_requested": PlatformCommandEventPayload,
     "frontend/ai_providers/capability_update_succeeded": PlatformCommandEventPayload,
+    "frontend/ai_providers/connection_change_failed": PlatformCommandEventPayload,
+    "frontend/ai_providers/connection_change_requested": PlatformCommandEventPayload,
+    "frontend/ai_providers/connection_change_succeeded": PlatformCommandEventPayload,
     "frontend/ai_providers/custom_create_failed": PlatformCommandEventPayload,
     "frontend/ai_providers/custom_create_requested": PlatformCommandEventPayload,
     "frontend/ai_providers/custom_create_succeeded": PlatformCommandEventPayload,

@@ -1,6 +1,5 @@
 """Admission for real local inference. Collection must never import a model engine."""
 
-from functools import cache
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from shutil import which
@@ -30,7 +29,6 @@ def required_models(item: pytest.Item) -> list[InferenceModelKind]:
     return [kind for fixture, kind in MODEL_FIXTURES.items() if fixture in item.fixturenames]
 
 
-@cache
 def speech_config() -> InferenceInfraConfig:
     from apps.inference.config import InferenceServiceSettings
     from core.app.factory import load_service_settings
@@ -39,7 +37,6 @@ def speech_config() -> InferenceInfraConfig:
     return settings.inference.infra
 
 
-@cache
 def chat_entry() -> InferenceChatModelEntry:
     from core.config.models import InferenceChatModelEntry
     from core.types import parse_json_object, require_json_object

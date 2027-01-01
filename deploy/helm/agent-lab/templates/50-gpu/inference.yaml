@@ -103,6 +103,16 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.platformSecretName }}
                   key: router-inference-token
+            - name: ROUTER_PERMIT_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.platformSecretName }}
+                  key: router-permit-public-key
+            - name: ROUTER_WARMUP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.platformSecretName }}
+                  key: router-warmup-private-key
             - name: INFERENCE__INFRA__EMBEDDING_USE_BF16
               value: {{ .Values.inference.embeddingUseBf16 | quote }}
             - name: HF_HOME
@@ -113,10 +123,10 @@ spec:
                   name: {{ .Values.platformSecretName }}
                   key: hf-token
                   optional: true
+            - {name: SERVER__ROUTER_SERVICE_URL, value: "http://router-warmup:8030"}
             {{- $keys := list "PYTHON_GIL" "GRANIAN_WORKERS" "GRANIAN_RUNTIME_THREADS" "GRANIAN_METRICS_ENABLED" "GRANIAN_METRICS_ADDRESS"
                   "POSTGRES_PASSWORD" "DATABASE__SHARED_URL" "DATABASE__TRACING_URL" "DATABASE__REDIS_URL" "TASKS__BROKER_URL"
-                  "SERVER__DEBUG" "SERVER__DEPLOYMENT_VERSION" "SERVER__PLATFORM_PUBLIC_BASE_URL" "SERVER__ROUTER_SERVICE_URL"
-                  "SANDBOX_EXEC__EXECUTION_TOKEN_PRIVATE_KEY" "SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY"
+                  "SERVER__DEBUG" "SERVER__DEPLOYMENT_VERSION" "SERVER__PLATFORM_PUBLIC_BASE_URL"
                   "TRACING__OTLP_ENDPOINT" "LOGGING__LOKI_QUERY_URL" "PROXY__ENABLED" "PROXY__PROXIES" }}
             {{- include "agentlab.selectedAppEnv" (list . $keys) | nindent 12 }}
           ports:

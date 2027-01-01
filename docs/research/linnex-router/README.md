@@ -1,5 +1,7 @@
 # Linnex AI Router · техническое имя `router`
 
+**[Автономный Router на Rust](autonomy.md)** · Целевая архитектура, граница с Python, точный расчёт расходов, бюджеты задержки и приёмка с выключенным frontend. [Очередь работ](autonomy.md#delivery) · [Аварийные испытания](autonomy.md#tests) · [Переключение](autonomy.md#rollout).
+
 [Код и запуск сервиса](../../../apps/router/README.md) · [промпт для исполнения](execute.md) · [журнал и следующий шаг](progress.md) · [план](plan.md)
 
 [Linnex, AITUNNEL и Cloud.ru](platform-comparison.md) · Сравнение кабинетов, маршрутизации, расходов и работы с агентами. Где у Linnex преимущество и что ещё предстоит подтвердить.

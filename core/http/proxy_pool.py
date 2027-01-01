@@ -4,18 +4,17 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from hashlib import sha256
-from math import isfinite
 from threading import Lock
 from time import monotonic
 from typing import Protocol, final, runtime_checkable
 from urllib.parse import unquote, urlsplit
 
 import httpx2
+import linnex_native
 from httpx2._types import RequestExtensions
 from pydantic import Field
 
 from core.models.base import StrictBaseModel
-from core.utils.http_origin import normalized_http_origin, trusted_router_url
 
 type Trace = Callable[[str, RequestExtensions], Awaitable[None]]
 
@@ -64,12 +63,13 @@ def approved_proxies(
     for raw in configured_routes(urls):
         parsed = urlsplit(raw)
         server = parsed._replace(netloc=parsed.netloc.rsplit("@", 1)[-1]).geturl()
-        connect_only = not trusted_router_url(server)
-        if connect_only and not (secure_destination and allow_http_connect and parsed.scheme == "http" and parsed.hostname):
+        approval = linnex_native.approved_proxy(server, allow_http_connect, secure_destination, parsed.username is not None)
+        if approval is None:
             continue
+        origin, connect_only = approval
         username = password = None
         if parsed.username is not None:
-            if not secure_destination or not parsed.username or not parsed.password:
+            if not parsed.username or not parsed.password:
                 continue
             try:
                 username = unquote(parsed.username, errors="strict")
@@ -78,7 +78,7 @@ def approved_proxies(
                 continue
             if ":" in username or not username.isprintable() or not password.isprintable():
                 continue
-        route_id = sha256(normalized_http_origin(server).encode()).hexdigest()
+        route_id = sha256(origin.encode()).hexdigest()
         _ = routes.setdefault(route_id, ProxyEndpoint(server, username, password, connect_only))
     return routes
 
@@ -92,49 +92,28 @@ class ProxySample(StrictBaseModel):
     failures: int = Field(default=0, ge=0, le=6)
     probe_until: float = Field(default=0, allow_inf_nan=False)
 
-    @property
-    def retry_at(self) -> float:
-        return self.observed + min(120, 5 << (self.failures - 1)) if self.failures else 0.0
+
+def _measurement(sample: ProxySample | None) -> tuple[float, float | None, int, float] | None:
+    if sample is None:
+        return None
+    return sample.observed, sample.latency, sample.failures, sample.probe_until
 
 
 def measured(prior: ProxySample | None, seconds: float | None, now: float) -> ProxySample:
-    """Use identical smoothing and backoff on local and shared measurements."""
-    if seconds is None:
-        return ProxySample(observed=now, failures=min(6, 1 + (prior.failures if prior else 0)))
-    if not isfinite(seconds) or seconds < 0:
-        raise ValueError("Invalid connection duration")
-    if prior is not None and prior.latency is not None:
-        seconds = 0.75 * prior.latency + 0.25 * seconds
-    return ProxySample(observed=now, latency=seconds)
+    observed, latency, failures, until = linnex_native.measure_route(_measurement(prior), seconds, now)
+    return ProxySample(observed=observed, latency=latency, failures=failures, probe_until=until)
 
 
 def rank_routes(
     samples: dict[str, ProxySample | None], now: float, limit: int, ttl: float,
 ) -> tuple[list[str], ProxySample | None]:
-    probing = any(sample and sample.probe_until > now for sample in samples.values())
-
-    def order(url: str) -> tuple[int, float]:
-        sample = samples[url]
-        if sample is None:
-            return 0, 0.0
-        if sample.retry_at > now:
-            return 3, sample.retry_at
-        if sample.probe_until > now:
-            return 2, sample.probe_until
-        if sample.failures or sample.latency is None:
-            return 0, 0.0
-        # A batch of new proxies must not divert a batch of requests from a healthy path.
-        # Without a measured path we still try different available proxies.
-        return (-1 if probing else 1), sample.latency
-
-    ranked = sorted(samples, key=order)[:limit]
-    if ranked and len(samples) > 1 and order(ranked[0])[0] == 0:
-        # Only the first route is being tried. A denied admission, lost receipt or
-        # pooled connection can leave us without a sample, so expire this hint.
-        first = ranked[0]
-        prior = samples[first] or ProxySample(observed=now)
-        return ranked, prior.model_copy(update={"probe_until": now + min(5.0, ttl)})
-    return ranked, None
+    routes = list(samples)
+    indices, until = linnex_native.rank_routes([_measurement(s) for s in samples.values()], now, limit, ttl)
+    ranked = [routes[i] for i in indices]
+    if until is None:
+        return ranked, None
+    prior = samples[ranked[0]] or ProxySample(observed=now)
+    return ranked, prior.model_copy(update={"probe_until": until})
 
 
 @final

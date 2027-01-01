@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import subprocess
 import tempfile
 from pathlib import Path
+
+from core.files.media.process import run_media_tool
 
 STT_WAV_SAMPLE_RATE = 16000
 
@@ -71,8 +72,7 @@ def transcode_audio_bytes_to_wav_pcm16_mono(
         source_path = Path(work_dir) / f"source{suffix}"
         out_path = Path(work_dir) / "normalized.wav"
         _ = source_path.write_bytes(audio_bytes)
-        ffmpeg_cmd = [
-            "ffmpeg",
+        ffmpeg_args = [
             "-hide_banner",
             "-loglevel",
             "error",
@@ -88,14 +88,9 @@ def transcode_audio_bytes_to_wav_pcm16_mono(
             "pcm_s16le",
             str(out_path),
         ]
-        ffmpeg_result = subprocess.run(
-            ffmpeg_cmd,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        ffmpeg_result = run_media_tool("ffmpeg", ffmpeg_args)
         if ffmpeg_result.returncode != 0:
-            stderr = ffmpeg_result.stderr.strip()
+            stderr = ffmpeg_result.stderr.decode(errors="replace").strip()
             raise ValueError(
                 "Failed to normalize audio to WAV for STT. "
                 + f"return_code={ffmpeg_result.returncode}; stderr={stderr}"

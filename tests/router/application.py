@@ -9,6 +9,7 @@ from pydantic import SecretStr
 from apps.frontend.di import FrontendDi
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
+from core.ai.router_identity import ApplicationIdentity, InvalidRouterKey
 from core.ai.router_routes import RouterDeployment, RouterTarget
 from core.billing.router import RouterProjectActivity
 from core.config.models import (
@@ -21,6 +22,7 @@ from core.models.router_key import ROUTER_SCOPE, RouterKeyPolicy
 from core.types import JsonObject
 from core.utils.time import format_instant, utcnow
 from tests.fixtures.auth import Principal
+from tests.fixtures.router_identity import active_router_key
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 
 KEYS = "/frontend/api/api-keys"
@@ -85,3 +87,13 @@ async def seed_application_key(
             company_id=owner.company_id, created_by=owner.user_id, name=name, scopes=[ROUTER_SCOPE],
             router_policy=RouterKeyPolicy.model_validate(grant), router_issuance_id=uuid4(),
         )
+
+async def application_identity(access: RouterApplicationAccess, secret: str) -> ApplicationIdentity:
+    """Supply the validated principal for tests starting inside a control transaction."""
+    record = await active_router_key(secret)
+    if record is None:
+        raise InvalidRouterKey
+    grants = await access.authz.check_company_grants(
+        record.company_id, {record.created_by}, admin_id=record.created_by,
+    )
+    return ApplicationIdentity(record, False, grants)

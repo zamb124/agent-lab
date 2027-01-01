@@ -6,6 +6,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+from oxyde import atomic
 
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.router import (
@@ -39,6 +40,37 @@ def completed(request: RouterAdmission, cost: float | None) -> RouterReceipt:
             "completion_tokens_details": {"reasoning_tokens": 11}, "cost": cost,
         }),
     )
+
+
+async def test_receipt_must_match_the_locked_network_path(system_user_id: str) -> None:
+    billing = service()
+    request = await admission(system_user_id, origin="company")
+    cid, oid = request.company_id, str(request.operation_id)
+    with pytest.raises(ValueError, match="network binding"):
+        _ = await RouterOperation.receipt_binding(oid)
+    _ = await billing.admit_router_operation(
+        cid, lambda _: (request, None), max_age=AGE, network_path={"proxy": "first"},
+    )
+    company, initial_path = await RouterOperation.receipt_binding(oid)
+    assert company == cid and initial_path == {"proxy": "first"}
+    # A connection replacement won the race after preflight but before settlement.
+    async with atomic(using="shared"):
+        _ = await Company.lock_by_id(cid)
+        current = await RouterOperation.for_settlement(cid, oid)
+        assert current
+        await current.replace_network_path({"proxy": "second"})
+    receipt = completed(request, None)
+    with pytest.raises(RouterConflictError):
+        _ = await billing.settle_router_operation(cid, receipt, expected_path=initial_path)
+    pending = await RouterOperation.get(oid)
+    assert pending and pending.state == "admitted" and pending.receipt is None
+    assert await UsageRecord.by_span_and_rule(oid, "router:inference") is None
+    _, replacement_path = await RouterOperation.receipt_binding(oid)
+    assert replacement_path == {"proxy": "second"}
+    settled, fresh = await billing.settle_router_operation(cid, receipt, expected_path=replacement_path)
+    assert fresh and settled.state == "settled" and settled.charged_rub == 0
+    usage = await UsageRecord.by_span_and_rule(oid, "router:inference")
+    assert usage and usage.user_id == system_user_id and usage.usage_id == settled.usage_id
 
 
 async def test_local_charge_requires_matching_quantity_and_preserves_original_price(system_user_id: str) -> None:
@@ -308,8 +340,9 @@ async def test_reconciliation_is_audited_and_idempotent(system_user_id: str, usd
         op, _ = await service().settle_router_operation(req.company_id, unknown)
     original = op.receipt
     assert (original is None) == lost
-    due = await RouterOperation.pending_by_created_at_asc(req.company_id, utcnow(), limit=1)
-    assert len(due) == 1 and due[0].operation_id == op.operation_id
+    _ = await RouterOperation.objects.filter(operation_id=op.operation_id).update(created_at=utcnow() - timedelta(minutes=11))
+    due, = await RouterOperation.flag_overdue(req.company_id)
+    assert due["operation_id"] == op.operation_id and due["review_stage"] == 1
     decision = RouterDecision(
         receipt=completed(req, 0.05), authority_id="provider-export", evidence_digest=uuid4().hex + uuid4().hex,
         request_digest=req.request_digest, connection_revision=req.connection_revision,
@@ -344,7 +377,7 @@ async def test_reconciliation_is_audited_and_idempotent(system_user_id: str, usd
     assert not (await service().router_project_activity("different-company", req.project_id, operation_id=req.operation_id)).items
     assert not (await service().router_project_activity(req.company_id, req.project_id, operation_id=uuid4())).items
     assert await service().router_project_activity(req.company_id, req.project_id, operation_id=req.operation_id) == activity
-    assert not await RouterOperation.pending_by_created_at_asc(req.company_id, utcnow(), limit=1)
+    assert not await RouterOperation.flag_overdue(req.company_id)
     audit = await RouterReconciliation.get(op.operation_id)
     assert audit and audit.evidence_digest == decision.evidence_digest
     if lost:
@@ -611,7 +644,7 @@ async def test_managed_speech_uses_one_balance_policy_through_settlement(
     assert await billing.company_may_incur_billable_operation_charge(cid) is (policy != "enforced")
     if policy == "enforced":
         with pytest.raises(BillingBalanceBlockedError, match="^insufficient_balance$"):
-            await admit(billing, request, max_age=AGE)
+            _ = await admit(billing, request, max_age=AGE)
         assert not (await billing.router_project_activity(cid, "inference")).items
         assert await RouterOperation.held_for_company(cid) == 0
         assert await UsageRecord.by_span_and_rule(str(request.operation_id), "router:inference") is None
@@ -629,3 +662,90 @@ async def test_managed_speech_uses_one_balance_policy_through_settlement(
     assert await RouterOperation.held_for_company(cid) == 0
     company = await Company.get(cid)
     assert company and company.balance == -3 and company.current_month_spent == 1
+
+
+async def test_review_is_bounded_skip_locked_and_reversible_on_rollback(system_user_id: str) -> None:
+    req = await admission(system_user_id, origin="company")
+    cid = req.company_id
+    ops = [
+        await admit(service(), req.model_copy(update={"operation_id": uuid4(), "idempotency_digest": uuid4().hex * 2}), max_age=AGE)
+        for _ in range(19)
+    ]
+    assert not await RouterOperation.flag_overdue(cid)
+    rows = RouterOperation.objects.filter(company_id=cid)
+    _ = await rows.update(created_at=utcnow() - timedelta(minutes=11))
+    assert not await RouterOperation.flag_overdue(str(uuid4()))
+    with pytest.raises(RuntimeError, match="abort review"):
+        async with atomic(using="shared"):
+            assert len(await RouterOperation.flag_overdue(cid)) == 16
+            raise RuntimeError("abort review")
+
+    # Put the blocked row inside the first 16, regardless of UUID ordering.
+    _ = await RouterOperation.objects.filter(operation_id=ops[0].operation_id).update(
+        created_at=utcnow() - timedelta(minutes=12),
+    )
+    locked = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold() -> None:
+        async with atomic(using="shared"):
+            assert await RouterOperation.for_settlement(cid, ops[0].operation_id)
+            locked.set()
+            _ = await release.wait()
+
+    async with asyncio.TaskGroup() as group:
+        _ = group.create_task(hold())
+        _ = await asyncio.wait_for(locked.wait(), timeout=3)
+        try:
+            async with asyncio.timeout(3):
+                first = await RouterOperation.flag_overdue(cid)
+                second = await RouterOperation.flag_overdue(cid)
+                assert len(first) == 15 and len(second) == 3
+                assert not await RouterOperation.flag_overdue(cid)
+        finally:
+            release.set()
+    last, = await RouterOperation.flag_overdue(cid)
+    assert last == {"operation_id": ops[0].operation_id, "company_id": cid, "review_stage": 1, "reason": "missing_receipt"}
+    assert not await RouterOperation.flag_overdue(cid)
+    _ = await rows.update(created_at=utcnow() - timedelta(minutes=36))
+    groups = await asyncio.gather(*(RouterOperation.flag_overdue(cid) for _ in range(6)))
+    alerts = [item for group in groups for item in group] + await RouterOperation.flag_overdue(cid)
+    assert len(alerts) == 19 and all(i["review_stage"] == 2 for i in alerts)
+    assert {str(i["operation_id"]) for i in alerts} == {op.operation_id for op in ops}
+    assert not await RouterOperation.flag_overdue(cid)
+
+
+@pytest.mark.parametrize("with_unknown", [True, False])
+async def test_review_late_receipt_races_external_evidence(
+    system_user_id: str, usd_rub_rate: ExchangeRate, with_unknown: bool,
+) -> None:
+    req = await admission(system_user_id)
+    cid = req.company_id
+    op = await admit(service(), req, max_age=AGE)
+    assert op.tariff and op.tariff["rate_id"] == usd_rub_rate.rate_id
+    if with_unknown:
+        _ = await service().settle_router_operation(cid, RouterReceipt(operation_id=req.operation_id, outcome="unknown"))
+    _ = await RouterOperation.objects.filter(company_id=cid).update(created_at=utcnow() - timedelta(hours=1))
+    first, = await RouterOperation.flag_overdue(cid)
+    assert first["review_stage"] == 2 and first["reason"] == ("unknown_outcome" if with_unknown else "missing_receipt")
+    assert await RouterOperation.held_for_company(cid) == 10
+    late = completed(req, 0.05)
+    evidence = RouterDecision(
+        receipt=late, authority_id="provider-export", evidence_digest=uuid4().hex * 2,
+        request_digest=req.request_digest, connection_revision=req.connection_revision,
+    )
+    results = await asyncio.gather(
+        service().settle_router_operation(cid, late),
+        service().reconcile_router_operation(cid, evidence),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(item, RouterConflictError) for item in results) == 1
+    final = await RouterOperation.get(op.operation_id)
+    assert final and final.state == "settled" and final.usage_id and final.held_rub == 0
+    decision = await RouterReconciliation.get(op.operation_id)
+    if with_unknown:
+        assert decision and final.receipt and final.receipt["outcome"] == "unknown"
+    assert final.charged_rub == 5 and not await RouterOperation.flag_overdue(cid)
+    assert final.usage_id and await UsageRecord.get(final.usage_id)
+    company = await Company.get(cid)
+    assert company and company.balance == 5 and company.current_month_spent == 5

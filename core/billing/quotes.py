@@ -15,7 +15,7 @@ from core.ai.providers import (
     platform_provider_specs_for_capability,
 )
 from core.billing.default_settlement_rules import default_settlement_rules_document
-from core.billing.model_pricing import ModelTariff
+from core.billing.model_pricing import ModelTariff, unit_total
 from core.billing.router import UsdConversion, is_free_local_retrieval
 from core.billing.service import BillingService
 from core.billing.settlement_rules import SettlementRule, SettlementRulesDocument
@@ -101,7 +101,7 @@ def _rate(
     return BillingRate(
         key=key, state="included" if included else "free" if amount == 0 else "paid",
         amount=format(amount, "f"), example_quantity=quantity,
-        example_total=format(amount * quantity, "f") if quantity is not None else None,
+        example_total=format(unit_total(amount, quantity), "f") if quantity is not None else None,
     )
 
 

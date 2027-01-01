@@ -51,7 +51,12 @@ from tests.fixtures.emulators import EmulatorServer, serve_http
 from tests.fixtures.llm_runtime import confirm_emulated_free, production_llm_env
 from tests.fixtures.platform_redis_stores import FreeCatalog
 from tests.fixtures.router_gateway import serve_router_control
-from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, TEST_ROUTER_INFERENCE_TOKEN
+from tests.fixtures.test_database_env import (
+    TEST_PERMIT_PUBLIC,
+    TEST_ROUTER_CONTROL_TOKEN,
+    TEST_ROUTER_INFERENCE_TOKEN,
+    TEST_WARMUP_PRIVATE,
+)
 from tests.flows.llm_proxy._helpers import LLM_CHAT_COMPLETIONS_PATH, execution_bearer
 from tests.router.client import Router
 
@@ -95,10 +100,9 @@ async def test_local_auto(
         await free_catalog.seed(provider)
         assert await platform_redis_client.set(platform_free_cache_key, serialize_platform_free_models([provider]), ttl=120)
 
-    monkeypatch.setattr("core.ai.free_quota.FREE_QUOTA_PREFIX", platform_free_cache_key + ":quota")
     llm.platform_free_pool.local_fallback = entry.api_model_id
     llm.platform_free_pool.quotas["inference"] = FreeProviderQuota(
-        requests_per_minute=4, requests_per_day=4, project_requests_per_minute=4,
+        requests_per_minute=1000, requests_per_day=10000, project_requests_per_minute=4,
     )
     settings = get_settings()
     platform = require_ai_platform()
@@ -113,7 +117,7 @@ async def test_local_auto(
         service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference", flow_pools=grants,
     )
     access = RouterApplicationAccess(frontend_di.authz_service, control, deployment, llm, settings.proxy, cache)
-    runtime = Runtime(InferenceInfraConfig(accelerator="cpu"), replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
+    runtime = Runtime(InferenceInfraConfig(accelerator="cpu"), permit_public_key=TEST_PERMIT_PUBLIC, warmup_key=SecretStr(TEST_WARMUP_PRIVATE), replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
     calls: list[Permit] = []
     rejected: list[Permit] = []
 

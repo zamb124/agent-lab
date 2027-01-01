@@ -1,5 +1,5 @@
 //! Caller hints affect provider locality, never authorization or proof of savings.
-use crate::fingerprint::Fingerprint;
+use linnex_capabilities::Fingerprint;
 use serde_json::Value;
 
 const HINTS: [&str; 2] = ["prompt_cache_key", "session_id"];

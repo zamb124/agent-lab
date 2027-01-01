@@ -79,12 +79,15 @@ from tests.fixtures.test_database_env import (
     TEST_RAG_PORT,
     TEST_ROUTER_CONTROL_TOKEN,
     TEST_ROUTER_INFERENCE_TOKEN,
+    TEST_ROUTER_SIGNING_ENV,
     TEST_SANDBOX_PORT,
+    TEST_WARMUP_PRIVATE,
     clear_external_llm_env,
     configure_test_process,
     ensure_local_no_proxy,
     load_openfga_test_env_overlay,
     pop_livekit_proxies,
+    router_identity_env,
 )
 
 # Пробы readiness этого процесса (запросы к 127.0.0.1) не должны идти через
@@ -335,9 +338,11 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         port=9030,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
         env={
+            **router_identity_env(),
             "ROUTER_LISTEN": "127.0.0.1:9030",
             "ROUTER_CONTROL_URL": "http://127.0.0.1:9004/frontend/api/internal/router",
             "ROUTER_CONTROL_TOKEN": TEST_ROUTER_CONTROL_TOKEN,
+            **TEST_ROUTER_SIGNING_ENV,
             "ROUTER_INFERENCE_URL": "http://127.0.0.1:9014",
             "ROUTER_INFERENCE_TOKEN": TEST_ROUTER_INFERENCE_TOKEN,
         },
@@ -350,6 +355,8 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         env={
             **single_thread_math_env(),
             "ROUTER_INFERENCE_TOKEN": TEST_ROUTER_INFERENCE_TOKEN,
+            "ROUTER_WARMUP_PRIVATE_KEY": TEST_WARMUP_PRIVATE,
+            "ROUTER_PERMIT_PUBLIC_KEY": TEST_ROUTER_SIGNING_ENV["ROUTER_PERMIT_PUBLIC_KEY"],
             # Real artifacts are admitted and drained by the owning pytest fixture.
             "INFERENCE__INFRA__CHAT_MODELS": "[]",
             "INFERENCE__INFRA__VAD_MODELS": "[]",
@@ -554,6 +561,10 @@ EXTERNAL_READINESS: tuple[ExternalReadiness, ...] = (
 
 
 def build_process_env(service_env: dict[str, str], *, service: str = "") -> dict[str, str]:
+    from scripts.dev.router_env import scope
+
+    if service == "router":
+        return scope(service, service_env)
     process_env = os.environ.copy()
     clear_external_llm_env(process_env)
     if service == "sync":
@@ -586,7 +597,7 @@ def build_process_env(service_env: dict[str, str], *, service: str = "") -> dict
         process_env["LLM__OPENAI__MODELS_URL"] = PROVIDER_ENDPOINT + "/models"
     _ = process_env.pop("PYTEST_XDIST_WORKER", None)
     _ = process_env.pop("PYTEST_XDIST_WORKER_COUNT", None)
-    return process_env
+    return scope(service, process_env)
 
 
 def _http_command(service: GranianService, sandbox: Path | None) -> list[str]:

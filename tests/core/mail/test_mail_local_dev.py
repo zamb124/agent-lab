@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-from core.ai.company_settings import encrypt_secret
 from core.authz.factory import build_authz_service
 from core.config import get_settings
 from core.config.models import (
@@ -26,6 +25,7 @@ from core.mail.models import (
     MailProvider,
 )
 from core.mail.service import MailService
+from core.secrets.credentials import encrypt_secret
 from tests.core.mail.fakes import RecordingMailServerPort
 
 
@@ -53,10 +53,10 @@ def _make_service(
     )
 
 
+@pytest.mark.usefixtures("di")
 @pytest.mark.asyncio
 async def test_local_dev_binding_secret_uses_conf_password(
     recording_mail_port: RecordingMailServerPort,
-    di,
     unique_id: str,
 ) -> None:
     now = datetime.now(timezone.utc)
@@ -104,10 +104,10 @@ async def test_local_dev_binding_secret_uses_conf_password(
     assert secret.password == "from-conf-local"
 
 
+@pytest.mark.usefixtures("di")
 @pytest.mark.asyncio
 async def test_local_dev_bind_existing_mailbox_skips_set_password(
     recording_mail_port: RecordingMailServerPort,
-    di,
     unique_id: str,
 ) -> None:
     now = datetime.now(timezone.utc)
@@ -159,10 +159,10 @@ async def test_local_dev_bind_existing_mailbox_skips_set_password(
     assert service.binding_secret(binding).password == "from-conf-local"
 
 
+@pytest.mark.usefixtures("di")
 @pytest.mark.asyncio
 async def test_local_dev_bind_existing_mailbox_without_conf_password_raises(
     recording_mail_port: RecordingMailServerPort,
-    di,
     unique_id: str,
 ) -> None:
     now = datetime.now(timezone.utc)

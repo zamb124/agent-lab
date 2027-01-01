@@ -6,7 +6,9 @@
  * `search-submit`, `search-mode-change`, `min-score-change`, `mode-change`, `refresh`.
  */
 
-import { compactGraphPanel } from '../styles/networkle-shared.styles.js';
+import { graphControls, graphSlider, graphSurface } from '../styles/graph-controls.styles.js';
+import './graph-actions.js';
+import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -32,12 +34,14 @@ export class NetworkleGraphSearchPill extends PlatformElement {
     static i18nNamespace = 'networkle';
 
     static override properties: PropertyDeclarations = {
+        compact: { type: Boolean, reflect: true },
         query: { type: String },
         viewMode: { type: String, attribute: 'view-mode' },
         modes: { type: Array },
         searchMode: { type: String, attribute: 'search-mode' },
         minScore: { type: Number, attribute: 'min-score' },
     };
+    declare compact: boolean;
     declare query: string;
     declare viewMode: string;
     declare modes: string[];
@@ -46,160 +50,76 @@ export class NetworkleGraphSearchPill extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        graphControls,
+        graphSlider,
         css`
             :host {
                 display: flex;
                 align-items: center;
-                flex-wrap: wrap;
-                gap: 8px;
+                gap: var(--space-2);
+                min-width: 0;
                 pointer-events: none;
             }
 
-            :host {
-                --graph-control-height: var(--control-height-compact);
-            }
-
             .pill {
-                width: 244px;
-                max-width: 100%;
+                flex: none;
+                width: clamp(16rem, 21cqi, 20rem);
                 pointer-events: auto;
             }
 
-            .pill-icon-btn {
-                width: 32px;
-                height: 32px;
-                border: none;
-                background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex-shrink: 0;
+            @media (pointer: coarse), (hover: none) {
+                .pill { width: 20rem; }
             }
 
-            .pill-icon-btn:hover { color: var(--text-primary); }
-
-            .mode-pills {
-                display: flex;
-                align-items: center;
-                gap: 4px;
+            .filter {
+                flex: none;
+                display: grid;
+                gap: var(--space-2);
                 pointer-events: auto;
             }
-
-            .mode-pill {
-                display: inline-flex;
-                align-items: center;
-                height: var(--graph-control-height);
-                box-sizing: border-box;
-                padding: 0 12px;
-                border-radius: 999px;
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-                backdrop-filter: blur(6px);
+            .filter-label {
+                font-size: var(--text-xs);
+                font-weight: var(--font-semibold);
                 color: var(--text-secondary);
-                font-size: 12px;
-                cursor: pointer;
-                transition: background 0.14s, color 0.14s;
             }
+            :host(:not([compact])) .filter[slot="actions"] { width: max-content; }
+            :host(:not([compact])) .filter[slot="actions"] .filter-label { display: none; }
 
-            .mode-pill:hover {
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
+            platform-segmented-control::part(group), .score-threshold {
+                ${graphSurface}
+                min-height: var(--graph-bar-height);
             }
-
-            .mode-pill.active {
-                background: var(--accent-subtle);
-                border-color: var(--accent);
-                color: var(--text-primary);
+            platform-segmented-control::part(group) {
+                width: 100%;
+                justify-content: space-evenly;
             }
-
-            .search-mode-toggle {
-                display: flex;
-                align-items: center;
-                gap: 2px;
-                height: var(--graph-control-height);
-                box-sizing: border-box;
-                pointer-events: auto;
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: 999px;
-                padding: 2px;
-                backdrop-filter: blur(6px);
-            }
-
-            .search-mode-btn {
-                display: inline-flex;
-                align-items: center;
-                padding: 4px 9px;
-                border-radius: 999px;
-                border: none;
-                background: transparent;
-                color: var(--text-secondary);
-                font-size: 11px;
-                cursor: pointer;
-                transition: background 0.14s, color 0.14s;
-            }
-
-            .search-mode-btn:hover {
-                color: var(--text-primary);
-                background: var(--glass-solid-medium);
-            }
-
-            .search-mode-btn.active {
-                background: var(--accent-subtle);
-                color: var(--text-primary);
-            }
-
             .score-threshold {
                 display: flex;
                 align-items: center;
-                gap: 6px;
-                height: var(--graph-control-height);
-                box-sizing: border-box;
-                pointer-events: auto;
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: 999px;
-                padding: 0 12px;
-                backdrop-filter: blur(6px);
-            }
-
-            .score-threshold-label {
-                font-size: 11px;
+                gap: var(--space-2);
+                padding-inline: var(--space-3);
                 color: var(--text-secondary);
+                font-size: var(--text-xs);
+                font-variant-numeric: tabular-nums;
                 white-space: nowrap;
-                min-width: 30px;
-                text-align: right;
             }
-
-            .score-threshold input[type="range"] { width: 72px; }
-
-            @media (max-width: 1199px) {
-                .pill { width: 204px; }
+            .score-threshold span { min-width: 6ch; text-align: end; }
+            .score-threshold input {
+                flex: 1;
+                width: 5rem;
+                --graph-track: var(--glass-border-medium);
             }
-
-            ${compactGraphPanel(css`
-                :host { --graph-control-height: var(--platform-bottom-nav-tap-target); }
-                .pill, .mode-pills, .search-mode-toggle, .score-threshold { width: 100%; }
-                .score-threshold { order: 1; }
-                .score-threshold::before { content: attr(title); font-size: var(--text-xs); color: var(--text-secondary); }
-                .score-threshold input[type="range"] { flex: 1; min-width: 0; height: 100%; accent-color: var(--accent); }
-                .mode-pill, .search-mode-btn {
-                    flex: 1;
-                    justify-content: center;
-                    padding: 0 var(--space-1);
-                    font-size: var(--text-sm);
-                    min-height: var(--graph-control-height);
-                }
-                .search-mode-toggle { height: auto; }
-                .pill-icon-btn { width: var(--platform-bottom-nav-tap-target); height: var(--platform-bottom-nav-tap-target); }
-            `)}
+            :host([compact]) { flex-direction: column; align-items: stretch; }
+            :host([compact]) .pill { width: 100%; }
+            :host([compact]) .filter-label { display: none; }
+            :host([compact]) .score-threshold::before { content: attr(title); }
+            :host([compact]) .score-threshold input { min-width: 0; height: var(--graph-action-size); }
         `,
     ];
 
     constructor() {
         super();
+        this.compact = false;
         this.query = '';
         this.viewMode = 'influence';
         this.modes = ['influence', 'related', 'path'];
@@ -220,10 +140,6 @@ export class NetworkleGraphSearchPill extends PlatformElement {
         }
     }
 
-    _onSearchModeChange(mode: string) {
-        this.emit('search-mode-change', { mode });
-    }
-
     _onMinScoreChange(e: Event) {
         this.emit('min-score-change', { minScore: parseFloat(inputValue(e)) });
     }
@@ -236,12 +152,44 @@ export class NetworkleGraphSearchPill extends PlatformElement {
         this.emit('refresh');
     }
 
-    _onModeChange(mode: string) {
-        this.emit('mode-change', { mode });
+    private modeGroup(
+        label: string,
+        selected: string,
+        items: { value: string; label: string }[],
+        eventName: 'mode-change' | 'search-mode-change',
+    ): TemplateResult {
+        return html`
+            <div class="filter" slot="actions">
+                <span class="filter-label">${label}</span>
+                <platform-segmented-control density="compact" ?full-width=${this.compact} aria-label=${label}
+                    .value=${selected} .items=${items}
+                    @change=${(event: CustomEvent<{ value: string }>) => this.emit(eventName, { mode: event.detail.value })}
+                ></platform-segmented-control>
+            </div>
+        `;
+    }
+
+    private renderFilters(): TemplateResult {
+        const scoreLabel = this.t('graph.search_min_score');
+        return html`
+            ${this.modeGroup(this.t('graph.view_mode_label'), this.viewMode,
+                this.modes.map(value => ({ value, label: this.t(`graph.view_mode_${value}`) })), 'mode-change')}
+            ${this.modeGroup(this.t('graph.search_mode_label'), this.searchMode,
+                SEARCH_MODES.map(value => ({ value, label: this.t(`entities.search_modes.${value}`) })), 'search-mode-change')}
+            <div class="filter" slot="actions">
+                <span class="filter-label">${scoreLabel}</span>
+                <label class="score-threshold" title=${scoreLabel}>
+                    <input class="slider" type="range" aria-label=${scoreLabel} min="0" max="1" step="0.05"
+                        .value=${String(this.minScore)} @input=${this._onMinScoreChange} />
+                    <span>≥ ${Math.round(this.minScore * 100)}%</span>
+                </label>
+            </div>
+        `;
     }
 
     override render(): TemplateResult {
         const hasQuery = this.query.trim().length > 0;
+        const actionLabel = this.t(hasQuery ? 'graph.search_clear' : 'graph.search_refresh_graph');
 
         return html`
             <platform-modal-search-field class="pill" layout="fill"
@@ -252,48 +200,14 @@ export class NetworkleGraphSearchPill extends PlatformElement {
             >
                 <platform-price-chip slot="suffix" action="retrieval" compact
                     ?text-only=${this.searchMode === 'text'} .retrieval=${ENTITY_RETRIEVAL_STAGES}></platform-price-chip>
-                ${hasQuery
-                    ? html`<button slot="suffix" class="pill-icon-btn" type="button" title=${this.t('graph.search_clear')} @click=${this._onClear}>
-                        <platform-icon name="close" size="16"></platform-icon>
-                    </button>`
-                    : html`<button slot="suffix" class="pill-icon-btn" type="button" title=${this.t('graph.search_refresh_graph')} @click=${this._onRefresh}>
-                        <platform-icon name="refresh" size="16"></platform-icon>
-                    </button>`
-                }
+                <button slot="suffix" class="btn ghost graph-action" type="button" title=${actionLabel}
+                    aria-label=${actionLabel} @click=${hasQuery ? this._onClear : this._onRefresh}>
+                    <platform-icon name=${hasQuery ? 'close' : 'refresh'} size="16"></platform-icon>
+                </button>
             </platform-modal-search-field>
-            <div class="score-threshold" title=${this.t('graph.search_min_score')}>
-                <input
-                    type="range"
-                    aria-label=${this.t('graph.search_min_score')}
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    .value=${String(this.minScore)}
-                    @input=${this._onMinScoreChange}
-                />
-                <span class="score-threshold-label">≥ ${Math.round(this.minScore * 100)}%</span>
-            </div>
-            <div class="search-mode-toggle">
-                ${SEARCH_MODES.map((mode) => html`
-                    <button
-                        class="search-mode-btn ${this.searchMode === mode ? 'active' : ''}"
-                        type="button"
-                        aria-pressed=${String(this.searchMode === mode)}
-                        title=${this.t(`graph.search_mode_${mode}`)}
-                        @click=${() => this._onSearchModeChange(mode)}
-                    >${this.t(`entities.search_modes.${mode}`)}</button>
-                `)}
-            </div>
-            <div class="mode-pills">
-                ${this.modes.map((mode) => html`
-                    <button
-                        class="mode-pill ${this.viewMode === mode ? 'active' : ''}"
-                        type="button"
-                        aria-pressed=${String(this.viewMode === mode)}
-                        @click=${() => this._onModeChange(mode)}
-                    >${this.t(`graph.view_mode_${mode}`)}</button>
-                `)}
-            </div>
+            ${this.compact ? this.renderFilters() : html`
+                <networkle-graph-actions>${this.renderFilters()}</networkle-graph-actions>
+            `}
         `;
     }
 }

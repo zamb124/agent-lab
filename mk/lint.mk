@@ -14,13 +14,14 @@ lint:
 			$(MAKE) --no-print-directory lint-file FILE="$$lint_target"; \
 		done; \
 	else \
-		$(MAKE) --no-print-directory _lint-py lint-ts lint-sandbox lint-router; \
+		$(MAKE) --no-print-directory _lint-py lint-ts lint-sandbox lint-router lint-native; \
 		echo "lint: OK"; \
 	fi
 
-.PHONY: lint-sandbox lint-router
-lint-sandbox lint-router:
-	@cd apps/$(patsubst lint-%,%,$@) && cargo fmt --all --check && cargo clippy --target-dir target/clippy --locked --workspace --all-targets -- -D warnings
+.PHONY: lint-sandbox lint-router lint-native
+lint-native: export PYO3_PYTHON := $(abspath $(or $(UV_PROJECT_ENVIRONMENT),.venv)/bin/python)
+lint-sandbox lint-router lint-native:
+	@cd $(if $(filter lint-native,$@),core,apps/$(patsubst lint-%,%,$@)) && cargo fmt --all --check && cargo clippy --target-dir target/clippy --locked --workspace --all-targets -- -D warnings
 
 lint-ts: ui-typecheck
 	@echo "=== lint-ts: gates ==="
@@ -52,6 +53,9 @@ lint-file:
 			echo "=== lint-file: basedpyright ==="; \
 			$(BASEDPYRIGHT) --level warning --warnings "$(FILE)"; \
 			;; \
+		core/http/transport/*.rs|core/http/transport/Cargo.toml|core/*/native/*.rs|core/*/native/Cargo.toml|core/native/python/*.rs|core/native/python/Cargo.toml|core/Cargo.toml|core/Cargo.lock) \
+			$(MAKE) --no-print-directory lint-native; \
+			;; \
 		apps/router/*.rs|apps/router/Cargo.toml|apps/router/Cargo.lock|apps/router/rust-toolchain.toml|apps/sandbox/*.rs|apps/sandbox/*Cargo.toml|apps/sandbox/Cargo.lock) \
 			$(MAKE) --no-print-directory lint-$(word 2,$(subst /, ,$(FILE))); \
 			;; \
@@ -60,7 +64,7 @@ lint-file:
 			;; \
 		*) \
 			echo "lint: unsupported file type: $(FILE)" >&2; \
-			echo "lint: поддерживаются .py, .js, .ts и Rust (Sandbox, Router); полная проверка — make lint" >&2; \
+			echo "lint: поддерживаются .py, .js, .ts и Rust (Core, Sandbox, Router); полная проверка — make lint" >&2; \
 			exit 1; \
 			;; \
 	esac

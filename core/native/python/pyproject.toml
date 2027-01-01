@@ -1,0 +1,22 @@
+[build-system]
+requires = ["maturin>=1.17,<2"]
+build-backend = "maturin"
+
+[project]
+name = "linnex-native"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+
+[tool.maturin]
+locked = true
+
+[tool.uv]
+cache-keys = [
+    {file = "pyproject.toml"}, {file = "Cargo.toml"}, {file = "src/**/*.rs"}, {file = "*.pyi"},
+    {file = "../../Cargo.toml"}, {file = "../../Cargo.lock"},
+    {file = "../../authz/native/Cargo.toml"}, {file = "../../authz/native/src/**/*.rs"},
+    {file = "../../http/native/Cargo.toml"}, {file = "../../http/native/src/**/*.rs"},
+    {file = "../../http/transport/Cargo.toml"}, {file = "../../http/transport/src/**/*.rs"},
+    {file = "../../billing/native/Cargo.toml"}, {file = "../../billing/native/src/**/*.rs"},
+    {file = "../../capabilities/native/Cargo.toml"}, {file = "../../capabilities/native/src/**/*.rs"},
+]

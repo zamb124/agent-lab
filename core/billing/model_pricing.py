@@ -7,11 +7,20 @@ from decimal import Decimal
 from math import isfinite
 from typing import Annotated, Literal
 
+from linnex_native import charge_units, charge_usd, quote_tokens, token_rates, validate_prompt
 from pydantic import Field, StrictInt
 
 from core.models.base import StrictBaseModel
 from core.models.billing_models import TariffPlan
 from core.models.exchange_rate import ExchangeRate
+
+
+def unit_total(price: Decimal, quantity: int) -> Decimal:
+    """One exact total for the preview, hold, settlement and transaction history."""
+    try:
+        return Decimal(charge_units(str(price), quantity))
+    except OverflowError as error:
+        raise ValueError("Invalid resource quantity") from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,29 +48,7 @@ class ModelTariff:
         )
 
     def charge(self, usd: float | Decimal) -> Decimal:
-        amount = Decimal(str(usd))
-        if not amount.is_finite() or amount < 0:
-            raise ValueError("Invalid provider USD cost")
-        return amount * self.rub_per_usd * self.multiplier
-
-
-class MissingCacheEvidence(ValueError):
-    """The tariff distinguishes cache categories not established by the provider."""
-
-
-def validate_cache_counts(
-    prompt: int, read: int | None, write: int | None, short: int | None, long: int | None,
-    write_30m: int | None = None, write_12h: int | None = None,
-) -> None:
-    if any(n is not None and n < 0 for n in (read, write, short, long, write_30m, write_12h)) or (
-        (read or 0) + (write or 0) > prompt
-    ):
-        raise ValueError("Invalid prompt cache counts")
-    if write_30m is not None or write_12h is not None:
-        if short is not None or long is not None or write_30m is None or write_12h is None or write_30m + write_12h != write:
-            raise ValueError("Invalid Responses cache lifetime counters")
-    if (short is not None or long is not None) and (short or 0) + (long or 0) != write:
-        raise ValueError("Inconsistent cache lifetime counters")
+        return Decimal(charge_usd(str(usd), str(self.rub_per_usd), str(self.multiplier)))
 
 
 type _CacheCount = Annotated[StrictInt, Field(ge=0, le=2**64 - 1)]
@@ -81,10 +68,10 @@ class PromptCacheCounts(StrictBaseModel):
 
     def validate_prompt(self, prompt: int) -> None:
         writes = self.cache_write_tokens_details
-        validate_cache_counts(
-            prompt, self.cached_tokens, self.cache_write_tokens, self.cache_write_5m_tokens, self.cache_write_1h_tokens,
+        validate_prompt(prompt, (
+            self.cached_tokens, self.cache_write_tokens, self.cache_write_5m_tokens, self.cache_write_1h_tokens,
             writes.ttl_30m_tokens if writes else None, writes.ttl_12h_tokens if writes else None,
-        )
+        ))
 
 
 type TokenCategory = Literal["input", "output", "read", "write", "5m", "1h", "30m", "12h"]
@@ -101,10 +88,7 @@ class TokenChargeLine:
 @dataclass(frozen=True, slots=True)
 class TokenCharge:
     lines: list[TokenChargeLine]
-
-    @property
-    def total(self) -> Decimal:
-        return sum((line.subtotal_rub for line in self.lines), Decimal(0))
+    total: Decimal
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,10 +105,27 @@ class TokenTariff:
     cache_write_30m_rub: Decimal | None = None
     cache_write_12h_rub: Decimal | None = None
 
+    @classmethod
+    def from_catalog(cls, plan: TariffPlan, prices: dict[str, float], multipliers: dict[str, float]) -> TokenTariff:
+        values = token_rates(
+            {key: str(n) for key, n in prices.items()}, {key: str(n) for key, n in multipliers.items()},
+        )
+        base, output, read, write, short, long, half_hour, half_day = (
+            Decimal(n) if n is not None else None for n in values
+        )
+        if base is None or output is None or read is None or write is None:
+            raise ValueError("Incomplete token price")
+        return cls(plan, base, output, read, write, short, long, half_hour, half_day)
+
+    @property
+    def _prices(self) -> tuple[Decimal | None, ...]:
+        return (
+            self.input_rub, self.output_rub, self.cache_read_rub, self.cache_write_rub,
+            self.cache_write_5m_rub, self.cache_write_1h_rub, self.cache_write_30m_rub, self.cache_write_12h_rub,
+        )
+
     def __post_init__(self) -> None:
-        prices = (self.input_rub, self.output_rub, self.cache_read_rub, self.cache_write_rub,
-                  self.cache_write_5m_rub, self.cache_write_1h_rub, self.cache_write_30m_rub, self.cache_write_12h_rub)
-        if any(value is not None and (not value.is_finite() or value < 0) for value in prices):
+        if any(value is not None and (not value.is_finite() or value < 0) for value in self._prices):
             raise ValueError("Invalid token price")
 
     def quote(
@@ -132,32 +133,14 @@ class TokenTariff:
         write_5m: int | None = None, write_1h: int | None = None,
         write_30m: int | None = None, write_12h: int | None = None,
     ) -> TokenCharge:
-        if output < 0:
-            raise ValueError("Invalid token quantities")
-        counts = (write_5m, write_1h, write_30m, write_12h)
-        validate_cache_counts(prompt, read, write, *counts)
-        rates = tuple(self.cache_write_rub if rate is None else rate for rate in (
-            self.cache_write_5m_rub, self.cache_write_1h_rub, self.cache_write_30m_rub, self.cache_write_12h_rub,
-        ))
-        if read is None and self.cache_read_rub != self.input_rub:
-            raise MissingCacheEvidence("Missing cache read count")
-        if write is None and any(rate != self.input_rub for rate in rates):
-            raise MissingCacheEvidence("Missing cache write count")
-        lines: list[TokenChargeLine] = []
-
-        def add(category: TokenCategory, tokens: int | None, rate: Decimal) -> None:
-            if tokens:
-                lines.append(TokenChargeLine(category, tokens, rate, rate * tokens))
-
-        add("input", prompt - (read or 0) - (write or 0), self.input_rub)
-        add("read", read, self.cache_read_rub)
-        if all(count is None for count in counts):
-            if write and len(set(rates)) != 1:
-                raise MissingCacheEvidence("Missing cache write lifetime")
-            add("write", write, rates[0])
-        else:
-            lifetimes: tuple[TokenCategory, ...] = ("5m", "1h", "30m", "12h")
-            for lifetime, count, rate in zip(lifetimes, counts, rates, strict=True):
-                add(lifetime, count, rate)
-        add("output", output, self.output_rub)
-        return TokenCharge(lines)
+        try:
+            total, lines = quote_tokens(
+                prompt, output, (read, write, write_5m, write_1h, write_30m, write_12h),
+                tuple(str(price) if price is not None else None for price in self._prices),
+            )
+        except OverflowError as error:
+            raise ValueError("Invalid token quantities") from error
+        return TokenCharge(
+            [TokenChargeLine(category, count, Decimal(price), Decimal(cost)) for category, count, price, cost in lines],
+            Decimal(total),
+        )

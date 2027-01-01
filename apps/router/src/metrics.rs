@@ -1,9 +1,10 @@
 //! Per-process telemetry. All series are fixed at startup, with no request-derived labels.
 use prometheus::{Encoder, Histogram, HistogramOpts, IntCounter, IntGauge, Registry, TextEncoder};
 
-const STAGES: [&str; 8] = [
+const STAGES: [&str; 9] = [
     "identity",
     "roles",
+    "planning",
     "egress",
     "key_lock",
     "company_lock",
@@ -29,7 +30,11 @@ pub struct Metrics {
     pub chat_stream: Histogram,
     pub chat_stream_tokens: IntCounter,
     pub admissions: Histogram,
+    pub catalogs: Histogram,
+    pub inference_admissions: Histogram,
+    pub reconnects: Histogram,
     pub confirmations: Histogram,
+    pub confirmation_retries: IntCounter,
     pub proxy_connect: Histogram,
     pub upstream_headers: Histogram,
     pub attempts: IntCounter,
@@ -39,6 +44,12 @@ pub struct Metrics {
     pub interrupted: IntCounter,
     pub uncertain: IntCounter,
     pub unacknowledged: IntCounter,
+    pub deferred: IntCounter,
+    pub not_deferred: IntCounter,
+    pub confirmed_by_store: IntCounter,
+    pub recovered: IntCounter,
+    pub recovery_errors: IntCounter,
+    pub recovery_stopped: IntCounter,
 }
 
 impl Metrics {
@@ -58,7 +69,7 @@ impl Metrics {
         };
         let active = IntGauge::new(
             "router_active_operations",
-            "Admitted operations awaiting final submission.",
+            "Admitted operations awaiting a final acknowledgement or delivery failure.",
         )?;
         registry.register(Box::new(active.clone()))?;
         Ok(Self {
@@ -100,9 +111,37 @@ impl Metrics {
                 "router_admission_seconds",
                 "Control admission duration including failures.",
             )?,
+            catalogs: latency(
+                "router_catalog_seconds",
+                "Authenticated catalog lookup, including failures.",
+            )?,
+            inference_admissions: latency(
+                "router_inference_admission_seconds",
+                "Internal inference admission on control, excluding replica execution.",
+            )?,
+            reconnects: latency(
+                "router_reconnect_seconds",
+                "Control decision on replacing a network path, including failures.",
+            )?,
             confirmations: latency(
                 "router_confirmation_seconds",
                 "Receipt submission through control acknowledgement, including failed attempts.",
+            )?,
+            confirmed_by_store: counter(
+                "router_receipts_confirmed_by_store_total",
+                "Lost acknowledgements verified against the original committed receipt.",
+            )?,
+            not_deferred: counter(
+                "router_receipts_not_deferred_total",
+                "Unhandled confirmations for closed, missing or conflicting operations.",
+            )?,
+            deferred: counter("router_receipts_deferred_total", "Receipts preserved for later delivery.")?,
+            recovered: counter("router_receipts_recovered_total", "Deferred confirmations acknowledged by Billing.")?,
+            recovery_errors: counter("router_receipt_storage_errors_total", "Failed receipt store commands.")?,
+            recovery_stopped: counter("router_receipts_stopped_total", "Deferred confirmations requiring review.")?,
+            confirmation_retries: counter(
+                "router_confirmation_retries_total",
+                "Resubmissions of the same receipt after transient acknowledgement loss.",
             )?,
             proxy_connect: latency(
                 "router_proxy_connect_seconds",
@@ -141,6 +180,11 @@ impl Metrics {
     }
 
     /// Consume only the private control contract. Ignore duplicate or malformed entries.
+    pub fn observe_identity(&self, identity: std::time::Duration, roles: std::time::Duration) {
+        self.stages[0].observe(identity.as_secs_f64());
+        self.stages[1].observe(roles.as_secs_f64());
+    }
+
     pub fn observe_admission(&self, timing: &str) {
         Self::observe(timing, STAGES, &self.stages, 5000.0);
     }

@@ -136,6 +136,11 @@ class User(PlatformModel):
     )
 
     @classmethod
+    async def exists_by_id(cls, user_id: str) -> bool:
+        """Check that the principal still exists without loading their profile."""
+        return await cls.objects.filter(user_id=cls._require_id(user_id)).exists()
+
+    @classmethod
     async def for_membership_update(cls, user: Self, *, create: bool) -> Self:
         """Lock the current roster in the caller's shared transaction, including first bootstrap."""
         query = cls.objects.filter(user_id=user.user_id).for_update()

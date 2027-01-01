@@ -1,6 +1,7 @@
 """One durable admission and its settlement in the shared Billing transaction."""
 
-from collections.abc import AsyncGenerator, Awaitable, Callable
+import json
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -9,12 +10,18 @@ from uuid import UUID
 
 from oxyde import Field as DbField
 from oxyde import Index, atomic, execute_raw
+from oxyde.db.transaction import get_active_transaction
 
+from core.config.models import FreeProviderQuota
+from core.db.transaction import is_lock_contention, set_local_lock_timeout
+from core.errors.boundary import PlatformUnavailableError
 from core.models.identity_models.company import Company
 from core.models.platform_model import PlatformModel, instant_field, numeric_field
 from core.models.router_project_limit import RouterProjectLimit
 from core.types import JsonObject, SqlParameterValue, require_json_object
-from core.utils.time import utcnow
+from core.utils.time import parse_instant, utcnow
+
+_ADMISSION_LOCK_MS = 1_500
 
 
 class RouterOperation(PlatformModel):
@@ -38,11 +45,20 @@ class RouterOperation(PlatformModel):
     cost_origin: str = DbField()
     network_path: JsonObject | None = DbField(default=None, db_type="JSONB")
     state: str = DbField(default="admitted")
+    review_stage: int = DbField(default=0)
     reservation_id: str | None = DbField(default=None)
     held_rub: Decimal = numeric_field(default=Decimal(0))
     charged_rub: Decimal | None = numeric_field(default=None)
     tariff: JsonObject | None = DbField(default=None, db_type="JSONB")
     receipt: JsonObject | None = DbField(default=None, db_type="JSONB")
+    review_ticket_id: str | None = DbField(default=None)
+    review_retry_at: datetime | None = instant_field(default=None)
+    review_reported_at: datetime | None = instant_field(default=None)
+    receipt_wire_digest: str | None = DbField(default=None, db_type="TEXT")
+    pending_receipt: str | None = DbField(default=None, db_type="TEXT")
+    receipt_proof: str | None = DbField(default=None, db_type="TEXT")
+    receipt_retry_at: datetime | None = instant_field(default=None)
+    receipt_attempts: int = DbField(default=0)
     usage_id: str | None = DbField(default=None)
     created_at: datetime = instant_field(default_factory=utcnow)
     updated_at: datetime = instant_field(default_factory=utcnow)
@@ -63,17 +79,84 @@ class RouterOperation(PlatformModel):
         cls, company_id: str, lock_principal: Callable[[], Awaitable[None]] | None,
     ) -> AsyncGenerator[Company]:
         """One transaction, always principal before company. Roll back both on any failure."""
-        async with atomic(using="shared"):
-            if lock_principal is not None:
-                await lock_principal()
-            yield await Company.lock_by_id(company_id)
+        try:
+            async with atomic(using="shared"):
+                # Both the principal and company locks must fit inside the control
+                # request. PostgreSQL applies this limit to each lock separately.
+                await set_local_lock_timeout("shared", _ADMISSION_LOCK_MS)
+                if lock_principal is not None:
+                    await lock_principal()
+                yield await Company.lock_by_id(company_id)
+        except RuntimeError as exc:
+            if not is_lock_contention(exc):
+                raise
+            raise PlatformUnavailableError("Admission is busy", error_code="router_busy") from exc
+
+    @classmethod
+    async def free_waits(cls, quotas: Mapping[str, FreeProviderQuota]) -> dict[str, int]:
+        """One non-consuming snapshot for every candidate account, regardless of key and model count."""
+        if not quotas:
+            return {}
+        rows = await execute_raw(
+            """
+            SELECT q.provider, w.retry_after
+              FROM jsonb_to_recordset($1::jsonb) AS q(
+                  provider text, requests_per_minute bigint, requests_per_day bigint, project_requests_per_minute bigint
+              )
+              CROSS JOIN LATERAL router_free_window(
+                  q.provider, q.requests_per_minute, q.requests_per_day, q.project_requests_per_minute, NULL, NULL
+              ) AS w
+            """,
+            [json.dumps([{"provider": name, **policy.model_dump()} for name, policy in quotas.items()])],
+            using="shared",
+        )
+        result: dict[str, int] = {}
+        for raw in rows:
+            row = require_json_object(raw, "Free window")
+            provider = row["provider"]
+            if not isinstance(provider, str) or provider not in quotas or provider in result:
+                raise ValueError("Invalid Free window provider")
+            result[provider] = cls._retry_after(row)
+        if len(result) != len(quotas):
+            raise ValueError("Incomplete Free windows")
+        return result
+
+    @staticmethod
+    def _retry_after(row: JsonObject) -> int:
+        wait = row["retry_after"]
+        if type(wait) is not int or not 0 <= wait <= 86400:
+            raise ValueError("Invalid Free window response")
+        return wait
+
+    @classmethod
+    async def free_window(
+        cls, provider: str, quota: FreeProviderQuota | None, *, project: tuple[str, str],
+    ) -> tuple[datetime, int]:
+        """Lock exactly one account until the admission transaction commits or rolls back."""
+        if get_active_transaction("shared") is None:
+            raise RuntimeError("Free quota requires the admission transaction")
+        company_id, project_id = project
+        # The driver caches bind types per statement, even when the first use
+        # has no quota. Keep all nullable parameters typed as text on the wire.
+        rows = await execute_raw(
+            """
+            SELECT to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed_at,
+                   retry_after
+              FROM router_free_window($1, $2::text::bigint, $3::text::bigint, $4::text::bigint, $5, $6)
+            """,
+            [provider, str(quota.requests_per_minute) if quota else None, str(quota.requests_per_day) if quota else None,
+             str(quota.project_requests_per_minute) if quota else None, company_id, project_id],
+            using="shared",
+        )
+        row = require_json_object(rows[0], "Free quota")
+        return parse_instant(row["observed_at"]), cls._retry_after(row)
 
     async def insert_admission(self) -> None:
         _ = await type(self).objects.create(instance=self)
 
     def allows_reconnect(self) -> bool:
         return (
-            self.state == "admitted" and self.receipt is None
+            self.state == "admitted" and self.receipt is None and self.pending_receipt is None
             and self.created_at + timedelta(seconds=180) > utcnow()
         )
 
@@ -85,16 +168,67 @@ class RouterOperation(PlatformModel):
 
     async def save_outcome(self) -> None:
         self.updated_at = utcnow()
-        _ = await self.save(update_fields=["receipt", "state", "usage_id", "held_rub", "charged_rub", "updated_at"])
+        fields = ["receipt", "receipt_wire_digest", "state", "usage_id", "held_rub", "charged_rub", "updated_at"]
+        if self.pending_receipt is not None:
+            # Stop the lease in the same commit as the outcome. An independent
+            # decision retains any undelivered original for investigation.
+            self.receipt_retry_at = None
+            fields.append("receipt_retry_at")
+            if self.receipt is not None:
+                self.pending_receipt = None
+                self.receipt_proof = None
+                fields.extend(["pending_receipt", "receipt_proof"])
+        if self.endpoint == "audio/vad/stream" and self.state == "reconciliation" and self.review_stage:
+            # Age-only notices for a live stream cannot suppress an actual interrupted-session alert.
+            self.review_stage = 0
+            fields.append("review_stage")
+        _ = await self.save(update_fields=fields)
 
     @classmethod
     async def check_storage(cls) -> None:
-        """An empty ledger is healthy. The query must succeed before accepting operations."""
-        _ = await cls.objects.filter().exists()
+        """Require admission contracts on the writer, without issuing or consuming a grant."""
+        rows = await execute_raw(
+            """
+            SELECT NOT pg_catalog.pg_is_in_recovery()
+               AND current_setting('transaction_read_only') = 'off'
+               AND has_table_privilege(to_regclass('public.router_operations'), 'INSERT')
+               AND NOT EXISTS (
+                   SELECT FROM unnest(ARRAY['receipt', 'pending_receipt', 'receipt_wire_digest',
+                                            'receipt_proof', 'receipt_retry_at', 'review_reported_at']) AS required(name)
+                   WHERE NOT EXISTS (
+                       SELECT FROM pg_catalog.pg_attribute a
+                       WHERE a.attrelid = to_regclass('public.router_operations')
+                         AND a.attname = required.name AND NOT a.attisdropped
+                         AND has_column_privilege(a.attrelid, a.attnum, 'SELECT')
+                         AND (a.attname = 'review_reported_at' OR has_column_privilege(a.attrelid, a.attnum, 'UPDATE'))
+                   )
+               ) AND has_function_privilege(to_regprocedure('public.router_key_access(text,boolean)'), 'EXECUTE')
+               AND has_function_privilege(to_regprocedure('public.company_grant_snapshot(text,text)'), 'EXECUTE')
+               AND to_regprocedure('public.router_identity(text)') IS NOT NULL
+               AND has_function_privilege(to_regprocedure(
+                   'public.router_free_window(text,bigint,bigint,bigint,text,text)'
+               ), 'EXECUTE') AS ready
+            """,
+            [], using="shared",
+        )
+        if require_json_object(rows[0], "Router storage")["ready"] is not True:
+            raise PlatformUnavailableError("Router storage is not ready", error_code="router_unavailable")
 
     @classmethod
     async def by_scope_digest(cls, company_id: str, digest: str) -> Self | None:
         return await cls.objects.filter(company_id=company_id, scope_digest=digest).get_or_none()
+
+    @classmethod
+    async def receipt_binding(cls, operation_id: str) -> tuple[str, JsonObject]:
+        """Preflight only. Settlement must compare the path again under the operation lock."""
+        rows = await cls.objects.filter(operation_id=operation_id).values("company_id", "network_path").all()
+        if not rows:
+            raise ValueError("Missing Router network binding")
+        row = require_json_object(rows[0], "router receipt binding")
+        company_id, path = row["company_id"], row["network_path"]
+        if not isinstance(company_id, str) or not company_id or path is None:
+            raise ValueError("Missing Router network binding")
+        return company_id, require_json_object(path, "router network path")
 
     @classmethod
     async def for_settlement(cls, company_id: str, operation_id: str) -> Self | None:
@@ -198,12 +332,43 @@ class RouterOperation(PlatformModel):
         return operations
 
     @classmethod
-    async def pending_by_created_at_asc(cls, company_id: str, before: datetime, *, limit: int) -> list[Self]:
-        if not 1 <= limit <= 500:
-            raise ValueError("Invalid reconciliation page size")
-        return await (
-            cls.objects.filter(company_id=company_id, state__in=["admitted", "reconciliation"], created_at__lt=before)
-            .order_by("created_at", "operation_id")
-            .limit(limit)
-            .all()
+    async def claim_review_delivery_by_retry_at_asc(cls, company_id: str | None) -> list[str]:
+        """Lease a bounded batch independently of flagging. No Worktracker call holds a row lock."""
+        rows = await execute_raw(
+            """
+            WITH due AS (
+                SELECT o.operation_id FROM router_operations o
+                 WHERE o.state = 'reconciliation' AND o.review_stage > 0 AND o.review_reported_at IS NULL
+                   AND coalesce(o.review_retry_at, o.created_at) <= statement_timestamp()
+                   AND ($1::text IS NULL OR o.company_id = $1)
+                 ORDER BY coalesce(o.review_retry_at, o.created_at), o.operation_id
+                 LIMIT 16 FOR UPDATE SKIP LOCKED
+            )
+            UPDATE router_operations o SET review_retry_at = statement_timestamp() + interval '2 minutes'
+              FROM due WHERE o.operation_id = due.operation_id RETURNING o.operation_id
+            """,
+            [company_id], using="shared",
         )
+        result: list[str] = []
+        for raw in rows:
+            operation_id = require_json_object(raw, "Router review delivery")["operation_id"]
+            if not isinstance(operation_id, str):
+                raise TypeError("Invalid review operation")
+            result.append(operation_id)
+        return result
+
+    @classmethod
+    async def acknowledge_review(cls, operation_id: str, ticket_id: str) -> None:
+        """A late settlement may have won while the ticket was in flight. Preserve its reference."""
+        _ = await cls.objects.filter(operation_id=operation_id, review_reported_at__isnull=True).update(
+            review_ticket_id=ticket_id, review_reported_at=utcnow(), review_retry_at=None,
+        )
+
+    @classmethod
+    async def flag_overdue(cls, company_id: str | None = None) -> list[JsonObject]:
+        """Only safe alert fields leave the ledger. One bounded, lock-skipping SQL statement."""
+        rows = await execute_raw(
+            "SELECT operation_id, company_id, review_stage, reason FROM router_review_due($1)",
+            [company_id], using="shared",
+        )
+        return [require_json_object(row, "Router review") for row in rows]

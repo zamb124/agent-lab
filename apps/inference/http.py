@@ -5,6 +5,7 @@ import hmac
 import time
 
 from fastapi import Request, Response
+from linnex_native import inference_digest
 from starlette.datastructures import Headers, UploadFile
 
 from apps.inference.catalog import ModelCatalog
@@ -17,9 +18,8 @@ from core.ai.inference_contracts import (
     MAX_AUDIO_METADATA_BYTES,
     MAX_BODY_BYTES,
     Permit,
-    wire_digest,
 )
-from core.capabilities.tokens import verify_execution_claims
+from core.capabilities.tokens import verify_signed_claims
 from core.config.models import InferenceChatModelEntry, InferenceTextModelEntry
 from core.errors.boundary import PlatformAccessDeniedError
 from core.models.inference_model import InferenceModel
@@ -50,9 +50,9 @@ def authorize(headers: Headers, method: str, runtime: Runtime, mime: str, raw: b
             or len(auth) != 1 or not auth[0].startswith("Bearer ")):
         raise PlatformAccessDeniedError("Invalid Router grant")
     try:
-        permit = verify_execution_claims(auth[0][7:], Permit)
+        permit = verify_signed_claims(auth[0][7:], Permit, runtime.permit_issuer)
         if (permit.intent.method != method or len(raw) > MAX_BODY_BYTES
-                or wire_digest(mime, raw) != permit.intent.digest):
+                or inference_digest(mime, raw) != permit.intent.digest):
             raise ValueError("Invalid operation")
         runtime.consume(permit)
     except (KeyError, ValueError) as exc:
@@ -83,6 +83,13 @@ async def execute(method: str, request: Request, runtime: Runtime) -> Response:
         )
         return Response(models.model_dump_json(), media_type="application/json")
     row = await InferenceModel.by_api_model_id(permit.intent.model)
+    if permit.intent.purpose == "probe":
+        # A fixed dimension query targets the active resident. Resolve once on
+        # its owner and pin the queue entry before scheduling, never on dequeue.
+        if (method != "embeddings" or permit.generation or permit.revision or row is None
+                or not row.routable or not row.artifact_revision):
+            return Response(status_code=403)
+        permit = permit.model_copy(update={"generation": row.generation, "revision": row.artifact_revision})
     if row is not None and permit.intent.purpose == "warmup":
         row = row.for_warmup(permit.intent.target_generation)
     status = "warming" if permit.intent.purpose == "warmup" else "ready"

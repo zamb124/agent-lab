@@ -1,3 +1,4 @@
+import { privateWsPayload } from '@platform/lib/events/factories/async-op.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { html, css } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
@@ -236,17 +237,18 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
         }
         const key = this._apiKey.trim();
         const op = this._editingId ? this._update : this._create;
-        const result = await op.run({
+        const result = await op.run(privateWsPayload({
             ...(this._editingId ? { provider_id: this._editingId } : { id: this._id.trim() }),
-            ...(key ? { api_key: key } : {}),
             label: this._label.trim(),
             base_url: this._baseUrl.trim(),
             capabilities: [...this._capabilities],
             rerank_path: this._capabilities.includes('rerank') ? this._rerankPath.trim() : '',
             model_by_capability: models,
+        }, {
+            ...(key ? { api_key: key } : {}),
             extra_request_headers: this._parseJsonObject(this._headersJson, 'extra_request_headers') ?? {},
             extra_request_body: this._parseJsonObject(this._extraBodyJson, 'extra_request_body') ?? {},
-        });
+        }));
         if (result === null) {
             if (op.error) this.formErrors = { provider: op.error };
             return;

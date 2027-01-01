@@ -26,7 +26,7 @@ def functional_steps() -> set[str]:
         "web-prepare", "mobile-prepare", "ios-driver", "sdk-build", "sdk-test", "desktop-prepare", "desktop-binary",
         "desktop-updater", "android-fcm",
     }
-    for target in ("sandbox-rust", "router-rust", "desktop-rust", "desktop-doc"):
+    for target in ("sandbox-rust", "router-rust", "native-rust", "desktop-rust", "desktop-doc"):
         required.update((target, f"{target}-list", f"{target}-evidence"))
     for suite in ("node", "unit", "browser", "touch"):
         required.update((suite, f"{suite}-evidence"))
@@ -54,7 +54,7 @@ def required_full_steps() -> set[str]:
 
     required = functional_steps() | stress_steps() | {
         "stack-wait", "resources", "cleanup", "coverage-reset", "coverage", "files-matrix",
-        "ui-typecheck", "ruff", "basedpyright", "lint-router", "lint-sandbox", "capabilities", "wire",
+        "ui-typecheck", "ruff", "basedpyright", "lint-router", "lint-native", "lint-sandbox", "capabilities", "wire",
         "lighthouse", "worktracker-load", "worktracker-load-evidence",
         "kata_load", "sandbox_load", "latency-hot", "latency-transport",
     }

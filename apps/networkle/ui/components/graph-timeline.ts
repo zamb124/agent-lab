@@ -6,6 +6,7 @@
  */
 
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
+import { graphControls, graphSurface, graphSlider } from '../styles/graph-controls.styles.js';
 import { compactGraphPanel } from '../styles/networkle-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -41,6 +42,8 @@ export class NetworkleGraphTimeline extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        graphControls,
+        graphSlider,
         css`
             :host {
                 display: flex;
@@ -49,17 +52,13 @@ export class NetworkleGraphTimeline extends PlatformElement {
                 width: var(--graph-rail-width);
                 padding: var(--space-2) var(--space-1);
                 gap: var(--space-2);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: 14px;
-                backdrop-filter: blur(6px);
+                ${graphSurface}
                 pointer-events: none;
             }
 
             .title {
                 font-size: 9px;
                 color: var(--text-secondary);
-                text-transform: uppercase;
                 letter-spacing: var(--tracking-wide);
             }
 
@@ -94,63 +93,19 @@ export class NetworkleGraphTimeline extends PlatformElement {
                 position: absolute;
                 width: 220px;
                 height: 28px;
-                margin: 0;
                 transform: rotate(-90deg);
                 transform-origin: center center;
-                background: transparent;
                 pointer-events: none;
-                -webkit-appearance: none;
-                appearance: none;
-            }
-
-            .slider::-webkit-slider-runnable-track {
-                background: transparent;
-                height: 4px;
-            }
-
-            .slider::-webkit-slider-thumb {
-                pointer-events: auto;
-                -webkit-appearance: none;
-                appearance: none;
-                width: 16px;
-                height: 16px;
-                border-radius: 50%;
-                background: var(--info);
-                cursor: pointer;
-                border: 2px solid var(--glass-border-strong);
-                margin-top: -6px;
-                box-shadow: var(--glass-shadow-medium);
             }
 
             .slider.start { z-index: 2; }
             .slider.end { z-index: 1; }
-            .slider.end::-webkit-slider-thumb { background: var(--warning); }
 
             .date-label {
                 font-size: 8px;
                 color: var(--text-tertiary);
                 text-align: center;
                 line-height: 1.2;
-            }
-
-            .reset-btn {
-                width: 24px;
-                height: 24px;
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: 6px;
-                background: var(--glass-solid-subtle);
-                color: var(--text-tertiary);
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                pointer-events: auto;
-                transition: background 0.14s;
-            }
-
-            .reset-btn:hover {
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
             }
 
             @media (max-width: 1199px) {
@@ -175,7 +130,7 @@ export class NetworkleGraphTimeline extends PlatformElement {
                 .slider::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: -12px; }
                 .date-label { grid-row: 3; font-size: var(--text-xs); text-align: start; }
                 .title + .date-label { grid-column: 2; text-align: end; }
-                .reset-btn {
+                .btn.reset-btn {
                     grid-column: 3;
                     grid-row: 1 / 4;
                     width: var(--platform-bottom-nav-tap-target);
@@ -278,7 +233,7 @@ export class NetworkleGraphTimeline extends PlatformElement {
                 />
             </div>
             <span class="date-label">${this._formatDate(this.minTimestamp)}</span>
-            <button class="reset-btn" type="button" title=${this.t('graph.timeline_reset')} @click=${this._reset}>
+            <button class="btn ghost graph-action reset-btn" type="button" aria-label=${this.t('graph.timeline_reset')} title=${this.t('graph.timeline_reset')} @click=${this._reset}>
                 <platform-icon name="refresh" size="16"></platform-icon>
             </button>
         `;

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from core.ai.company_settings import decrypt_secret, encrypt_secret
 from core.authz.errors import AuthzDenied
 from core.authz.service import AuthzService
 from core.clients.google_workspace_auth import GoogleAuthMaterial
@@ -27,6 +26,7 @@ from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.logging import get_logger
 from core.models.base import StrictBaseModel
 from core.models.identity_models import SYSTEM_COMPANY_ID
+from core.secrets.credentials import decrypt_secret, encrypt_secret
 from core.types import JsonObject, parse_json_object
 from core.utils.time import Instant, utcnow
 

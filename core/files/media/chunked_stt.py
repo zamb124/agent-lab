@@ -1,7 +1,6 @@
 """Чанкование аудио через ffmpeg и STT-транскрипция с автоматическим разбиением."""
 
 import asyncio
-import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -12,6 +11,7 @@ from core.ai.inference_contracts import MAX_AUDIO_BYTES
 from core.clients.stt_client import BaseSTTClient, STTTranscriptionResult
 from core.clients.voice_logging import log_voice_stt_response
 from core.config import get_settings
+from core.files.media.process import run_media_tool
 from core.files.models import AudioTranscriptionStatus
 from core.logging import get_logger
 
@@ -74,8 +74,7 @@ def normalize_audio_to_mp3_for_stt(
         source_path = Path(work_dir) / f"source.{input_extension}"
         _ = source_path.write_bytes(audio_bytes)
         out_path = Path(work_dir) / "normalized.mp3"
-        ffmpeg_cmd = [
-            "ffmpeg",
+        ffmpeg_args = [
             "-hide_banner",
             "-loglevel",
             "error",
@@ -91,14 +90,9 @@ def normalize_audio_to_mp3_for_stt(
             f"{chunk_bitrate_kbps}k",
             str(out_path),
         ]
-        ffmpeg_result = subprocess.run(
-            ffmpeg_cmd,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        ffmpeg_result = run_media_tool("ffmpeg", ffmpeg_args)
         if ffmpeg_result.returncode != 0:
-            stderr = ffmpeg_result.stderr.strip()
+            stderr = ffmpeg_result.stderr.decode(errors="replace").strip()
             message = (
                 "Не удалось нормализовать аудио в MP3 для STT. "
                 + f"return_code={ffmpeg_result.returncode}; stderr={stderr}"
@@ -199,8 +193,7 @@ def split_audio_for_stt_chunks(
         source_path = Path(work_dir) / f"source.{input_extension}"
         _ = source_path.write_bytes(audio_bytes)
         segment_pattern = Path(work_dir) / "segment-%04d.mp3"
-        ffmpeg_cmd = [
-            "ffmpeg",
+        ffmpeg_args = [
             "-hide_banner",
             "-loglevel",
             "error",
@@ -222,14 +215,9 @@ def split_audio_for_stt_chunks(
             "1",
             str(segment_pattern),
         ]
-        ffmpeg_result = subprocess.run(
-            ffmpeg_cmd,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        ffmpeg_result = run_media_tool("ffmpeg", ffmpeg_args)
         if ffmpeg_result.returncode != 0:
-            stderr = ffmpeg_result.stderr.strip()
+            stderr = ffmpeg_result.stderr.decode(errors="replace").strip()
             message = (
                 "Не удалось подготовить аудио чанки для STT через ffmpeg. "
                 + f"return_code={ffmpeg_result.returncode}; stderr={stderr}"

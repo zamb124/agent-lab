@@ -6,11 +6,13 @@ import json
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from itertools import groupby
 from typing import Literal, Self
 
+from linnex_native import trusted_router_url
 from pydantic import Field, PrivateAttr, SecretStr, StrictBool, StrictInt, model_validator
 
-from core.ai.company_settings.crypto import decrypt_secret
+from core.ai.company_settings import decrypt_secret
 from core.ai.company_settings.schema import (
     CUSTOM_PROVIDER_REF_PREFIX,
     CUSTOM_PROVIDER_SLUG,
@@ -42,9 +44,9 @@ from core.models.router_key import (
     RouterMethod,
     RouterProjectId,
     RouterPublication,
+    RouterRecipientChoice,
 )
 from core.types import JsonObject
-from core.utils.http_origin import trusted_router_url
 from core.utils.time import Instant, utcnow
 
 type RouterAdapter = Literal["openai_compatible", "openrouter", "requesty", "anthropic", "gemini"]
@@ -128,6 +130,7 @@ class RouterTarget(RouteOwner):
     provider: Identifier
     custom_adapter: RouterAdapter | None = None
     byok_task: AICapability | None = None
+    connection_ref: ModelName | None = None
     provider_model: ModelName
     endpoint: Identifier
     maximum_usd: Money | None = None
@@ -136,6 +139,11 @@ class RouterTarget(RouteOwner):
     @property
     def cost_origin(self) -> BillingCostOrigin:
         return "company" if self.byok_task or self.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX) else "platform"
+
+    @property
+    def publication_ref(self) -> str:
+        """Opaque reference to this exact deployment grant, independent of list order."""
+        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
 
     @property
     def catalog_id(self) -> str | None:
@@ -157,6 +165,10 @@ class RouterTarget(RouteOwner):
 
     @model_validator(mode="after")
     def validate_route(self) -> Self:
+        if self.connection_ref is not None and (
+            self.binding is None or self.byok_task != AICapability.LLM_CHAT
+        ):
+            raise ValueError("A company connection requires a verified BYOK chat publication")
         if self.binding is not None and (
             self.internal_scope is not None or self.methods != ["chat/completions"]
             or self.adapter != "openai_compatible" or self.byok_task not in (None, AICapability.LLM_CHAT)
@@ -222,6 +234,30 @@ type FlowIndex = dict[tuple[str, str, InternalScope, BillingCostOrigin, str, str
 type PoolIndex = dict[tuple[str, str, InternalScope], FlowPoolGrant]
 
 
+@dataclass(frozen=True, slots=True)
+class PublishedRoutes:
+    """Compiled once per deployment. A scope can narrow a grant but never extend it."""
+
+    publication: RouterPublication
+    recipients: dict[str, tuple[str, str | None]]
+
+    def permits(self, choice: str | None, target: RouterTarget) -> bool:
+        if choice == self.publication.publication_id:
+            return True
+        pin = self.recipients.get(choice) if choice else None
+        return pin is not None and pin[0] == target.provider and (pin[1] is None or pin[1] == target.connection_ref)
+
+    def preview(self, candidates: tuple["RouterConnection", ...]) -> RouterPublication:
+        labels = {(c.target.provider, c.target.connection_ref): c.provider_label for c in candidates}
+        choices = [
+            RouterRecipientChoice(
+                choice_id=choice, provider=provider, connection_label=labels[provider, ref] if ref else None,
+            )
+            for choice, (provider, ref) in self.recipients.items()
+        ]
+        return self.publication.model_copy(update={"choices": choices})
+
+
 class RouterDeployment(StrictBaseModel):
     service_token: SecretStr = Field(repr=False, min_length=32)
     network: Identifier
@@ -240,47 +276,77 @@ class RouterDeployment(StrictBaseModel):
     ) -> tuple[RouterTarget, ...]:
         return self._flows.get((company, user, flow, payer, provider, model, method), ())
 
-    _index: dict[RouteScope, dict[str, list[RouterTarget]]] = PrivateAttr(default_factory=dict)
-    _publications: dict[tuple[RouteScope, str], RouterPublication] = PrivateAttr(default_factory=dict)
+    _index: dict[RouteScope, dict[str, dict[str, RouterTarget]]] = PrivateAttr(default_factory=dict)
+    _publications: dict[tuple[RouteScope, str], PublishedRoutes] = PrivateAttr(default_factory=dict)
 
-    def publication(self, scope: RouteScope, model: str) -> RouterPublication | None:
+    def published_routes(self, scope: RouteScope, model: str) -> PublishedRoutes | None:
         return self._publications.get((scope, model))
 
+    def publication(self, scope: RouteScope, model: str) -> RouterPublication | None:
+        group = self.published_routes(scope, model)
+        return group.publication if group else None
+
     @staticmethod
-    def _publish(members: list[RouterTarget]) -> RouterPublication:
+    def _publish(members: list[RouterTarget]) -> PublishedRoutes:
         # Configuration order is immaterial. A priority belongs to exactly one recipient.
         contracts: set[tuple[str, RouterChatProfile]] = {
             (item.binding.version, item.binding.profile) for item in members if item.binding
         }
         ranked = {item.binding.priority: item for item in members if item.binding}
-        providers = {item.provider for item in members}
-        if (len(contracts) != 1 or len(ranked) != len(members) or len(providers) != len(members)
+        if (len(contracts) != 1 or len(ranked) != len(members) or len(members) > 16
+                or (len(members) == 1 and members[0].connection_ref is None)
                 or len({item.maximum_token_rub for item in members}) != 1):
             raise ValueError("Conflicting Router model publication")
         members[:] = [ranked[priority] for priority in sorted(ranked)]
+        providers: list[str] = []
+        pins: list[tuple[str, str | None]] = []
+        for provider, group in groupby(members, lambda item: item.provider):
+            targets = list(group)
+            refs = [target.connection_ref for target in targets]
+            if (provider in providers or len(set(refs)) != len(refs)
+                    or (len(refs) > 1 and None in refs)
+                    or len({(t.provider_model, t.endpoint, t.egress) for t in targets}) != 1):
+                raise ValueError("Ambiguous Router provider connections")
+            providers.append(provider)
+            pins.append((provider, None))
+            pins.extend((provider, ref) for ref in refs if ref)
         # Never include credentials. A technical key rotation preserves the approved set.
         # Pin the attested revision in binding. A different live revision removes
         # that member from dispatch without invalidating the other approvals.
         terms = json.dumps(
-            [item.model_dump(mode="json", exclude={"revision"}) for item in members],
+            [item.model_dump(mode="json", exclude={"revision"} if item.connection_ref else {"revision", "connection_ref"})
+             for item in members],
             sort_keys=True, separators=(",", ":"),
         )
         (version, profile), = contracts
         if profile == "vision_chat_v1" and any(target.cost_origin != "company" for target in members):
             raise ValueError("Vision publications require BYOK until the image price is covered by admission")
-        return RouterPublication(
+        publication = RouterPublication(
             publication_id=hashlib.sha256(terms.encode()).hexdigest(), version=version,
-            profile=profile, providers=[item.provider for item in members],
+            profile=profile, providers=providers,
         )
+        return PublishedRoutes(publication, {
+            hashlib.sha256(json.dumps([publication.publication_id, *pin]).encode()).hexdigest(): pin
+            for pin in pins
+        })
 
     def projects_for(self, company_id: str, user_id: str) -> list[str]:
         return sorted({project for owner, issuer, project, _ in self._index if (owner, issuer) == (company_id, user_id)})
 
-    def for_scope(self, scope: RouteScope, models: Sequence[str] | None = None) -> Iterator[RouterTarget]:
+    def for_scope(
+        self, scope: RouteScope, models: Sequence[str] | None = None, *, references: dict[str, str] | None = None,
+    ) -> Iterator[RouterTarget]:
         routes = self._index.get(scope)
-        if routes:
-            for model in routes if models is None else models:
-                yield from routes.get(model, ())
+        if not routes:
+            return
+        for model in routes if models is None else models:
+            if not (members := routes.get(model)):
+                continue
+            if references is None:
+                yield from members.values()
+            elif (ref := references.get(model)) and (target := members.get(ref)) and target.publication_ref == ref:
+                # Reject an in-place change to the grant since this deployment was indexed.
+                yield target
 
     @model_validator(mode="after")
     def validate_deployment(self) -> Self:
@@ -331,7 +397,11 @@ class RouterDeployment(StrictBaseModel):
         self._flows = flows
         self._pools = pools
         self._publications = publications
-        self._index = index
+        # _publish has already put each group in its verified priority order.
+        self._index = {
+            scope: {model: {member.publication_ref: member for member in members} for model, members in routes.items()}
+            for scope, routes in index.items()
+        }
         return self
 
 
@@ -350,6 +420,7 @@ class RouterConnection:
             "router-connection-v1", target.company_id, target.project_id, target.provider,
             target.endpoint, target.provider_model, target.egress, target.revision, target.adapter,
             *([target.byok_task] if target.byok_task else []),
+            *([target.connection_ref] if target.connection_ref else []),
         ], separators=(",", ":")).encode()
         # BYOK uses the stored ciphertext. Never decrypt a secret to compare revisions.
         return hmac.digest(self.credential.get_secret_value().encode(), identity, "sha256").hex()
@@ -375,6 +446,15 @@ def resolve_connection(
     """Resolve an explicit reference, never pick a replacement key from another payer."""
     if (target.internal_scope is not None) != (connection is not None):
         return None
+    if target.connection_ref is not None:
+        saved = providers.connections.get(target.connection_ref)
+        if (saved is None or saved.provider != target.provider or target.binding is None
+                or target.byok_task != AICapability.LLM_CHAT or connection is not None):
+            return None
+        endpoint = saved.base_url or resolve_provider_openai_v1_base_url(llm, target.provider)
+        if endpoint.rstrip("/") != target.endpoint:
+            return None
+        return RouterConnection(target, tuple(target.methods), SecretStr(saved.api_key_encrypted), saved.label)
     if target.byok_task is not None:
         task = AICapability(target.byok_task)
         override = providers.get_capability_override(task)

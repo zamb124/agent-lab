@@ -11,6 +11,7 @@ from apps.frontend.models import (
     CustomProviderUpdate,
 )
 from apps.frontend.realtime.ai_providers_operations import (
+    AIConnectionChange,
     AIProviderNetwork,
     AIProviderNetworkUpdate,
     AIProvidersCapabilityIdPayload,
@@ -22,6 +23,7 @@ from apps.frontend.realtime.ai_providers_operations import (
     CustomProviderUpdatePayload,
     op_ai_providers_capability_remove,
     op_ai_providers_capability_update,
+    op_ai_providers_connection_change,
     op_ai_providers_custom_create,
     op_ai_providers_custom_remove,
     op_ai_providers_custom_update,
@@ -46,6 +48,11 @@ async def get_ai_providers(request: Request, di: Di) -> JsonObject:
         user=require_context().user,
         di=di,
     )
+
+
+@router.put("/connections", response_model=AIProvidersMutationResult)
+async def change_connection(payload: AIConnectionChange, di: Di) -> AIProvidersMutationResult:
+    return await op_ai_providers_connection_change(payload, user=require_context().user, di=di)
 
 
 @router.put("/network", response_model=AIProviderNetwork)

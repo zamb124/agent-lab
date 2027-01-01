@@ -2,31 +2,27 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import json
 import time
 from typing import ClassVar
 
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
-from cryptography.hazmat.primitives.serialization import (
-    Encoding,
-    NoEncryption,
-    PrivateFormat,
-    PublicFormat,
-)
+from linnex_native import sign_payload, verify_signed_payload
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.capabilities.models import CapabilityExecutionContext
 from core.config import get_settings
 from core.models.flow_speech_settings import FlowSpeechSettings
+from core.secrets.signing import derive_execution_key
+from core.secrets.signing import encode as _b64url_encode
+from core.secrets.signing import private_key as _decode_private_key
+from core.secrets.signing import public_key as _decode_public_key
 
-_ED25519_DERIVATION_CONTEXT = b"platform.capability.execution_token.ed25519.v1"
 SANDBOX_CAPABILITY_TOKEN_AUDIENCE = "sandbox.capability"
 
 
@@ -35,6 +31,9 @@ class SignedClaims(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
     exp: int = Field(..., gt=0)
+
+    def expired(self) -> bool:
+        return self.exp < int(time.time())
 
 
 class CapabilityExecutionTokenClaims(SignedClaims):
@@ -64,31 +63,16 @@ class CapabilityExecutionTokenClaims(SignedClaims):
     test_scope: str | None = Field(default=None, min_length=1)
 
 
-def derive_execution_token_keypair_from_secret(secret: str) -> tuple[str, str]:
-    """Детерминированно выводит (private_key_b64, public_key_b64) Ed25519 из строки секрета."""
-    normalized = secret.strip()
-    if not normalized:
-        raise ValueError("secret must be non-empty to derive execution token keypair")
-    seed = hmac.new(
-        normalized.encode("utf-8"),
-        _ED25519_DERIVATION_CONTEXT,
-        hashlib.sha256,
-    ).digest()
-    private_key = Ed25519PrivateKey.from_private_bytes(seed)
-    public_bytes = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    return _b64url_encode(seed), _b64url_encode(public_bytes)
-
-
 def derive_ed25519_public_key_b64(private_key_b64: str) -> str:
     """Возвращает base64url публичного ключа Ed25519 по base64url 32-байтного seed."""
     private_key = _decode_private_key(private_key_b64)
-    public_bytes = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    public_bytes = private_key.public_key().public_bytes_raw()
     return _b64url_encode(public_bytes)
 
 
 def active_execution_token_public_key_b64() -> str:
     """Возвращает актуальный base64url публичного ключа Ed25519 текущих настроек процесса."""
-    public_bytes = _verifying_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    public_bytes = _verifying_key().public_bytes_raw()
     return _b64url_encode(public_bytes)
 
 
@@ -99,6 +83,10 @@ def sign_sandbox_request(scope: str, payload: str) -> dict[str, str]:
 
 
 def issue_execution_token(claims: SignedClaims) -> str:
+    return sign_claims(claims, _signing_key())
+
+
+def sign_claims(claims: SignedClaims, issuer: Ed25519PrivateKey) -> str:
     payload = claims.model_dump(mode="json", exclude_none=True)
     if isinstance(claims, CapabilityExecutionTokenClaims):
         if not claims.restrict_capabilities:
@@ -110,10 +98,9 @@ def issue_execution_token(claims: SignedClaims) -> str:
         if claims.audience == SANDBOX_CAPABILITY_TOKEN_AUDIENCE:
             payload.pop("audience", None)
     payload_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    payload_part = _b64url_encode(payload_bytes)
-    signature_bytes = _signing_key().sign(payload_part.encode("ascii"))
-    signature_part = _b64url_encode(signature_bytes)
-    return f"{payload_part}.{signature_part}"
+    if payload.get("audience") == "inference.execute":
+        raise ValueError("Only Router can issue Inference permits")
+    return sign_payload(issuer.private_bytes_raw(), payload_bytes)
 
 
 def verify_execution_token(token: str) -> CapabilityExecutionTokenClaims:
@@ -122,20 +109,13 @@ def verify_execution_token(token: str) -> CapabilityExecutionTokenClaims:
 
 def verify_execution_claims[T: SignedClaims](token: str, schema: type[T]) -> T:
     """Verify the envelope before decoding the audience-specific payload."""
-    parts = token.split(".")
-    if len(parts) != 2:
-        raise ValueError("Invalid execution token format")
-    payload_part, signature_part = parts
-    signature_bytes = _b64url_decode(signature_part)
-    if len(signature_bytes) != 64:
-        raise ValueError("Invalid execution token signature")
-    try:
-        _verifying_key().verify(signature_bytes, payload_part.encode("ascii"))
-    except InvalidSignature as exc:
-        raise ValueError("Invalid execution token signature") from exc
-    payload_bytes = _b64url_decode(payload_part)
+    return verify_signed_claims(token, schema, _verifying_key())
+
+
+def verify_signed_claims[T: SignedClaims](token: str, schema: type[T], issuer: Ed25519PublicKey) -> T:
+    payload_bytes = verify_signed_payload(issuer.public_bytes_raw(), token)
     claims = schema.model_validate_json(payload_bytes)
-    if claims.exp < int(time.time()):
+    if claims.expired():
         raise ValueError("Execution token expired")
     return claims
 
@@ -223,20 +203,6 @@ def execution_token_exp(ttl_seconds: int) -> int:
     return int(time.time()) + ttl_seconds
 
 
-def _decode_private_key(encoded: str) -> Ed25519PrivateKey:
-    raw = _b64url_decode(encoded.strip())
-    if len(raw) != 32:
-        raise ValueError("Ed25519 execution_token_private_key must decode to 32 raw bytes")
-    return Ed25519PrivateKey.from_private_bytes(raw)
-
-
-def _decode_public_key(encoded: str) -> Ed25519PublicKey:
-    raw = _b64url_decode(encoded.strip())
-    if len(raw) != 32:
-        raise ValueError("Ed25519 execution_token_public_key must decode to 32 raw bytes")
-    return Ed25519PublicKey.from_public_bytes(raw)
-
-
 def _signing_key() -> Ed25519PrivateKey:
     settings = get_settings()
     configured_private = settings.sandbox_exec.execution_token_private_key.strip()
@@ -244,10 +210,8 @@ def _signing_key() -> Ed25519PrivateKey:
         private_key = _decode_private_key(configured_private)
         configured_public = settings.sandbox_exec.execution_token_public_key.strip()
         if configured_public:
-            expected_pub = private_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-            actual_pub = _decode_public_key(configured_public).public_bytes(
-                Encoding.Raw, PublicFormat.Raw
-            )
+            expected_pub = private_key.public_key().public_bytes_raw()
+            actual_pub = _decode_public_key(configured_public).public_bytes_raw()
             if not hmac.compare_digest(expected_pub, actual_pub):
                 raise ValueError(
                     "sandbox_exec.execution_token_public_key does not match execution_token_private_key"
@@ -262,41 +226,14 @@ def _signing_key() -> Ed25519PrivateKey:
         raise ValueError(
             "sandbox_exec.execution_token_private_key or auth.jwt_secret_key is required for execution tokens"
         )
-    seed = hmac.new(
-        fallback_secret.encode("utf-8"),
-        _ED25519_DERIVATION_CONTEXT,
-        hashlib.sha256,
-    ).digest()
-    private_key = Ed25519PrivateKey.from_private_bytes(seed)
-    _ = private_key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
-    return private_key
+    return derive_execution_key(fallback_secret)
 
 
 def _verifying_key() -> Ed25519PublicKey:
     settings = get_settings()
     configured_public = settings.sandbox_exec.execution_token_public_key.strip()
     configured_private = settings.sandbox_exec.execution_token_private_key.strip()
-    if configured_public:
-        public_key = _decode_public_key(configured_public)
-        if configured_private:
-            expected_pub = (
-                _decode_private_key(configured_private)
-                .public_key()
-                .public_bytes(Encoding.Raw, PublicFormat.Raw)
-            )
-            actual_pub = public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)
-            if not hmac.compare_digest(expected_pub, actual_pub):
-                raise ValueError(
-                    "sandbox_exec.execution_token_public_key does not match execution_token_private_key"
-                )
-        return public_key
+    if configured_public and not configured_private:
+        return _decode_public_key(configured_public)
+    # The signing path validates any configured public half against its seed.
     return _signing_key().public_key()
-
-
-def _b64url_encode(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-
-
-def _b64url_decode(value: str) -> bytes:
-    padding = "=" * (-len(value) % 4)
-    return base64.urlsafe_b64decode((value + padding).encode("ascii"))

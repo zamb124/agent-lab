@@ -180,7 +180,11 @@ async def setup_database_before_tests(shared_setup: "SharedSetup", openfga_setti
         yield
 
 
-def pytest_addoption(parser):
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--router-executable", metavar="PATH", type=str,
+        help="Запустить тестовые реплики Router из выбранной сборки. По умолчанию используется сборка тестового стенда.",
+    )
     parser.addoption(
         "--worktracker-http-load", action="store_true",
         help="Запустить полный профиль личного списка с 100 000 задач на тестовом стенде.",

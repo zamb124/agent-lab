@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.capabilities import CAPABILITY_LANGUAGES
-from core.capabilities.tokens import derive_execution_token_keypair_from_secret
+from core.secrets.signing import derive_execution_token_keypair_from_secret
 from scripts.testing.sandbox_kata import node_probe
 from scripts.testing.sandbox_load import programs, request
 from scripts.testing.stack import bootstrap_test_environment

@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import io
 import struct
-import subprocess
 import tempfile
 from pathlib import Path
+
+from core.files.media.process import run_media_tool
 
 
 def minimal_wav_silence(
@@ -51,13 +52,14 @@ def mp4_with_audio(wav: bytes) -> bytes:
     """Mux a real mono track into a small video, preserving its duration."""
     with tempfile.TemporaryDirectory(prefix="test-mp4-") as directory:
         output = Path(directory) / "sample.mp4"
-        _ = subprocess.run(
+        _ = run_media_tool(
+            "ffmpeg",
             [
-                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-hide_banner", "-loglevel", "error",
                 "-f", "lavfi", "-i", "color=c=black:s=64x64:r=10",
                 "-f", "wav", "-i", "pipe:0",
                 "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest", str(output),
             ],
-            input=wav, check=True, timeout=30,
+            input_bytes=wav, check=True, timeout=30,
         )
         return output.read_bytes()

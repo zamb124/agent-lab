@@ -56,12 +56,12 @@ from core.capabilities.tokens import (
     active_execution_token_public_key_b64,
     assert_capability_allowed,
     derive_ed25519_public_key_b64,
-    derive_execution_token_keypair_from_secret,
     execution_token_exp,
     issue_execution_token,
     verify_execution_context,
     verify_execution_token,
 )
+from core.secrets.signing import derive_execution_token_keypair_from_secret
 
 __all__ = [
     "CapabilityCallRequest",

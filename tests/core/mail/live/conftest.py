@@ -11,7 +11,6 @@ import pytest
 
 from apps.flows.di import FlowsDi
 from apps.frontend.di import FrontendDi
-from core.ai.company_settings import encrypt_secret
 from core.config import get_settings
 from core.config.models import MailConfig
 from core.mail.factory import build_mail_server_port
@@ -27,6 +26,7 @@ from core.mail.models import (
 )
 from core.mail.ports import MailServerPort
 from core.mail.service import MailService
+from core.secrets.credentials import encrypt_secret
 from tests.core.mail.accounts import live_mail_service
 from tests.core.mail.live import LiveMailbox
 from tests.core.mail.live.company import live_company_binding
@@ -122,7 +122,7 @@ async def mail_quota_sweeper(mail_live_port: MailServerPort) -> AsyncIterator[li
     finally:
         async with AsyncExitStack() as cleanup:
             for address in dict.fromkeys(addresses):
-                cleanup.push_async_callback(mail_live_port.delete_mailbox, address)
+                _ = cleanup.push_async_callback(mail_live_port.delete_mailbox, address)
 
 
 async def _create_mailbox(port: MailServerPort, settings: MailConfig, addresses: list[str], name: str) -> LiveMailbox:

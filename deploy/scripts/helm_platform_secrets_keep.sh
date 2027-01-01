@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# JSON для helm --set-json platformSecrets.
+# Значения platformSecrets для передачи Helm через стандартный ввод.
 # POSTGRES_PASSWORD задан — значения из окружения.
 # Нет — Secret platform-secrets уже в кластере, его и отдаём в Helm.
 # Пустое окружение и отсутствие Secret — ошибка: иначе Helm удалит Secret из релиза.
@@ -18,7 +18,10 @@ fi
 
 NS="${HELM_NAMESPACE:-${PLATFORM_NS:-platform}}"
 export HELM_PLATFORM_SECRET_NS="$NS"
-python3 - <<'PY'
+cd "$(dirname "$0")/../.."
+# Keep mode must never replace a cluster key with a developer shell's local identity.
+unset EXECUTION_TOKEN_PRIVATE_KEY ROUTER_PERMIT_PRIVATE_KEY ROUTER_WARMUP_PRIVATE_KEY
+python3 - <<'PY' | uv run python -m deploy.scripts.router_signing
 from pathlib import Path
 import base64
 import json
@@ -63,6 +66,10 @@ fields = {
     "secretsEncryptionKey": "secrets-encryption-key",
     "routerControlToken": "router-control-token",
     "routerInferenceToken": "router-inference-token",
+    "routerPermitPrivateKey": "router-permit-private-key",
+    "routerPermitPublicKey": "router-permit-public-key",
+    "routerWarmupPrivateKey": "router-warmup-private-key",
+    "routerWarmupPublicKey": "router-warmup-public-key",
     "hfToken": "hf-token",
     "authYandexClientId": "auth-yandex-client-id",
     "authVkClientId": "auth-vk-client-id",

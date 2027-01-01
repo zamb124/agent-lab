@@ -22,7 +22,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
-from core.ai.company_settings.crypto import decrypt_secret
+from core.ai.company_settings import decrypt_secret
 from core.ai.company_settings.platform_defaults import (
     platform_default_model,
     platform_default_provider_for_capability,

@@ -83,22 +83,7 @@
   value: postgresql+asyncpg://platform_user:$(POSTGRES_PASSWORD)@{{ .Values.appCommonEnv.postgresService }}:{{ .Values.appCommonEnv.postgresPort }}/platform_shop
 - name: DATABASE__GEO_URL
   value: postgresql+asyncpg://platform_user:$(POSTGRES_PASSWORD)@{{ .Values.appCommonEnv.postgresService }}:{{ .Values.appCommonEnv.postgresPort }}/platform_geo
-- name: OPENFGA__API_URL
-  value: http://openfga:8080
-{{- /* Server (Deployment) смотрит openfga.enabled; client authz включаем только с pin ids — иначе CrashLoop на первом деплое до bootstrap. */}}
-- name: OPENFGA__ENABLED
-  value: {{ if and .Values.openfga.enabled .Values.openfga.storeId .Values.openfga.authorizationModelId }}"true"{{ else }}"false"{{ end }}
-- name: OPENFGA__STORE_ID
-  value: {{ .Values.openfga.storeId | quote }}
-- name: OPENFGA__AUTHORIZATION_MODEL_ID
-  value: {{ .Values.openfga.authorizationModelId | quote }}
-- name: OPENFGA_API_TOKEN
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: openfga-api-token
-- name: OPENFGA__API_TOKEN
-  value: $(OPENFGA_API_TOKEN)
+{{ include "agentlab.openFgaClient" . }}
 - name: DATABASE__REDIS_URL
   value: redis://{{ .Values.appCommonEnv.redisService }}:{{ .Values.appCommonEnv.redisPort }}/0
 - name: TASKS__BROKER_URL
@@ -869,4 +854,28 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
       optional: true
 {{- end }}
 {{- end }}
+{{- end -}}
+
+{{- define "agentlab.openFgaClient" -}}
+- name: OPENFGA__API_URL
+  value: http://openfga:8080
+{{- /* Server (Deployment) смотрит openfga.enabled; client authz включаем только с pin ids — иначе CrashLoop на первом деплое до bootstrap. */}}
+- name: OPENFGA__ENABLED
+  value: {{ if and .Values.openfga.enabled .Values.openfga.storeId .Values.openfga.authorizationModelId }}"true"{{ else }}"false"{{ end }}
+- name: OPENFGA__STORE_ID
+  value: {{ .Values.openfga.storeId | quote }}
+- name: OPENFGA__AUTHORIZATION_MODEL_ID
+  value: {{ .Values.openfga.authorizationModelId | quote }}
+- name: OPENFGA_API_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.platformSecretName }}
+      key: openfga-api-token
+- name: OPENFGA__API_TOKEN
+  value: $(OPENFGA_API_TOKEN)
+{{- end -}}
+
+{{/* Immutable namespace shared only by the catalog publisher and the reader. */}}
+{{- define "agentlab.routerCatalogRevision" -}}
+{{- printf "%s/%s/%v/%s" .Release.Namespace .Release.Name .Release.Revision (include "agentlab.imageTag" .) | sha256sum -}}
 {{- end -}}

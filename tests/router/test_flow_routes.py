@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import replace
 from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -19,6 +20,8 @@ from core.ai.resolver import resolve_ai_model
 from core.ai.router_control import RouterControl
 from core.ai.router_flow import FlowTurn, ProxyScope, ProxyTurn, RouterTurn
 from core.ai.router_routes import RouterDeployment, RouterTarget, resolve_connection
+from core.authz.company_grants import CompanyGrants
+from core.capabilities import tokens
 from core.clients.image_gen import ImageGenClient, ImageGenSpec
 from core.clients.llm.billing import LLMClientBilling
 from core.clients.llm.candidate_cooldown import CandidateCooldownStore
@@ -68,9 +71,9 @@ def test_workflow_lookup_requires_the_authorized_payer() -> None:
     assert resolve_connection(managed, CompanyAIProviders(), llm, connection=platform)
     assert resolve_connection(byok, CompanyAIProviders(), llm, connection=platform) is None
     with pytest.raises(ValueError, match="Ambiguous Router workflow grant"):
-        RouterDeployment(service_token=deployment.service_token, network="test", routes=[byok, byok])
+        _ = RouterDeployment(service_token=deployment.service_token, network="test", routes=[byok, byok])
     with pytest.raises(ValueError, match="Invalid built-in BYOK task"):
-        RouterTarget.model_validate({**images.model_dump(), "byok_task": "llm_chat"})
+        _ = RouterTarget.model_validate({**images.model_dump(), "byok_task": "llm_chat"})
 
 
 def test_company_connections_disambiguate_identical_provider_model_and_key() -> None:
@@ -196,6 +199,22 @@ async def test_workflow_payer_and_receipt(
         except httpx2.HTTPStatusError as exc:
             return exc.response.status_code
         return 200
+
+    with monkeypatch.context() as clock:
+        lock = CompanyGrants.lock
+        reached = False
+
+        async def expire_under_lock(grants: CompanyGrants) -> None:
+            nonlocal reached
+            await lock(grants)
+            reached = True
+            after_expiry = tokens.execution_token_exp(600)
+            clock.setattr(tokens, "time", SimpleNamespace(time=lambda: after_expiry))
+
+        clock.setattr(CompanyGrants, "lock", expire_under_lock)
+        assert await compete() == 403 and reached
+        assert not sends
+        assert not await RouterOperation.objects.filter(company_id=principal.company_id).exists()
 
     since = utcnow()
     if scope is None:

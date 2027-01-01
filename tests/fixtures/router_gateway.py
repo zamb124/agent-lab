@@ -1,5 +1,6 @@
 """Compiled Router and application control plane shared by transport and consumer tests."""
 
+import os
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -25,14 +26,26 @@ from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.llm_runtime import emulated_model_policy
 from tests.fixtures.router_billing import AGE, service
 from tests.fixtures.services import LiveStack
-from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
+from tests.fixtures.test_database_env import (
+    TEST_IDENTITY_PUBLIC,
+    TEST_ROUTER_CONTROL_TOKEN,
+    router_identity_env,
+)
 from tests.router.client import running_router
 
 
 @pytest.fixture(scope="session")
-def router_executable(live_stack: LiveStack) -> Path:
+def router_executable(live_stack: LiveStack, pytestconfig: pytest.Config) -> Path:
     _ = live_stack.http("router")
-    return ROUTER_EXECUTABLE
+    selected = pytestconfig.getoption("--router-executable")
+    if selected is None:
+        return ROUTER_EXECUTABLE
+    if not isinstance(selected, str):
+        raise pytest.UsageError("--router-executable requires a path")
+    executable = Path(selected).resolve()
+    if not executable.is_file() or not os.access(executable, os.X_OK):
+        raise pytest.UsageError("--router-executable must name an executable file")
+    return executable
 
 
 @pytest.fixture
@@ -63,7 +76,10 @@ async def serve_router_control(
 ) -> AsyncGenerator[str]:
     """Run the compiled Router against this test's control plane."""
     app = FastAPI()
-    app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
+    app.add_api_route("/control/{action}", RouterControlHttp(access, identity_public_key=TEST_IDENTITY_PUBLIC).handle, methods=["POST"])
     with emulator_server.serve(app) as origin:
-        async with running_router(router_executable, origin + "/control", replica=replica) as (url, _):
+        env = router_identity_env()
+        if access.catalog_revision:
+            env["ROUTER_CATALOG_REVISION"] = access.catalog_revision
+        async with running_router(router_executable, origin + "/control", replica=replica, identity=env) as (url, _):
             yield url

@@ -477,11 +477,12 @@ async def test_proxy_auto_via_router(
 
 @pytest.mark.parametrize("replicas", [1, 3])
 async def test_free_replica_load(
+    router_binary_sha256: str,
     replicas: int, platform_free_cache_key: str, free_catalog: FreeCatalog, frontend_di: FrontendDi,
     monkeypatch: pytest.MonkeyPatch, application_url: str, router_control_url: Router, control: RouterControl,
     platform_redis_client: RedisClient, unique_id: str, router_executable: Path, emulator_server: EmulatorServer,
 ) -> None:
-    """Independent gateways and Redis clients share one account and one ledger."""
+    """Independent gateways share one transactional project quota in the Billing ledger."""
     origin, sends, _ = router_control_url
     actor = await seed_principal(frontend_di, unique_id=unique_id)
     scope = ProxyScope(kind="office_editor", namespace="docs", resource_id="replica-load")
@@ -490,13 +491,12 @@ async def test_free_replica_load(
     )
     provider = "requesty"
     count, limit, concurrency = 96, 48, 8
-    monkeypatch.setattr("core.ai.free_quota.FREE_QUOTA_PREFIX", platform_free_cache_key + ":quota")
     factory = await _pool_factory(
         grant, provider, origin, platform_free_cache_key, free_catalog, frontend_di, control, platform_redis_client,
         application_url, monkeypatch,
     )
     factory.llm.platform_free_pool.quotas[provider] = FreeProviderQuota(
-        requests_per_minute=limit, requests_per_day=limit, project_requests_per_minute=limit,
+        requests_per_minute=1000, requests_per_day=10000, project_requests_per_minute=limit,
     )
     settings = get_settings()
     access = frontend_di.router_http.access
@@ -559,6 +559,7 @@ async def test_free_replica_load(
             assert row.cost == 0
             assert row.metadata["tariff"] == {"source": "platform_free", "provider": provider}
         report = {
+            "router_binary_sha256": router_binary_sha256,
             "replicas": replicas, "concurrency": concurrency, "attempts": count, "admitted": len(rows),
             "rejected": count - limit, "provider_calls": len(sends), "duration_ms": duration,
             "requests_per_second": round(count * 1000 / duration, 2),

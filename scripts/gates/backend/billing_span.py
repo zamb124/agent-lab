@@ -10,6 +10,7 @@ CI-gate: деньги проходят только через billing spans.
 3. `require_balance_for_billable_operation` и `record_llm_response` — только в
    allowlist (LLMClient, billing, speech/embedding/rerank/livekit/sandbox/search).
 4. Денежные изменения разрешены только внутри проведения платежа, расхода или смены периода.
+5. Ключи журнала Router вычисляет одна библиотека Billing.
 """
 
 from __future__ import annotations
@@ -130,6 +131,33 @@ def _direct_financial_update(node: ast.Call) -> bool:
     return any(isinstance(part, ast.Attribute) and part.attr in {"objects", "filter"} for part in ast.walk(node.func.value))
 
 
+_ROUTER_JOURNAL = {
+    "core/billing/router.py": ("RouterAdmission", "scope_digest", "router_scope_digest"),
+    "core/ai/router_access.py": ("RouterApplicationAccess", "bind_selection", "router_selection_digest"),
+}
+
+
+def router_journal_errors(path: str, tree: ast.Module) -> list[str]:
+    rule = _ROUTER_JOURNAL.get(path)
+    if rule is None:
+        return []
+    owner, method, native = rule
+    imported = any(
+        isinstance(node, ast.ImportFrom) and node.module == "linnex_native"
+        and any(item.name == native and not item.asname for item in node.names) for node in tree.body
+    )
+    for cls in tree.body:
+        if not isinstance(cls, ast.ClassDef) or cls.name != owner:
+            continue
+        for member in cls.body:
+            if isinstance(member, ast.FunctionDef) and member.name == method:
+                calls = [node.func for node in ast.walk(member) if isinstance(node, ast.Call)]
+                if (imported and any(isinstance(fn, ast.Name) and fn.id == native for fn in calls)
+                        and not any(isinstance(fn, ast.Attribute) and fn.attr in {"sha256", "hexdigest"} for fn in calls)):
+                    return []
+    return [f"{path}: {owner}.{method} должен использовать общий расчёт linnex_native.{native}"]
+
+
 def main() -> int:
     prefixes, exact = _rule_matchers()
     errors: list[str] = []
@@ -137,6 +165,7 @@ def main() -> int:
     for path in _iter_python_files():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         rel = path.relative_to(REPO_ROOT).as_posix()
+        errors.extend(router_journal_errors(rel, tree))
         functions_by_line = _enclosing_function(tree)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):

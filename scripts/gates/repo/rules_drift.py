@@ -463,6 +463,7 @@ def core_modules(root: Path) -> set[str]:
         entry.name.removesuffix(".py")
         for entry in (root / "core").iterdir()
         if not entry.name.startswith("__") and (entry.is_dir() or entry.suffix == ".py")
+        and not (entry.name == "target" and (entry.parent / "Cargo.toml").is_file())
     }
 
 

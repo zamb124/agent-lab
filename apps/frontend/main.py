@@ -65,9 +65,11 @@ from apps.frontend.services.flow_preview_guest_html import (
 from apps.frontend.services.flow_ui_shared_session_html import (
     build_flow_ui_shared_session_html,
 )
+from apps.frontend.services.router_catalog import publish_catalogs
 from apps.frontend.services.seo_snapshot_service import SeoSnapshotService
 from core.a2a.client_tools import LINNEX_AGENT_WEBVIEW_ORIGINS
 from core.ai.runtime import invalidate_voice_platform_pronunciation_cache
+from core.api.router_control import RouterControlHttp
 from core.api.router_protocol import ROUTER_CONTROL_PATH
 from core.app import create_service_app
 from core.app.health_payload import build_health_payload
@@ -221,6 +223,7 @@ async def frontend_startup(
     billing_service: BillingService,
     seo_snapshot_service: SeoSnapshotService,
     rag_client: RagClient,
+    router_http: RouterControlHttp,
 ) -> None:
     await redis_client.connect()
     logger.info("frontend.redis.connected")
@@ -238,6 +241,12 @@ async def frontend_startup(
     _ = await ensure_system_admin_membership(
         authz=authz_service,
     )
+    if router_http.access and router_http.access.catalog_revision:
+        _catalog_task = run_with_log_context(
+            publish_catalogs(router_http.access, get_settings().database.shared_url),
+            name="frontend.router_catalog",
+            background_kind="polling",
+        )
     _demo_task = run_with_log_context(
         _bootstrap_demo_company(authz_service),
         name="frontend.demo_bootstrap",

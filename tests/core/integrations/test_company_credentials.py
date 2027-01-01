@@ -14,8 +14,6 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
 from apps.flows.src.state.interrupt import InterruptKind, OAuthInterrupt
-from core.ai.company_settings import decrypt_secret
-from core.authz.errors import AuthzDenied
 from core.authz.service import AuthzService
 from core.clients.google_workspace_auth import GoogleAuthMaterial
 from core.config.models import (
@@ -37,7 +35,9 @@ from core.integrations.constants import (
 from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.models import Company, Context, User
 from core.models.identity_models import SYSTEM_COMPANY_ID
+from core.secrets.credentials import decrypt_secret
 from tests.core.integrations.google_credentials import cleanup_google_credentials
+from tests.fixtures.auth import sync_test_company_membership
 from tests.flows.fixtures.state import workflow_state
 
 _MINIMAL_SA_JSON = json.dumps(
@@ -60,46 +60,14 @@ def _google_workspace_client(di: FlowsDi) -> GoogleWorkspaceClient:
     )
 
 
-class _StubAuthz:
-    """Минимальный Authz для unit-тестов company credentials (без OpenFGA)."""
-
-    def __init__(self, *, allow_admin: bool = True) -> None:
-        self._allow_admin = allow_admin
-
-    async def check_company_admin(
-        self,
-        *,
-        company_id: str | None = None,
-        user_id: str | None = None,
-    ) -> bool:
-        _ = company_id
-        _ = user_id
-        return self._allow_admin
-
-    async def require_company_admin(
-        self,
-        *,
-        company_id: str | None = None,
-        user_id: str | None = None,
-    ) -> None:
-        _ = company_id
-        _ = user_id
-        if not self._allow_admin:
-            raise AuthzDenied("denied")
-
-
-def _as_authz(stub: _StubAuthz) -> AuthzService:
-    return stub  # type: ignore[return-value]
-
-
 pytestmark = pytest.mark.usefixtures("app")
 
 
 @pytest.fixture()
-def company_cred_service() -> CompanyIntegrationCredentialService:
+def company_cred_service(authz_service: AuthzService) -> CompanyIntegrationCredentialService:
     return CompanyIntegrationCredentialService(
         google_workspace_config=GoogleWorkspaceConfig(),
-        authz=_as_authz(_StubAuthz(allow_admin=True)),
+        authz=authz_service,
     )
 
 
@@ -139,12 +107,16 @@ class TestCompanyGoogleWorkspaceCredential:
     @pytest.mark.asyncio
     async def test_admin_upsert_and_delete(
         self,
+        authz_service: AuthzService,
         company_cred_service: CompanyIntegrationCredentialService,
         unique_id: str,
     ) -> None:
         company_id = f"co-gw-{unique_id}"
         await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)
-        set_context(_admin_context(company_id))
+        await sync_test_company_membership(
+            authz_service, company_id=company_id, user_id="admin-user", roles=["admin"],
+        )
+        _ = set_context(_admin_context(company_id))
         try:
             public = await company_cred_service.upsert_google_workspace_service_account(
                 company_id,
@@ -189,17 +161,18 @@ class TestCompanyGoogleWorkspaceCredential:
     @pytest.mark.asyncio
     async def test_member_cannot_upsert(
         self,
+        authz_service: AuthzService,
+        company_cred_service: CompanyIntegrationCredentialService,
         unique_id: str,
     ) -> None:
         company_id = f"co-gw-member-{unique_id}"
-        service = CompanyIntegrationCredentialService(
-            google_workspace_config=GoogleWorkspaceConfig(),
-            authz=_as_authz(_StubAuthz(allow_admin=False)),
+        await sync_test_company_membership(
+            authz_service, company_id=company_id, user_id="member-user", roles=["member"],
         )
-        set_context(_member_context(company_id))
+        _ = set_context(_member_context(company_id))
         try:
             with pytest.raises(CompanyIntegrationPermissionError):
-                await service.upsert_google_workspace_service_account(
+                _ = await company_cred_service.upsert_google_workspace_service_account(
                     company_id,
                     GoogleWorkspaceCompanyCredentialPut(
                         service_account_json=_MINIMAL_SA_JSON,
@@ -213,10 +186,10 @@ class TestCompanyGoogleWorkspaceCredential:
         self,
         company_cred_service: CompanyIntegrationCredentialService,
     ) -> None:
-        set_context(_admin_context(SYSTEM_COMPANY_ID))
+        _ = set_context(_admin_context(SYSTEM_COMPANY_ID))
         try:
             with pytest.raises(CompanyIntegrationReadOnlyError):
-                await company_cred_service.upsert_google_workspace_service_account(
+                _ = await company_cred_service.upsert_google_workspace_service_account(
                     SYSTEM_COMPANY_ID,
                     GoogleWorkspaceCompanyCredentialPut(
                         service_account_json=_MINIMAL_SA_JSON,
@@ -228,7 +201,7 @@ class TestCompanyGoogleWorkspaceCredential:
     @pytest.mark.asyncio
     async def test_reconcile_system_from_config(
         self,
-        unique_id: str,
+        authz_service: AuthzService,
     ) -> None:
         await cleanup_google_credentials(SYSTEM_COMPANY_ID, COMPANY_INTEGRATION_USER_ID)
         service = CompanyIntegrationCredentialService(
@@ -239,7 +212,7 @@ class TestCompanyGoogleWorkspaceCredential:
                     impersonate_email="sys@example.com",
                 )
             ),
-            authz=_as_authz(_StubAuthz(allow_admin=True)),
+            authz=authz_service,
         )
         try:
             result = await service.reconcile_system_google_workspace()
@@ -253,12 +226,13 @@ class TestCompanyGoogleWorkspaceCredential:
     @pytest.mark.asyncio
     async def test_reconcile_disabled_noop(
         self,
+        authz_service: AuthzService,
     ) -> None:
         service = CompanyIntegrationCredentialService(
             google_workspace_config=GoogleWorkspaceConfig(
                 system=GoogleWorkspaceSystemConfig(enabled=False)
             ),
-            authz=_as_authz(_StubAuthz(allow_admin=True)),
+            authz=authz_service,
         )
         result = await service.reconcile_system_google_workspace()
         assert result.ensured is False
@@ -266,14 +240,18 @@ class TestCompanyGoogleWorkspaceCredential:
     @pytest.mark.asyncio
     async def test_invalid_sa_json_raises(
         self,
+        authz_service: AuthzService,
         company_cred_service: CompanyIntegrationCredentialService,
         unique_id: str,
     ) -> None:
         company_id = f"co-gw-bad-{unique_id}"
-        set_context(_admin_context(company_id))
+        await sync_test_company_membership(
+            authz_service, company_id=company_id, user_id="admin-user", roles=["admin"],
+        )
+        _ = set_context(_admin_context(company_id))
         try:
             with pytest.raises(CompanyIntegrationConfigError):
-                await company_cred_service.upsert_google_workspace_service_account(
+                _ = await company_cred_service.upsert_google_workspace_service_account(
                     company_id,
                     GoogleWorkspaceCompanyCredentialPut(service_account_json="not-json"),
                 )
@@ -315,7 +293,7 @@ class TestResolveGoogleWorkspaceAuthOrder:
         )
 
         runtime = di
-        set_context(_admin_context(company_id, user_id=user_id))
+        _ = set_context(_admin_context(company_id, user_id=user_id))
         try:
             state = workflow_state(user_id=user_id)
             state.variables = {"google_access_token": "vars-token"}
@@ -329,6 +307,7 @@ class TestResolveGoogleWorkspaceAuthOrder:
     @pytest.mark.asyncio
     async def test_workspace_then_company_then_interrupt(
         self,
+        authz_service: AuthzService,
         company_cred_service: CompanyIntegrationCredentialService,
         unique_id: str,
         monkeypatch: pytest.MonkeyPatch,
@@ -360,7 +339,10 @@ class TestResolveGoogleWorkspaceAuthOrder:
         )
 
         runtime = di
-        set_context(_admin_context(company_id, user_id=user_id))
+        await sync_test_company_membership(
+            authz_service, company_id=company_id, user_id=user_id, roles=["admin"],
+        )
+        _ = set_context(_admin_context(company_id, user_id=user_id))
         now = datetime.now(timezone.utc)
         try:
             state = workflow_state(user_id=user_id)
@@ -372,7 +354,7 @@ class TestResolveGoogleWorkspaceAuthOrder:
             assert interrupt.kind == InterruptKind.OAUTH_REQUIRED
             assert interrupt.service == "workspace"
 
-            await company_cred_service.upsert_google_workspace_service_account(
+            _ = await company_cred_service.upsert_google_workspace_service_account(
                 company_id,
                 GoogleWorkspaceCompanyCredentialPut(
                     service_account_json=_MINIMAL_SA_JSON,

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import ssl
 
-from core.ai.company_settings import decrypt_secret
 from core.mail.exceptions import MailConfigError
 from core.mail.models import CompanyMailConnection, MailProvider
 from core.mail.ports import MailServerPort
 from core.mail.providers.generic_imap_smtp import GenericImapSmtpMailServerPort
 from core.mail.providers.ispmanager import IspmanagerMailServerPort
 from core.mail.transport.imap_smtp import ImapSmtpTransport
+from core.secrets.credentials import decrypt_secret
 
 
 def build_mail_server_port(

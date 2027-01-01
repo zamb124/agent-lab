@@ -1,9 +1,10 @@
 //! Trust boundary between a public request and the route approved by the control plane.
 use crate::{
     providers::{Adapter, Credential, Operation},
-    transport::{Egress, trusted_url},
+    transport::Egress,
 };
 use axum::http::HeaderMap;
+use linnex_http_core::trusted_url;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -103,6 +104,11 @@ impl Route {
         if grant.provider_model.trim().is_empty() || !trusted_url(&grant.endpoint) {
             return None;
         }
+        linnex_http_core::order::Order::from_grant(
+            grant.egress.kind(),
+            grant.can_replace_proxy,
+            grant.direct_backup,
+        )?;
         let needs_usd = match (grant.cost_origin, grant.reservation_id.as_deref()) {
             (Payer::Company, None) if !grant.free_pool => false,
             (Payer::Platform, Some(id)) if !id.trim().is_empty() => {

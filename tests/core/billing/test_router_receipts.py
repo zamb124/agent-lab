@@ -199,6 +199,26 @@ def test_cache_activity_preserves_partial_evidence_and_mixed_writes() -> None:
     ]
 
 
+@pytest.mark.parametrize("counters", ["", '"prompt_tokens":4,'])
+def test_decimal_receipt_roundtrip(counters: str) -> None:
+    cost = "0.0123456789012345678912345"
+    text = ('{"operation_id":"' + str(uuid4()) + '","outcome":"completed","usage":{'
+            + counters + '"cost":' + cost + '}}')
+    receipt = RouterReceipt.from_wire(text.encode())
+    assert receipt.usage and receipt.usage.cost == Decimal(cost)
+    stored = receipt.model_dump(mode="json", exclude_none=True)
+    assert RouterReceipt.model_validate(stored, context="stored") == receipt
+    with pytest.raises(ValidationError):
+        _ = RouterReceipt.from_wire(text.replace(cost, '"' + cost + '"').encode())
+
+
+@pytest.mark.parametrize("price", ["-1", "1e-5000", "1e9999999999999999999999", "NaN", "true", '1,"cost":2'])
+def test_invalid_or_ambiguous_evidence_is_never_billable(price: str) -> None:
+    text = ('{"operation_id":"' + str(uuid4()) + '","outcome":"completed","usage":{"cost":' + price + '}}')
+    with pytest.raises(ValueError):
+        _ = RouterReceipt.from_wire(text.encode())
+
+
 def test_image_cost_only_uses_captured_usd_without_synthetic_tokens() -> None:
     rate = snapshot(ModelTariff(TariffPlan.BASIC, Decimal("1.25"), "rate", "2026-12-21", Decimal("80")))
     receipt = RouterReceipt.model_validate({
@@ -208,7 +228,7 @@ def test_image_cost_only_uses_captured_usd_without_synthetic_tokens() -> None:
     charge = captured_charge(rate, receipt.usage)
     assert charge == Decimal("1.23")
     assert isinstance(settled_pricing(rate, receipt.usage, charge), RouterUsdPrice)
-    assert captured_charge(rate, RouterImageUsage(cost=0.0)) == 0
+    assert captured_charge(rate, RouterImageUsage(cost=Decimal(0))) == 0
     for invalid in [{"cost": -1}, {"cost": None}, {"cost": "0.1"}, {"cost": 1, "output_tokens": 3}]:
         with pytest.raises(ValidationError):
             _ = RouterReceipt.model_validate({"operation_id": uuid4(), "outcome": "completed", "usage": invalid})

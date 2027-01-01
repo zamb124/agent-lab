@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 import httpx2
 import pytest
+from linnex_native import normalized_http_origin
 
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
@@ -17,12 +18,12 @@ from core.http.egress_route_preference import (
     egress_prefer_proxy_set,
     redis_key_for_origin,
 )
-from core.utils.http_origin import normalized_http_origin
 from tests.core.http_proxy_helpers import (
     ClosedCallResponse,
     install_mock_httpx_client,
     live_proxy_configs,
     local_test_origin,
+    proxied_transport,
 )
 
 # Use real loopback listeners, explicitly selecting the external routing policy.
@@ -220,12 +221,12 @@ class TestProxyStrategy:
             original = httpx2.AsyncClient
 
             def factory(**kwargs: object) -> httpx2.AsyncClient:
-                attempts.append("proxy" if kwargs.get("proxy") else "direct")
+                attempts.append("proxy" if proxied_transport(kwargs) else "direct")
                 if len(attempts) <= 2:
                     def refused(request: httpx2.Request) -> httpx2.Response:
                         raise httpx2.ConnectError("refused", request=request)
                     return original(transport=httpx2.MockTransport(refused), trust_env=False)
-                return original(trust_env=False)
+                return original(transport=kwargs["transport"], trust_env=False)
 
             monkeypatch.setattr(httpx2, "AsyncClient", factory)
             response = await request_with_strategy(
@@ -275,7 +276,7 @@ class TestProxyStrategy:
     @pytest.mark.asyncio
     async def test_smart_direct_200_no_proxy_rotation(self):
         """SMART: при 200 сразу возвращаем ответ, без второй фазы."""
-        with patch("core.http.client.SmartProxyClient._request_via_proxy_rotation") as mock_proxy_path:
+        with patch("core.http.client.SmartProxyClient._ranked_proxies") as mock_proxy_path:
             mock_resp = MagicMock()
             mock_resp.status_code = 200
 
@@ -310,17 +311,15 @@ class TestProxyStrategy:
 
         with patch("core.http.client.egress_prefer_proxy_get", new_callable=AsyncMock, return_value=True):
             with patch("core.http.client.egress_prefer_proxy_set", new_callable=AsyncMock) as mock_set:
-                with patch(
-                    "core.http.client.SmartProxyClient._request_via_proxy_rotation",
-                    new_callable=AsyncMock,
-                    return_value=via_proxy,
-                ) as mock_rotate:
-                    with patch("core.http.client._platform_proxy_active", return_value=True):
-                        async with get_httpx_client(timeout=10.0, strategy=ProxyStrategy.SMART) as client:
-                            r = await client.request("GET", "https://api.example.com/x")
+                with patch("core.http.client.SmartProxyClient._ranked_proxies", return_value=["http://127.0.0.1:9"]):
+                    with patch("core.http.client.SmartProxyClient._attempt", return_value=via_proxy) as attempt:
+                        with patch("core.http.client._platform_proxy_active", return_value=True):
+                            async with get_httpx_client(timeout=10.0, strategy=ProxyStrategy.SMART) as client:
+                                r = await client.request("GET", "https://api.example.com/x")
 
         assert r.status_code == 200
-        mock_rotate.assert_awaited_once()
+        attempt.assert_awaited_once()
+        assert attempt.await_args.args[-1] == "http://127.0.0.1:9"
         mock_set.assert_awaited()
 
     @pytest.mark.asyncio
@@ -346,7 +345,7 @@ class TestProxyStrategy:
 
         class FakeAsyncClient:
             def __init__(self, *args, **kwargs):
-                self.proxy_kw = kwargs.get("proxy")
+                self.proxy_kw = proxied_transport(kwargs)
 
             async def __aenter__(self):
                 return self
@@ -392,7 +391,7 @@ class TestProxyStrategy:
 
         class FakeAsyncClient:
             def __init__(self, *args, **kwargs):
-                self.proxy_kw = kwargs.get("proxy")
+                self.proxy_kw = proxied_transport(kwargs)
 
             async def __aenter__(self):
                 return self
@@ -434,7 +433,7 @@ class TestProxyStrategy:
 
         class FakeAsyncClient:
             def __init__(self, *args, **kwargs):
-                self.proxy_kw = kwargs.get("proxy")
+                self.proxy_kw = proxied_transport(kwargs)
 
             async def __aenter__(self):
                 return self
@@ -447,7 +446,7 @@ class TestProxyStrategy:
 
         with patch("core.http.client.egress_prefer_proxy_get", new_callable=AsyncMock, return_value=False):
             with patch(
-                "core.http.client.SmartProxyClient._request_via_proxy_rotation",
+                "core.http.client.SmartProxyClient._ranked_proxies",
                 new_callable=AsyncMock,
             ) as mock_rotate:
                 with patch("core.http.client.httpx2.AsyncClient", FakeAsyncClient):
@@ -587,3 +586,27 @@ async def test_smart_never_replays_submitted_body(
             assert response.status_code == status
     assert received == [b"paid"]
     assert forwarded == []
+
+
+@pytest.mark.parametrize("redirect", [b"127.0.0.1", b"127.1", b"[::1]", b"10.0.0.1", b"frontend.svc.cluster.local"])
+async def test_proxy_never_sees_internal_redirect(monkeypatch: pytest.MonkeyPatch, redirect: bytes) -> None:
+    requests: list[bytes] = []
+
+    async def proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            requests.append(await reader.readuntil(b"\r\n\r\n"))
+            writer.write(
+                b"HTTP/1.1 302 Found\r\nLocation: http://" + redirect
+                + b"/private\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+
+    async with await asyncio.start_server(proxy, "127.0.0.1", 0) as listener:
+        _force_proxy(monkeypatch, f"http://127.0.0.1:{listener.sockets[0].getsockname()[1]}")
+        async with get_httpx_client(strategy=ProxyStrategy.PROXY_ONLY, follow_redirects=True) as client:
+            with pytest.raises(httpx2.InvalidURL):
+                _ = await client.get("http://origin.example/")
+    assert len(requests) == 1
+    assert b"origin.example" in requests[0]

@@ -321,6 +321,7 @@ class AIProvidersCapabilityUpdate(BaseModel):
 
     enabled: bool | None = None
     provider: str | None = Field(default=None, min_length=1)
+    connection_ref: str | None = Field(default=None, description="Company connection ID, empty string for platform billing")
     api_key: str | None = None
     base_url: str | None = None
     folder_id: str | None = None

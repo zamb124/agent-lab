@@ -22,7 +22,7 @@ import { formatBillingRub } from '@platform/lib/utils/company-prices.js';
 import { PROVIDER_SETTINGS_PATH } from '@platform/lib/components/llm/model-choice.js';
 import { MAX_ROUTER_MODELS, limitInput, routerLimitWindow, routerOfferSearch, routerOfferTerms, validDailyAmount } from '../_helpers/router-key.js';
 
-type SelectedOffer = { model: string; method: RouterMethod; offer_id: string };
+type SelectedOffer = { model: string; method: RouterMethod; offer_id: string; choice?: string };
 type KeyMode = 'platform' | RouterKeyPolicy['billing_mode'];
 
 const SCOPE_DEFS = Object.freeze([
@@ -68,6 +68,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                 gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); width: 100%; min-width: 0; text-align: start;
                 border-radius: 0; white-space: normal; overflow-wrap: anywhere; justify-content: flex-start; }
             .grant + .grant { border-top: 1px solid var(--glass-border-subtle); }
+            .recipient { display: grid; min-width: 0; gap: var(--space-1); }
+            .recipient .form-hint { margin: 0; line-height: 1.4; }
             .grant:focus-visible { outline-offset: -3px; }
             .grant .identity { min-width: 0; line-height: 1.35; }
             @container (max-width: 23rem) {
@@ -196,7 +198,11 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     private _toggle(offer: SelectedOffer) {
         const previous = this._selection.find(item => item.model === offer.model && item.method === offer.method);
         const next = this._selection.filter(item => item !== previous);
-        if (previous?.offer_id !== offer.offer_id) next.push(offer);
+        if (previous?.offer_id !== offer.offer_id) {
+            const pins = this.copyFrom?.publications;
+            const choice = pins && Object.hasOwn(pins, offer.model) ? pins[offer.model] : undefined;
+            next.push(choice ? { ...offer, choice } : offer);
+        }
         this._selection = next;
         if (!next.length) this._selectedOnly = false;
         this.isDirty = true;
@@ -204,8 +210,10 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
 
     private _outdated() {
         const offers = this._available();
-        return this._selection.filter(({ model, method, offer_id }) => !Object.hasOwn(offers, model)
-            || !offers[model]?.some(item => item.method === method && item.offer_id === offer_id));
+        return this._selection.filter(({ model, method, offer_id, choice }) => !Object.hasOwn(offers, model)
+            || !offers[model]?.some(item => item.method === method && item.offer_id === offer_id
+                && (!choice || choice === item.publication?.publication_id
+                    || item.publication?.choices?.some(pin => pin.choice_id === choice))));
     }
 
     override validateForm() {
@@ -238,9 +246,9 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             if (await this._keys.createAndWait({ name, scopes: Array.from(this._scopes) }) === null) return;
         } else {
             const offers = this._available();
-            const publications = this._selection.flatMap(({ model, offer_id }) => {
+            const publications = this._selection.flatMap(({ model, offer_id, choice }) => {
                 const selected = offers[model]?.find(item => item.offer_id === offer_id);
-                return selected?.publication ? [[model, selected.publication.publication_id] as const] : [];
+                return selected?.publication ? [[model, choice ?? selected.publication.publication_id] as const] : [];
             });
             const policy: RouterKeyPolicy = {
                 billing_mode: this._mode, project_id: this._project,
@@ -280,7 +288,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             const { publications } = this.copyFrom;
             const approved = publications && Object.hasOwn(publications, model) ? publications[model] : undefined;
             const offers = catalog[model]?.filter(item => grants.includes(item.method)
-                && item.publication?.publication_id === approved);
+                && (item.publication?.publication_id === approved
+                    || item.publication?.choices?.some(pin => pin.choice_id === approved)));
             if (offers?.length) available[model] = offers;
         }
         return available;
@@ -316,12 +325,13 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             <platform-button variant="ghost" @click=${() => this._catalog.load()}>${this.t('router_limits.refresh')}</platform-button>
         </div>`;
         const matches = routerOfferSearch(this._query);
-        const selected = new Set(this._selection.map(item => item.offer_id));
+        const selected = new Map(this._selection.map(item => [item.offer_id, item.choice]));
         const outdated = this._outdated();
         const rows = offers.flatMap(([model, methods]) => methods
             .filter(item => !this._selectedOnly || selected.has(item.offer_id))
             .filter(item => matches(model, item.method, item.provider_label, item.provider,
-                item.publication?.version ?? '', ...item.publication?.providers ?? []))
+                item.publication?.version ?? '', ...item.publication?.providers ?? [],
+                ...item.publication?.choices?.map(choice => choice.connection_label ?? '') ?? []))
             .map(item => ({ model, ...item })));
         const count = this._selection.length;
         return html`<section class="access">
@@ -366,7 +376,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                         <span class="identity">
                             <strong>${model}</strong>
                             ${offer.publication ? nothing : html`<small>${provider_label}</small>`}
-                            ${routerOfferTerms(this, this.platformLocale, offer)}
+                            ${routerOfferTerms(this, this.platformLocale, offer, false, selected.get(offer_id))}
                         </span>
                         <span class="method">${method}</span>
                     </button>`;
@@ -377,6 +387,38 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             </div>
             ${outdated.length ? nothing : this.renderFieldError('grants')}
         </section>`;
+    }
+
+    private _recipients() {
+        const offers = this._available();
+        return this._selection.map(item => {
+            const publication = offers[item.model]?.find(row => row.offer_id === item.offer_id)?.publication;
+            if (!publication?.choices?.length) return nothing;
+            const values = [
+                { value: publication.publication_id, label: this.t('api_key_modal.any_provider') },
+                ...publication.choices.map(({ choice_id, provider, connection_label }) => ({
+                    value: choice_id, label: connection_label ? provider + ' · ' + connection_label : provider,
+                })),
+            ];
+            const choice = item.choice ?? publication.publication_id;
+            const active = values.find(row => row.value === choice);
+            if (!active) return nothing;
+            const pin = publication.choices.find(row => row.choice_id === choice);
+            return html`<div class="recipient">
+                ${this.copyFrom ? html`<strong>${item.model} · ${active.label}</strong>`
+                    : html`<platform-field type="enum" mode="edit" data-recipient-model=${item.model}
+                        .label=${this.t('api_key_modal.route_for', { model: item.model })}
+                        .value=${choice} .config=${{ values, allowBlank: false }}
+                        @change=${(event: CustomEvent<{ value: string }>) => {
+                            const next = event.detail.value;
+                            if (!values.some(row => row.value === next)) return;
+                            this._selection = this._selection.map(row => row === item ? { ...row, choice: next } : row);
+                            this.isDirty = true;
+                        }}></platform-field>`}
+                <div class="form-hint">${pin?.connection_label ? this.t('api_key_modal.only_connection')
+                    : pin ? this.t('api_key_modal.only_provider') : this.t('api_key_modal.provider_priority')}</div>
+            </div>`;
+        });
     }
 
     private _field(field: 'project' | 'limit', value: string) {
@@ -429,6 +471,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                         <div class="form-hint">${this.t('api_key_modal.copy_hint')}</div>`
                         : this._projectChoices().length ? this._field('project', this._project) : nothing}
                     ${this._access()}
+                    ${this._recipients()}
                 </div>
                 <aside class="review form-grid">
                     <strong>${this.t('api_key_modal.review')}</strong>
