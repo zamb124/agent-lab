@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 
 import apps.idle.tasks.platform_free_models_tasks as task_module
@@ -22,17 +24,15 @@ class _ModelService:
         }
 
 
-class _TaskDi:
-    llm_models_service = _ModelService()
-
-
 @pytest.mark.asyncio
 async def test_platform_free_models_task_accepts_scheduler_payload() -> None:
+    service = _ModelService()
+    di = Mock(spec=task_module.Di, llm_models_service=service)
     result = await task_module.refresh_platform_free_models_task(
         schedule_task_id="schedule-1",
         company_id="system",
         system_task="platform_free_models_background_sync",
-        di=_TaskDi(),
+        di=di,
     )
 
     assert result == {
@@ -42,4 +42,4 @@ async def test_platform_free_models_task_accepts_scheduler_payload() -> None:
         "overlay_count": 1,
         "redis_ok": True,
     }
-    assert _TaskDi.llm_models_service.calls == 1
+    assert service.calls == 1

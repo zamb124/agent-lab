@@ -973,8 +973,12 @@ describe('node editors — top-level NodeConfig contract', () => {
                     expect(count!.top).to.be.greaterThan(mode!.bottom);
                     expect(count!.right).to.be.at.most(width);
                 }
+                const actionHeight = qs(shadow(qs(root, '.gear')), 'button').offsetHeight;
                 for (const action of qsa(root, '.gear, .remove, .mode')) {
-                    const bounds = qs(shadow(action), 'button').getBoundingClientRect();
+                    const button = qs(shadow(action), 'button');
+                    expect(button.offsetHeight).to.equal(actionHeight);
+                    expect(getComputedStyle(button).borderRadius).to.equal('9999px');
+                    const bounds = button.getBoundingClientRect();
                     expect(bounds.width).to.be.at.least(30);
                     expect(bounds.right).to.be.at.most(width);
                 }

@@ -216,7 +216,7 @@ import '../pages/company-variables/company-variables-page.js';
 import '../pages/company-voice-providers/company-voice-providers-page.js';
 import '../pages/embed-configs-page.js';
 const billingPage = routeModule(() => import('../pages/billing/billing-page.js'));
-import '../pages/scheduler-tasks-page.js';
+const schedulerPage = routeModule(() => import('../pages/scheduler-tasks-page.js'));
 const providersPage = routeModule(() => import('../components/company-ai-providers.js'));
 const settingsPage = routeModule(() => import('../pages/settings/settings-page.js'));
 import '../pages/leads-requests-page.js';
@@ -765,7 +765,7 @@ export class FrontendApp extends PlatformApp {
             case 'company-voice-providers': content = html`<frontend-company-voice-providers-page></frontend-company-voice-providers-page>`; break;
             case 'embed-configs':     content = html`<frontend-embed-configs-page></frontend-embed-configs-page>`; break;
             case 'billing':           content = billingPage(html`<frontend-billing-page></frontend-billing-page>`); break;
-            case 'scheduler-tasks':   content = html`<frontend-scheduler-tasks-page></frontend-scheduler-tasks-page>`; break;
+            case 'scheduler-tasks':   content = schedulerPage(html`<frontend-scheduler-tasks-page></frontend-scheduler-tasks-page>`); break;
             case 'settings':          content = settingsPage(html`<frontend-settings-page></frontend-settings-page>`); break;
             case 'lead-requests':     content = html`<frontend-leads-requests-page></frontend-leads-requests-page>`; break;
             case 'platform-tracing':  content = tracingPage(html`<frontend-tracing-page></frontend-tracing-page>`); break;

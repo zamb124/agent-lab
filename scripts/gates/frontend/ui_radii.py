@@ -149,6 +149,7 @@ _SURFACES = {
     ("platform-bottom-nav.ts", ".nav-capsule"): "--platform-bottom-nav-radius",
     ("platform-services-launcher.ts", ".icon-wrap"): "--radius-brand",
     ("sync-chat-avatar.ts", ".avatar[data-employee]"): "--radius-brand",
+    ("sync-call-overlay-modal.ts", ".employee-body .avatar"): "--radius-brand",
     ("sync-message-bubble.ts", ".bubble"): "--sync-bubble-radius",
     ("sync-message-composer.ts", ".pill"): "--radius-2xl",
     ("field-pill.styles.ts", ".field-pill-enum-chevron"): "--radius-full",

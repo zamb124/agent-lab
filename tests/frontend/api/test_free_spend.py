@@ -9,14 +9,15 @@ from httpx2 import AsyncClient
 
 from apps.frontend.di import FrontendDi
 from core.ai.free_pool import PlatformFreeModelRecord
-from core.ai.free_quota import FreeQuotaExceeded
 from core.ai.free_spend import free_connection_revision, free_spend_policies
 from core.ai.models import FreeProviderApproval
+from core.billing.router import FreeQuotaExceeded
 from core.config.models import GroqProviderConfig, ZeroSpendApproval
 from core.db.advisory_lock import session_advisory_lock
 from core.utils.time import utcnow
 from tests.fixtures.llm_runtime import emulated_model_policy
 from tests.fixtures.platform_redis_stores import FreeCatalog
+from tests.fixtures.router_billing import AGE, admission, admit, free_turn, service
 
 _PATH = "/frontend/api/platform/llm-model-scores"
 _PROVIDER = "groq"
@@ -37,7 +38,7 @@ async def test_only_system_administrators_can_change_free_spend(
 @pytest.mark.asyncio
 async def test_system_free_spend_lifecycle(
     frontend_client: AsyncClient, frontend_app: FastAPI, frontend_di: FrontendDi, auth_headers_system, platform_free_cache_key: str,
-    unique_id: str, monkeypatch: pytest.MonkeyPatch, free_catalog: FreeCatalog,
+    system_user_id: str, unique_id: str, monkeypatch: pytest.MonkeyPatch, free_catalog: FreeCatalog,
 ) -> None:
     cache = frontend_di.platform_free_models_cache
     llm = frontend_di.llm
@@ -102,9 +103,11 @@ async def test_system_free_spend_lifecycle(
             replica = llm.model_copy(deep=True)
             assert unique_id in {row.id for row in await cache.available_records(replica)}
             quota = (await free_spend_policies(replica))[_PROVIDER].quota
-            await cache.reserve_quota(quota, _PROVIDER, "company", "project", "op1")
+            assert quota and quota.model_dump() == limits
+            owner = await admission(system_user_id)
+            _ = await admit(service(), free_turn(owner, _PROVIDER, quota, project=unique_id), max_age=AGE)
             with pytest.raises(FreeQuotaExceeded):
-                await cache.reserve_quota(quota, _PROVIDER, "company", "project", "op2")
+                _ = await admit(service(), free_turn(owner, _PROVIDER, quota, project=unique_id), max_age=AGE)
             account.api_keys = ["rotated-key"]
             assert (await diagnostics())["spend"] == "changed"
             assert unique_id not in {row.id for row in await cache.read_records(llm)}

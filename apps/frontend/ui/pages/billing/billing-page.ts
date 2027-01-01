@@ -21,6 +21,7 @@ import { html, css, nothing } from 'lit';
 import { billingReadOnly, canTopup, invoiceDownloadUrl, topupOptions } from '../../app/billing-access.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
+import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-metric-card.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -595,9 +596,9 @@ export class FrontendBillingPage extends PlatformPage {
                 title=${this.t('frontend_console.page_title')}
                 subtitle=${this.t('frontend_console.summary')}
             >
-                ${!canTopup(subscription) ? nothing : html`<button slot="actions" class="btn btn-primary" @click=${this._topup}>
+                ${!canTopup(subscription) ? nothing : html`<platform-button slot="actions" variant="primary" @click=${this._topup}>
                     ${this.t('frontend_console.top_up')}
-                </button>`}
+                </platform-button>`}
             </page-header>
             ${loading
                 ? html`<platform-empty-state loading></platform-empty-state>`

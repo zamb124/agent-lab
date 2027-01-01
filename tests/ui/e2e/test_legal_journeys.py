@@ -768,7 +768,7 @@ async def test_invoice_history_and_profile_copy(
     await page.wait_for_url(url)
     await expect(row).to_contain_text("Ожидает оплаты")
     await expect(row).not_to_contain_text("Зачислено")
-    await expect(billing.locator('button[slot="actions"]')).to_have_count(1)
+    await expect(billing.locator('platform-button[slot="actions"]')).to_have_count(1)
     await expect(page.get_by_text("Оплата прошла", exact=False)).to_have_count(0)
     await expect(page.get_by_text("Статус платежа — в истории пополнений.", exact=False)).to_be_hidden(timeout=12000)
     link = row.locator("a[download]")

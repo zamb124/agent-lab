@@ -54,6 +54,7 @@ describe('System model ranking', () => {
             };
             const writes: unknown[] = [];
             const decisions: unknown[] = [];
+            const quota = { requests_per_minute: 10, requests_per_day: 100, project_requests_per_minute: 4 };
             let confirmed = false;
             let refreshed = false;
             let offline = false;
@@ -86,7 +87,7 @@ describe('System model ranking', () => {
                     diagnostics: {
                         version: (index === 3 && confirmed ? 'c' : 'b').repeat(64), managed: index === 2, key_count: 1,
                         valid_until: index === 3 && !confirmed ? null : '2031-02-13T10:00:00Z',
-                        quota: null, quota_required: index === 3, quota_managed: false,
+                        quota: index === 3 && confirmed ? quota : null, quota_required: index === 3, quota_managed: false,
                         spend: index === 3 && !confirmed ? 'unconfirmed' : 'confirmed',
                         route: index === 2 ? 'proxy' : 'direct', eligible: index === 3 ? 0 : 4, charge_review: 0,
                         expired: 0, privacy_blocked: 0, quota_wait_seconds: index === 2 ? 45 : 0,
@@ -333,11 +334,17 @@ describe('System model ranking', () => {
             expect(decisions[0]).to.deep.equal({
                 provider: 'mistral', version: 'b'.repeat(64), confirmation: {
                     hard_limit_verified: true, valid_until: '2031-02-13T10:00:00Z',
-                    quota: { requests_per_minute: 10, requests_per_day: 100, project_requests_per_minute: 4 },
+                    quota,
                 },
             });
             const updated = qs(status, 'llm-free-access');
             const activeForm = shadow(updated);
+            const badges = activeForm.querySelectorAll('.quota-badge');
+            expect(badges.length).to.equal(Object.keys(quota).length);
+            for (const badge of badges) {
+                expect(getComputedStyle(badge).borderRadius).to.equal('9999px');
+                expect(badge.scrollWidth).to.be.at.most(badge.clientWidth);
+            }
             qs<HTMLElement>(activeForm, '[data-action=revoke]').click();
             await elementUpdated(updated);
             expect(decisions).to.have.length(1);

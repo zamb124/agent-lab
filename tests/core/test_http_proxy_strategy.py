@@ -226,7 +226,9 @@ class TestProxyStrategy:
                     def refused(request: httpx2.Request) -> httpx2.Response:
                         raise httpx2.ConnectError("refused", request=request)
                     return original(transport=httpx2.MockTransport(refused), trust_env=False)
-                return original(transport=kwargs["transport"], trust_env=False)
+                transport = kwargs["transport"]
+                assert isinstance(transport, httpx2.AsyncBaseTransport)
+                return original(transport=transport, trust_env=False)
 
             monkeypatch.setattr(httpx2, "AsyncClient", factory)
             response = await request_with_strategy(
@@ -319,6 +321,7 @@ class TestProxyStrategy:
 
         assert r.status_code == 200
         attempt.assert_awaited_once()
+        assert attempt.await_args is not None
         assert attempt.await_args.args[-1] == "http://127.0.0.1:9"
         mock_set.assert_awaited()
 

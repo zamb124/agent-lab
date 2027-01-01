@@ -120,7 +120,7 @@ describe('billing label tracking', function () {
             const dashboard = stage.querySelector('dashboard-quick-actions')!.shadowRoot!;
             await waitUntil(() => billing.textContent?.includes(billingEn.current_plan.router_held) === true);
             await waitUntil(() => dashboard.querySelectorAll('dashboard-quick-action-card').length === (decision ? 5 : 4));
-            expect(Boolean(billing.querySelector('button[slot="actions"]'))).to.equal(decision);
+            expect(Boolean(billing.querySelector('platform-button[slot="actions"]'))).to.equal(decision);
             expect(Boolean(billing.querySelector('.plan-row'))).to.equal(decision);
             const refresh = billing.querySelector<HTMLButtonElement>('.history-refresh')!;
             expect(getComputedStyle(refresh).borderRadius).to.equal('9999px');
@@ -210,8 +210,11 @@ describe('billing label tracking', function () {
         expect(funds?.shadowRoot?.textContent).to.contain(billingRu.current_plan.available);
         expect(funds?.textContent).to.contain('250');
         await sendKeys({ press: 'Tab' });
-        const topup = root.shadowRoot?.querySelector('button[slot="actions"]');
-        expect(topup).to.be.instanceOf(HTMLButtonElement);
+        const topup = root.shadowRoot?.querySelector('platform-button[slot="actions"]');
+        const action = topup?.shadowRoot?.querySelector('button');
+        if (!action) throw new Error('Missing top-up action');
+        expect(getComputedStyle(action).borderRadius).to.equal('9999px');
+        expect(topup?.shadowRoot?.activeElement).to.equal(action);
         expect(root.shadowRoot?.activeElement).to.equal(topup);
 
         await setViewport({ width: 320, height: 844 });

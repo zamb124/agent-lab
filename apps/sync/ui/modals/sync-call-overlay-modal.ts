@@ -870,7 +870,13 @@ export class SyncCallOverlayModal extends PlatformModal {
                 padding-bottom: 32px;
                 max-width: 100%;
             }
-            .employee-body .avatar { position: relative; overflow: visible; width: clamp(40px, 22cqmin, 96px); font-size: clamp(16px, 8cqmin, 36px); }
+            .employee-body .avatar {
+                position: relative;
+                overflow: visible;
+                width: clamp(40px, 22cqmin, 96px);
+                font-size: clamp(16px, 8cqmin, 36px);
+                border-radius: var(--radius-brand);
+            }
             .employee-body .avatar:is([data-phase="listening"], [data-phase="speaking"]) {
                 box-shadow: 0 0 0 3px var(--call-speaker);
             }

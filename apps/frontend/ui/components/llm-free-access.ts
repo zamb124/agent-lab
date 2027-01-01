@@ -47,7 +47,13 @@ export class LlmFreeAccess extends PlatformElement {
         header, footer, .badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
         header, footer { justify-content: space-between; }
         .badges { font-size: var(--text-xs); }
-        .badges span { padding: var(--space-1) var(--space-2); background: var(--tint); border-radius: var(--radius-sm); }
+        .quota-badge {
+            padding: var(--space-1) var(--space-2);
+            background: var(--tint);
+            border-radius: var(--radius-full);
+            max-width: 100%;
+            overflow-wrap: anywhere;
+        }
         .form { display: grid; gap: var(--space-3); grid-template-columns: minmax(0, 1fr); }
         platform-field { display: block; min-width: 0; }
         platform-field[type=boolean] { max-width: min(100%, 30rem); }
@@ -112,7 +118,7 @@ export class LlmFreeAccess extends PlatformElement {
                 <span>${this.label('connections_checked')} · ${d.key_count}</span>
             </header>
             ${d.valid_until ? html`<p>${this.label('valid_to')} · ${formatPlatformDateTime(d.valid_until, this.platformLocale)}</p>` : nothing}
-            ${d.quota ? html`<div class="badges">${limits.map(k => html`<span>${this.label(k)} · ${d.quota?.[k]}</span>`)}</div>` : nothing}
+            ${d.quota ? html`<div class="badges">${limits.map(k => html`<span class="quota-badge">${this.label(k)} · ${d.quota?.[k]}</span>`)}</div>` : nothing}
             ${d.managed ? html`<p>${this.label('managed_approval')}</p>`
                 : this.revoking ? html`<p>${this.label('revoke_hint')}</p>
                     <footer>

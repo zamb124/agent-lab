@@ -3,6 +3,7 @@
  * отказ оставляет строку и пишет текст транспорта.
  */
 
+import { mountTsdTokens, unmountTsdTokens } from './tsd-tokens.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -176,12 +177,14 @@ describe('терминал Stock, сканирование и доставка �
             user: { user_id: 'op-1', name: 'Оператор', company_id: 'co-1' },
         });
         await ensureTokensLoaded();
+        mountTsdTokens();
         await setViewport({ width: 430, height: 900 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
     });
 
     afterEach(() => {
+        unmountTsdTokens();
         platformWs.request = realRequest;
         document.documentElement.removeAttribute('data-theme');
         fixtureCleanup();
@@ -190,7 +193,7 @@ describe('терминал Stock, сканирование и доставка �
     async function mountWarehouse(): Promise<void> {
         const page = await fixture<TestEl>(html`
             <div style="width:390px;min-height:720px;background:var(--bg-primary);">
-                <stock-tsd-home-page style="--tsd-touch-lg:72px;"></stock-tsd-home-page>
+                <stock-tsd-home-page></stock-tsd-home-page>
             </div>
         `);
         await elementUpdated(page);
@@ -272,6 +275,11 @@ describe('терминал Stock, сканирование и доставка �
         await waitUntil(() => root.querySelector('stock-tsd-run') !== null);
         const run = qs(root, 'stock-tsd-run');
         await elementUpdated(run);
+        for (const selector of ['.run-close', '.line-del']) {
+            const action = qs(shadow(run), selector);
+            expect(action.offsetWidth, selector).to.equal(56);
+            expect(action.offsetHeight, selector).to.equal(56);
+        }
         const track = qs(shadow(run), '.commit-btn');
         Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
         try {

@@ -15,18 +15,7 @@ from core.billing.router import (
 )
 from core.config.models import FreeProviderQuota
 from core.models.router_operation import RouterOperation
-from tests.fixtures.router_billing import AGE, admission, admit, service
-
-
-def free_turn(
-    account: RouterAdmission, provider: str, quota: FreeProviderQuota | None, *, project: str = "same",
-) -> RouterAdmission:
-    return RouterAdmission(
-        company_id=account.company_id, project_id=project, operation_id=uuid4(), user_id=account.user_id,
-        principal_id=uuid4().hex, request_digest="d" * 64, connection_revision=uuid4().hex,
-        endpoint="chat/completions", model_id=uuid4().hex, cost_origin="platform",
-        free_provider=provider, free_quota=quota,
-    )
+from tests.fixtures.router_billing import AGE, admission, admit, free_turn, service
 
 
 async def test_atomic_free_admission_across_projects_and_replicas(system_user_id: str) -> None:

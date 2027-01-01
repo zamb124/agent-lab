@@ -285,6 +285,8 @@ describe('Sync call overlay', () => {
                     await elementUpdated(el);
                     const root = shadow(el);
                     const own = qs(root, '[data-tile-key="Lara"]');
+                    const avatar = qs(own, '.employee-body .avatar');
+                    expect(getComputedStyle(avatar).borderRadius).to.equal('28%');
                     const label = qs(own, '.employee-phase[role=status]');
                     expect(label.getAttribute('aria-label')).to.equal(reason);
                     expect(label.textContent?.trim()).to.equal(reason);

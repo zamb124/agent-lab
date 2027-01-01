@@ -138,7 +138,7 @@ export class FlowsToolList extends PlatformElement {
                         </span>
                     </platform-button>
                     ${isFlow && this.onCallType ? html`
-                        <platform-button class="mode" variant="secondary" density="dense"
+                        <platform-button class="mode" toolbar variant="secondary" density="dense"
                             data-call-type=${ref.call_type === 'handoff' ? 'handoff' : 'call'}
                             aria-label=${this.t('llm_node_editor.flow_tool_call_type_aria', { name })}
                             title=${this.t('llm_node_editor.flow_tool_call_type_hint')}

@@ -10,6 +10,7 @@
  * не существует — один workspace для всех пространств.
  */
 
+import { expectToolbarGeometry } from '../helpers/control-geometry.js';
 import { expectRecordNavigation } from './record-navigation.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
@@ -189,6 +190,10 @@ describe('networkle graph workspace — agent memory space', function () {
                 expect(rect.right).to.be.at.most(meta.getBoundingClientRect().left);
             };
             check(field);
+            expectToolbarGeometry([
+                qs(shadow(qs(field, 'platform-price-chip')), 'button'),
+                qs(field, '.graph-action'),
+            ]);
             for (const filter of filters) if (filter.slot === 'actions') check(filter);
             if (!more.hidden) {
                 check(more);

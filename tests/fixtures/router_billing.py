@@ -9,6 +9,7 @@ import pytest
 
 from core.billing.router import RouterAdmission
 from core.billing.service import BillingService
+from core.config.models import FreeProviderQuota
 from core.models.billing_models import BillingCostOrigin, TariffPlan
 from core.models.exchange_rate import ExchangeRate
 from core.models.identity_models import Company
@@ -18,6 +19,17 @@ from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 from tests.timing.contention import resource_lock
 
 AGE = timedelta(hours=1)
+
+
+def free_turn(
+    account: RouterAdmission, provider: str, quota: FreeProviderQuota | None, *, project: str = "same",
+) -> RouterAdmission:
+    return RouterAdmission(
+        company_id=account.company_id, project_id=project, operation_id=uuid4(), user_id=account.user_id,
+        principal_id=uuid4().hex, request_digest="d" * 64, connection_revision=uuid4().hex,
+        endpoint="chat/completions", model_id=uuid4().hex, cost_origin="platform",
+        free_provider=provider, free_quota=quota,
+    )
 
 
 async def admit(billing: BillingService, request: RouterAdmission, *, max_age: timedelta) -> RouterOperation:
