@@ -20,6 +20,7 @@ The component provides the shared platform interface for help hint. The implemen
 ## Public contract
 
 - Public reactive properties: `text`, `summary`, `details`, `docHref`, `docLabel`, `label`, `strategy`, `placement`, `size`, `wide`, `fill`.
+- Use `dismiss-on-click` on hints wrapping action buttons to close the hint immediately on activation. Focus and hover still open the hint.
 - Internal render state: `_open`.
 - The implementation emits no component-specific DOM events.
 - Significant rendered elements: `a`, `button`, `platform-popover`.

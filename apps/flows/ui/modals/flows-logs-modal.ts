@@ -679,7 +679,6 @@ export class FlowsLogsModal extends PlatformModal {
             <platform-button
                 variant="ghost"
                 icon-only
-                density="dense"
                 aria-label=${this.t('logs_modal.reload')}
                 ?disabled=${busy}
                 @click=${() => this._manualReload()}

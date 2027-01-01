@@ -1934,7 +1934,6 @@ export class FlowsMcpServersModal extends PlatformModal {
                         <platform-button
                             variant="primary"
                             icon-only
-                            toolbar density="compact"
                             aria-label=${addLabel}
                             @click=${() => this._goAdd()}
                         >
@@ -1950,7 +1949,6 @@ export class FlowsMcpServersModal extends PlatformModal {
                 <platform-button
                     variant="ghost"
                     icon-only
-                    density="dense"
                     @click=${() => this._goList()}
                     title=${this.t('mcp_servers_modal.action_back_aria')}
                     aria-label=${this.t('mcp_servers_modal.action_back_aria')}
@@ -1964,7 +1962,6 @@ export class FlowsMcpServersModal extends PlatformModal {
             <platform-button
                 variant="ghost"
                 icon-only
-                density="dense"
                 @click=${() => this._goList()}
                 title=${this.t('mcp_servers_modal.action_back_aria')}
                 aria-label=${this.t('mcp_servers_modal.action_back_aria')}
@@ -1976,7 +1973,6 @@ export class FlowsMcpServersModal extends PlatformModal {
                     <platform-button
                         variant="ghost"
                         icon-only
-                        density="dense"
                         @click=${() => this._testFromForm()}
                         ?disabled=${this._testOp.busy}
                         title=${this.t('mcp_servers_modal.action_test_aria')}

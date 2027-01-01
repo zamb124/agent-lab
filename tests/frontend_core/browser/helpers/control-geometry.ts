@@ -1,4 +1,15 @@
+import { qs, shadow } from './dom.js';
 import { expect } from './render.js';
+
+export function expectControlSpacing(controls: Element[], gap: number): void {
+    const boxes = controls.map(control => control.getBoundingClientRect());
+    for (const [index, a] of boxes.entries()) {
+        for (const b of boxes.slice(index + 1)) {
+            const distance = Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+            expect(distance, `spacing between controls at ${a.left}, ${b.left}`).to.be.at.least(gap - 0.5);
+        }
+    }
+}
 
 export function expectToolbarGeometry(controls: Element[]): void {
     expect(controls.length).to.be.greaterThan(1);
@@ -18,4 +29,15 @@ export function expectToolbarGeometry(controls: Element[]): void {
             expect(rect.width, 'icon width').to.be.closeTo(rect.height, 0.5);
         }
     }
+}
+
+/** Compare the actual buttons, including commands wrapped in a help hint. */
+export function expectModalActions(root: ShadowRoot, expectedCommands: number): void {
+    const header = qs(root, '.header-buttons');
+    const commands = Array.from(header.querySelectorAll('platform-button[icon-only]'),
+        host => qs(shadow(host), 'button'));
+    expect(commands.length).to.equal(expectedCommands);
+    const controls = [...commands, ...header.querySelectorAll('.header-btn')];
+    expectToolbarGeometry(controls);
+    expectControlSpacing(controls, 4);
 }

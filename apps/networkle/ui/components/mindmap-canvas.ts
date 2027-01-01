@@ -40,7 +40,6 @@ import type {
     TemplateResult,
 } from 'lit';
 
-const LEVEL_GAP = 340;
 const LEAF_BLOCK = 58;
 const V_GAP_SIBLINGS = 36;
 const ROOT_CENTER_FILL = 'var(--text-tertiary)';
@@ -206,7 +205,7 @@ function _layoutSubtree(nodeId: string, depth: number, yTop: number, treeChildre
     const kids = treeChildren.get(nodeId);
     if (!kids || kids.length === 0) {
         const cy = yTop + LEAF_BLOCK / 2;
-        positions.set(nodeId, { x: depth * LEVEL_GAP, y: cy, depth, w, h });
+        positions.set(nodeId, { x: 0, y: cy, depth, w, h });
         return;
     }
     let cursor = yTop;
@@ -229,7 +228,7 @@ function _layoutSubtree(nodeId: string, depth: number, yTop: number, treeChildre
         throw new Error('Mindmap layout: child position missing');
     }
     const py = (firstPos.y + lastPos.y) / 2;
-    positions.set(nodeId, { x: depth * LEVEL_GAP, y: py, depth, w, h });
+    positions.set(nodeId, { x: 0, y: py, depth, w, h });
 }
 
 // На телефоне ветка читается сверху вниз. Вложенность обозначена отступом,
@@ -274,70 +273,22 @@ function _finalizeViewBox(minX: number, minY: number, maxX: number, maxY: number
     return { vbX, vbY, vbW, vbH };
 }
 
-/**
- * Контрольные точки той же кубики, что и `_curveBetween` ниже.
- *
- * @param {{ x: number, y: number, w: number, h: number }} pa
- * @param {{ x: number, y: number, w: number, h: number }} pb
- */
 interface MindmapBox { x: number; y: number; w: number; h: number }
-interface MindmapPoint { x: number; y: number }
+interface BranchLabel { text: string; width: number }
 
-function _mindmapBezierControlPoints(pa: MindmapBox, pb: MindmapBox): { p0: MindmapPoint; p1: MindmapPoint; p2: MindmapPoint; p3: MindmapPoint } {
-    const x1 = pa.x + pa.w / 2;
-    const y1 = pa.y;
-    const x2 = pb.x - pb.w / 2;
-    const y2 = pb.y;
-    const dx = Math.max(48, (x2 - x1) * 0.45);
-    return {
-        p0: { x: x1, y: y1 },
-        p1: { x: x1 + dx, y: y1 },
-        p2: { x: x2 - dx, y: y2 },
-        p3: { x: x2, y: y2 },
-    };
-}
-
-/**
- * @param {number} t
- * @param {{ x: number, y: number }} p0
- * @param {{ x: number, y: number }} p1
- * @param {{ x: number, y: number }} p2
- * @param {{ x: number, y: number }} p3
- */
-function _cubicBezierPoint(t: number, p0: MindmapPoint, p1: MindmapPoint, p2: MindmapPoint, p3: MindmapPoint): MindmapPoint {
-    const mt = 1 - t;
-    const mt2 = mt * mt;
-    const mt3 = mt2 * mt;
-    const t2 = t * t;
-    const t3 = t2 * t;
-    const x = mt3 * p0.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t3 * p3.x;
-    const y = mt3 * p0.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t3 * p3.y;
-    return { x, y };
-}
-
-/**
- * @param {number} t
- */
-function _cubicBezierTangent(t: number, p0: MindmapPoint, p1: MindmapPoint, p2: MindmapPoint, p3: MindmapPoint): MindmapPoint {
-    const mt = 1 - t;
-    const t2 = t * t;
-    const mt2 = mt * mt;
-    const tx = 3 * mt2 * (p1.x - p0.x) + 6 * mt * t * (p2.x - p1.x) + 3 * t2 * (p3.x - p2.x);
-    const ty = 3 * mt2 * (p1.y - p0.y) + 6 * mt * t * (p2.y - p1.y) + 3 * t2 * (p3.y - p2.y);
-    return { x: tx, y: ty };
-}
-
-/**
- * Угол в градусах для читаемой горизонтальной подписи вдоль касательной.
- *
- * @param {number} tx
- * @param {number} ty
- */
-function _readableTangentAngleDeg(tx: number, ty: number): number {
-    let deg = (Math.atan2(ty, tx) * 180) / Math.PI;
-    if (deg > 90) deg -= 180;
-    if (deg < -90) deg += 180;
-    return deg;
+// Слева от каждой колонки резервируем место для изгиба и самой длинной подписи.
+function spaceColumns(positions: Map<string, MindmapBox & { depth: number }>, labels: Map<string, BranchLabel>): void {
+    const widths: number[] = [];
+    const captions: number[] = [];
+    for (const [id, { w, depth }] of positions) {
+        widths[depth] = Math.max(widths[depth] ?? 0, w);
+        captions[depth] = Math.max(captions[depth] ?? 0, labels.get(id)?.width ?? 0);
+    }
+    const left = [-(widths[0] ?? 0) / 2];
+    for (let d = 1; d < widths.length; d++) {
+        left[d] = (left[d - 1] ?? 0) + (widths[d - 1] ?? 0) + 72 + (captions[d] ?? 0);
+    }
+    for (const box of positions.values()) box.x = (left[box.depth] ?? 0) + box.w / 2;
 }
 
 /**
@@ -437,7 +388,7 @@ export class NetworkleMindmapCanvas extends PlatformElement {
                 overscroll-behavior: contain;
                 scrollbar-width: thin;
             }
-            :host([portrait]) .mm-label {
+            .mindmap-svg.portrait .mm-label {
                 white-space: normal;
                 display: -webkit-box;
                 -webkit-line-clamp: 2;
@@ -446,7 +397,7 @@ export class NetworkleMindmapCanvas extends PlatformElement {
                 font-size: var(--text-sm);
                 line-height: var(--leading-tight);
             }
-            :host([portrait]) .mm-edge-label { font-size: var(--text-xs); fill: var(--text-secondary); }
+            .mindmap-svg.portrait .mm-edge-label { font-size: var(--text-xs); fill: var(--text-secondary); }
             :host([portrait]) .node-hit { cursor: pointer; }
             :host([compact]) .viewport {
                 overflow: auto;
@@ -554,6 +505,7 @@ export class NetworkleMindmapCanvas extends PlatformElement {
     private _lastNodePositions: Map<string, { x: number; y: number; depth: number; w: number; h: number }> | null;
     private _viewHydrationKey: string;
     private _persistTimer: number | null;
+    private _resizeFrame = 0;
     private _viewportResizeObserver: ResizeObserver | null;
 
     constructor() {
@@ -615,19 +567,23 @@ export class NetworkleMindmapCanvas extends PlatformElement {
         }
         this._teardownViewportResizeObserver();
         this._viewportResizeObserver = new ResizeObserver(() => {
-            const w = viewport.clientWidth;
-            const h = viewport.clientHeight;
-            if (Number.isFinite(w) && w > 0 && Math.abs(w - this._viewportWidthPx) >= 1) {
-                this._viewportWidthPx = w;
-            }
-            if (Number.isFinite(h) && h > 0 && Math.abs(h - this._viewportHeightPx) >= 1) {
-                this._viewportHeightPx = h;
-            }
+            cancelAnimationFrame(this._resizeFrame);
+            this._resizeFrame = requestAnimationFrame(() => {
+                const w = viewport.clientWidth;
+                const h = viewport.clientHeight;
+                if (Number.isFinite(w) && w > 0 && Math.abs(w - this._viewportWidthPx) >= 1) {
+                    this._viewportWidthPx = w;
+                }
+                if (Number.isFinite(h) && h > 0 && Math.abs(h - this._viewportHeightPx) >= 1) {
+                    this._viewportHeightPx = h;
+                }
+            });
         });
         this._viewportResizeObserver.observe(viewport);
     }
 
     _teardownViewportResizeObserver() {
+        cancelAnimationFrame(this._resizeFrame);
         if (this._viewportResizeObserver !== null) {
             this._viewportResizeObserver.disconnect();
             this._viewportResizeObserver = null;
@@ -827,20 +783,6 @@ export class NetworkleMindmapCanvas extends PlatformElement {
     }
 
     /**
-     * @param {{ x: number, y: number, w: number, h: number }} pa
-     * @param {{ x: number, y: number, w: number, h: number }} pb
-     * @returns {string}
-     */
-    _curveBetween(pa: MindmapBox, pb: MindmapBox): string {
-        const x1 = pa.x + pa.w / 2;
-        const y1 = pa.y;
-        const x2 = pb.x - pb.w / 2;
-        const y2 = pb.y;
-        const dx = Math.max(48, (x2 - x1) * 0.45);
-        return `M ${x1} ${y1} C ${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`;
-    }
-
-    /**
      * Единый масштаб «единица viewBox → пиксель экрана» при preserveAspectRatio meet.
      *
      * @param {{ vbW: number, vbH: number }} bbox
@@ -1012,13 +954,23 @@ export class NetworkleMindmapCanvas extends PlatformElement {
         const adj = _buildAdjacency(rootId, filteredEdges);
         const { treeChildren, reachable } = _bfsTree(rootId, adj);
 
-        const portrait = this.portrait && this._viewportWidthPx > 0;
+        const portrait = this._viewportWidthPx > 0 && (this.portrait || (this.compact && this._viewportWidthPx < 640));
+        const labels = new Map<string, BranchLabel>();
+        const context = portrait ? null : document.createElement('canvas').getContext('2d');
+        if (context) context.font = `600 11px ${getComputedStyle(this).getPropertyValue('--font-sans') || 'sans-serif'}`;
+        for (const [parent, children] of treeChildren) {
+            for (const child of children) {
+                const text = this._edgeRelationshipCaption(_relationshipTypeForUndirectedPair(filteredEdges, parent, child));
+                if (text) labels.set(child, { text, width: context?.measureText(text).width ?? text.length * 8 });
+            }
+        }
         const positions = portrait
             ? layoutPortrait(rootId, treeChildren, this._viewportWidthPx)
             : new Map<string, MindmapBox & { depth: number }>();
         if (!portrait) {
             const heights = _computeSubtreeBlockHeights(treeChildren, rootId);
             _layoutSubtree(rootId, 0, 0, treeChildren, heights, labelMap, positions);
+            spaceColumns(positions, labels);
         }
 
         const strokeByNode = this._branchStrokeByNode(rootId, treeChildren);
@@ -1047,14 +999,14 @@ export class NetworkleMindmapCanvas extends PlatformElement {
         this._lastNodePositions = positions;
 
         const edgePaths: { d: string; stroke: string; strokeWidth: number }[] = [];
-        const edgeLabels: { x: number; y: number; angleDeg: number; text: string }[] = [];
+        const edgeLabels: { x: number; y: number; text: string }[] = [];
         for (const id of reachable) {
             const kids = treeChildren.get(id);
             if (!kids || kids.length === 0) {
                 continue;
             }
             const pa = positions.get(id);
-            for (const [kidIndex, c] of kids.entries()) {
+            for (const c of kids) {
                 const pb = positions.get(c);
                 if (!pa || !pb) {
                     continue;
@@ -1063,41 +1015,22 @@ export class NetworkleMindmapCanvas extends PlatformElement {
                 const strokeColor = typeof stroke === 'string' && stroke.length > 0 ? stroke : 'var(--text-tertiary)';
                 const depth = typeof pb.depth === 'number' ? pb.depth : 1;
                 const strokeWidth = Math.max(1.2, 3.2 - depth * 0.35);
+                const label = labels.get(c);
                 if (portrait) {
                     const x = pa.x - pa.w / 2 + 12;
                     const left = pb.x - pb.w / 2;
                     const d = `M${x} ${pa.y + pa.h / 2} V${pb.y - 10} Q${x} ${pb.y} ${x + 10} ${pb.y} H${left}`;
                     edgePaths.push({ d, stroke: strokeColor, strokeWidth });
-                    const text = this._edgeRelationshipCaption(_relationshipTypeForUndirectedPair(filteredEdges, id, c));
-                    if (text) edgeLabels.push({ x: left + 8, y: pb.y - pb.h / 2 - 15, angleDeg: 0, text });
+                    if (label) edgeLabels.push({ x: left + 8, y: pb.y - pb.h / 2 - 15, text: label.text });
                     continue;
                 }
-                const d = this._curveBetween(pa, pb);
+                const right = pa.x + pa.w / 2;
+                const left = pb.x - pb.w / 2;
+                const end = left - (label ? label.width + 24 : 0);
+                const bend = (right + end) / 2;
+                const d = `M${right} ${pa.y} C${bend} ${pa.y} ${bend} ${pb.y} ${end} ${pb.y} H${left}`;
                 edgePaths.push({ d, stroke: strokeColor, strokeWidth });
-                const bp = _mindmapBezierControlPoints(pa, pb);
-                const { p0, p1, p2, p3 } = bp;
-                const labelT = kids.length === 1 ? 0.5 : 0.55 + (0.2 * kidIndex) / (kids.length - 1);
-                const mid = _cubicBezierPoint(labelT, p0, p1, p2, p3);
-                const tan = _cubicBezierTangent(labelT, p0, p1, p2, p3);
-                const angleDeg = _readableTangentAngleDeg(tan.x, tan.y);
-                const tx = tan.x;
-                const ty = tan.y;
-                const tlen = Math.hypot(tx, ty);
-                const nx = tlen > 1e-6 ? -ty / tlen : 0;
-                const ny = tlen > 1e-6 ? tx / tlen : -1;
-                const lift = this.compact === true ? 10 : 12;
-                const lx = mid.x + nx * lift;
-                const ly = mid.y + ny * lift;
-                const relTypeId = _relationshipTypeForUndirectedPair(filteredEdges, id, c);
-                const cap = this._edgeRelationshipCaption(relTypeId);
-                if (cap.length > 0) {
-                    edgeLabels.push({
-                        x: lx,
-                        y: ly,
-                        angleDeg,
-                        text: cap,
-                    });
-                }
+                if (label) edgeLabels.push({ x: left - 12, y: pb.y - 11, text: label.text });
             }
         }
 
@@ -1117,7 +1050,7 @@ export class NetworkleMindmapCanvas extends PlatformElement {
             const accent = this._typeColor(entityType, access);
             const iconName = this._typeIcon(entityType, access);
             const displayLabel = label.length > 46 ? `${label.slice(0, 44)}…` : label;
-            const openCard = portrait && !this.fitAll && access && meta !== undefined;
+            const openCard = this.portrait && portrait && !this.fitAll && access && meta !== undefined;
             const actionWidth = openCard ? 52 : 0;
             const fillBg = isRoot
                 ? `color-mix(in srgb, ${accent} 18%, var(--networkle-surface))`
@@ -1228,7 +1161,7 @@ export class NetworkleMindmapCanvas extends PlatformElement {
 
         return svg`
             <svg
-                class="mindmap-svg"
+                class=${portrait ? 'mindmap-svg portrait' : 'mindmap-svg'}
                 style=${svgStyle}
                 xmlns="http://www.w3.org/2000/svg"
                 viewBox="${vbX} ${vbY} ${vbW} ${vbH}"
@@ -1253,8 +1186,7 @@ export class NetworkleMindmapCanvas extends PlatformElement {
                                 class="mm-edge-label"
                                 x=${lb.x}
                                 y=${lb.y}
-                                transform="rotate(${lb.angleDeg} ${lb.x} ${lb.y})"
-                                text-anchor=${portrait ? 'start' : 'middle'}
+                                text-anchor=${portrait ? 'start' : 'end'}
                                 dominant-baseline="middle"
                                 paint-order="stroke"
                                 stroke="var(--island-bg)"

@@ -1,4 +1,5 @@
 import { fixture, fixtureCleanup, html, expect, waitUntil, elementUpdated } from '../helpers/render.js';
+import { expectModalActions } from '../helpers/control-geometry.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import { CoreEvents, platformFileCreateOp, collectFactories, registerFactory, getPlatformBus } from '@platform/lib/events/index.js';
@@ -286,6 +287,7 @@ describe('Flows agent creation and publication', () => {
         const modal = qs(document, 'flows-trigger-editor-modal');
         await elementUpdated(modal);
         const root = shadow(modal);
+        expectModalActions(root, 2);
         const command = 'flows/platform_events/catalog_requested';
         const calls: string[] = [];
         platformWs.request = async opts => {

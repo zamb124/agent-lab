@@ -187,14 +187,13 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
         css`
             :host { --modal-max-width: 1240px; }
 
-            .analysis-header, .analysis-heading {
+            .analysis-heading {
                 display: flex;
                 align-items: center;
+                flex-wrap: wrap;
                 gap: var(--space-2);
                 min-width: 0;
             }
-            .analysis-header { justify-content: space-between; width: 100%; }
-            .analysis-heading { flex-wrap: wrap; }
             .modal-title-gradient {
                 background: var(--networkle-main-gradient);
                 -webkit-background-clip: text;
@@ -395,12 +394,6 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                 justify-content: flex-end;
                 gap: var(--space-2);
                 flex-wrap: wrap;
-            }
-
-            .modal-header-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
             }
 
             .column {
@@ -1962,30 +1955,22 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
 
     override renderHeader() {
         const files = this._entity()?.attachment_ids;
-        const hasDraft = this._draft() !== null;
         return html`
-            <span class="analysis-header">
-                <span class="analysis-heading">
-                    <platform-icon name="sparkle" size="18" style="color: var(--accent);"></platform-icon>
-                    <span class="modal-title-gradient">${this.t('ai_analysis_modal.header_title')}</span>
-                    <platform-price-chip action="analysis" ?with-attachments=${Array.isArray(files) && files.length > 0}></platform-price-chip>
-                </span>
-                ${hasDraft
-                    ? html`
-                        <span class="modal-header-actions">
-                            <button
-                                type="button"
-                                class="icon-btn"
-                                title=${this.t('ai_analysis_modal.discard_draft_tooltip')}
-                                ?disabled=${this._draftDiscardOp.busy || this._draftSaveOp.busy || this._analyzeOp.busy}
-                                @click=${() => this._onDiscardDraft()}
-                            >
-                                <platform-icon name="trash" size="16"></platform-icon>
-                            </button>
-                        </span>
-                    `
-                    : nothing}
+            <span class="analysis-heading">
+                <platform-icon name="sparkle" size="18" style="color: var(--accent);"></platform-icon>
+                <span class="modal-title-gradient">${this.t('ai_analysis_modal.header_title')}</span>
+                <platform-price-chip action="analysis" ?with-attachments=${Array.isArray(files) && files.length > 0}></platform-price-chip>
             </span>
+        `;
+    }
+
+    override renderHeaderActions() {
+        if (this._draft() === null) return nothing;
+        return html`
+            <platform-button variant="ghost" danger icon-only icon="trash"
+                aria-label=${this.t('ai_analysis_modal.discard_draft_tooltip')}
+                ?disabled=${this._draftDiscardOp.busy || this._draftSaveOp.busy || this._analyzeOp.busy}
+                @click=${() => this._onDiscardDraft()}></platform-button>
         `;
     }
 

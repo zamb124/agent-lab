@@ -302,10 +302,9 @@ export class FlowsApiConsoleModal extends PlatformModal {
             }
             .header-btn.docs-link {
                 width: auto;
-                min-width: 28px;
-                padding: 0 var(--space-2);
+                min-width: var(--toolbar-action-height);
+                padding-inline: var(--space-2);
                 gap: var(--space-1);
-                border-radius: var(--radius-full);
                 text-decoration: none;
                 font-size: var(--text-xs);
                 font-weight: var(--font-medium);
@@ -796,7 +795,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                     color: var(--text-secondary);
                 }
                 .header-btn.docs-link {
-                    width: var(--platform-bottom-nav-tap-target);
+                    width: var(--toolbar-action-height);
                     padding: 0;
                 }
                 .header-btn.docs-link span {
@@ -1251,7 +1250,6 @@ ${jsRequest}${asyncJsSuffix}`,
             </a>
             <platform-button icon-only
                 variant="ghost"
-                density="compact"
                 aria-label=${this.t('api_console.copy_body')}
                 @click=${() => this._copy(formatJsonPretty(this._sampleBody()))}
             >

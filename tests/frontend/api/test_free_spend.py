@@ -69,7 +69,9 @@ async def test_system_free_spend_lifecycle(
             json={"provider": provider, "version": version, "confirmation": confirmation},
         )
 
-    limits = {"requests_per_minute": 4, "requests_per_day": 10, "project_requests_per_minute": 1}
+    # Other integration tests also charge Groq's sliding account window. Only the
+    # fresh project's limit should be reachable in this policy lifecycle test.
+    limits = {"requests_per_minute": 1000, "requests_per_day": 10000, "project_requests_per_minute": 1}
     approval = {
         "hard_limit_verified": True, "valid_until": (utcnow() + timedelta(hours=2)).isoformat(), "quota": limits,
     }
@@ -86,7 +88,8 @@ async def test_system_free_spend_lifecycle(
                 assert (await decide(version, {**approval, **invalid})).status_code == 400
             for malformed in (
                 {"hard_limit_verified": 1}, {"valid_until": "2032-03-04T00:00:00"},
-                {"quota": {**limits, "project_requests_per_minute": 5}}, {"revision": "0" * 64},
+                {"quota": {**limits, "project_requests_per_minute": limits["requests_per_minute"] + 1}},
+                {"revision": "0" * 64},
             ):
                 assert (await decide(version, {**approval, **malformed})).status_code == 422
             assert (await decide(version, approval, "inference")).status_code == 400
@@ -108,6 +111,7 @@ async def test_system_free_spend_lifecycle(
             _ = await admit(service(), free_turn(owner, _PROVIDER, quota, project=unique_id), max_age=AGE)
             with pytest.raises(FreeQuotaExceeded):
                 _ = await admit(service(), free_turn(owner, _PROVIDER, quota, project=unique_id), max_age=AGE)
+            _ = await admit(service(), free_turn(owner, _PROVIDER, quota, project=f"other-{unique_id}"), max_age=AGE)
             account.api_keys = ["rotated-key"]
             assert (await diagnostics())["spend"] == "changed"
             assert unique_id not in {row.id for row in await cache.read_records(llm)}

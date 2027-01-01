@@ -28,7 +28,7 @@ from tests.fixtures.emulators import serve_http
 from tests.fixtures.financial import post_test_movement
 from tests.fixtures.router_gateway import router_executable as router_executable
 from tests.fixtures.services import LiveStack
-from tests.fixtures.test_database_env import TEST_ROUTER_PROVIDER_PORT
+from tests.fixtures.test_database_env import TEST_ROUTER_PROVIDER_PORT, router_identity_env
 from tests.router.application import CONTROL, attach_chat_provider, check_project_receipt
 from tests.router.client import node_catalog, running_router, sdk
 from tests.router.provider_events import install_chat_provider
@@ -210,7 +210,9 @@ async def test_router_console_key_lifecycle(
     async with (
         AsyncExitStack() as cleanup,
         serve_http(provider, TEST_ROUTER_PROVIDER_PORT),
-        running_router(router_executable, live_stack.http("frontend") + CONTROL) as (peer, _process),
+        running_router(
+            router_executable, live_stack.http("frontend") + CONTROL, identity=router_identity_env(),
+        ) as (peer, _process),
         ui_ingress(
             port=unused_tcp_port, origins={origin}, frontend_port=frontend_ui.spec.port, flows_port=flows_shell.spec.port,
         ),

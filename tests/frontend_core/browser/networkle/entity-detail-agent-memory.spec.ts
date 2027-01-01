@@ -9,6 +9,7 @@
  * та же страница детали NetWorkle, что у клиента или сделки.
  */
 
+import { expectControlSpacing, expectToolbarGeometry } from '../helpers/control-geometry.js';
 import { expectRecordNavigation } from './record-navigation.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
@@ -494,6 +495,7 @@ describe('networkle entity detail — memory observation page', function () {
             ? Promise.reject(new WsTransportError('load_failed', 'unavailable'))
             : request(opts);
         const page = await fixture<TestEl>(html`<networkle-entity-detail-page itemId="obs-new-1"></networkle-entity-detail-page>`);
+        seedNetworkle();
         const hint = () => page.shadowRoot?.querySelector('platform-empty-state[icon="warning"]')?.getAttribute('hint');
         await waitUntil(() => Boolean(hint()));
         expect(hint()).to.equal(networkleEn.entity_modal.load_failed);
@@ -617,6 +619,43 @@ describe('networkle entity detail — memory observation page', function () {
             width: box.width,
             height: box.height,
         });
+        const graph = shadow(canvas);
+        const labels = graph.querySelectorAll('.mm-edge-label');
+        const faces = graph.querySelectorAll('.node-face');
+        expect(labels.length).to.be.greaterThan(0);
+        expect(faces.length).to.be.greaterThan(1);
+        for (const label of labels) {
+            for (const face of faces) expectControlSpacing([label, face], 3);
+        }
+
+        const bar = qs(shadow(mini), '.mini-tools');
+        const mode = shadow(qs(bar, 'platform-segmented-control'));
+        for (const width of [600, 390, 320]) {
+            mini.style.width = `${width}px`;
+            await waitUntil(() => {
+                const svg = graph.querySelector<SVGSVGElement>('svg.mindmap-svg.portrait');
+                return svg !== null && Math.abs(svg.viewBox.baseVal.width - qs(graph, '.viewport').clientWidth) < 1;
+            });
+            expect(bar.clientWidth).to.be.at.most(width);
+            expect(bar.scrollWidth).to.equal(bar.clientWidth);
+            const groups = [...bar.querySelectorAll('.mini-pair, .mini-open-full'), qs(mode, '.root')];
+            expectToolbarGeometry(groups);
+            expectControlSpacing(groups, 8);
+            const buttons = [...bar.querySelectorAll('.mini-pair button'), ...mode.querySelectorAll('button')];
+            expectToolbarGeometry(buttons);
+            expectControlSpacing(buttons, 4);
+            for (const label of graph.querySelectorAll<SVGTextElement>('.mm-edge-label')) {
+                const scale = label.getScreenCTM()?.a ?? 0;
+                expect(scale * parseFloat(getComputedStyle(label).fontSize)).to.be.at.least(11);
+                for (const face of graph.querySelectorAll('.node-face')) expectControlSpacing([label, face], 3);
+            }
+            if (width === 320) {
+                const rect = mini.getBoundingClientRect();
+                await executeServerCommand('review-screenshot', {
+                    path: '/tmp/networkle-entity-detail-memory-graph-narrow.png', x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+                });
+            }
+        }
     });
 
     it('таб Relations показывает цепочку доказательств памяти строками с человеческими типами и confidence', async function () {

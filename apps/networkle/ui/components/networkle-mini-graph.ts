@@ -8,12 +8,14 @@
  * от canvas (Ctrl/⌘ + колесо) обновляет локальный state.
  *
  * `embed-chrome` — без рамки у хоста; глубина/зум компактно слева сверху, «Открыть полностью» справа сверху.
- * `show-view-mode-toggle` — переключатель mindmap/3d в оверлее; родитель слушает `view-mode-request`.
+ * `show-view-mode-toggle` — переключатель mindmap/3d в панели над графом; родитель слушает `view-mode-request`.
  */
 
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-segmented-control.js';
+import { graphControls, graphFrame } from '../styles/graph-controls.styles.js';
 import '@platform/lib/components/platform-spinner.js';
 import {
     aggregateIncidentWeightsByNode,
@@ -109,7 +111,7 @@ export class NetworkleMiniGraph extends PlatformElement {
         fillContainer: { type: Boolean, reflect: true, attribute: 'fill-container' },
         /** Без рамки у хоста; embed: глубина/зум слева сверху, полный экран справа сверху. */
         embedChrome: { type: Boolean, reflect: true, attribute: 'embed-chrome' },
-        /** Переключатель mindmap / 3d внутри оверлея; режим — через событие view-mode-request. */
+        /** Переключатель mindmap / 3d в панели над графом; режим — через событие view-mode-request. */
         showViewModeToggle: { type: Boolean, reflect: true, attribute: 'show-view-mode-toggle' },
         width: { type: String },
         height: { type: String },
@@ -133,6 +135,7 @@ export class NetworkleMiniGraph extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         ...(PlatformElement.styles ? [PlatformElement.styles] : []),
+        graphControls,
         css`
             :host {
                 display: flex;
@@ -164,6 +167,8 @@ export class NetworkleMiniGraph extends PlatformElement {
             }
 
             .mini-box {
+                container: mini-graph / inline-size;
+                --graph-action-size: var(--toolbar-action-height);
                 display: flex;
                 flex-direction: column;
                 width: 100%;
@@ -172,65 +177,43 @@ export class NetworkleMiniGraph extends PlatformElement {
                 min-height: 0;
             }
 
-            .mini-depth-toolbar {
+            .mini-tools {
                 display: flex;
                 align-items: center;
-                justify-content: center;
+                flex-wrap: wrap;
                 gap: var(--space-2);
-                flex-shrink: 0;
-                padding: var(--space-2) var(--space-3);
-                border-bottom: 1px solid var(--glass-border-subtle);
-                background: var(--glass-tint-subtle);
+                padding: var(--space-2);
+                flex: none;
             }
 
-            .mini-depth-label {
-                font-size: var(--text-xs);
-                color: var(--text-secondary);
-                min-width: 7rem;
-                text-align: center;
-            }
-
-            .mini-depth-btn {
-                width: 32px;
-                height: 32px;
-                border: none;
+            .mini-tools > * { flex: none; }
+            .mini-tools platform-segmented-control::part(group) { gap: var(--space-1); }
+            .mini-pair, .mini-open-full, .mini-tools platform-segmented-control::part(group) {
+                ${graphFrame}
                 border-radius: var(--radius-full);
-                background: var(--glass-tint-medium);
-                color: var(--text-primary);
-                font-size: 18px;
-                line-height: 1;
-                cursor: pointer;
-                display: inline-flex;
+            }
+            .mini-pair {
+                display: flex;
                 align-items: center;
-                justify-content: center;
-            }
-
-            .mini-depth-btn:hover:not(:disabled) {
-                background: var(--glass-tint-strong);
-            }
-
-            .mini-depth-btn:disabled {
-                opacity: 0.35;
-                cursor: not-allowed;
-            }
-
-            .mini-toolbar-sep {
-                width: 1px;
-                align-self: stretch;
-                background: var(--glass-border-subtle);
-                margin: 4px 4px;
-            }
-
-            .mini-zoom-label {
+                padding: 3px;
+                gap: var(--space-1);
                 font-size: var(--text-xs);
-                color: var(--text-secondary);
-                min-width: 3rem;
-                text-align: center;
-                cursor: pointer;
+                font-variant-numeric: tabular-nums;
             }
-
-            .mini-zoom-label:hover {
-                color: var(--text-primary);
+            .mini-depth-value { display: none; }
+            .mini-depth-label {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                flex: 1 0 auto;
+                text-align: center;
+            }
+            .mini-pair .btn.zoom-reset {
+                min-height: var(--graph-action-size);
+                min-width: var(--graph-action-size);
+                padding: 0 var(--space-1);
+                border-radius: var(--radius-full);
+                font: inherit;
             }
 
             .mini-canvas-wrap {
@@ -268,133 +251,47 @@ export class NetworkleMiniGraph extends PlatformElement {
             .mini-open-full {
                 display: inline-flex;
                 align-items: center;
-                gap: 6px;
-                padding: 6px 12px;
-                border-radius: var(--radius-full);
-                border: 1px solid var(--glass-border-medium);
-                background: var(--glass-solid-medium);
+                justify-content: center;
+                gap: var(--space-2);
+                min-height: calc(var(--graph-action-size) + 8px);
+                padding-inline: var(--space-3);
+                margin-inline-start: auto;
                 color: var(--text-primary);
-                font-size: var(--text-xs);
-                font-weight: 600;
+                font: inherit;
+                font-size: var(--text-sm);
+                font-weight: var(--font-medium);
                 cursor: pointer;
             }
+            .mini-open-full:hover { background: var(--glass-solid-strong); }
 
-            .mini-open-full:hover {
-                background: var(--glass-solid-strong);
-            }
-
-            .mini-box-embed {
-                position: relative;
-            }
-
-            .mini-embed-floating-top {
-                position: absolute;
-                z-index: 2;
-                top: var(--space-2);
-                left: var(--space-2);
-                display: flex;
-                flex-direction: column;
-                align-items: flex-start;
-                flex-wrap: nowrap;
-                gap: var(--space-1);
-                max-width: min(72%, calc(100% - 7.5rem));
-                pointer-events: none;
-                box-sizing: border-box;
-            }
-
-            .mini-embed-floating-top > * {
-                pointer-events: auto;
-            }
-
-            .mini-depth-toolbar--floating {
-                border-bottom: none;
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-full);
-                background: var(--glass-solid-medium);
-                box-shadow: 0 2px 10px color-mix(in srgb, var(--text-primary) 10%, transparent);
-                flex-wrap: wrap;
-                max-width: 100%;
-                justify-content: flex-start;
-                padding: 3px 8px;
-                gap: 4px;
-            }
-
-            .mini-depth-toolbar--floating .mini-depth-btn {
-                width: 22px;
-                height: 22px;
-                font-size: 14px;
-            }
-
-            .mini-depth-toolbar--floating .mini-depth-label {
-                min-width: 0;
-                font-size: 10px;
-                line-height: 1.2;
-                max-width: 9.5rem;
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
-
-            .mini-depth-toolbar--floating .mini-toolbar-sep {
-                margin: 2px 3px;
-            }
-
-            .mini-depth-toolbar--floating .mini-zoom-label {
-                font-size: 10px;
-                min-width: 2.25rem;
-            }
-
-            .mini-view-mode-switch {
-                display: inline-flex;
-                gap: 2px;
-                padding: 3px 6px;
-                border-radius: var(--radius-full);
-                border: 1px solid var(--glass-border-medium);
-                background: var(--glass-solid-medium);
-                box-shadow: 0 2px 10px color-mix(in srgb, var(--text-primary) 10%, transparent);
-                flex-shrink: 0;
-            }
-
-            .mini-view-mode-switch button {
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
-                border: 1px solid transparent;
-                background: transparent;
-                color: var(--text-secondary);
-                font-size: 10px;
-                font-weight: 600;
-                cursor: pointer;
-                white-space: nowrap;
-                line-height: 1.3;
-            }
-
-            .mini-view-mode-switch button.active {
-                border-color: var(--accent);
-                background: var(--accent-subtle);
-                color: var(--text-primary);
-            }
-
+            .mini-box-embed { position: relative; }
             .mini-footer--floating {
                 position: absolute;
-                z-index: 2;
-                top: var(--space-2);
-                right: var(--space-2);
-                bottom: auto;
-                left: auto;
-                border: none;
+                inset: var(--space-2) var(--space-2) auto auto;
                 padding: 0;
                 background: transparent;
+                border: 0;
             }
 
-            .mini-open-full--embed {
-                padding: 4px 10px;
-                gap: 4px;
-                font-size: 10px;
-                box-shadow: 0 2px 10px color-mix(in srgb, var(--text-primary) 10%, transparent);
+            @container mini-graph (max-width: 750px) {
+                .mini-tools .mini-open-full {
+                    width: calc(var(--graph-action-size) + 8px);
+                    padding: 0;
+                }
+                .mini-tools .mini-open-full span { display: none; }
+            }
+            @container mini-graph (max-width: 620px) {
+                .mini-tools {
+                    padding: var(--space-1);
+                }
+                .mini-pair:first-child { flex: 1 0 auto; }
+
+                .mini-tools platform-segmented-control { margin-inline-end: auto; }
             }
 
-            .mini-open-full--embed platform-icon {
-                --icon-size: 12px;
+            @container mini-graph (max-width: 380px) {
+                .mini-depth-label { display: none; }
+                .mini-depth-value { display: block; margin-inline: auto; }
             }
 
             .mini-box-embed .mini-empty {
@@ -1091,11 +988,12 @@ export class NetworkleMiniGraph extends PlatformElement {
         const footerBtn = html`
             <button
                 type="button"
-                class=${embed ? 'mini-open-full mini-open-full--embed' : 'mini-open-full'}
+                class="mini-open-full" aria-label=${this.t('graph.mini_open_full')}
+                title=${this.t('graph.mini_open_full')}
                 @click=${() => this._openFullWorkspace()}
             >
-                <platform-icon name="fullscreen" size=${embed ? '12' : '14'}></platform-icon>
-                ${this.t('graph.mini_open_full')}
+                <platform-icon name="fullscreen" size="16"></platform-icon>
+                <span>${this.t('graph.mini_open_full')}</span>
             </button>
         `;
 
@@ -1138,84 +1036,40 @@ export class NetworkleMiniGraph extends PlatformElement {
         const zoomPercent = Math.round(this._compactZoom * 100);
         const canZoomOut = this._compactZoom > 0.5 + 0.001;
         const canZoomIn = this._compactZoom < 3 - 0.001;
-        const zoomBlock = vm === 'mindmap'
-            ? html`
-                  <span class="mini-toolbar-sep" aria-hidden="true"></span>
-                  <button
-                      type="button"
-                      class="mini-depth-btn"
-                      title=${this.t('graph.mini_zoom_out')}
-                      ?disabled=${!canZoomOut}
-                      @click=${this._onCompactZoomOut}
-                  >\u2212</button>
-                  <span
-                      class="mini-zoom-label"
-                      title=${this.t('graph.mini_zoom_reset')}
-                      @click=${this._onCompactZoomReset}
-                  >${zoomPercent}%</span>
-                  <button
-                      type="button"
-                      class="mini-depth-btn"
-                      title=${this.t('graph.mini_zoom_in')}
-                      ?disabled=${!canZoomIn}
-                      @click=${this._onCompactZoomIn}
-                  >+</button>
-              `
-            : nothing;
-
-        const toolbarBody = html`
-            <button
-                type="button"
-                class="mini-depth-btn"
-                title=${this.t('graph.mini_depth_less')}
-                ?disabled=${!canDecrease}
-                @click=${this._onDecreaseDepth}
-            >\u2212</button>
-            <span class="mini-depth-label">${depthLabel}</span>
-            <button
-                type="button"
-                class="mini-depth-btn"
-                title=${this.t('graph.mini_depth_more')}
-                ?disabled=${!canIncrease}
-                @click=${this._onIncreaseDepth}
-            >+</button>
-            ${zoomBlock}
+        const step = (icon: 'minus' | 'plus', title: string, enabled: boolean, click: () => void) => html`
+            <button type="button" class="btn ghost graph-action" title=${title} aria-label=${title}
+                ?disabled=${!enabled} @click=${click}>
+                <platform-icon name=${icon} size="16"></platform-icon>
+            </button>
         `;
-
-        const toolbarBlock = embed
-            ? nothing
-            : html`<div class="mini-depth-toolbar">${toolbarBody}</div>`;
-
-        const viewModePill = this.showViewModeToggle
-            ? html`
-                <div class="mini-view-mode-switch" role="group">
-                    <button
-                        type="button"
-                        class=${vm === 'mindmap' ? 'active' : ''}
-                        @click=${() => this._requestViewMode('mindmap')}
-                    >
-                        ${this.t('graph.view_mode_mindmap')}
-                    </button>
-                    <button
-                        type="button"
-                        class=${vm === '3d' ? 'active' : ''}
-                        @click=${() => this._requestViewMode('3d')}
-                    >
-                        ${this.t('graph.view_mode_3d')}
-                    </button>
+        const toolbarBlock = html`
+            <div class="mini-tools">
+                <div class="mini-pair">
+                    ${step('minus', this.t('graph.mini_depth_less'), canDecrease, this._onDecreaseDepth)}
+                    <span class="mini-depth-label" title=${depthLabel}>${depthLabel}</span>
+                    <span class="mini-depth-value" role="img" aria-label=${depthLabel} title=${depthLabel}>${this._displayDepth}/${depthCap}</span>
+                    ${step('plus', this.t('graph.mini_depth_more'), canIncrease, this._onIncreaseDepth)}
                 </div>
-            `
-            : nothing;
-
-        const floatingCluster = embed
-            ? html`
-                <div class="mini-embed-floating-top">
-                    <div class="mini-depth-toolbar mini-depth-toolbar--floating">${toolbarBody}</div>
-                    ${viewModePill}
-                </div>
-            `
-            : nothing;
-
+                ${vm === 'mindmap' ? html`
+                    <div class="mini-pair">
+                        ${step('minus', this.t('graph.mini_zoom_out'), canZoomOut, this._onCompactZoomOut)}
+                        <button type="button" class="btn ghost zoom-reset" aria-label=${this.t('graph.mini_zoom_reset')} title=${this.t('graph.mini_zoom_reset')}
+                            @click=${this._onCompactZoomReset}>${zoomPercent}%</button>
+                        ${step('plus', this.t('graph.mini_zoom_in'), canZoomIn, this._onCompactZoomIn)}
+                    </div>
+                ` : nothing}
+                ${embed && this.showViewModeToggle ? html`
+                    <platform-segmented-control .value=${vm} aria-label=${this.t('graph.view_mode_label')}
+                        .items=${[
+                            { value: 'mindmap', label: this.t('graph.view_mode_mindmap') },
+                            { value: '3d', label: this.t('graph.view_mode_3d') },
+                        ]}
+                        @change=${(event: CustomEvent<{ value: string }>) => this._requestViewMode(event.detail.value)}
+                    ></platform-segmented-control>
+                ` : nothing}
+                ${embed ? footerBtn : nothing}
+            </div>
+        `;
         if (vm === 'mindmap') {
             const mm = this._mindmapDisplayPayload();
             const colorMap = buildEntityTypeColorMapFromItems(this._entityTypes.items);
@@ -1230,8 +1084,7 @@ export class NetworkleMiniGraph extends PlatformElement {
             return html`
                 <div class=${boxClass}>
                     ${toolbarBlock}
-                    <div class="mini-canvas-wrap" style="min-height:180px;">
-                        ${floatingCluster}
+                    <div class="mini-canvas-wrap">
                         ${showMm
                             ? html`
                                   <networkle-mindmap-canvas
@@ -1250,7 +1103,7 @@ export class NetworkleMiniGraph extends PlatformElement {
                               `
                             : html`<div class="mini-empty">${this.t('graph.empty_graph')}</div>`}
                     </div>
-                    ${footerBar}
+                    ${embed ? nothing : footerBar}
                 </div>
             `;
         }
@@ -1259,10 +1112,9 @@ export class NetworkleMiniGraph extends PlatformElement {
             <div class=${boxClass}>
                 ${toolbarBlock}
                 <div class="mini-canvas-wrap">
-                    ${floatingCluster}
                     <div class="mini-canvas"></div>
                 </div>
-                ${footerBar}
+                ${embed ? nothing : footerBar}
             </div>
         `;
     }

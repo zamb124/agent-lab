@@ -414,7 +414,7 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
             }
             .header-trigger-actions {
                 display: flex;
-                gap: var(--space-1);
+                gap: var(--modal-action-gap);
                 align-items: center;
             }
             .email-stack {
@@ -727,7 +727,6 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                     <platform-button
                         variant="ghost"
                         icon-only
-                        density="dense"
                         ?disabled=${this._verifyOp.busy || this._reregisterOp.busy}
                         title=${this.t('trigger_editor_modal.verify_btn_title')}
                         aria-label=${this.t('trigger_editor_modal.verify_btn_title')}
@@ -741,7 +740,6 @@ export class FlowsTriggerEditorModal extends PlatformFormModal {
                     <platform-button
                         variant="ghost"
                         icon-only
-                        density="dense"
                         ?disabled=${reregisterDisabled}
                         title=${this.t('trigger_editor_modal.reregister_btn_title')}
                         aria-label=${this.t('trigger_editor_modal.reregister_btn_title')}

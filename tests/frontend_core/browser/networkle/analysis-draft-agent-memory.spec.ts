@@ -12,6 +12,7 @@
  */
 
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
+import { expectModalActions } from '../helpers/control-geometry.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
@@ -208,6 +209,7 @@ describe('networkle analysis draft — memory birth from a note', function () {
         }, 'memory entities rendered in the draft', { timeout: 6000 });
         seedNetworkleTranslations();
 
+        expectModalActions(shadow(modalRoot()), 1);
         // Память рождается человеческими именами, не машинными id
         const names = rowNames();
         expect(names.some((value) => value.includes('Иван просит квартальный отчёт в четверг вечером'))).to.equal(true);

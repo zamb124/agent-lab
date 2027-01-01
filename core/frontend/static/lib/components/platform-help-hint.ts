@@ -347,7 +347,10 @@ export class PlatformHelpHint extends PlatformElement {
 
     _onRootClick(e: MouseEvent): void {
         e.stopPropagation();
-        this._cancelClose();
+        if (this.hasAttribute('dismiss-on-click')) {
+            this._closeNow();
+            return;
+        }
         this._openBubble();
     }
 

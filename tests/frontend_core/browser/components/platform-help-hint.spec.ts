@@ -72,6 +72,24 @@ describe('platform-help-hint', () => {
         expect(bubbleOf(el)).to.exist;
     });
 
+    it('dismiss-on-click сразу закрывает подсказку команды и сохраняет повторное открытие', async () => {
+        const el = await fixture<TestEl>(html`
+            <platform-help-hint dismiss-on-click summary="Шаг внутрь">
+                <button>F11</button>
+            </platform-help-hint>
+        `);
+        const button = qs(el, 'button');
+        button.focus();
+        await elementUpdated(el);
+        expect(bubbleOf(el)).to.exist;
+        button.click();
+        await elementUpdated(el);
+        expect(bubbleOf(el)).to.be.null;
+        expect(rootOf(el).getAttribute('aria-expanded')).to.equal('false');
+        await openHint(el);
+        expect(bubbleOf(el)).to.exist;
+    });
+
     it('summary и details выводятся отдельными блоками', async () => {
         const el = await mountHint({ summary: 'Кратко', details: 'Подробно про поле' });
 

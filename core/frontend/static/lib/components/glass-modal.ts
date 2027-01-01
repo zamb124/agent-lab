@@ -236,13 +236,14 @@ export class GlassModal extends PlatformElement {
             }
 
             .header-buttons {
+                --modal-action-gap: var(--space-2);
                 display: flex;
                 align-items: center;
-                gap: var(--space-2);
+                gap: var(--modal-action-gap);
                 flex-shrink: 0;
             }
 
-            .header-buttons > platform-button[icon-only] {
+            .header-buttons platform-button[icon-only] {
                 --platform-button-icon-size: var(--toolbar-action-height);
             }
 
@@ -450,7 +451,7 @@ export class GlassModal extends PlatformElement {
                 }
 
                 .header-buttons {
-                    gap: var(--space-1);
+                    --modal-action-gap: var(--space-1);
                     flex-wrap: wrap;
                     justify-content: flex-end;
                     max-width: 100%;

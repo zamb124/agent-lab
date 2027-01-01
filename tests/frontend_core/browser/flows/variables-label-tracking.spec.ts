@@ -15,7 +15,7 @@ import { secretsVariablesResource } from '@platform/lib/events/resources/secrets
 import { secretsVariableVersionsLoadOp } from '@platform/lib/events/resources/secrets-variable-versions.resource.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import '../../../../apps/flows/ui/modals/flows-variables-modal.js';
-import { expectToolbarGeometry } from '../helpers/control-geometry.js';
+import { expectModalActions } from '../helpers/control-geometry.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/variables-label-tracking.png';
@@ -116,11 +116,7 @@ describe('variables label tracking', function () {
                 && text.includes('https://example.com');
         }, 'variables ready', { timeout: 4000 });
 
-        const header = qs(shadow(modalRoot()), '.header-buttons');
-        expectToolbarGeometry([
-            qs(shadow(qs(header, 'platform-button')), 'button'),
-            ...header.querySelectorAll('.header-btn'),
-        ]);
+        expectModalActions(shadow(modalRoot()), 1);
         const sectionProbe = document.querySelector('#section');
         const colProbe = document.querySelector('#col');
         const pad = document.querySelector('#pad');

@@ -1004,7 +1004,7 @@ export class FlowsCodeEditor extends PlatformElement {
         const label = this.t('code_editor.' + action);
         const disabled = action !== 'start' && action !== 'stop' && !this._snapshot;
         return html`
-            <platform-help-hint placement="top" .summary=${shortcut ? label + ' · ' + shortcut : label}
+            <platform-help-hint dismiss-on-click placement="top" .summary=${shortcut ? label + ' · ' + shortcut : label}
                 .details=${this.t('code_editor.' + action + '_hint')}>
                 <platform-button toolbar icon-only density="compact" icon=${icon}
                     variant=${action === 'stop' ? 'ghost-danger' : 'ghost'}
