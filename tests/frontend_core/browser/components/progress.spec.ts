@@ -22,7 +22,8 @@ describe('Core progress and metrics', () => {
         const fill = qs(start, 'span');
         expect(start.getAttribute('aria-valuenow')).to.equal('25');
         expect(fill.offsetWidth).to.equal(200);
-        expect(fill.getBoundingClientRect().width).to.equal(50);
+        expect(fill.getBoundingClientRect().right - start.getBoundingClientRect().left).to.equal(50);
+        expect(fill.getBoundingClientRect().width).to.equal(start.getBoundingClientRect().width);
         expect(['transform', 'none']).to.include(getComputedStyle(fill).transitionProperty);
         expect(limit.getAttribute('aria-valuenow')).to.equal('100');
         expect(pending.hasAttribute('aria-valuenow')).to.equal(false);

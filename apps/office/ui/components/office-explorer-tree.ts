@@ -6,8 +6,7 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
 import { repeat } from 'lit/directives/repeat.js';
-import { menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
-import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { compactIconAction, surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { OfficeEntryActionsMenu } from './office-entry-actions-menu.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
@@ -78,7 +77,7 @@ export class OfficeExplorerTree extends PlatformElement {
                 display: inline-flex;
                 gap: var(--space-1);
             }
-            .head-btn, .mini-btn, .toggle { ${menuTrigger} }
+            .head-btn, .mini-btn, .toggle { ${compactIconAction} }
             .head-btn {
                 border: 1px solid var(--glass-border-medium);
                 background: var(--glass-solid-subtle);
@@ -96,7 +95,6 @@ export class OfficeExplorerTree extends PlatformElement {
                 width: 100%;
                 margin-bottom: var(--space-1);
             }
-            .toggle { color: var(--text-tertiary); }
             .toggle:disabled {
                 visibility: hidden;
                 cursor: default;
@@ -258,7 +256,7 @@ export class OfficeExplorerTree extends PlatformElement {
         return html`
             <div class="tree-row">
                 <button
-                    class="toggle surface-action ${expanded ? 'expanded' : ''}"
+                    class="toggle ${expanded ? 'expanded' : ''}"
                     type="button"
                     aria-label=${catalog.title}
                     aria-expanded=${hasChildren ? String(expanded) : nothing}
@@ -291,7 +289,7 @@ export class OfficeExplorerTree extends PlatformElement {
                     </button>
                     <div class="row-actions">
                         <button
-                            class="mini-btn surface-action"
+                            class="mini-btn"
                             type="button"
                             title=${this.t('tree.newSubcatalog')}
                             @click=${(e: MouseEvent) => { e.stopPropagation(); this._createCatalog(catalog.catalog_id); }}
@@ -327,7 +325,7 @@ export class OfficeExplorerTree extends PlatformElement {
             <div class="head">
                 <span class="head-title">${this.t('explorer.catalogsTitle')}</span>
                 <div class="head-actions">
-                    <button class="head-btn surface-action" type="button" title=${this.t('catalogs.create')} @click=${() => this._createCatalog(null)}>
+                    <button class="head-btn" type="button" title=${this.t('catalogs.create')} @click=${() => this._createCatalog(null)}>
                         <platform-icon name="plus" size="14"></platform-icon>
                     </button>
                 </div>

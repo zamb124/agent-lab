@@ -1,10 +1,12 @@
+import { menuItem } from '../../styles/shared/action-menu.styles.js';
+import { countBadge } from '../../styles/shared/badge.styles.js';
 import { DEFAULT_OFFSET } from '../../utils/floating-position.js';
 import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import { mobileStickyHeaderPageHeaderShellStyles } from '../../styles/shared/mobile-sticky-header.styles.js';
-import { iconCommandStyles, surfaceActionStyles } from '../../styles/shared/button.styles.js';
+import { pageHeaderActionFrame, pageHeaderCommand, pageHeaderIconCommand, surfaceActionStyles } from '../../styles/shared/button.styles.js';
 import { pageTitleStyles } from '../../styles/shared/page-title.styles.js';
 import '../platform-icon.js';
 import '../platform-breadcrumbs.js';
@@ -68,13 +70,8 @@ export class PageHeader extends PlatformElement {
             }
 
             .count {
-                display: inline-block;
+                ${countBadge}
                 vertical-align: middle;
-                padding: var(--space-1) var(--space-2);
-                border-radius: var(--radius-full);
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                font-variant-numeric: tabular-nums;
                 letter-spacing: normal;
                 color: var(--text-secondary);
                 background: var(--glass-tint-medium);
@@ -120,10 +117,32 @@ export class PageHeader extends PlatformElement {
             .actions > slot::slotted(*) { flex: none; }
             .actions > slot::slotted(platform-button),
             .header-left ::slotted(platform-button[slot="leading"]) {
-                --btn-radius: var(--radius-full);
+                ${pageHeaderCommand}
             }
+            .actions > slot::slotted(:is(button, a)),
+            .header-left ::slotted(:is(button, a)[slot="leading"]) {
+                ${pageHeaderActionFrame}
+            }
+            .actions > slot::slotted(a),
+            .header-left ::slotted(a[slot="leading"]) {
+                display: inline-flex;
+                align-items: center;
+                padding-inline: var(--space-3);
+                background: var(--glass-solid-subtle);
+                color: var(--text-primary);
+                font-size: var(--text-sm);
+                font-weight: var(--font-medium);
+                text-decoration: none;
+                white-space: nowrap;
+            }
+            .overflow ::slotted(a) {
+                ${menuItem}
+                text-decoration: none;
+            }
+            .header ::slotted(a:hover) { background-color: var(--glass-solid-medium); }
+            .header ::slotted(a:focus-visible) { outline: var(--focus-outline); outline-offset: -2px; }
             .more {
-                box-sizing: border-box;
+                ${pageHeaderActionFrame}
                 display: grid;
                 place-items: center;
                 flex: none;
@@ -134,7 +153,6 @@ export class PageHeader extends PlatformElement {
                 color: var(--text-primary);
                 background: var(--glass-solid-subtle);
                 border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-full);
                 box-shadow: var(--platform-btn-edge);
                 transition: var(--motion-transition-colors);
             }
@@ -144,8 +162,6 @@ export class PageHeader extends PlatformElement {
                 .header { --page-header-action-size: var(--toolbar-action-height); }
                 .actions > slot::slotted(platform-button),
                 .header-left ::slotted(platform-button[slot="leading"]) {
-                    --button-height: var(--page-header-action-size);
-                    --platform-button-icon-size: var(--page-header-action-size);
                     --btn-padding: 0 var(--space-3);
                 }
             }
@@ -179,7 +195,6 @@ export class PageHeader extends PlatformElement {
                 .actions, .header-left {
                     --control-height: var(--page-header-action-size);
                     --control-height-compact: var(--page-header-action-size);
-                    --button-height: var(--page-header-action-size);
                     --btn-padding: 0 var(--space-2);
                     --btn-font-size: var(--text-sm);
                 }
@@ -191,11 +206,10 @@ export class PageHeader extends PlatformElement {
                     min-height: var(--page-header-action-size) !important;
                     padding-block: 0 !important;
                     white-space: nowrap;
-                    --platform-button-icon-size: var(--page-header-action-size);
                 }
                 .actions > slot::slotted(platform-button) { max-width: none; }
                 .actions > slot::slotted(platform-button[icon]) {
-                    ${iconCommandStyles}
+                    ${pageHeaderIconCommand}
                 }
                 .actions > slot::slotted(platform-button[icon]),
                 .actions > slot::slotted(:is(button, platform-button)[icon-only]),

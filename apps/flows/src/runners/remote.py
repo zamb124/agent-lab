@@ -39,9 +39,9 @@ from core.capabilities import (
     CapabilityExecutionContext,
     CapabilityLanguage,
     CapabilityManifest,
+    CodeExecutionErrorEnvelope,
     CodeExecutionKind,
     CodeExecutionRequest,
-    CodeExecutionResponse,
     CodeValidationRequest,
     CodeValidationResponse,
     filter_capabilities_by_allowed,
@@ -207,6 +207,13 @@ class FunctionProgram:
             return self.program_id
 
 
+@dataclass(slots=True)
+class PublicationRefresh:
+    """One explicit refresh revalidates each distinct SDK build once across the graph."""
+
+    validated: set[bytes] = field(default_factory=set)
+
+
 class RemoteSandboxRunner:
     """Общий для всех языков исполнитель Flows. Состояние принадлежит вызову."""
 
@@ -261,10 +268,11 @@ class RemoteSandboxRunner:
         kind: CodeExecutionKind,
         flow_id: str | None = None,
         branch_id: str | None = None,
+        refresh: PublicationRefresh | None = None,
     ) -> CodeValidationResponse:
         context = self._validation_context(flow_id=flow_id, branch_id=branch_id)
         request = await self._source(context, kind=kind, language=language, code=code, entrypoint=entrypoint)
-        return await self._publish(request)
+        return await self._publish(request, refresh=refresh)
 
     async def _source(
         self, context: CapabilityExecutionContext, *, kind: CodeExecutionKind,
@@ -286,7 +294,9 @@ class RemoteSandboxRunner:
             capability_manifest=manifest,
         )
 
-    async def _publish(self, request: CodeValidationRequest) -> CodeValidationResponse:
+    async def _publish(
+        self, request: CodeValidationRequest, *, refresh: PublicationRefresh | None = None,
+    ) -> CodeValidationResponse:
         manifest = request.capability_manifest
         methods = [
             (item.name, item.sdk_namespace, item.sdk_method)
@@ -296,12 +306,18 @@ class RemoteSandboxRunner:
             request.context.company_id, request.debug, request.language, request.code, request.entrypoint, manifest.version, methods,
         ], ensure_ascii=False).encode()).digest()
         async with self._publishing[key]:
+            # A release refresh must consult the current Sandbox even if Flows
+            # has outlived it. Do not retain an invalidated ID after a failed build.
+            if refresh is not None and key not in refresh.validated:
+                _ = self._publications.pop(key, None)
             program_id = self._publications.get(key)
             if program_id is not None:
                 self._publications.move_to_end(key)
                 return CodeValidationResponse(valid=True, program_id=program_id)
             result = await self._submit(request)
             if result.program_id is not None:
+                if refresh is not None:
+                    refresh.validated.add(key)
                 self._publications[key] = result.program_id
                 if len(self._publications) > 1024:
                     _ = self._publications.popitem(last=False)
@@ -345,7 +361,7 @@ class RemoteSandboxRunner:
         source.debug = active_debug.get() is not None
         publication = await self._publish(source)
         if publication.program_id is None:
-            self._raise_execution_failed(CodeExecutionResponse(status="failed", error=publication.error), known)
+            self._raise_execution_failed(publication.error, known)
         return publication.program_id
 
     async def execute(
@@ -380,8 +396,8 @@ class RemoteSandboxRunner:
             response = await self._client.execute(
                 request, timeout=get_remote_exec_http_timeout_seconds()
             )
-        if response.status == "failed":
-            self._raise_execution_failed(response, known)
+        if response.error is not None:
+            self._raise_execution_failed(response.error, known)
         apply_runner_returned_state(state, response.state, frozen_snapshot=frozen_snapshot)
         if response.platform_effects:
             # UI-эффекты адресуют слоты и страницы интерфейса, поэтому допустимы
@@ -393,8 +409,12 @@ class RemoteSandboxRunner:
                 manifest=await self.manifest(allowed_capabilities=verify_execution_token(context.execution_token).allowed_capabilities),
                 interface=current_flow_interface(),
             )
-        if response.status == "interrupted":
-            self._raise_interrupted(response, known)
+        interrupt = response.interrupt
+        if interrupt is not None:
+            raise FlowInterrupt(
+                body=parse_interrupt_body_from_external_dict(interrupt.body),
+                correlation_id=uuid.UUID(interrupt.correlation_id) if interrupt.correlation_id is not None else None,
+            )
         return None if response.state_returned else response.result
 
     def _validation_context(
@@ -454,16 +474,9 @@ class RemoteSandboxRunner:
             namespace=namespace,
         )
 
-    def _raise_execution_failed(self, response: CodeExecutionResponse, language: CapabilityLanguage) -> Never:
-        error = response.error
+    def _raise_execution_failed(self, error: CodeExecutionErrorEnvelope | None, language: CapabilityLanguage) -> Never:
         if error is None:
-            raise CodeExecutionRuntimeError(
-                language=language,
-                service="sandbox",
-                stage="unknown",
-                message="Sandbox returned failed status without error envelope",
-                exception_type="CodeExecutionFailure",
-            )
+            raise ValueError("Missing publication error")
         logger.error(
             "code_execution.failed",
             language=language,
@@ -473,32 +486,4 @@ class RemoteSandboxRunner:
             request_id=error.request_id,
             trace_id=error.trace_id,
         )
-        raise CodeExecutionRuntimeError(
-            language=language,
-            service=error.service,
-            stage=error.stage,
-            message=error.message,
-            exception_type=error.exception_type,
-            traceback=error.traceback,
-            stdout=error.stdout,
-            stderr=error.stderr,
-            request_id=error.request_id,
-            trace_id=error.trace_id,
-        )
-
-    def _raise_interrupted(self, response: CodeExecutionResponse, language: CapabilityLanguage) -> Never:
-        interrupt = response.interrupt
-        if interrupt is None:
-            raise CodeExecutionRuntimeError(
-                language=language,
-                service="sandbox",
-                stage="interrupt",
-                message="Sandbox returned interrupted status without interrupt envelope",
-                exception_type="CodeExecutionInterruptError",
-            )
-        raise FlowInterrupt(
-            body=parse_interrupt_body_from_external_dict(interrupt.body),
-            correlation_id=uuid.UUID(interrupt.correlation_id)
-            if interrupt.correlation_id is not None
-            else None,
-        )
+        raise CodeExecutionRuntimeError(language=language, envelope=error)

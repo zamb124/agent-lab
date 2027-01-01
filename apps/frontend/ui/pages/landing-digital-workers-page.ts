@@ -1,6 +1,7 @@
 /**
  * Публичный каталог демо-агентов: карточки + пробный чат через <flow-ui-drawer>.
  */
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { marketingPublicContentPageStyles } from '@platform/lib/styles/shared/marketing-section.styles.js';
@@ -47,7 +48,7 @@ export class LandingDigitalWorkersPage extends PlatformPage {
 
             .marketing-digital-workers-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+                ${responsiveColumns('auto-fill', 280)}
                 gap: var(--space-6);
             }
 

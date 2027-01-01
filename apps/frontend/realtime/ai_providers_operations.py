@@ -391,12 +391,10 @@ async def _provider_model_options() -> dict[str, dict[str, list[JsonObject]]]:
     options: dict[str, dict[str, list[JsonObject]]] = {cap.value: {} for cap in tasks}
     for entry in await AIModelRecord.catalog_entries_asc(providers, dimensions=True):
         for cap in entry.capabilities:
-            if cap not in supported or entry.provider not in supported[cap] or not entry.supports(cap):
+            if cap not in supported or entry.provider not in supported[cap] or not entry.supports(cap, storage_dimension=storage):
                 continue
             choice = entry.choice()
             if cap == AICapability.EMBEDDING:
-                if entry.storage_dimension != storage:
-                    continue
                 choice.update({
                     "kind": "embedding_model", "native_dimension": entry.native_dimension,
                     "dimension": entry.storage_dimension, "mrl_output_dimension": entry.mrl_output_dimension,

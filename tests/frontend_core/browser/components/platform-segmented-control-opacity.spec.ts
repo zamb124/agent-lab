@@ -375,7 +375,7 @@ describe('platform segmented control disabled opacity', function () {
         expect(byLabel(junk, 'Ок').hasAttribute('data-tone')).to.equal(false);
 
         const weird = control('Плотность');
-        expect(getComputedStyle(byLabel(weird, 'Альфа')).minHeight).to.equal('auto');
+        expect(getComputedStyle(byLabel(weird, 'Альфа')).minHeight).to.equal(getComputedStyle(board).minHeight);
 
         calendar.click();
         locked.click();

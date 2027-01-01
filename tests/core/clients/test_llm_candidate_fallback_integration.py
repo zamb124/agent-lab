@@ -1870,23 +1870,26 @@ async def test_unknown_window_is_skipped_before_dispatch_and_prompt_cap_is_not_d
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("refusal", [404, 429])
 async def test_auto_checks_context_before_binding_one_connection_per_slot(
-    openai_api: OpenAIEmulator, unique_id: str,
+    openai_api: OpenAIEmulator, unique_id: str, refusal: int,
 ) -> None:
-    def choice(name: str, window: int, slot: int = 0) -> PoolCandidate:
+    def choice(name: str, window: int, slot: int = 0, provider: str = "groq") -> PoolCandidate:
         model = f"{name}-{unique_id}"
         return PoolCandidate(
-            provider="openai", model=model, context_length=window, automatic=True, pool_slot=slot,
+            provider=provider, model=model, context_length=window, automatic=True, pool_slot=slot,
             supported_parameters=frozenset({"response_format"}),
-            record=PlatformFreeModelRecord("openai", model, 1, window, ("response_format",), ("text",), ("text",)),
-        ).with_connection(router_connection_id("openai", "test-key"), base_url=openai_api.base_url)
+            record=PlatformFreeModelRecord(provider, model, 1, window, ("response_format",), ("text",), ("text",)),
+        ).with_connection(router_connection_id(provider, "test-key"), base_url=openai_api.base_url)
 
     tiny = choice("tiny", 1024)
     fits = choice("fits", 8192)
     extra = choice("not-authorized-after-post", 16384)
-    reserve = choice("reserve", 4096, 1)
-    openai_api.models.update({fits.record.id: lambda: router_refusal(429), reserve.record.id: sse_text('{"n":1}')})
-    client = _client_for([tiny, fits, extra, reserve])
+    same = choice("same-account", 4096, 1)
+    other = choice("other-account", 4096, 1, "cerebras")
+    reserve = other if refusal == 429 else same
+    openai_api.models.update({fits.record.id: lambda: router_refusal(refusal), reserve.record.id: sse_text('{"n":1}')})
+    client = _client_for([tiny, fits, extra, same, other])
     client.max_candidates_total = 2
     measured: list[int] = []
 

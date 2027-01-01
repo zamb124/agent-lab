@@ -5,6 +5,8 @@
  * Drag за .panel-title, resize, collapse body. Rect — localStorage per panel-id.
  */
 
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { actionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { nextModalLayerZIndex } from '@platform/lib/utils/modal-z-stack.js';
@@ -190,24 +192,20 @@ export class FlowsFloatingPanel extends PlatformElement {
                 touch-action: none;
             }
 
+            :host(:not([data-collapsed])) .panel-title {
+                min-block-size: var(--toolbar-action-height);
+            }
+
             :host([data-collapsed]) .panel-title {
                 gap: var(--space-1);
             }
 
             .panel-icon {
-                width: 40px;
-                height: 40px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-lg);
-                flex-shrink: 0;
+                ${iconTile(40)}
             }
 
             :host([data-collapsed]) .panel-icon {
-                width: 28px;
-                height: 28px;
-                border-radius: var(--radius-md);
+                ${iconTile(28)}
             }
 
             .panel-name {
@@ -225,9 +223,7 @@ export class FlowsFloatingPanel extends PlatformElement {
             }
 
             .panel-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${actionRow}
                 flex-shrink: 0;
                 cursor: default;
             }
@@ -1173,6 +1169,7 @@ export class FlowsFloatingPanel extends PlatformElement {
                         </div>
                         <div class="panel-name">${this.headerTitle}</div>
                     </div>
+                    ${this._collapsed ? nothing : html`<slot name="header-status"></slot>`}
                     <div class="panel-actions">
                         <div class="header-actions-host"></div>
                         ${this.aiEnabled ? html`

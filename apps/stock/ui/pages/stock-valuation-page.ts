@@ -5,6 +5,9 @@
  * с долей в сумме, переход в журнал по товару и переоценка.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { metricGrid } from '@platform/lib/styles/shared/metric.styles.js';
+import '@platform/lib/components/platform-metric-card.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -100,38 +103,11 @@ export class StockValuationPage extends PlatformPage {
         stockPageStyles,
         css`
             .kpis {
-                display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-                gap: var(--space-3);
+                ${metricGrid}
+                ${responsiveColumns('auto-fit', 200)}
                 margin-bottom: var(--space-5);
             }
-            .kpi {
-                padding: var(--space-3) var(--space-4);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-            }
-            .kpi-label {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-            }
-            .kpi-value {
-                margin-top: var(--space-2);
-                font-size: var(--text-xl);
-                font-weight: var(--font-semibold);
-                color: var(--text-primary);
-                font-variant-numeric: tabular-nums;
-            }
-            .kpi-extra {
-                margin-top: 2px;
-                font-size: var(--text-xs);
-                color: var(--text-secondary);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-            }
+            .kpi-extra { font-size: var(--text-xs); color: var(--text-secondary); overflow-wrap: anywhere; }
             tr.row {
                 cursor: pointer;
                 background: linear-gradient(
@@ -273,20 +249,14 @@ export class StockValuationPage extends PlatformPage {
                 </platform-filter-bar>
 
                 <div class="kpis">
-                    <div class="kpi">
-                        <div class="kpi-label">${this.t('valuation.kpi_total_value')}</div>
-                        <div class="kpi-value">${formatMoney(report.total_value, locale)}</div>
-                    </div>
-                    <div class="kpi">
-                        <div class="kpi-label">${this.t('valuation.kpi_products')}</div>
-                        <div class="kpi-value">${report.products_count}</div>
-                    </div>
+                    <platform-metric-card grouped .label=${this.t('valuation.kpi_total_value')}
+                        .displayValue=${formatMoney(report.total_value, locale)}></platform-metric-card>
+                    <platform-metric-card grouped .label=${this.t('valuation.kpi_products')}
+                        .displayValue=${String(report.products_count)}></platform-metric-card>
                     ${top !== null ? html`
-                        <div class="kpi">
-                            <div class="kpi-label">${this.t('valuation.kpi_top')}</div>
-                            <div class="kpi-value">${formatMoney(top.value, locale)}</div>
+                        <platform-metric-card grouped .label=${this.t('valuation.kpi_top')} .displayValue=${formatMoney(top.value, locale)}>
                             <div class="kpi-extra">${top.name} · ${topShare}%</div>
-                        </div>
+                        </platform-metric-card>
                     ` : ''}
                 </div>
 

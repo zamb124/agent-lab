@@ -29,16 +29,6 @@ function _opErrorToMessage(err: unknown) {
     return String(err);
 }
 
-/**
- * @param {{ opError: unknown, lastResult: unknown }} args
- * @returns {{
- *   kind: 'ok' | 'error',
- *   lines: string[],
- *   durationMs: number | null,
- *   fullPayload: object | null,
- *   canOpenFull: boolean,
- * } | null}
- */
 export function formatExecuteViewModel({ opError, lastResult, t }: { opError: unknown; lastResult: unknown; t(key: string): string }) {
     if (opError !== null && opError !== undefined) {
         return {
@@ -107,8 +97,11 @@ export function formatExecuteViewModel({ opError, lastResult, t }: { opError: un
         throw new Error('formatExecuteViewModel: lastResult.diff must be an array');
     }
 
+    const count = lastResult.failure_count;
+    const partial = typeof count === 'number' && count > 0;
+    if (partial) lines.unshift(t('code_editor.partial_run') + ' · ' + count);
     return {
-        kind: 'ok',
+        kind: partial ? 'partial' : 'ok',
         lines,
         durationMs,
         fullPayload: lastResult,

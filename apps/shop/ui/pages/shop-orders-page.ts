@@ -4,6 +4,7 @@
  * перезапускает его в фабрике — доска обновляется realtime без ручного state.
  */
 
+import { compactCardStack } from '@platform/lib/styles/shared/glass.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -138,16 +139,7 @@ export class ShopOrdersPage extends PlatformPage {
                 text-align: left;
             }
             .col-title.new { color: var(--color-primary, var(--text-secondary)); }
-            .card {
-                background: var(--bg-surface);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                padding: var(--space-3);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-                box-shadow: var(--glass-shadow-subtle);
-            }
+            .card { ${compactCardStack} box-shadow: var(--glass-shadow-subtle); }
             .card.moved { animation: orderMoved 0.9s var(--motion-ease-standard) 2; }
             @keyframes orderMoved {
                 0% {

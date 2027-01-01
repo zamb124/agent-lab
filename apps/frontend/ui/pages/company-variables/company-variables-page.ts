@@ -2,6 +2,7 @@
  * Frontend Console — страница переменных компании.
  */
 
+import { infoBanner } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/variables/platform-company-variables-panel.js';
@@ -14,19 +15,7 @@ export class FrontendCompanyVariablesPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: block; }
-            .info-banner {
-                display: flex;
-                gap: var(--space-3);
-                padding: var(--space-3) var(--space-4);
-                background: var(--glass-solid-medium);
-                border: 1px solid var(--glass-border-subtle);
-                border-left: 3px solid var(--info);
-                border-radius: var(--radius-md);
-                margin-bottom: var(--space-4);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                line-height: 1.5;
-            }
+            .info-banner { ${infoBanner} }
         `,
     ];
 

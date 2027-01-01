@@ -73,9 +73,10 @@ final class ShellController: CAPBridgeViewController, ASWebAuthenticationPresent
         hint.font = .preferredFont(forTextStyle: .callout)
         hint.textColor = UIColor(red: 0.75, green: 0.76, blue: 0.81, alpha: 1)
         var action = UIButton.Configuration.filled()
-        action.title = bridge?.config.getPluginConfig("LinnexShell").getString("retryTitle")
+        let shell = bridge?.config.getPluginConfig("LinnexShell")
+        action.title = shell?.getString("retryTitle")
         action.image = UIImage(systemName: "arrow.clockwise", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))
-        action.imagePadding = 10
+        action.imagePadding = CGFloat(shell?.getInt("retryIconGap", 0) ?? 0)
         action.cornerStyle = .capsule
         action.contentInsets = .init(top: 14, leading: 32, bottom: 14, trailing: 32)
         action.baseForegroundColor = UIColor(red: 0.10, green: 0.10, blue: 0.20, alpha: 1)
@@ -101,7 +102,7 @@ final class ShellController: CAPBridgeViewController, ASWebAuthenticationPresent
             stack.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
             stack.widthAnchor.constraint(lessThanOrEqualTo: cover.safeAreaLayoutGuide.widthAnchor, constant: -40),
             hint.widthAnchor.constraint(lessThanOrEqualToConstant: 284),
-            retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 54)
+            retry.heightAnchor.constraint(greaterThanOrEqualToConstant: CGFloat(shell?.getInt("retryMinHeight", 0) ?? 0))
         ])
         begin()
     }

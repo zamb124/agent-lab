@@ -9,6 +9,11 @@
  * Все взаимодействие с AI-настройками — через resource-операции
  * apps/frontend/ui/events/resources/settings.resource.js.
  */
+import { compactCardStack } from '@platform/lib/styles/shared/glass.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
+import { progressStyles, renderMeter } from '@platform/lib/components/progress.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { html, css, nothing } from 'lit';
@@ -138,6 +143,7 @@ export class FrontendSettingsPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
         modelRankingStyles,
+        progressStyles,
         css`
             :host { display: block; container-type: inline-size; }
 
@@ -231,15 +237,13 @@ export class FrontendSettingsPage extends PlatformPage {
 
             .integration-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+                ${responsiveColumns('auto-fill', 180)}
                 gap: var(--space-2);
             }
             .integration-card {
-                padding: var(--space-3);
+                ${compactCardStack}
                 background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                display: flex; flex-direction: column; gap: var(--space-1);
+                gap: var(--space-1);
             }
             .integration-card .integration-name { color: var(--text-primary); font-weight: var(--font-semibold); font-size: var(--text-sm); }
             .integration-card .integration-id { color: var(--text-tertiary); font-size: var(--text-xs); font-family: var(--font-mono); }
@@ -302,13 +306,8 @@ export class FrontendSettingsPage extends PlatformPage {
                 .search-provider-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             }
             .search-provider-card {
-                min-width: 0;
-                padding: var(--space-3);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
+                ${compactCardStack}
                 background: var(--glass-solid-subtle);
-                display: flex;
-                flex-direction: column;
                 gap: var(--space-3);
             }
             .search-provider-card[data-source="company"] {
@@ -322,11 +321,7 @@ export class FrontendSettingsPage extends PlatformPage {
                 align-items: start;
             }
             .provider-logo {
-                width: 44px;
-                height: 44px;
-                border-radius: var(--radius-md);
-                display: grid;
-                place-items: center;
+                ${iconTile(44)}
                 font-weight: var(--font-semibold);
                 color: var(--text-on-accent);
                 letter-spacing: 0;
@@ -391,10 +386,8 @@ export class FrontendSettingsPage extends PlatformPage {
                 border: 1px solid var(--glass-border-subtle);
             }
             .provider-pill[data-ok="true"]::before {
+                ${statusDot}
                 content: "";
-                width: 7px;
-                height: 7px;
-                border-radius: var(--radius-full);
                 background: var(--success);
             }
             .provider-form {
@@ -1353,7 +1346,7 @@ export class FrontendSettingsPage extends PlatformPage {
         const available = items.filter(row => row.in_auto).length;
         const observed = items.filter(row => row.access.origin === 'zero_price').length;
         const pending = result.providers.filter(({ diagnostics: d }) =>
-            d && d.key_count > 0 && !d.managed && d.spend !== 'confirmed',
+            d && d.key_count > 0 && !d.managed && d.spend !== 'confirmed' && d.spend !== 'automatic',
         ).length;
         const creating = this._rankingKey === 'new';
         const selected = visible.find(row => this._modelScoreKey(row) === this._rankingKey) ?? visible[0];
@@ -1418,7 +1411,7 @@ export class FrontendSettingsPage extends PlatformPage {
                                     ${row.access.context_length === null ? nothing : ' · ' + this._rankContext(row)}${this._modelScoreDrafts[key] ? ' · ' + this.t('settings_page.model_scoring.draft') : ''}</small></span>
                             </span>
                             ${this._rankStatus(row)}
-                            <span class="rank-score">${fmt.format(Number(row.score))}<meter aria-hidden="true" min="0" max=${maximum} value=${row.score}></meter></span>
+                            <span class="rank-score">${fmt.format(Number(row.score))}${renderMeter(null, { value: Number(row.score), max: maximum })}</span>
                             <span><span class="mobile-latency">p90 · </span>${this._latency(row)}</span>
                         </button>`;
                     })}

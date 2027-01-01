@@ -32,7 +32,7 @@ body[data-hero=minimal] .hero .head{left:auto;right:auto;transform:none;width:au
 #cbody>.cchunk:first-child>.cat{margin-top:0}
 body[data-preset=menu] .cchunk,body[data-preset=compact] .cchunk{display:grid;grid-template-columns:1fr 1fr;column-gap:40px}
 body[data-preset=menu] .cchunk>.cat,body[data-preset=compact] .cchunk>.cat{grid-column:1/-1}
-body[data-preset=grid] .grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
+body[data-preset=grid] .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:18px}
 .gcard{transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease}
 .gcard:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));box-shadow:var(--shadow-lg)}
 .item{padding-left:12px;padding-right:12px;margin-left:-12px;margin-right:-12px;transition:background .15s ease}
@@ -63,7 +63,7 @@ body[data-preset=compact] .item{padding-left:12px;padding-right:12px}
 .hero{height:300px}
 .hero h1{font-size:36px}
 body[data-hero=cover] .hero{height:340px}
-.grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr))}
 .bnr{width:330px}
 .shcard,.railcta{width:calc(var(--colw) * 2 + var(--colgap))}
 .sh[data-layout=hero] .shcard{width:calc(var(--colw) * 4 + var(--colgap) * 3)}

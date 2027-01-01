@@ -5,7 +5,6 @@ from base64 import b64encode
 from pathlib import Path
 
 import pytest
-import yaml
 from fastapi import FastAPI, Response
 from pydantic import SecretStr
 
@@ -23,7 +22,7 @@ from core.config.loader import get_project_root, load_json_config
 from core.config.models import LLMConfig, OpenRouterProviderConfig
 from core.config.router_egress import RouterEgressPolicy
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company
-from core.types import require_json_object
+from core.types import parse_yaml_value, require_json_object
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_gateway import serve_router_control
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
@@ -173,7 +172,7 @@ async def test_production_connect_only_for_approved_builtin_https_origins(contro
     root = get_project_root()
     config = load_json_config(root / "conf.json", silent=True)
     proxy = require_json_object(config["proxy"])
-    prod = require_json_object(yaml.safe_load((root / "deploy/helm/agent-lab/values-prod.yaml").read_text()))
+    prod = require_json_object(parse_yaml_value((root / "deploy/helm/agent-lab/values-prod.yaml").read_text()))
     router = require_json_object(prod["router"])
     policy = RouterEgressPolicy.model_validate({
         **require_json_object(proxy["router"]), "http_connect_providers": router["httpConnectProviders"],
@@ -192,7 +191,8 @@ async def test_production_connect_only_for_approved_builtin_https_origins(contro
             continue
         assert available_route(config_proxy, provider, catalog, catalog=True) == "proxy"
         assert available_route(config_proxy, provider, endpoint) == "proxy"
-        path, grant = await control.egress.plan(endpoint, "proxy", pool)
+        plan = await control.egress.plan(endpoint, "proxy", pool)
+        path, grant = plan.path, plan.egress
         assert path.proxy and not path.alternate_direct and grant["connect_only"] is True
         assert not policy.scoped({provider: "blocked"}).permits_http_connect(endpoint=endpoint)
         assert not control.egress.candidates(endpoint.replace("https:", "http:"), pool)
@@ -245,7 +245,8 @@ async def test_common_pool_auth_is_confined_to_https_tunnels(
     control.egress.policy.allow_http_connect = True
     assert not control.egress.candidates("http://127.0.0.1:8000", pool)
     assert not control.egress.candidates(endpoint, ["socks5://proxy.test", "http://proxy.test/other"])
-    path, grant = await control.egress.select(endpoint, pool)
+    plan = await control.egress.plan(endpoint, "proxy", pool)
+    path, grant = plan.path, plan.egress
     assert not path.can_replace
     assert grant == {"kind": "proxy", "url": "http://proxy.test:3128", "connect_only": True,
                      "auth": {"username": "user", "password": "p@ss"}}

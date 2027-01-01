@@ -3,6 +3,9 @@
  *   • «Провайдеры» — per-company override STT/TTS
  *   • «Произношение» — правила подмены слов перед TTS
  */
+import { cardFrame, cardStack } from '@platform/lib/styles/shared/glass.styles.js';
+import { actionRow } from '@platform/lib/styles/shared/button.styles.js';
+import { countBadge, labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { companyQuotes, providerBadge } from '@platform/lib/utils/company-prices.js';
 import { speechConnections } from '@platform/lib/events/resources/voice-company-providers.resource.js';
@@ -198,13 +201,8 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             }
 
             .card {
+                ${cardStack}
                 background: var(--glass-solid-strong);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                padding: var(--space-4);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
             }
 
             .card h3 { margin: 0; color: var(--text-primary); font-size: var(--text-base); }
@@ -223,9 +221,9 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
 
             /* Произношение */
             .pron-card {
+                ${cardFrame}
                 background: var(--glass-solid-strong);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
                 padding: var(--space-5);
                 margin-bottom: var(--space-4);
             }
@@ -281,13 +279,9 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                 font-weight: var(--font-medium);
             }
             .tab-count {
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
+                ${countBadge}
                 background: var(--accent-subtle);
                 color: var(--accent);
-                border-radius: var(--radius-full);
-                padding: 0 var(--space-2);
-                line-height: 1.4;
             }
 
             .actions-row { display: flex; gap: var(--space-2); }
@@ -311,12 +305,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             .rule-item.rule-editing { border-color: var(--accent); }
 
             .kind-badge {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-                padding: var(--space-1) var(--space-2);
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
+                ${labelBadge}
                 font-weight: var(--font-semibold);
                 flex-shrink: 0;
             }
@@ -342,20 +331,17 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             .rule-arrow       { color: var(--text-tertiary); flex-shrink: 0; }
 
             .rule-lang {
-                font-size: var(--text-xs);
+                ${labelBadge}
                 color: var(--text-tertiary);
                 flex-shrink: 0;
                 background: var(--glass-solid-medium);
-                padding: var(--space-1) var(--space-2);
-                border-radius: var(--radius-sm);
                 border: 1px solid var(--glass-border-subtle);
             }
 
             .rule-actions {
-                display: flex;
-                gap: var(--space-1);
+                ${actionRow}
                 flex-shrink: 0;
-                margin-left: auto;
+                margin-inline-start: auto;
             }
 
             .empty-state {

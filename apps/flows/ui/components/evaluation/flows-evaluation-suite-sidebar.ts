@@ -1,3 +1,4 @@
+import { countBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { rowMeta } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -181,17 +182,9 @@ export class FlowsEvaluationSuiteSidebar extends PlatformElement {
             .row-sub { ${rowMeta} }
 
             .badge {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                min-width: 22px;
-                height: 22px;
-                padding: 0 7px;
-                border-radius: var(--radius-full);
+                ${countBadge}
                 background: var(--glass-solid-medium);
                 color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
             }
 
             .section-head .catalog-toggle { display: none; }

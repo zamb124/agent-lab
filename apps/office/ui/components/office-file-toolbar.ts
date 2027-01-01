@@ -2,11 +2,12 @@
  * office-file-toolbar — single-row explorer toolbar.
  */
 
+import { renderIndexingUpload } from '@platform/lib/components/layout/indexing-upload.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import '@platform/lib/components/platform-button.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { toolbarIconCommand, surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-price-chip.js';
@@ -46,8 +47,8 @@ export class OfficeFileToolbar extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         surfaceActionStyles,
+        priceActionStyles,
         css`
-        ${priceActionStyles}
             .toolbar { margin-bottom: 0; }
             :host {
                 display: block;
@@ -96,6 +97,7 @@ export class OfficeFileToolbar extends PlatformElement {
             .search-mode-segment { flex: none; }
             @container (min-width: 768px) {
                 .tools:has(.search-mode-segment) { width: min(38cqi, 28rem); }
+                platform-button[slot="actions"][icon="plus"] { ${toolbarIconCommand} }
             }
             .search-wrap:has(.search-mode-segment) {
                 display: flex;
@@ -160,11 +162,7 @@ export class OfficeFileToolbar extends PlatformElement {
     override render(): TemplateResult {
         const crumbs = Array.isArray(this.breadcrumbs) ? this.breadcrumbs : [];
         const showIndexing = this.semanticSearchAvailable && !this.actionsDisabled;
-        const upload = html`
-            <platform-button slot=${showIndexing ? nothing : 'actions'} variant="primary" icon="upload" density="compact"
-                ?icon-only=${showIndexing} aria-label=${this.t('list.upload')} ?disabled=${this.actionsDisabled}
-                @click=${this._upload}></platform-button>
-        `;
+        const uploadLabel = this.t('list.upload');
         return html`
             <page-header class="toolbar" .title=${this.pageTitle}>
                 ${this.showBreadcrumbs && crumbs.length > 1 ? html`
@@ -192,7 +190,7 @@ export class OfficeFileToolbar extends PlatformElement {
                         class="search-field" toolbar
                         type="string"
                         input-type="search"
-                        pill-density="dense"
+                        pill-density="compact"
                         mode="edit"
                         .placeholder=${this.searchMode === 'files' ? this.t('toolbar.searchPlaceholder') :
                             this.searchMode === 'literal' ? this.t(this.selectionSearch ? 'toolbar.selectionPlaceholder' : 'toolbar.literalPlaceholder') : this.t(this.selectionSearch ? 'toolbar.semanticSelectionPlaceholder' : 'toolbar.semanticPlaceholder')}
@@ -218,12 +216,7 @@ export class OfficeFileToolbar extends PlatformElement {
                         ` : nothing}
                 </div>
                 </div>
-                ${showIndexing ? html`
-                    <div slot="actions" class="price-action">
-                        ${upload}
-                        <platform-price-chip action="indexing" compact></platform-price-chip>
-                    </div>
-                ` : nothing}
+                ${showIndexing ? renderIndexingUpload(uploadLabel, this._upload, { iconOnly: true }) : nothing}
                 ${this.searchMode === 'files' ? html`
                     <platform-segmented-control slot="actions" class="view-toggle" density="dense" icon-only
                         aria-label=${this.t('toolbar.viewToggleAria')}
@@ -235,7 +228,10 @@ export class OfficeFileToolbar extends PlatformElement {
                         @change=${(e: CustomEvent<{ value: string }>) => this._setView(e.detail.value)}
                     ></platform-segmented-control>
                 ` : nothing}
-                ${showIndexing ? nothing : upload}
+                ${showIndexing ? nothing : html`
+                    <platform-button slot="actions" variant="primary" icon="upload" density="compact"
+                        aria-label=${uploadLabel} ?disabled=${this.actionsDisabled} @click=${this._upload}></platform-button>
+                `}
                 <platform-button slot="actions" variant="secondary" icon="plus" density="compact"
                     aria-label=${this.t('list.newEmpty')} ?disabled=${this.actionsDisabled}
                     @click=${this._createEmpty}></platform-button>

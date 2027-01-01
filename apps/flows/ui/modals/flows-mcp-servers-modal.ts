@@ -5,6 +5,9 @@
  * useResource('flows/mcp_servers'); sync/test — useOp.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { serverChip, serverMeta } from '../styles/flows-shared.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -26,9 +29,10 @@ import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-file-attachments.js';
 import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import { asArray, asString, isPlainObject } from '../_helpers/flows-resolvers.js';
+import { McpServerTest, mcpTestStyles } from '../_helpers/mcp-server-test.js';
 import { renderMcpServerIcon } from '../_helpers/mcp-server-icon.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
-import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
+import { cardSurface, glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
 import '../components/editors/flows-http-headers-editor.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 
@@ -100,20 +104,6 @@ interface McpBrandingRow {
     icon_file_id?: unknown;
     [key: string]: unknown;
 }
-
-interface McpTestOk {
-    serverId: string;
-    ok: true;
-    toolsCount: number;
-}
-
-interface McpTestFail {
-    serverId: string;
-    ok: false;
-    message: string;
-}
-
-type McpTestFeedback = McpTestOk | McpTestFail;
 
 interface BrandingUploadFile {
     file_id?: unknown;
@@ -209,8 +199,6 @@ export class FlowsMcpServersModal extends PlatformModal {
         _editing: { state: true },
         _form: { state: true },
         _formError: { state: true },
-        _testFeedback: { state: true },
-        _testingServerId: { state: true },
         _installedSearch: { state: true },
         _catalogSearch: { state: true },
         _installedItems: { state: true },
@@ -231,8 +219,6 @@ export class FlowsMcpServersModal extends PlatformModal {
     declare _editing: string | null;
     declare _form: McpServerForm;
     declare _formError: string | null;
-    declare _testFeedback: McpTestFeedback | null;
-    declare _testingServerId: string | null;
     declare _installedSearch: string;
     declare _catalogSearch: string;
     declare _installedItems: McpServerRecord[];
@@ -251,6 +237,7 @@ export class FlowsMcpServersModal extends PlatformModal {
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
+        mcpTestStyles,
         panelShellStyles,
         glassStyles,
         pickerGridStyles,
@@ -300,12 +287,9 @@ export class FlowsMcpServersModal extends PlatformModal {
                 padding: var(--space-4);
             }
             .mcp-card-shell {
-                min-width: 0;
+                ${cardSurface}
                 display: flex;
                 flex-direction: column;
-                border-radius: var(--radius-lg);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
                 box-shadow: var(--glass-shadow-subtle);
                 overflow: hidden;
                 flex: none;
@@ -325,13 +309,7 @@ export class FlowsMcpServersModal extends PlatformModal {
                 flex: 1;
             }
             .mcp-card-icon {
-                flex-shrink: 0;
-                width: 40px;
-                height: 40px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
+                ${iconTile(40)}
                 overflow: hidden;
             }
             .mcp-card-titles h3 {
@@ -346,10 +324,8 @@ export class FlowsMcpServersModal extends PlatformModal {
                 margin-top: 2px;
             }
             .mcp-card-actions {
-                display: inline-flex;
-                align-items: center;
+                ${inlineActionRow}
                 flex-wrap: wrap;
-                gap: var(--space-1);
                 flex-shrink: 0;
             }
             .mcp-card-url {
@@ -402,19 +378,6 @@ export class FlowsMcpServersModal extends PlatformModal {
             }
             .mcp-field textarea { min-height: 120px; font-family: var(--font-mono); font-size: var(--text-sm); }
             .mcp-form-err { font-size: var(--text-sm); color: var(--error); }
-            .mcp-test-feedback {
-                font-size: var(--text-sm);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-            }
-            .mcp-test-feedback.ok {
-                background: var(--success-bg);
-                color: var(--success);
-            }
-            .mcp-test-feedback.err {
-                background: var(--error-bg);
-                color: var(--error);
-            }
             .mcp-branding-toolbar {
                 display: flex;
                 flex-wrap: wrap;
@@ -450,14 +413,8 @@ export class FlowsMcpServersModal extends PlatformModal {
                 padding: var(--space-3);
             }
             .mcp-branding-preview-icon {
-                width: 64px;
-                height: 64px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-lg);
+                ${iconTile(64)}
                 background: var(--glass-solid-medium);
-                flex-shrink: 0;
             }
             .mcp-branding-preview-text {
                 min-width: 0;
@@ -472,7 +429,7 @@ export class FlowsMcpServersModal extends PlatformModal {
             }
             .mcp-branding-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+                ${responsiveColumns('auto-fill', 140)}
                 gap: var(--space-3);
                 align-content: start;
             }
@@ -490,12 +447,7 @@ export class FlowsMcpServersModal extends PlatformModal {
                 box-shadow: 0 0 0 1px var(--accent-subtle);
             }
             .mcp-branding-card-icon {
-                width: 56px;
-                height: 56px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-lg);
+                ${iconTile(56)}
                 background: var(--glass-solid-medium);
             }
             .mcp-branding-card-title {
@@ -523,14 +475,8 @@ export class FlowsMcpServersModal extends PlatformModal {
                 }
             }
             .mcp-branding-row-icon {
-                width: 44px;
-                height: 44px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
+                ${iconTile(44)}
                 background: var(--glass-solid-medium);
-                flex-shrink: 0;
             }
             .mcp-branding-row-meta {
                 flex: 1;
@@ -591,7 +537,7 @@ export class FlowsMcpServersModal extends PlatformModal {
     }
     private _serversListOp: OpController;
     private _syncOp: OpController;
-    private _testOp: OpController;
+    private readonly _connectionTest: McpServerTest;
     private _resetCatalogOp: OpController;
     private _brandingLoadOp: OpController;
     private _brandingSlugSuggestOp: OpController;
@@ -626,8 +572,6 @@ export class FlowsMcpServersModal extends PlatformModal {
             headers: {},
         };
         this._formError = null;
-        this._testFeedback = null;
-        this._testingServerId = null;
         this._brandingItems = [];
         this._brandingTotal = 0;
         this._brandingSearch = '';
@@ -642,7 +586,7 @@ export class FlowsMcpServersModal extends PlatformModal {
         this._servers = this.useResource('flows/mcp_servers');
         this._serversListOp = this.useOp('flows/mcp_servers_list');
         this._syncOp = this.useOp('flows/mcp_server_sync');
-        this._testOp = this.useOp('flows/mcp_server_test');
+        this._connectionTest = new McpServerTest(this);
         this._resetCatalogOp = this.useOp('flows/mcp_server_reset_catalog_defaults');
         this._brandingLoadOp = this.useOp('flows/mcp_branding_load');
         this._brandingSlugSuggestOp = this.useOp('flows/mcp_branding_slug_suggest');
@@ -686,8 +630,7 @@ export class FlowsMcpServersModal extends PlatformModal {
             this._listTab = 'installed';
             this._editing = null;
             this._formError = null;
-            this._testFeedback = null;
-            this._testingServerId = null;
+            this._connectionTest.reset();
             this._brandingError = null;
             this._brandingSaving = false;
             this._brandingUploadFiles = [];
@@ -1241,72 +1184,6 @@ export class FlowsMcpServersModal extends PlatformModal {
         await this._loadInstalled({ reset: true });
     }
 
-    async _runTest(serverId: string) {
-        if (typeof serverId !== 'string' || serverId.length === 0) {
-            throw new Error('flows-mcp-servers-modal: serverId required for test');
-        }
-        this._testingServerId = serverId;
-        this._testFeedback = null;
-        try {
-            const result = await this._testOp.run({ server_id: serverId });
-            if (result !== null) {
-                if (!isPlainObject(result)) {
-                    throw new TypeError('flows-mcp-servers-modal: MCP test result must include tools_count');
-                }
-                const toolsCount = result.tools_count;
-                if (typeof toolsCount !== 'number') {
-                    throw new TypeError('flows-mcp-servers-modal: MCP test result must include tools_count');
-                }
-                this._testFeedback = {
-                    serverId,
-                    ok: true,
-                    toolsCount,
-                };
-                return;
-            }
-            if (typeof this._testOp.error !== 'string') {
-                throw new Error('flows-mcp-servers-modal: MCP test failed without error message');
-            }
-            this._testFeedback = {
-                serverId,
-                ok: false,
-                message: this._testOp.error,
-            };
-        } finally {
-            this._testingServerId = null;
-        }
-    }
-
-    async _test(s: McpServerRecord) {
-        await this._runTest(s.server_id);
-    }
-
-    async _testFromForm() {
-        if (typeof this._editing !== 'string' || this._editing.length === 0) {
-            return;
-        }
-        await this._runTest(this._editing);
-    }
-
-    _renderTestFeedback(serverId: string) {
-        const fb = this._testFeedback;
-        if (fb === null || fb.serverId !== serverId) {
-            return html``;
-        }
-        if (fb.ok === true) {
-            return html`
-                <div class="mcp-test-feedback ok" role="status">
-                    ${this.t('mcp_servers_modal.test_result_ok', { n: fb.toolsCount })}
-                </div>
-            `;
-        }
-        return html`
-            <div class="mcp-test-feedback err" role="alert">
-                ${this.t('mcp_servers_modal.test_result_error', { message: fb.message })}
-            </div>
-        `;
-    }
-
     async _onToggleActive(s: McpServerRecord, e: CustomEvent) {
         const d = e.detail;
         if (!d || typeof d !== 'object' || !('value' in d) || typeof d.value !== 'boolean') {
@@ -1427,19 +1304,7 @@ export class FlowsMcpServersModal extends PlatformModal {
                         >
                             <platform-icon name="rotate-ccw" size="16"></platform-icon>
                         </platform-button>
-                        <platform-button
-                            variant="ghost"
-                            icon-only
-                            density="dense"
-                            @click=${() => this._test(s)}
-                            ?disabled=${this._testingServerId === s.server_id}
-                            title=${this.t('mcp_servers_modal.action_test_aria')}
-                            aria-label=${this.t('mcp_servers_modal.action_test_aria')}
-                        >
-                            ${this._testingServerId === s.server_id
-                                ? html`<platform-spinner size="sm"></platform-spinner>`
-                                : html`<platform-icon name="check" size="16"></platform-icon>`}
-                        </platform-button>
+                        ${this._connectionTest.button(s.server_id)}
                         <platform-button
                             variant="ghost"
                             icon-only
@@ -1475,7 +1340,7 @@ export class FlowsMcpServersModal extends PlatformModal {
                     <span>${this.t('mcp_servers_modal.sync_label')} ${this._formatLastSync(s)}</span>
                 </div>
                 <div class="mcp-headers-line">${this._headerNamesSummary(s)}</div>
-                ${this._renderTestFeedback(s.server_id)}
+                ${this._connectionTest.feedback(s.server_id)}
                 ${s.source === 'catalog'
                     ? html`
                         <div class="mcp-card-footer">
@@ -1906,7 +1771,7 @@ export class FlowsMcpServersModal extends PlatformModal {
                     ? html`<div class="mcp-form-err" role="alert">${this._formError}</div>`
                     : ''}
                 ${typeof this._editing === 'string' && this._editing.length > 0
-                    ? this._renderTestFeedback(this._editing)
+                    ? this._connectionTest.feedback(this._editing)
                     : ''}
             </div>
         `;
@@ -1968,22 +1833,7 @@ export class FlowsMcpServersModal extends PlatformModal {
             >
                 <platform-icon name="chevron-left" size="16"></platform-icon>
             </platform-button>
-            ${isEdit
-                ? html`
-                    <platform-button
-                        variant="ghost"
-                        icon-only
-                        @click=${() => this._testFromForm()}
-                        ?disabled=${this._testOp.busy}
-                        title=${this.t('mcp_servers_modal.action_test_aria')}
-                        aria-label=${this.t('mcp_servers_modal.action_test_connection')}
-                    >
-                        ${this._testOp.busy
-                            ? html`<platform-spinner size="sm"></platform-spinner>`
-                            : html`<platform-icon name="check" size="16"></platform-icon>`}
-                    </platform-button>
-                `
-                : ''}
+            ${isEdit ? this._connectionTest.button(this._editing, true) : ''}
         `;
     }
 

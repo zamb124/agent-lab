@@ -57,13 +57,12 @@ CSS: str = """.bnrs{display:flex;gap:10px;overflow-x:auto;padding:14px 2px 4px;s
 .soon{display:inline-block;font-size:12px;font-weight:650;color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent);padding:6px 12px;border-radius:var(--radius-full);white-space:nowrap}
 .na img{filter:saturate(.35) brightness(.82)}
 .na h3,.na p{opacity:.55}
-.fav{position:absolute;top:9px;right:9px;width:36px;height:36px;border-radius:50%;border:0;display:grid;place-items:center;background:rgba(16,15,18,.5);backdrop-filter:blur(10px);color:rgba(255,255,255,.92);cursor:pointer;transition:transform .12s ease,color .15s ease,background .15s;z-index:2}
-.fav svg{width:19px;height:19px;fill:currentColor}
-.fav:hover{background:rgba(16,15,18,.68)}
-.fav:active{transform:scale(.82)}
-.fav.on{color:var(--accent)}
+.fav{position:absolute;top:var(--space-2);right:var(--space-2);z-index:2}
+.fav,.pshare{background:rgba(16,15,18,.55);backdrop-filter:blur(10px);color:white;
+  transition:color .15s ease,background .15s}
+.fav:hover,.pshare:hover{background-color:rgba(16,15,18,.72)}
+.fav[aria-pressed=true]{color:var(--accent)}
 .gcard{position:relative}
-.gcard .fav{top:10px;right:10px}
 .bdrop{position:fixed;inset:0;z-index:-1;pointer-events:none}
 body[data-backdrop=blur] .bdrop{background-size:cover;background-position:center 18%;filter:blur(64px) saturate(1.2);opacity:.5}
 body[data-backdrop=blur] .bdrop::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 34%,transparent) 0%,var(--bg) 72%)}
@@ -77,7 +76,11 @@ const FAVS=new Set();
 const FAV_ON=!!(S.features&&S.features.favorites);
 const PERSONAL_SHELVES=new Set(['usual','favorites']);
 const SHELF_TITLES={new:'Новинки',hits:'Популярное',comeback:'Скоро вернётся',usual:'Как всегда',favorites:'Избранное',upsell:'Добавить к заказу'};
-function favBtn(p){return FAV_ON?`<button class="fav${FAVS.has(p.id)?' on':''}" data-fav="${p.id}" onclick="event.stopPropagation();toggleFav('${p.id}')" aria-label="В избранное">${ic('heart')}</button>`:'';}
+function favBtn(p){return FAV_ON?`<button class="store-action fav" aria-pressed="${FAVS.has(p.id)}" data-fav="${p.id}" onclick="event.stopPropagation();toggleFav('${p.id}')" aria-label="В избранное">${ic('heart')}</button>`:'';}
+function syncFavoriteButtons(){
+  document.querySelectorAll('[data-fav]').forEach(el=>
+    el.setAttribute('aria-pressed',String(FAVS.has(el.dataset.fav))));
+}
 window.toggleFav=async pid=>{
   const customer=await ensureAuth();if(!customer)return;
   const on=!FAVS.has(pid);
@@ -85,7 +88,7 @@ window.toggleFav=async pid=>{
   if(!r.ok)return;
   const d=await r.json();
   if(d.favorite)FAVS.add(pid);else FAVS.delete(pid);
-  document.querySelectorAll(`[data-fav="${pid}"]`).forEach(el=>el.classList.toggle('on',d.favorite));
+  syncFavoriteButtons();
   const favShelf=SHELVES.find(s=>s.kind==='favorites');
   if(favShelf){favShelf.product_ids=[...FAVS];
     const h=document.getElementById('sh-'+favShelf.id);if(h)h.outerHTML=shelfHtml(favShelf);}

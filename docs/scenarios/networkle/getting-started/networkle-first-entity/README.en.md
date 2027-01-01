@@ -20,7 +20,7 @@ A template is a ready-made set of record types. B2B sales already includes Leads
 
 ## Step 3. Space created
 
-The space sales_dept_ca8677 appeared in the list — it already has record types from the template. Select the card to enter it.
+The space sales_dept_91f442 appeared in the list — it already has record types from the template. Select the card to enter it.
 
 ![Space created](networkle-first-entity--03-namespace-created.png)
 

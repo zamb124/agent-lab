@@ -126,25 +126,18 @@ async def test_live_embedding_provider_probe_dimension_and_storage_policy(provid
 
     candidate = embedding_records[0]
     dimension = await service.probe_embedding_dimension(provider, candidate.model_id)
-    assert dimension == 3
+    assert dimension is not None
+    assert dimension == (1536 if provider == "openai" else 3)
     if provider in PUBLIC_MODEL_CATALOGS:
-        # Public catalog discovery only uses GET. Dimension requires an explicit probe.
+        # Discovery never sends an embedding request to public catalog providers.
         assert candidate.native_dimension is None
-    else:
-        assert candidate.native_dimension == dimension
-
-    storage_dimension = get_settings().rag.embedding.api.dimension
-    verified = candidate.model_copy(
-        update={
-            "native_dimension": dimension,
-            "storage_dimension": service.storage_dimension_for_embedding(dimension),
-            "metadata_status": "verified",
-        }
-    )
-    if dimension == storage_dimension:
-        assert verified.storage_dimension == storage_dimension
-    else:
-        assert verified.storage_dimension is None
+        assert candidate.storage_dimension is None
+        return
+    assert candidate.native_dimension == dimension
+    storage = get_settings().rag.embedding.api.dimension
+    shortened = provider == "openai" and storage < dimension
+    assert candidate.mrl_output_dimension == (storage if shortened else None)
+    assert candidate.storage_dimension == (storage if shortened or storage == dimension else None)
 
 
 @asynccontextmanager

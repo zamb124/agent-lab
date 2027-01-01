@@ -9,6 +9,8 @@
  * auth/demo/login_requested; редирект делает auth.effect. Состояние демо
  * (enabled, email) и список провайдеров — из state.auth (prefetch в PlatformApp).
  */
+import { skeletonLine } from '../styles/shared/motion.styles.js';
+import { formAlert } from '../styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import './fields/platform-field-shell.js';
@@ -91,18 +93,13 @@ export class AuthModal extends PlatformModal {
             }
             .provider-button--skeleton:hover { transform: none; }
             .provider-skeleton-bar {
-                display: block;
-                width: 9.5rem;
-                height: 0.875rem;
-                border-radius: var(--radius-sm);
+                ${skeletonLine}
+                width: min(100%, 9.5rem);
                 background: var(--border-subtle);
             }
             .error {
-                margin-top: var(--space-4); padding: var(--space-3);
-                background: var(--error-bg);
-                border: 1px solid var(--error-border);
-                border-radius: var(--radius-sm); color: var(--error);
-                font-size: var(--text-sm); text-align: center;
+                ${formAlert}
+                margin-top: var(--space-4);
             }
             .demo-title { margin: var(--space-6) 0 var(--space-3); text-align: center; opacity: 0.85; font-size: var(--text-sm); }
             .demo-form { display: flex; flex-direction: column; gap: var(--space-2); }

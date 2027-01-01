@@ -8,7 +8,7 @@
 
 ## Step 1. Open the examples library
 
-In the node code editor, find the «Examples» button with a sparkles icon in the right side of the toolbar — next to the docs button. It opens the library of ready-made verified scenarios for the node's current language.
+Select Examples on the editor toolbar. On narrow screens, open the ⋯ menu first. The library shows ready-made examples for the selected language.
 
 ![Open the examples library](code-examples-library--01-examples-button-in-toolbar.png)
 

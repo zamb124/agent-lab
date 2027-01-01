@@ -17,6 +17,7 @@
  */
 
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import { renderConversationSkeleton } from '@platform/lib/components/loading-skeleton.js';
 import { peerPosition } from '../_helpers/read-position.js';
 import { mentionParticipants } from '../_helpers/sync-mention-text.js';
 import { MessageViewport, messageViewportStyles } from '../_helpers/message-viewport.js';
@@ -52,6 +53,7 @@ export class SyncMessageList extends PlatformElement {
         ${skeletonStyles}
         ${messageViewportStyles}
         :host {
+            font-family: var(--font-sans);
             display: flex;
             flex-direction: column;
             flex: 1;
@@ -139,19 +141,11 @@ export class SyncMessageList extends PlatformElement {
             justify-content: center;
             gap: var(--space-2);
         }
-        .skeleton {
+        .skeleton-conversation {
             min-height: 0;
             overflow: clip;
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-3);
             padding: var(--space-3);
         }
-        .skeleton-row {
-            height: 48px;
-        }
-        .skeleton-row.short { width: 50%; }
-        .skeleton-row.own { align-self: flex-end; width: 60%; }
     `;
     private _store: ControllerFor<'sync/messages_store'>;
     private readonly _channels = this.useResource('sync/channels');
@@ -259,12 +253,7 @@ export class SyncMessageList extends PlatformElement {
         if (!channelData || (channelData.page && items.length === 0)) {
             return html`
                 <p class="loading-banner" role="status">${this.t('message_list.loading_messages')}</p>
-                <div class="skeleton motion-skeleton-group" aria-hidden="true">
-                    <div class="motion-skeleton skeleton-row"></div>
-                    <div class="motion-skeleton skeleton-row own"></div>
-                    <div class="motion-skeleton skeleton-row short"></div>
-                    <div class="motion-skeleton skeleton-row own"></div>
-                </div>
+                ${renderConversationSkeleton()}
             `;
         }
         const initialError = typeof channelData.error === 'string' && channelData.error !== ''

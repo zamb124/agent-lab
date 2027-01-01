@@ -78,9 +78,11 @@ export function catalogOption(item: unknown): CatalogOption {
     return { value, label, unavailableReason: reason };
 }
 
-/** A virtual provider requires an explicit catalog entry. */
-export function modelEnumConfig(provider: string, values: CatalogOption[]) {
-    return { values, allowBlank: provider !== LINNEX_LLM_PROVIDER };
+/** Voice can use its platform default. An explicit provider in a flow needs a model. */
+export function requiresTaskModel(capability: string, provider: string): boolean {
+    if (capability.startsWith('voice_')) return false;
+    return !usesCompanyConnection(provider) || capability.startsWith('llm_')
+        || capability === 'embedding' || capability === 'rerank';
 }
 
 export const PROVIDER_SETTINGS_PATH = '/ai-router/providers';

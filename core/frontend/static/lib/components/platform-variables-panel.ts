@@ -2,7 +2,7 @@
  * platform-variables-panel — inline редактор VariableMap { key: { value, secret, ... } }.
  */
 
-import { surfaceActionStyles } from '../styles/shared/button.styles.js';
+import { surfaceActionStyles, toolbarIconAction } from '../styles/shared/button.styles.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -106,19 +106,10 @@ export class PlatformVariablesPanel extends PlatformElement {
             min-width: 0;
         }
         .add-btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            box-sizing: border-box;
-            width: var(--toolbar-action-height);
-            height: var(--toolbar-action-height);
-            padding: 0;
-            flex-shrink: 0;
+            ${toolbarIconAction}
             border: none;
-            border-radius: var(--radius-full);
             background: transparent;
             color: var(--text-secondary);
-            cursor: pointer;
         }
         .rows {
             display: flex;

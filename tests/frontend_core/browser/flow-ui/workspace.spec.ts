@@ -200,6 +200,19 @@ describe('общая навигация по личным диалогам', () 
         const dialog = qs<HTMLDialogElement>(panel, 'dialog.repository');
         const click = (kind: string) => qs<HTMLButtonElement>(dialog, `[data-action=repo-${kind}]`).click();
         await waitUntil(() => !!dialog.querySelector('.repo-file'), 'git review');
+        const checkFileTools = () => {
+            const row = qs(dialog, '.repo-file summary').getBoundingClientRect();
+            const tools = qs(dialog, '.file-tools').getBoundingClientRect();
+            const [restore, transfer] = dialog.querySelectorAll('.file-tools button');
+            const left = restore!.getBoundingClientRect();
+            const right = transfer!.getBoundingClientRect();
+            expect(left.height).to.equal(row.height);
+            expect(left.width).to.equal(left.height);
+            expect(right.height).to.equal(left.height);
+            expect(right.left - left.right).to.be.at.least(4);
+            expect(tools.left - row.right).to.be.at.least(4);
+        };
+        checkFileTools();
         expect(qs(dialog, '.repo-heading .added').textContent).to.equal('+2');
         expect(qs(dialog, '.repo-heading .removed').textContent).to.equal('−2');
         click('checkpoint');
@@ -212,6 +225,7 @@ describe('общая навигация по личным диалогам', () 
         await waitUntil(() => !!dialog.querySelector('.repo-heading code'), 'compare');
         qs<HTMLElement>(dialog, '.repo-file summary').click();
         await setViewport({ width: 390, height: 740 });
+        checkFileTools();
         expect(dialog.scrollWidth).to.be.at.most(dialog.clientWidth);
         for (const btn of dialog.querySelectorAll<HTMLButtonElement>('button[data-action]')) {
             expect(btn.getAttribute('aria-label')).to.equal(btn.title);
@@ -798,7 +812,7 @@ describe('общая навигация по личным диалогам', () 
         expect(qs<HTMLDetailsElement>(root, '.fu-activity').open).to.equal(false);
         expect(qs(root, '[data-kind="tool"] .typing').textContent).to.contain('Поиск');
         expect(qs(root, '[data-kind="tool"] pre').textContent).to.contain('июль');
-        send('res', 'tool_result:t', { data: { tool: 'search', tool_call_id: 't', result: 'Готово' } });
+        send('res', 'tool_result:t', { data: { tool: 'search', tool_call_id: 't', outcome: 'ok', result: 'Готово' } });
         await waitUntil(() => !!root.querySelector('.fu-activity:not([open]) [data-kind="tool"][data-status="done"]'), 'collapsed');
         const field = qs<HTMLTextAreaElement>(root, 'textarea');
         field.focus();

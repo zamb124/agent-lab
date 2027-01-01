@@ -776,7 +776,9 @@ class FlowConfig(CompanyScopedModel):
             return grant.publication_id
 
     @classmethod
-    async def create_version(cls, entity: Self, *, base_version: str | None = None) -> bool:
+    async def create_version(
+        cls, entity: Self, *, base_version: str | None = None, allow_audience_revocation: bool = True,
+    ) -> bool:
         _require_canonical_graph_nodes(entity.nodes, "nodes")
         for branch_key, branch in entity.branches.items():
             _require_canonical_graph_nodes(branch.nodes, f"branches.{branch_key}.nodes", fragments=True)
@@ -805,6 +807,8 @@ class FlowConfig(CompanyScopedModel):
                 entity.created_at = now
             entity.updated_at = now
             if previous is not None:
+                if not allow_audience_revocation and await AssistantPublication.for_flow(entity.flow_id) is not None:
+                    raise PlatformConflictError("Refresh would revoke an active assistant publication")
                 await AssistantPublication.revoke(entity.flow_id)
                 previous.is_current = False
                 _ = await previous.save(update_fields={"is_current"})

@@ -10,6 +10,7 @@
  * Отметку чтения отправляет MessageViewport после отображения конца ленты.
  */
 
+import { actionRow } from '@platform/lib/styles/shared/button.styles.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
@@ -86,9 +87,7 @@ export class SyncChannelPage extends PlatformPage {
             background: color-mix(in srgb, var(--error) 14%, transparent);
         }
         .question-tabs, .actions {
-            display: flex;
-            align-items: center;
-            gap: var(--space-1);
+            ${actionRow}
             flex-wrap: wrap;
         }
         .question-tabs {

@@ -61,6 +61,15 @@ describe('platform-help-hint', () => {
         expect(rootOf(el).getAttribute('aria-expanded')).to.equal('true');
     });
 
+    it('после замены панели под курсором ждёт движения мыши', async () => {
+        const el = await fixture<TestEl>(html`<platform-help-hint hover-on-move summary="Запустить"></platform-help-hint>`);
+        await openHint(el);
+        expect(bubbleOf(el)).to.be.null;
+        rootOf(el).dispatchEvent(new MouseEvent('mousemove', { movementX: 2 }));
+        await elementUpdated(el);
+        expect(bubbleOf(el)).to.exist;
+    });
+
     it('фокус на триггере тоже показывает пузырёк', async () => {
         const el = await mountHint();
 

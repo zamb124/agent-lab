@@ -1,4 +1,5 @@
 /** Shared theme is compiled into the standalone widget. */
+import { statusDot } from '../../styles/shared/badge.styles.js';
 import { css, unsafeCSS } from 'lit';
 import { skeletonStyles } from '../../styles/shared/motion.styles.js';
 import theme from '../shell/tokens.css?standalone';
@@ -127,15 +128,12 @@ export const platformFlowUIStyles = css`
         .input-required-banner .client-tools-waiting-icon { flex-shrink: 0; opacity: 0.85; }
         .statusbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px var(--flow-ui-space-4); border-top: 1px solid var(--flow-ui-border); color: var(--flow-ui-muted); font-size: 11.5px; }
         .status { display: inline-flex; align-items: center; gap: 7px; }
-        .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--flow-ui-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--flow-ui-success) 20%, transparent); }
+        .dot { ${statusDot} background: var(--flow-ui-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--flow-ui-success) 20%, transparent); }
         .dot.pending { background: var(--flow-ui-warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--flow-ui-warning) 20%, transparent); }
         .dot.error { background: var(--flow-ui-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--flow-ui-danger) 20%, transparent); }
         /* Скелет ленты: реплика пользователя справа, два абзаца ответа слева. */
-        .skeleton { min-height: 320px; width: min(100% - 32px, var(--flow-ui-feed-width)); margin: 0 auto; padding: 28px 0; box-sizing: border-box; display: grid; align-content: start; gap: 14px; }
-        .skeleton .motion-skeleton { height: 44px; border-radius: var(--flow-ui-radius-xl); background-color: var(--flow-ui-surface-hover); }
-        .skeleton .motion-skeleton:first-child { width: 42%; justify-self: end; }
-        .skeleton .motion-skeleton:nth-child(2) { width: 88%; height: 64px; border-radius: var(--flow-ui-radius-md); }
-        .skeleton .motion-skeleton:nth-child(3) { width: 64%; height: 40px; border-radius: var(--flow-ui-radius-md); }
+        .skeleton-conversation > .motion-skeleton { background-color: var(--flow-ui-surface-hover); }
+        .skeleton-conversation { min-height: 320px; width: min(100% - 32px, var(--flow-ui-feed-width)); margin: 0 auto; padding: 28px 0; box-sizing: border-box; }
         /*
          * Drawer/panel: never put box-shadow on the same box as overflow:hidden.
          * Chromium/WebKit then paint dark triangular nicks in the rounded corners.

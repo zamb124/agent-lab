@@ -189,7 +189,8 @@ async def invoke_sandbox_codegen(
                 raise RuntimeError(f"sandbox.codegen: {error.stage} failed")
             if (can_mutate and error.stage == "user") or args.code is not None:
                 raise InvalidOperationArguments(f"sandbox.codegen: {error.stage} failed: {diagnostic}")
-            feedback = diagnostic
+            position = error.diagnostic.first_position(last_code, args.language) if error.diagnostic else None
+            feedback = f"{error.exception_type} at {position}" if position else diagnostic
             trace.append({"attempt": attempt, "phase": "execute", "error": feedback})
             continue
         interrupted = response.status == "interrupted"

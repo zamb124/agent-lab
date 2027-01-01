@@ -202,6 +202,9 @@ export type AssistantTrial = {
      * Current version from flows.inspect. Stale versions fail.
      */
     "version": string;
+    /**
+     * Publication ID from the selected assistant binding, when present.
+     */
     "publication_id"?: PublicationId | null | undefined;
     /**
      * One message for the assistant.
@@ -441,11 +444,29 @@ export type EvidenceProposal = {
     "selections": MemoryFactSelection[];
 }
 export type PublicationRecallRequest = {
+    /**
+     * Publication ID from the memory catalog.
+     */
     "publication_id": string;
+    /**
+     * Specific publication revision to search, if selected.
+     */
     "revision"?: number | null | undefined;
+    /**
+     * Calendar date for the memory query, in YYYY-MM-DD format.
+     */
     "as_of"?: string | null | undefined;
+    /**
+     * Question or search text for this publication.
+     */
     "query": string;
+    /**
+     * Token limit for the returned memory context.
+     */
     "max_tokens"?: number | undefined;
+    /**
+     * Retrieval breadth. Use narrow for focused lookup, standard for normal queries or wide for exploration.
+     */
     "budget"?: string | undefined;
 }
 export type MemoryFileEvidence = {

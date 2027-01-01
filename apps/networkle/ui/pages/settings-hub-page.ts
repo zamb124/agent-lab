@@ -8,6 +8,9 @@
  * Сами разделы рендерятся отдельными страницами; здесь — карточный навигатор.
  */
 
+import { cardStack } from '@platform/lib/styles/shared/glass.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -51,23 +54,19 @@ export class NetworkleSettingsHubPage extends PlatformPage {
 
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+                ${responsiveColumns('auto-fill', 280)}
                 gap: var(--space-4);
             }
 
             .card {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
+                ${cardStack}
                 padding: var(--space-5);
                 background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
                 cursor: pointer;
                 transition: border-color var(--motion-duration-micro),
-                            background var(--motion-duration-micro),
-                            transform var(--motion-duration-micro),
-                            box-shadow var(--motion-duration-micro);
+                background var(--motion-duration-micro),
+                transform var(--motion-duration-micro),
+                box-shadow var(--motion-duration-micro);
                 color: var(--text-primary);
                 text-align: left;
                 font: inherit;
@@ -86,15 +85,10 @@ export class NetworkleSettingsHubPage extends PlatformPage {
             }
 
             .card-icon {
-                width: 48px;
-                height: 48px;
-                border-radius: var(--radius-lg);
+                ${iconTile(48)}
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
                 color: var(--text-secondary);
-                display: flex;
-                align-items: center;
-                justify-content: center;
                 transition: border-color var(--motion-duration-micro),
                             color var(--motion-duration-micro);
             }
@@ -143,10 +137,8 @@ export class NetworkleSettingsHubPage extends PlatformPage {
                     align-items: center;
                 }
                 .card-icon {
+                    ${iconTile(36)}
                     grid-row: 1 / 3;
-                    width: var(--control-height-compact);
-                    height: var(--control-height-compact);
-                    border-radius: var(--radius-md);
                 }
                 .card-title { font-size: var(--text-base); }
                 .card-description { grid-column: 2; line-height: 1.35; }

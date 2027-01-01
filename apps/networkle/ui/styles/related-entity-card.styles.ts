@@ -2,6 +2,9 @@
  * Стили карточки связанной сущности: сайдбар заметки и списки «связанные».
  */
 
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { semanticIndexIconStyles } from '../components/semantic-index-indicator.js';
 import { css } from 'lit';
 
 export const relatedEntityCardSharedStyles = css`
@@ -11,18 +14,16 @@ export const relatedEntityCardSharedStyles = css`
         gap: var(--space-3);
     }
     .related-card {
+        ${cardFrame}
         display: flex;
         align-items: flex-start;
         gap: var(--space-3);
         padding: 12px;
-        border-radius: var(--radius-lg);
         background: var(--networkle-note-related-violet-bg);
         cursor: pointer;
         border: none;
         width: 100%;
         max-width: 100%;
-        min-width: 0;
-        box-sizing: border-box;
         text-align: left;
         color: var(--text-primary);
         font-family: inherit;
@@ -42,15 +43,9 @@ export const relatedEntityCardSharedStyles = css`
     }
 
     .related-icon {
-        width: 64px;
-        height: 64px;
-        border-radius: var(--radius-md);
+        ${iconTile(64)}
         background: var(--networkle-note-related-icon-gradient);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
         color: var(--text-primary);
-        flex-shrink: 0;
     }
 
     .related-body {
@@ -110,48 +105,32 @@ export const relatedEntityCardSharedStyles = css`
         flex: 1 1 0;
         min-width: 0;
     }
-    .neighbor-line .related-card.related-card--with-remove {
-        padding-right: 44px;
+    .neighbor-line:has(.neighbor-remove) {
+        --remove-space: calc(var(--control-height-compact) + var(--space-1));
     }
-    .neighbor-line:has(.neighbor-semantic-index):has(.neighbor-remove) .related-card.related-card--with-remove {
-        padding-right: 88px;
+    .neighbor-line:has(.semantic-index-icon) {
+        --index-space: calc(var(--control-height-dense) + var(--space-1));
     }
-    .neighbor-line:has(.neighbor-semantic-index):not(:has(.neighbor-remove)) .related-card {
-        padding-right: 44px;
+    .neighbor-line :is(.related-name, .related-position, .related-name + .relationship-meta) {
+        margin-inline-end: calc(var(--remove-space, 0px) + var(--index-space, 0px));
     }
-    .neighbor-semantic-index {
+    ${semanticIndexIconStyles}
+    .semantic-index-icon {
         position: absolute;
-        top: 8px;
-        right: 8px;
+        top: var(--space-2);
+        inset-inline-end: var(--space-2);
         z-index: 1;
-        box-sizing: border-box;
-        width: 36px;
-        height: 36px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border: none;
-        border-radius: var(--radius-md);
-        padding: 0;
-        margin: 0;
-        background: transparent;
-        color: var(--text-tertiary);
         cursor: default;
         pointer-events: auto;
     }
-    .neighbor-line:has(.neighbor-remove) .neighbor-semantic-index {
-        right: 48px;
-    }
-    .neighbor-semantic-index--pending_embedding {
-        color: color-mix(in srgb, var(--warning) 90%, var(--text-primary));
-    }
-    .neighbor-semantic-index--absent {
-        opacity: 0.85;
+    .neighbor-line:has(.neighbor-remove) .semantic-index-icon {
+        inset-inline-end: calc(var(--space-2) + var(--remove-space));
+        top: calc(var(--space-2) + (var(--control-height-compact) - var(--control-height-dense)) / 2);
     }
     .neighbor-remove {
         position: absolute;
-        top: 8px;
-        right: 8px;
+        top: var(--space-2);
+        inset-inline-end: var(--space-2);
         z-index: 1;
         flex-shrink: 0;
         margin-top: 0;
@@ -196,85 +175,13 @@ export const relatedEntityCardSharedStyles = css`
         font-size: 11px;
         font-weight: 600;
     }
-    .neighbor-strength {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        width: 100%;
-        max-width: 100%;
-        min-width: 0;
-        margin-top: 2px;
-        box-sizing: border-box;
-    }
-    .neighbor-strength-label {
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--text-secondary);
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-    .neighbor-strength-track {
-        height: 8px;
-        border-radius: var(--radius-full);
-        background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-        overflow: hidden;
-        width: 100%;
-        max-width: 100%;
-        box-sizing: border-box;
-    }
-    .neighbor-strength-fill {
-        height: 100%;
-        max-width: 100%;
-        border-radius: var(--radius-full);
-        background: linear-gradient(90deg, var(--accent), var(--accent-tertiary));
-        opacity: 0.85;
-        box-sizing: border-box;
-    }
-    .neighbor-confidence {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        width: 100%;
-        max-width: 100%;
-        min-width: 0;
-        margin-top: 2px;
-        box-sizing: border-box;
-    }
-    .neighbor-confidence-label {
-        font-size: 12px;
-        font-weight: 600;
-        color: var(--text-secondary);
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-    .neighbor-confidence-track {
-        height: 8px;
-        border-radius: var(--radius-full);
-        background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-        overflow: hidden;
-        width: 100%;
-        max-width: 100%;
-        box-sizing: border-box;
-    }
-    .neighbor-confidence-fill {
-        height: 100%;
-        max-width: 100%;
-        border-radius: var(--radius-full);
-        background: linear-gradient(90deg, var(--success), var(--success));
-        opacity: 0.85;
-        box-sizing: border-box;
-    }
-
     @media (max-width: 767px) {
         .related-card {
             gap: var(--space-2);
             padding: 10px;
         }
         .related-icon {
-            width: 48px;
-            height: 48px;
+            ${iconTile(48)}
         }
     }
 `;

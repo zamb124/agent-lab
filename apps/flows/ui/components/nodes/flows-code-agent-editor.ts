@@ -4,10 +4,12 @@
  * Детект — предложение с evidence; в конфиг значения пишутся явно по кнопке «Применить».
  */
 
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
+import { codeBlock } from '@platform/lib/styles/shared/code.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { watchCodeAllowance } from '../../_helpers/code-allowance.js';
 import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
-import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { FileDropZone, fileDropZoneStyles } from '@platform/lib/components/file-drop-zone.js';
 import { editorSummary } from '../../styles/flows-shared.styles.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -176,6 +178,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         PlatformElement.styles,
         sandboxTimeStyles,
         glassStyles,
+        fileDropZoneStyles,
         css`
             :host { display: block; height: 100%; min-height: 0; }
             .stack {
@@ -215,17 +218,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 content: '';
                 flex: 1;
                 border-top: 1px solid var(--border-subtle);
-            }
-            .dropzone {
-                display: flex;
-                flex-direction: column;
-                align-items: stretch;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                border: 1px dashed var(--border-subtle);
-                border-radius: var(--radius-md);
-                background: var(--bg-elevated);
-                cursor: pointer;
             }
             .dropzone-actions {
                 display: flex;
@@ -358,11 +350,8 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 flex-wrap: wrap;
             }
             .status-dot {
-                width: 0.6rem;
-                height: 0.6rem;
-                border-radius: 50%;
+                ${statusDot}
                 background: var(--text-tertiary);
-                flex-shrink: 0;
             }
             .status-dot.ready {
                 background: var(--success);
@@ -388,6 +377,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 overflow-y: auto;
             }
             .build-log-tail {
+                ${codeBlock}
                 margin: var(--space-2, 8px) 0 0;
                 padding: var(--space-2, 8px) var(--space-3, 10px);
                 max-height: 130px;
@@ -395,12 +385,10 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 overflow-y: auto;
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
-                font-family: var(--font-mono);
                 font-size: 11px;
                 line-height: 1.5;
                 white-space: pre-wrap;
-                word-break: break-all;
+                overflow-wrap: anywhere;
             }
             .build-log-hint {
                 opacity: 0.7;
@@ -997,8 +985,9 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         return result.file_id;
     }
 
-    async _ingestFiles(files: FileList | null) {
-        if (files === null || files.length === 0) return;
+    private readonly sourceFiles = new FileDropZone({ onFiles: files => void this._ingestFiles(files) });
+
+    async _ingestFiles(files: FileList) {
         const list = Array.from(files);
         const first = list[0];
         if (first === undefined) throw new Error('flows-code-agent-editor: upload file required');
@@ -1018,35 +1007,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         }
         this._emitPatch({ program_id: null });
         await this._reloadAfterMutation();
-    }
-
-    async _onPickFiles(e: Event) {
-        const input = e.target;
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('flows-code-agent-editor: file input required');
-        }
-        await this._ingestFiles(input.files);
-        input.value = '';
-    }
-
-    _onDragOver(e: Event) {
-        e.preventDefault();
-    }
-
-    async _onDrop(e: Event) {
-        e.preventDefault();
-        if (!(e instanceof DragEvent)) {
-            throw new Error('flows-code-agent-editor: drop event required');
-        }
-        await this._ingestFiles(e.dataTransfer === null ? null : e.dataTransfer.files);
-    }
-
-    _clickHiddenInput(role: string) {
-        const input = this.renderRoot.querySelector(`[data-role="${role}"]`);
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error(`flows-code-agent-editor: ${role} input required`);
-        }
-        input.click();
     }
 
     _documentsHref() {
@@ -1293,41 +1253,29 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                 </platform-button>
                             </div>
                             <div class="or-line">${this.t('code_agent_editor.or_drop')}</div>
-                            <div
-                                class="dropzone"
-                                data-testid="code-agent-dropzone"
-                                @dragover=${this._onDragOver}
-                                @drop=${this._onDrop}
-                                @click=${() => this._clickHiddenInput('code-agent-file')}
-                            >
-                                <p class="status-line">${this.t('code_agent_editor.upload_hint')}</p>
-                                <div class="dropzone-actions">
-                                    <platform-button
-                                        density="compact"
-                                        variant="secondary"
-                                        @click=${(e: Event) => { e.stopPropagation(); this._clickHiddenInput('code-agent-file'); }}
-                                    >
-                                        ${this.t('code_agent_editor.dropzone_files')}
-                                    </platform-button>
-                                    <platform-button
-                                        density="compact"
-                                        variant="secondary"
-                                        @click=${(e: Event) => { e.stopPropagation(); this._clickHiddenInput('code-agent-folder'); }}
-                                    >
-                                        ${this.t('code_agent_editor.dropzone_folder')}
-                                    </platform-button>
+                            ${this.sourceFiles.renderTarget(html`
+                                <div class="drop-zone with-actions" data-testid="code-agent-dropzone" @click=${this.sourceFiles.open}>
+                                    <p class="status-line">${this.t('code_agent_editor.upload_hint')}</p>
+                                    <div class="dropzone-actions">
+                                        <platform-button
+                                            density="compact"
+                                            variant="secondary"
+                                            @click=${(e: Event) => { e.stopPropagation(); this.sourceFiles.open(); }}
+                                        >
+                                            ${this.t('code_agent_editor.dropzone_files')}
+                                        </platform-button>
+                                        <platform-button
+                                            density="compact"
+                                            variant="secondary"
+                                            @click=${(e: Event) => { e.stopPropagation(); this.sourceFiles.openFolder(); }}
+                                        >
+                                            ${this.t('code_agent_editor.dropzone_folder')}
+                                        </platform-button>
+                                    </div>
                                 </div>
-                                ${renderFileInput({
-                                    dataRole: 'code-agent-file',
-                                    multiple: true,
-                                    onChange: this._onPickFiles,
-                                })}
-                                ${renderFileInput({
-                                    dataRole: 'code-agent-folder',
-                                    directory: true,
-                                    onChange: this._onPickFiles,
-                                })}
-                            </div>
+                            `)}
+                            ${this.sourceFiles.renderInput(false, { dataRole: 'code-agent-file' })}
+                            ${this.sourceFiles.renderInput(false, { dataRole: 'code-agent-folder', directory: true })}
                             ${catalogId.length > 0 ? html`
                                 <a class="open-docs" href=${this._documentsHref()} target="_blank" rel="noopener">
                                     ${this.t('code_agent_editor.open_documents')}

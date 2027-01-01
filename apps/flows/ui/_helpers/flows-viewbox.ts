@@ -112,7 +112,9 @@ export function zoomViewBoxAroundPoint(viewBox: { x: number; y: number; w: numbe
  * @param {unknown[]} nodes — массив нод skillsData (pos_x, pos_y)
  * @returns {{ x: number, y: number, w: number, h: number } | null} null если нод нет
  */
-export function computeFitViewBox(nodes: unknown[]) {
+export function computeFitViewBox(
+    nodes: unknown[], frame?: { width: number; height: number; space: number; offset: number },
+) {
     if (!Array.isArray(nodes) || nodes.length === 0) {
         return null;
     }
@@ -141,6 +143,14 @@ export function computeFitViewBox(nodes: unknown[]) {
     let h = h0 * FIT_VIEW_FRAME_FACTOR;
     if (w < FIT_VIEW_MIN_W) w = FIT_VIEW_MIN_W;
     if (h < FIT_VIEW_MIN_H) h = FIT_VIEW_MIN_H;
+    if (frame && frame.space > 0 && frame.height > 0) {
+        // The SVG still fills the canvas. Centre the selection in the unobstructed part.
+        const unit = Math.max(w / frame.space, h / frame.height);
+        return {
+            x: cx - unit * (frame.offset + frame.space / 2), y: cy - unit * frame.height / 2,
+            w: unit * frame.width, h: unit * frame.height,
+        };
+    }
     return {
         x: cx - w / 2,
         y: cy - h / 2,

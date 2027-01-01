@@ -2,7 +2,7 @@
 use super::RequestContext;
 use super::{
     Failure, Shared, UNAVAILABLE, UNKNOWN,
-    control::{Outcome, ProviderUsage},
+    control::{Outcome, ProviderUsage, Report},
 };
 use crate::{
     providers::{Adapter, Operation, Sequence, media},
@@ -31,8 +31,9 @@ pub(super) struct Receipt {
     needs_output_tokens: bool,
     pub(super) needs_usd: bool,
     pub(super) chat_stream_started: Option<std::time::Instant>,
+    pub(super) direct: Option<super::settlement::Direct>,
     pub(super) proxy_connection: Option<crate::transport::ConnectionSample>,
-    pub(super) replacement: bool,
+    pub(super) attempt: Option<super::control::ProxyAttempt>,
     pending: Option<tokio_util::task::task_tracker::TaskTrackerToken>,
 }
 
@@ -69,8 +70,9 @@ impl Receipt {
             needs_output_tokens,
             needs_usd: false,
             chat_stream_started: None,
+            direct: None,
             proxy_connection: None,
-            replacement: false,
+            attempt: None,
         }
     }
 
@@ -131,9 +133,10 @@ impl Receipt {
         let id = std::mem::take(&mut self.operation_id);
         let usage = self.usage.take();
         let image_cost = self.image_cost.take();
+        let direct = self.direct.take();
         let units = self.inference_units;
         let proxy_connection = self.proxy_connection;
-        let replacement = self.replacement;
+        let attempt = self.attempt;
         if outcome == Outcome::Unknown {
             gateway.metrics.uncertain.inc();
         }
@@ -143,13 +146,16 @@ impl Receipt {
                 .finish(
                     &id,
                     outcome,
-                    match image_cost {
-                        Some(cost) => Some(ProviderUsage::Image { cost }),
-                        None => usage.as_ref().map(ProviderUsage::Tokens),
+                    Report {
+                        usage: match image_cost {
+                            Some(cost) => Some(ProviderUsage::Image { cost }),
+                            None => usage.as_ref().map(ProviderUsage::Tokens),
+                        },
+                        proxy_connection,
+                        attempt,
+                        inference_units: units,
+                        direct,
                     },
-                    proxy_connection,
-                    replacement,
-                    units,
                 )
                 .await;
             gateway.metrics.active.dec();
@@ -204,8 +210,13 @@ impl Receipt {
 impl Drop for Receipt {
     fn drop(&mut self) {
         if self.pending.is_some() {
-            // No proof of a free request on downstream cancellation.
-            drop(self.submit(Outcome::Unknown));
+            // Only cancellation in the pre-delivery authorization window proves zero sends.
+            let outcome = if self.attempt == Some(super::control::ProxyAttempt::NotSent) {
+                Outcome::Rejected
+            } else {
+                Outcome::Unknown
+            };
+            drop(self.submit(outcome));
         }
     }
 }

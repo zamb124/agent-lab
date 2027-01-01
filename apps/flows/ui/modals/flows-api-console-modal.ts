@@ -1,7 +1,12 @@
+import { outlinedBadge } from '@platform/lib/styles/shared/badge.styles.js';
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
 /**
  * flows-api-console-modal — A2A спецификация и live-run для текущего flow.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { metricSurface } from '@platform/lib/styles/shared/metric.styles.js';
+import { codeBlock } from '@platform/lib/styles/shared/code.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -301,14 +306,17 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 --modal-width: min(1360px, calc(100vw - 24px));
             }
             .header-btn.docs-link {
-                width: auto;
-                min-width: var(--toolbar-action-height);
-                padding-inline: var(--space-2);
-                gap: var(--space-1);
                 text-decoration: none;
                 font-size: var(--text-xs);
                 font-weight: var(--font-medium);
-                box-sizing: border-box;
+            }
+            @media (width > ${MOBILE_MAX_WIDTH_PX}px) {
+                .header-btn.docs-link {
+                    width: auto;
+                    min-width: var(--toolbar-action-height);
+                    padding-inline: var(--space-2);
+                    gap: var(--space-1);
+                }
             }
             .modal.full .modal-content:has(.api-console-shell) {
                 display: flex;
@@ -400,13 +408,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 grid-template-columns: repeat(4, minmax(0, 1fr));
                 gap: var(--space-2);
             }
-            .metric {
-                padding: var(--space-2);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-sm);
-                background: var(--glass-solid-medium);
-                min-width: 0;
-            }
+            .metric { ${metricSurface} padding: var(--space-2); }
             .metric span {
                 display: block;
                 font-size: var(--text-xs);
@@ -493,22 +495,21 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 line-height: 1.45;
             }
             pre {
+                ${codeBlock}
                 margin: 0;
                 padding: var(--space-3);
-                border-radius: var(--radius-md);
                 background: var(--bg-elevated);
                 border: 1px solid var(--border-subtle);
                 color: var(--text-primary);
                 overflow: auto;
-                font-family: var(--font-mono);
                 font-size: var(--text-xs);
                 line-height: 1.55;
                 max-height: 420px;
             }
             .table-wrap {
+                ${cardFrame}
                 container: api-table / inline-size;
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
                 overflow: hidden;
                 background: var(--glass-solid-medium);
             }
@@ -565,15 +566,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
                 gap: var(--space-1);
             }
             .pill {
-                display: inline-flex;
-                align-items: center;
-                min-height: 22px;
-                padding: 0 var(--space-2);
-                border-radius: var(--radius-full);
-                border: 1px solid var(--border-subtle);
-                background: var(--glass-solid-subtle);
-                color: var(--text-secondary);
-                font-size: var(--text-xs);
+                ${outlinedBadge}
                 font-family: var(--font-mono);
             }
             .pill[data-tone="accent"] {
@@ -692,7 +685,7 @@ export class FlowsApiConsoleModal extends PlatformModal {
             }
             .status-strip {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+                ${responsiveColumns('auto-fit', 145)}
                 gap: var(--space-2);
             }
             .status-item {
@@ -793,10 +786,6 @@ export class FlowsApiConsoleModal extends PlatformModal {
                     cursor: pointer;
                     font-size: var(--text-sm);
                     color: var(--text-secondary);
-                }
-                .header-btn.docs-link {
-                    width: var(--toolbar-action-height);
-                    padding: 0;
                 }
                 .header-btn.docs-link span {
                     display: none;

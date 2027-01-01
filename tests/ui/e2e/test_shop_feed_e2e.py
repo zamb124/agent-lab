@@ -240,6 +240,14 @@ async def test_banner_deeplink_opens_product(
     await expect(page.locator("#csheet .panel")).to_contain_text(
         feed_storefront.product_name
     )
+    actions = page.locator("#csheet .product-actions button")
+    await expect(actions).to_have_count(2)
+    favorite, share = await actions.evaluate_all(
+        "(buttons) => buttons.map(button => button.getBoundingClientRect().toJSON())"
+    )
+    assert favorite["width"] == favorite["height"] == share["width"] == share["height"]
+    assert favorite["top"] == share["top"]
+    assert share["left"] > favorite["right"]
 
 
 @pytest.mark.asyncio
@@ -339,10 +347,10 @@ async def test_favorites_heart_auth_and_shelf(
     await auth.locator("input[type=tel]").fill(f"+7999{int(unique_id[:8], 16) % 10**7:07d}")
     await auth.locator("button.primary").click()
     await auth.locator("button.method", has_text="Эмулятор").click()
-    await expect(heart).to_have_class("fav on", timeout=15_000)
+    await expect(heart).to_have_attribute("aria-pressed", "true", timeout=15_000)
     await expect(
         page.locator(f".item[data-pid='{feed_storefront.product_id}'] .fav")
-    ).to_have_class("fav on")
+    ).to_have_attribute("aria-pressed", "true")
 
     # Полка «Избранное» дорисовалась с позицией — без перезагрузки.
     await expect(fav_shelf.locator(".shcard")).to_have_count(1)
@@ -350,14 +358,14 @@ async def test_favorites_heart_auth_and_shelf(
 
     # Повторный тап снимает отметку — полка снова пустая.
     await heart.click()
-    await expect(heart).not_to_have_class("fav on")
+    await expect(heart).to_have_attribute("aria-pressed", "false")
     await expect(fav_shelf.locator(".shcard")).to_have_count(0)
 
     # Залогиненный тап: сессия резолвится через /me до открытия шита —
     # auth-модалка не вспыхивает и не закрывается.
     await heart.click()
     await expect(auth.locator(".sheet")).not_to_be_visible()
-    await expect(heart).to_have_class("fav on", timeout=10_000)
+    await expect(heart).to_have_attribute("aria-pressed", "true", timeout=10_000)
     await expect(auth.locator(".sheet")).not_to_be_visible()
 
 

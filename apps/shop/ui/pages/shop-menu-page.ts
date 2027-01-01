@@ -4,11 +4,18 @@
  * раскрывающиеся панели над списком.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { labelBadge, mutedBadge } from '@platform/lib/styles/shared/badge.styles.js';
+import { chipLabel, chipRemove, removableChip } from '@platform/lib/styles/shared/chip.styles.js';
+import { cardFrame, cardStack } from '@platform/lib/styles/shared/glass.styles.js';
+import { thumbnail } from '@platform/lib/styles/shared/thumbnail.styles.js';
+import { actionRow, inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { inlineAlert, sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
-import { unsafeHTML } from 'lit/directives/unsafe-html.js';
+import { filterGroupStyles } from '@platform/lib/components/filter-tag.js';
+import { badgeIcon, renderAllergens } from '../components/product-tags.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -69,11 +76,6 @@ interface ShopBadgeDef {
     icon: string;
     icon_path: string;
 }
-
-const IMPORT_ALLERGENS = [
-    'gluten', 'dairy', 'egg', 'fish', 'shellfish', 'nuts', 'peanuts',
-    'soy', 'sesame', 'mustard', 'celery', 'lupin', 'molluscs', 'sulphites',
-] as const;
 
 interface MenuImportNutrition {
     kcal?: number;
@@ -232,6 +234,7 @@ export class ShopMenuPage extends PlatformPage {
     };
 
     static override styles = [
+        filterGroupStyles,
         PlatformPage.styles,
         css`
             :host { display: block; height: 100%; overflow-y: auto; }
@@ -254,11 +257,11 @@ export class ShopMenuPage extends PlatformPage {
             .card[draggable="true"] { cursor: grab; }
             .card.dragging { opacity: 0.4; }
 
-            .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: var(--space-3); min-width: 0; }
+            .list { display: grid; ${responsiveColumns('auto-fill', 420)} gap: var(--space-3); min-width: 0; }
             .card {
                 display: flex; align-items: center; gap: var(--space-3);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
+                ${cardFrame}
                 background: var(--bg-surface);
                 padding: var(--space-3);
                 flex-wrap: wrap;
@@ -266,23 +269,26 @@ export class ShopMenuPage extends PlatformPage {
             .card:hover { border-color: color-mix(in srgb, var(--text-primary) 18%, transparent); }
             .card.off { opacity: 0.55; }
             .card.archived { opacity: 0.45; border-style: dashed; }
-            .atag {
-                display: inline-flex; align-items: center; gap: 3px; padding: 1px var(--space-2);
-                border-radius: var(--radius-full);
-                background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-                color: var(--text-secondary); font-size: 10px; font-weight: var(--font-bold);
-            }
-            .atag platform-icon { color: var(--text-secondary); }
+            .atag { ${mutedBadge} }
             .thumb, .thumb-empty {
-                width: 56px; height: 56px; border-radius: var(--radius-sm); flex-shrink: 0;
+                ${thumbnail(56)}
             }
-            .thumb { object-fit: cover; display: block; }
+            .thumb { display: block; }
             .thumb-empty {
                 background: color-mix(in srgb, var(--text-primary) 5%, transparent);
                 display: flex; align-items: center; justify-content: center;
                 color: var(--text-tertiary);
             }
-            .pinfo { flex: 1; min-width: 0; }
+            .product-summary {
+                display: flex;
+                flex: 1 1 5rem;
+                min-width: 0;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: var(--space-1) var(--space-3);
+            }
+            .pinfo { flex: 1 1 7rem; min-width: 0; overflow-wrap: anywhere; }
+            .product-actions { ${inlineActionRow} flex-wrap: wrap; justify-content: flex-end; }
             .pname {
                 display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap;
                 font-weight: var(--font-semibold); color: var(--text-primary);
@@ -295,35 +301,38 @@ export class ShopMenuPage extends PlatformPage {
                 display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
             }
             .ptag {
-                display: inline-flex; align-items: center; padding: 1px var(--space-2);
-                border-radius: var(--radius-full);
-                background: color-mix(in srgb, var(--accent) 12%, transparent);
-                color: var(--accent); font-size: 10px; font-weight: var(--font-bold);
+                ${labelBadge}
+                background: var(--accent-subtle);
+                color: var(--accent);
             }
-            .ptag svg { width: 11px; height: 11px; fill: currentColor; }
             .price { font-variant-numeric: tabular-nums; font-weight: var(--font-semibold); color: var(--text-primary); white-space: nowrap; }
             .price::after { content: ' ₽'; font-weight: var(--font-normal); color: var(--text-tertiary); }
-            .ops { display: flex; gap: 2px; align-items: center; opacity: 0; transition: opacity 0.15s; margin-left: auto; }
-            .card:hover .ops, .card:focus-within .ops { opacity: 1; }
-
-            .badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-            .bchip {
-                display: inline-flex; align-items: center; gap: var(--space-1);
-                padding: var(--space-1) var(--space-2); border-radius: var(--radius-full);
-                border: 1px solid var(--border-default); background: var(--glass-solid-subtle);
-                color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--font-medium);
+            .ops {
+                ${actionRow}
+                flex-wrap: wrap;
+                justify-content: center; flex-grow: 1;
+                margin-inline-start: auto;
+                max-width: 100%;
             }
-            .bchip svg { width: 13px; height: 13px; fill: currentColor; }
-            .bchip .x { cursor: pointer; display: inline-flex; opacity: 0.6; }
-            .bchip .x:hover { opacity: 1; }
+            @media (min-width: 641px) and (hover: hover) and (pointer: fine) {
+                .ops { opacity: 0; transition: opacity 0.15s; }
+                .card:hover .ops, .card:focus-within .ops { opacity: 1; }
+            }
+
+            .badges { display: flex; flex-wrap: wrap; gap: var(--toolbar-group-gap); }
+            .bchip {
+                ${removableChip}
+                border: 1px solid var(--border-default);
+                background: var(--glass-solid-subtle);
+                color: var(--text-secondary);
+            }
+            .bchip svg { flex: none; }
+            .bchip .label { ${chipLabel} }
+            .bchip .x { ${chipRemove} }
 
             .panel {
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                background: var(--bg-surface);
-                padding: var(--space-4);
+                ${cardStack}
                 margin-bottom: var(--space-4);
-                display: flex; flex-direction: column; gap: var(--space-3);
             }
             .panel-title { font-weight: var(--font-semibold); color: var(--text-primary); }
             .panel-hint { font-size: var(--text-xs); color: var(--text-tertiary); line-height: 1.5; }
@@ -337,7 +346,6 @@ export class ShopMenuPage extends PlatformPage {
                 align-items: center; justify-content: center;
             }
             .icon-pick.on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-            .icon-pick svg { width: 14px; height: 14px; fill: currentColor; }
             .import-stats { display: flex; gap: var(--space-4); font-size: var(--text-sm); }
             .import-stats .ok { color: var(--success); }
             .import-stats .bad { color: var(--warning); }
@@ -350,13 +358,13 @@ export class ShopMenuPage extends PlatformPage {
             }
             .import-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+                ${responsiveColumns('auto-fill', 280)}
                 gap: var(--space-3);
             }
             .import-card {
-                display: flex; flex-direction: column; min-width: 0;
+                display: flex; flex-direction: column;
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
+                ${cardFrame}
                 background: var(--bg-surface);
                 overflow: hidden;
             }
@@ -399,12 +407,6 @@ export class ShopMenuPage extends PlatformPage {
             }
             .import-error { ${inlineAlert} }
             .import-actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
-            button.bchip { cursor: pointer; font: inherit; }
-            button.bchip.on {
-                border-color: var(--accent);
-                background: color-mix(in srgb, var(--accent) 12%, transparent);
-                color: var(--accent);
-            }
             .panel-actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
 
             platform-empty-state { margin-top: var(--space-8); }
@@ -415,7 +417,6 @@ export class ShopMenuPage extends PlatformPage {
             }
             @media (max-width: 640px) {
                 .panel-actions { flex-wrap: wrap; }
-                .ops { opacity: 1; }
             }
         `,
     ];
@@ -525,10 +526,6 @@ export class ShopMenuPage extends PlatformPage {
                 this._badgeIcons = (result as { icons?: Record<string, string> }).icons ?? {};
             }
         }
-    }
-
-    private _iconSvg(path: string) {
-        return unsafeHTML(`<svg viewBox="0 -960 960 960"><path d="${path}"/></svg>`);
     }
 
     private async _saveBadgeDefs(badges: Array<{ key?: string; label: string; icon: string }>) {
@@ -943,26 +940,6 @@ export class ShopMenuPage extends PlatformPage {
         if (discarded !== null) await this._refreshImport();
     }
 
-    private _allergenLabel(code: string): string {
-        switch (code) {
-            case 'gluten': return this.t('menu.allergen_gluten');
-            case 'dairy': return this.t('menu.allergen_dairy');
-            case 'egg': return this.t('menu.allergen_egg');
-            case 'fish': return this.t('menu.allergen_fish');
-            case 'shellfish': return this.t('menu.allergen_shellfish');
-            case 'nuts': return this.t('menu.allergen_nuts');
-            case 'peanuts': return this.t('menu.allergen_peanuts');
-            case 'soy': return this.t('menu.allergen_soy');
-            case 'sesame': return this.t('menu.allergen_sesame');
-            case 'mustard': return this.t('menu.allergen_mustard');
-            case 'celery': return this.t('menu.allergen_celery');
-            case 'lupin': return this.t('menu.allergen_lupin');
-            case 'molluscs': return this.t('menu.allergen_molluscs');
-            case 'sulphites': return this.t('menu.allergen_sulphites');
-            default: throw new Error(`ShopMenuPage: unknown allergen ${code}`);
-        }
-    }
-
     private _importGroups(items: MenuImportItemRow[]): Array<{ name: string; items: MenuImportItemRow[] }> {
         const names: string[] = [];
         const byName = new Map<string, MenuImportItemRow[]>();
@@ -1040,17 +1017,8 @@ export class ShopMenuPage extends PlatformPage {
                                 : [];
                             void this._saveImportItem(item, { ingredients });
                         }}></platform-field>
-                    <div class="sec-title">${this.t('menu.field_allergens')}</div>
-                    <div class="badges">
-                        ${IMPORT_ALLERGENS.map((code) => html`
-                            <button type="button" class="bchip ${shown.allergens.includes(code) ? 'on' : ''}"
-                                @click=${() => {
-                                    const allergens = item.allergens.includes(code)
-                                        ? item.allergens.filter((entry) => entry !== code)
-                                        : [...item.allergens, code];
-                                    void this._saveImportItem(item, { allergens });
-                                }}>${this._allergenLabel(code)}</button>`)}
-                    </div>
+                    ${renderAllergens(key => this.t(key), shown.allergens,
+                        allergens => { void this._saveImportItem(item, { allergens }); })}
                     <div class="sec-title">${this.t('menu.nutrition_title')}</div>
                         ${shown.nutrition_is_per_100g
                         ? html`<div class="import-note">${this.t('menu.import_nutrition_per_100')}</div>`
@@ -1202,21 +1170,23 @@ export class ShopMenuPage extends PlatformPage {
                 ${p.photo_file_id
                     ? html`<img class="thumb" src="/shop/api/v1/files/download/${p.photo_file_id}?v=sm!sq" alt="" loading="lazy">`
                     : html`<span class="thumb-empty"><platform-icon name="image" size="18"></platform-icon></span>`}
-                <div class="pinfo">
-                    <div class="pname">
-                        ${p.name}
-                        ${p.is_archived
-                            ? html`<span class="atag"><platform-icon name="box" size="11"></platform-icon>${this.t('menu.archived')}</span>`
-                            : nothing}
-                        ${p.portion !== '' ? html`<span class="portion">${p.portion}</span>` : nothing}
-                        ${p.badges.map((b) => {
-                            const d = badgeDefs.find((x) => x.key === b);
-                            return d !== undefined ? html`<span class="ptag" title=${d.label}>${this._iconSvg(d.icon_path)}</span>` : nothing;
-                        })}
+                <div class="product-summary">
+                    <div class="pinfo">
+                        <div class="pname">
+                            ${p.name}
+                            ${p.is_archived
+                                ? html`<span class="atag"><platform-icon name="box" size="11"></platform-icon>${this.t('menu.archived')}</span>`
+                                : nothing}
+                            ${p.portion !== '' ? html`<span class="portion">${p.portion}</span>` : nothing}
+                            ${p.badges.map((b) => {
+                                const d = badgeDefs.find((x) => x.key === b);
+                                return d !== undefined ? html`<span class="ptag" role="img" aria-label=${d.label} title=${d.label}>${badgeIcon(d.icon_path)}</span>` : nothing;
+                            })}
+                        </div>
+                        ${p.description.trim() !== '' ? html`<div class="pdesc">${p.description}</div>` : nothing}
                     </div>
-                    ${p.description.trim() !== '' ? html`<div class="pdesc">${p.description}</div>` : nothing}
+                    <span class="price">${this._money(p.price_minor)}</span>
                 </div>
-                <span class="price">${this._money(p.price_minor)}</span>
                 <platform-switch aria-label=${p.name + ' · ' + this.t('menu.col_available')}
                     size="sm"
                     title=${this.t('menu.col_available')}
@@ -1248,15 +1218,17 @@ export class ShopMenuPage extends PlatformPage {
                         : html`<platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.ai_generate')}
                             ?loading=${this._aiGenerateOp.busy} @click=${() => this._generatePhoto(p)}
                         ><platform-icon name="sparkle" size="14"></platform-icon></platform-button>`}
-                    <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.modifiers')} @click=${() => this._openModifiers(p)}>
-                        <platform-icon name="list-check" size="14"></platform-icon>
-                    </platform-button>
-                    <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.edit')} @click=${() => this._openProductModal(p)}>
-                        <platform-icon name="edit" size="14"></platform-icon>
-                    </platform-button>
-                    <platform-button icon-only density="compact" variant="ghost-danger" title=${this.t('menu.remove')} @click=${() => this._removeProduct(p)}>
-                        <platform-icon name="trash" size="14"></platform-icon>
-                    </platform-button>
+                    <div class="product-actions">
+                        <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.modifiers')} @click=${() => this._openModifiers(p)}>
+                            <platform-icon name="list-check" size="14"></platform-icon>
+                        </platform-button>
+                        <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.edit')} @click=${() => this._openProductModal(p)}>
+                            <platform-icon name="edit" size="14"></platform-icon>
+                        </platform-button>
+                        <platform-button icon-only density="compact" variant="ghost-danger" title=${this.t('menu.remove')} @click=${() => this._removeProduct(p)}>
+                            <platform-icon name="trash" size="14"></platform-icon>
+                        </platform-button>
+                    </div>
                 </div>
             </div>`;
     }
@@ -1300,8 +1272,13 @@ export class ShopMenuPage extends PlatformPage {
                         <div class="panel-hint">${this.t('menu.badges_hint')}</div>
                         <div class="badges">
                             ${this._shopBadges().map((b) => html`
-                                <span class="bchip">${this._iconSvg(b.icon_path)} ${b.label}
-                                    <span class="x" title=${this.t('menu.badge_remove')} @click=${() => this._removeBadgeDef(b.key)}><platform-icon name="close" size="11"></platform-icon></span>
+                                <span class="bchip">
+                                    ${badgeIcon(b.icon_path)}<span class="label" title=${b.label}>${b.label}</span>
+                                    <button type="button" class="x" title=${this.t('menu.badge_remove')}
+                                        aria-label=${this.t('menu.badge_remove') + ' · ' + b.label}
+                                        @click=${() => this._removeBadgeDef(b.key)}>
+                                        <platform-icon name="close" size="14"></platform-icon>
+                                    </button>
                                 </span>`)}
                         </div>
                         <div class="badge-add">
@@ -1318,7 +1295,7 @@ export class ShopMenuPage extends PlatformPage {
                                 ${Object.entries(this._badgeIcons).map(([name, path]) => html`
                                     <button type="button" class="icon-pick ${this._draftBadgeIcon === name ? 'on' : ''}"
                                         title=${name} @click=${() => { this._draftBadgeIcon = name; }}
-                                    >${this._iconSvg(path)}</button>`)}
+                                    >${badgeIcon(path)}</button>`)}
                             </span>
                             <platform-button density="compact" variant="primary" ?loading=${this._shopUpdateOp.busy}
                                 ?disabled=${this._draftBadgeLabel.trim() === '' || this._draftBadgeIcon === ''}

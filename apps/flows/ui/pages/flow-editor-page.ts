@@ -1,5 +1,6 @@
 import '../modals/observability.js';
 import '../modals/flows-employee-settings-modal.js';
+import '../modals/flows-flow-edit-modal.js';
 import '../modals/flows-browser-preview-modal.js';
 /**
  * FlowEditorPage — визуальный редактор flow.
@@ -10,6 +11,8 @@ import '../modals/flows-browser-preview-modal.js';
  * Глобальные Publish и статус — только в шапке, на все ракурсы.
  */
 
+import { nodeFeedback } from '../components/editor/flows-node-draft.js';
+import { draftFeedbackStyles, renderDraftFeedback } from '../components/editor/draft-feedback.js';
 import { toolbarShellStyles } from '@platform/lib/styles/shared/toolbar-shell.styles.js';
 import { workspacePaletteStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import { clearGraphDraft, readGraphDraft, writeGraphDraft } from '../_helpers/flow-graph-draft.js';
@@ -135,6 +138,7 @@ export class FlowEditorPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
         toolbarShellStyles,
+        draftFeedbackStyles,
         workspacePaletteStyles,
         css`
             .publish-error { ${inlineAlert} }
@@ -512,6 +516,10 @@ export class FlowEditorPage extends PlatformPage {
         return null;
     }
 
+    get canvasBounds() {
+        return this.renderRoot.querySelector('flows-flow-canvas')?.getBoundingClientRect();
+    }
+
     _onPaletteInsert(event: CustomEvent<Parameters<FlowsFlowCanvas['insertFromPalette']>[0]>) {
         const canvas = this.renderRoot.querySelector('flows-flow-canvas');
         if (!(canvas instanceof FlowsFlowCanvas)) throw new Error('Editor canvas required for palette insert');
@@ -525,12 +533,15 @@ export class FlowEditorPage extends PlatformPage {
         this._flowSettingsOpen = !this._flowSettingsOpen;
     }
 
-    _onToggleNodeAiHelper() {
+    private _assistantDraft: { nodeId: string; text: string } | undefined;
+    _onToggleNodeAiHelper(event: CustomEvent<{open: boolean; draft?: string}>) {
         const state = editorState(this._editor.state);
-        if (!(state).selectedNodeId) {
+        if (typeof state.selectedNodeId !== 'string' || !state.selectedNodeId) {
             return;
         }
-        this._nodeAiHelperOpen = !this._nodeAiHelperOpen;
+        this._assistantDraft = event.detail.draft ? {nodeId: state.selectedNodeId, text: event.detail.draft} : undefined;
+        this._nodeAiHelperOpen = event.detail.open;
+        this.requestUpdate();
     }
 
     _onCloseFloatingPanel(nodeId?: string) {
@@ -572,6 +583,7 @@ export class FlowEditorPage extends PlatformPage {
             const layout = isPlainObject(layouts[nodeId]) ? layouts[nodeId] : {};
             const isActive = nodeId === activeId;
             const nodeAiOpen = Boolean(isActive && this._nodeAiHelperOpen);
+            const feedback = isActive ? nodeFeedback(this._editor, nodeId) : undefined;
             return html`
                 <flows-floating-panel
                     panel-id=${nodeId}
@@ -589,6 +601,7 @@ export class FlowEditorPage extends PlatformPage {
                 >
                     ${isActive
                         ? html`
+                            ${feedback ? renderDraftFeedback(feedback, key => this.t(key), feedback.undo, true) : nothing}
                             <flows-property-panel
                                 slot="editor"
                                 .flowId=${this.flowId}
@@ -603,6 +616,7 @@ export class FlowEditorPage extends PlatformPage {
                                         .branchId=${this.branchId}
                                         .nodeId=${nodeId}
                                         .nodeTitle=${header.title}
+                                        .draft=${this._assistantDraft?.nodeId === nodeId ? this._assistantDraft : undefined}
                                     ></flows-node-ai-helper>
                                 `
                                 : nothing}

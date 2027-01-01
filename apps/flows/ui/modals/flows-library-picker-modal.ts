@@ -8,6 +8,10 @@
  * При `code_node` — каталог `flows/code_templates` + registry code tools, commit через `onCommit`.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { codeBlock, inlineCode } from '@platform/lib/styles/shared/code.styles.js';
+import { actionRow, inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { emptyActions } from '@platform/lib/styles/shared/records.styles.js';
 import { serverChip, serverMeta } from '../styles/flows-shared.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -30,6 +34,7 @@ import {
     renderRegistryItemCardIcon,
     tagGroupIconName,
 } from '../_helpers/flows-registry-item-icon.js';
+import { McpServerTest, mcpTestStyles } from '../_helpers/mcp-server-test.js';
 import { renderMcpServerIcon } from '../_helpers/mcp-server-icon.js';
 import { asArray, isPlainObject } from '../_helpers/flows-resolvers.js';
 import { isMcpToolRegistryItem, parseMcpToolIdToNodeConfig } from '../_helpers/flows-mcp-tool-registry.js';
@@ -107,8 +112,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         _search: { state: true },
         _toolCategoryTab: { state: true },
         _codeLanguage: { state: true },
-        _testFeedback: { state: true },
-        _testingServerId: { state: true },
         _syncingServerId: { state: true },
         _selectedToolIds: { state: true },
         _tagGroupDescriptions: { state: true },
@@ -122,8 +125,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
     declare _search: string;
     declare _toolCategoryTab: string;
     declare _codeLanguage: string;
-    declare _testFeedback: { serverId: string; ok: true; toolsCount: number } | { serverId: string; ok: false; message: string } | null;
-    declare _testingServerId: string | null;
     declare _syncingServerId: string | null;
     declare _selectedToolIds: string[];
     declare _tagGroupDescriptions: Record<string, { description_ru: string; description_en: string }>;
@@ -132,6 +133,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
 
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
+        mcpTestStyles,
         panelShellStyles,
         glassStyles,
         pickerGridStyles,
@@ -194,20 +196,13 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             }
             .lib-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+                ${responsiveColumns('auto-fill', 200)}
                 gap: var(--space-3);
                 min-height: 200px;
             }
             .lib-card-icon {
-                width: 48px;
-                height: 48px;
-                border-radius: var(--radius-lg);
-                display: flex;
-                align-items: center;
-                justify-content: center;
+                ${iconTile(48)}
                 color: var(--flows-avatar-text);
-                flex-shrink: 0;
-                box-sizing: border-box;
             }
             .lib-card-icon[data-kind='flow'] {
                 background: var(--flows-lib-kind-flow-gradient);
@@ -232,16 +227,14 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 flex-shrink: 0;
             }
             .tag-group-tools .lib-card-icon {
-                width: 40px;
-                height: 40px;
+                ${iconTile(40)}
             }
             .tag-group-tools .lib-card-icon[data-kind='code'] platform-icon[colored] {
                 width: 30px;
                 height: 30px;
             }
             .mcp-picker-tools-grid .lib-card-icon {
-                width: 36px;
-                height: 36px;
+                ${iconTile(36)}
             }
             .lib-md {
                 font-size: var(--text-xs);
@@ -261,13 +254,11 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 font-weight: var(--font-semibold);
                 color: var(--text-primary);
             }
-            .lib-md code {
-                font-family: var(--font-mono);
-                font-size: 0.92em;
+            .lib-md code:not(pre code) {
+                ${inlineCode}
                 background: var(--glass-tint-medium);
-                padding: 0.1em 0.25em;
-                border-radius: var(--radius-inset);
             }
+            .lib-md pre { ${codeBlock} }
             .lib-md ul,
             .lib-md ol {
                 margin: 0.25em 0 0.35em 1em;
@@ -367,13 +358,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 flex: 1;
             }
             .mcp-picker-server-icon {
-                flex-shrink: 0;
-                width: 44px;
-                height: 44px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
+                ${iconTile(44)}
             }
             .mcp-picker-server-titles h3 {
                 margin: 0;
@@ -394,32 +379,12 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             }
             .mcp-picker-server-meta { ${serverMeta} }
             .mcp-picker-server-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${inlineActionRow}
                 flex-shrink: 0;
             }
             .mcp-picker-chip { ${serverChip} }
-            .mcp-picker-test-feedback {
-                font-size: var(--text-sm);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-            }
-            .mcp-picker-test-feedback.ok {
-                background: var(--success-bg);
-                color: var(--success);
-            }
-            .mcp-picker-test-feedback.err {
-                background: var(--error-bg);
-                color: var(--error);
-            }
             .mcp-picker-tool-icon {
-                width: 36px;
-                height: 36px;
-                border-radius: var(--radius-md);
-                display: flex;
-                align-items: center;
-                justify-content: center;
+                ${iconTile(36)}
                 background: var(--flows-lib-kind-mcp-gradient);
                 color: var(--flows-avatar-text);
             }
@@ -493,13 +458,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 flex: 1 1 auto;
             }
             .tag-group-icon {
-                width: 44px;
-                height: 44px;
-                border-radius: var(--radius-lg);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                flex-shrink: 0;
+                ${iconTile(44)}
                 color: var(--text-inverse);
                 background: hsl(var(--tag-group-hue, 210) 42% 42%);
             }
@@ -527,9 +486,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 color: var(--text-tertiary);
             }
             .tag-group-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${actionRow}
                 flex-shrink: 0;
             }
             .tag-group-tools { padding: var(--space-3); }
@@ -636,7 +593,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
     private _codeParseSignature: OpController;
     private _mcpServers: ResourceController;
     private _syncOp: OpController;
-    private _testOp: OpController;
+    private readonly _connectionTest: McpServerTest;
     private _localeSelect: SelectController<string>;
     private _pickerItemsByCategory: Map<string, unknown[]>;
     /** Query, для которого сейчас лежат items категории (stale-while-revalidate). */
@@ -660,8 +617,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         this._search = '';
         this._toolCategoryTab = 'all';
         this._codeLanguage = 'python';
-        this._testFeedback = null;
-        this._testingServerId = null;
         this._syncingServerId = null;
         this._selectedToolIds = [];
         this._tagGroupDescriptions = {};
@@ -686,7 +641,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         this._codeParseSignature = this.useOp('flows/code_parse_signature');
         this._mcpServers = this.useResource('flows/mcp_servers', { autoload: false });
         this._syncOp = this.useOp('flows/mcp_server_sync');
-        this._testOp = this.useOp('flows/mcp_server_test');
+        this._connectionTest = new McpServerTest(this);
         this._localeSelect = this.select((s) => (s).i18n.locale);
     }
 
@@ -905,8 +860,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             this._search = '';
             this._toolCategoryTab = 'all';
             this._codeLanguage = 'python';
-            this._testFeedback = null;
-            this._testingServerId = null;
+            this._connectionTest.reset();
             this._syncingServerId = null;
             this._selectedToolIds = [];
             this._collapsedTags = {};
@@ -1413,39 +1367,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         }
     }
 
-    async _runMcpTest(serverId: unknown) {
-        if (typeof serverId !== 'string' || serverId.length === 0) {
-            throw new Error('flows-library-picker-modal: serverId required for test');
-        }
-        this._testingServerId = serverId;
-        this._testFeedback = null;
-        try {
-            const result = await this._testOp.run({ server_id: serverId });
-            if (result !== null) {
-                const toolsCount = isPlainObject(result) ? result.tools_count : undefined;
-                if (typeof toolsCount !== 'number') {
-                    throw new TypeError('flows-library-picker-modal: MCP test result must include tools_count');
-                }
-                this._testFeedback = {
-                    serverId,
-                    ok: true,
-                    toolsCount,
-                };
-                return;
-            }
-            if (typeof this._testOp.error !== 'string') {
-                throw new Error('flows-library-picker-modal: MCP test failed without error message');
-            }
-            this._testFeedback = {
-                serverId,
-                ok: false,
-                message: this._testOp.error,
-            };
-        } finally {
-            this._testingServerId = null;
-        }
-    }
-
     _renderPickerLoadError(category: string) {
         const errorMessage = this._pickerLoadErrorMessage(category);
         if (errorMessage === null) {
@@ -1466,25 +1387,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 >
                     ${this.t('tool_picker_modal.action_retry')}
                 </platform-button>
-            </div>
-        `;
-    }
-
-    _renderMcpTestFeedback(serverId: unknown) {
-        const fb = this._testFeedback;
-        if (fb === null || fb.serverId !== serverId) {
-            return html``;
-        }
-        if (fb.ok === true) {
-            return html`
-                <div class="mcp-picker-test-feedback ok" role="status">
-                    ${this.t('mcp_servers_modal.test_result_ok', { n: fb.toolsCount })}
-                </div>
-            `;
-        }
-        return html`
-            <div class="mcp-picker-test-feedback err" role="alert">
-                ${this.t('mcp_servers_modal.test_result_error', { message: fb.message })}
             </div>
         `;
     }
@@ -1515,7 +1417,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         const transport = typeof server.transport_type === 'string' ? server.transport_type : 'http';
         const source = typeof server.source === 'string' ? server.source : 'manual';
         const isSyncing = this._syncingServerId === serverId;
-        const isTesting = this._testingServerId === serverId;
         return html`
             <section class="mcp-picker-server content-panel" aria-labelledby="mcp-server-${serverId}" data-server-id=${serverId}>
                 <div class="content-panel-head mcp-picker-server-head">
@@ -1568,26 +1469,11 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                                 ? html`<platform-spinner size="sm"></platform-spinner>`
                                 : html`<platform-icon name="rotate-ccw" size="16"></platform-icon>`}
                         </platform-button>
-                        <platform-button
-                            variant="ghost"
-                            icon-only
-                            density="dense"
-                            ?disabled=${isTesting}
-                            title=${this.t('mcp_servers_modal.action_test_aria')}
-                            aria-label=${this.t('mcp_servers_modal.action_test_aria')}
-                            @click=${(e: Event) => {
-                                e.stopPropagation();
-                                void this._runMcpTest(serverId);
-                            }}
-                        >
-                            ${isTesting
-                                ? html`<platform-spinner size="sm"></platform-spinner>`
-                                : html`<platform-icon name="check" size="16"></platform-icon>`}
-                        </platform-button>
+                        ${this._connectionTest.button(serverId)}
                     </div>
                 </div>
                 <div class="content-panel-body">
-                    ${this._renderMcpTestFeedback(serverId)}
+                    ${this._connectionTest.feedback(serverId)}
                     ${tools.length === 0
                         ? html`<platform-empty-state icon="mcp" title=${this.t('tool_picker_modal.mcp_server_empty')}></platform-empty-state>`
                         : html`

@@ -2,6 +2,7 @@
  * Smoke: flows-canvas-context-menu — пункты меню по target и эмит action/close.
  */
 
+import { sendKeys } from '@web/test-runner-commands';
 import { fixture, fixtureCleanup, html, expect } from '../helpers/render.js';
 import { resetPlatformState } from '../helpers/reset.js';
 import { bootstrapPlatformBus } from '@platform/lib/events/index.js';
@@ -20,9 +21,24 @@ describe('flows-canvas-context-menu', () => {
         await ensureTokensLoaded();
         const el = await fixture<TestEl>(html`<flows-canvas-context-menu target="node"></flows-canvas-context-menu>`);
         expect(getComputedStyle(el).borderRadius).to.equal('16px');
-        const item = qs(shadow(el), '.item');
-        expect(getComputedStyle(item).borderRadius).to.equal('8px');
+        const item = qs(shadow(el), 'platform-button[menu-item]');
+        await item.updateComplete;
+        expect(getComputedStyle(qs(shadow(item), 'button')).borderRadius).to.equal('8px');
         expect(item.getBoundingClientRect().right).to.be.lessThan(el.getBoundingClientRect().right);
+    });
+
+    it('activates the canvas breakpoint once by keyboard using the shared menu control', async () => {
+        const el = await fixture<TestEl>(html`
+            <flows-canvas-context-menu target="node" target-id="n1"></flows-canvas-context-menu>
+        `);
+        const actions: unknown[] = [];
+        el.addEventListener('action', event => actions.push((event as CustomEvent).detail));
+        const breakpoint = qs(shadow(el), 'platform-button:has(platform-icon[name="breakpoint"])');
+        await breakpoint.updateComplete;
+        breakpoint.focus();
+        await sendKeys({press: 'Enter'});
+        expect(actions).to.deep.equal([{kind: 'toggle_breakpoint', target: 'node', targetId: 'n1'}]);
+        expect(qsa(shadow(el), 'platform-button[danger]')).to.have.length(1);
     });
 
     it('node target рендерит пункты для ноды', async () => {

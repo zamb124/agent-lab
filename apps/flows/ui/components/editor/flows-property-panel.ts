@@ -10,10 +10,14 @@
  *   - 'duplicate-node' { nodeId } → клонирует node под новым id
  */
 
+import { inlineNotice } from '@platform/lib/styles/shared/records.styles.js';
 import '@platform/lib/components/platform-empty-state.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
-import { html, css } from 'lit';
+import '@platform/lib/components/platform-draft-review.js';
+import { draftFeedbackStyles, renderDraftFeedback } from './draft-feedback.js';
+import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { nodeFeedback, updateDraftNode } from './flows-node-draft.js';
 import { renderFlowsNodeEditorSurface } from './flows-node-editor-surface.js';
 import { asNumber, asString, isPlainObject } from '../../_helpers/flows-resolvers.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -52,20 +56,25 @@ export class FlowsPropertyPanel extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        draftFeedbackStyles,
         css`
             :host { display: block; height: 100%; min-height: 0; }
-            .inherited-banner {
-                margin: var(--space-3);
-                padding: var(--space-2) var(--space-3);
-                background: var(--accent-subtle);
-                border: 1px dashed var(--accent);
-                border-radius: var(--radius-sm);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                line-height: 1.4;
+            :host(:has(.draft-feedback, platform-draft-review[active])) {
                 display: flex;
-                gap: var(--space-2);
+                flex-direction: column;
+            }
+            .draft-feedback { flex: 0 0 auto; }
+            .node-body { display: contents; }
+            platform-draft-review[active] ~ .node-body, .draft-feedback ~ .node-body, .node-body[data-lara-change] {
+                display: block;
+                flex: 1;
+                min-height: 0;
+                overflow: auto;
+            }
+            .inherited-banner {
+                ${inlineNotice}
                 align-items: flex-start;
+                margin: var(--space-3);
             }
             .inherited-banner .badge {
                 color: var(--accent);
@@ -93,15 +102,7 @@ export class FlowsPropertyPanel extends PlatformElement {
         const nodeId = detail.nodeId;
         const patch = isPlainObject(detail.patch) ? detail.patch : null;
         if (typeof nodeId !== 'string' || nodeId.length === 0 || patch === null) return;
-        const skillsData = isPlainObject(this._editor.state.branchData) ? this._editor.state.branchData : null;
-        if (skillsData === null) return;
-        const nodes = nodeMap(skillsData);
-        const node = nodes[nodeId];
-        if (!isPlainObject(node)) return;
-        const nextNode: Record<string, unknown> = { ...node, ...patch };
-        nodes[nodeId] = nextNode;
-        const nextData = { ...skillsData, nodes };
-        this._editor.updateBranchData({ data: nextData });
+        updateDraftNode(this._editor, nodeId, patch);
     }
 
     _onDeleteNode(e: CustomEvent) {
@@ -222,6 +223,7 @@ export class FlowsPropertyPanel extends PlatformElement {
         const nodes = skillsData !== null && isPlainObject(skillsData.nodes) ? skillsData.nodes : null;
         const node = nodes !== null ? nodes[nodeId] : undefined;
         if (!isPlainObject(node)) return html`<div></div>`;
+        const feedback = nodeFeedback(this._editor, nodeId);
         const inheritedNodeIds = this._editor.state.inheritedNodeIds;
         const isInherited = Array.isArray(inheritedNodeIds) && inheritedNodeIds.includes(nodeId);
         return html`
@@ -231,7 +233,12 @@ export class FlowsPropertyPanel extends PlatformElement {
                     <span>${this.t('property_panel.inherited_hint')}</span>
                 </div>
             ` : ''}
-            ${this._renderEditor(node, nodeId)}
+            ${node.node_type === 'code' || node.node_type === 'map' ? nothing
+                : html`<platform-draft-review .revision=${node}></platform-draft-review>`}
+            ${this.focusMode && feedback ? renderDraftFeedback(feedback, key => this.t(key), feedback.undo) : nothing}
+            <div class="node-body" ?data-lara-change=${!!feedback && !feedback.lines?.length}>
+                ${this._renderEditor(node, nodeId)}
+            </div>
         `;
     }
 }

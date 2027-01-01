@@ -9,7 +9,7 @@ import { repeat } from 'lit/directives/repeat.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import { formatFileSize } from '../../utils/format-file-size.js';
-import { composerFieldStyles, installComposerSizing } from '../../components/composer-field.js';
+import { composerFieldStyles, installComposerReadiness, installComposerSizing } from '../../components/composer-field.js';
 import { renderFileInput } from '../../components/file-input.js';
 import { blockStyles, renderBlocks } from '../blocks/registry.js';
 import { voiceAction } from '../blocks/inputs.js';
@@ -41,7 +41,6 @@ import './flow-ui-model-picker.js';
 import './flow-ui-task-controls.js';
 
 const TURNS_PER_GROUP = 64;
-const FIRST_COMPOSER = 'linnex.composer';
 
 export interface ConversationDrafts {
     get(context: string): ConversationDraft | undefined;
@@ -50,7 +49,7 @@ export interface ConversationDrafts {
 }
 
 export type FlowUiConversationHost = Pick<PlatformFlowUI,
-    'store' | 'interface' | 'platformUiOrigin' | 'conversationDrafts' | 'resolvedLocale' | 'assistantName' | 'sessionNavigation'
+    'store' | 'interface' | 'platformUiOrigin' | 'conversationDrafts' | 'composerDraft' | 'resolvedLocale' | 'assistantName' | 'sessionNavigation'
     | 'companyId' | 'userId' | 'contextId' | 'editing' | 'effectiveReadonly' | 'capabilities' | 'hitlMode' | 'userHandoff' | 'voiceSessionActive'
     | 'voicePrice' | 'voiceSessionReady' | 'toggleVoiceSession' | 'modelPicker' | 'client' | 'modelOptions' | 'llmSelection'
     | 'refreshChatModels' | 'selectLlm' | 'requestTaskCancellation' | 'sendText' | 'blockContext' | 'dispatchEvent'>;
@@ -75,35 +74,6 @@ export class FlowUIConversation extends LitElement {
     private _unsubscribe: (() => void) | undefined;
     private _feed: FeedScroll | null = null;
     private _renderedContext: string | null | undefined;
-    private _firstInput: { field: HTMLTextAreaElement; observer: IntersectionObserver } | null = null;
-    private _inputMeasured = false;
-
-    /** One anonymous timestamp per document, independent of native inspector attachment. */
-    private _observeFirstInput() {
-        if (this._inputMeasured || !this.isConnected) return;
-        const field = this._draftContext && !this.host?.editing
-            ? this.renderRoot.querySelector<HTMLTextAreaElement>('textarea[data-canon="composer"]:read-write') : null;
-        if (this._firstInput?.field === field) return;
-        this._firstInput?.observer.disconnect();
-        this._firstInput = null;
-        if (!field) return;
-        if (performance.getEntriesByName(FIRST_COMPOSER, 'mark').length) {
-            this._inputMeasured = true;
-            return;
-        }
-        const observer = new IntersectionObserver(entries => {
-            if (this._firstInput?.field !== field || !entries.some(entry => entry.intersectionRatio > 0)) return;
-            if (!field.isConnected || !field.matches(':read-write')
-                || !field.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return;
-            if (!performance.getEntriesByName(FIRST_COMPOSER, 'mark').length) performance.mark(FIRST_COMPOSER);
-            this._inputMeasured = true;
-            observer.disconnect();
-            this._firstInput = null;
-        });
-        this._firstInput = { field, observer };
-        observer.observe(field);
-    }
-
     private _dragDepth = 0;
     private _drafts?: ConversationDrafts | undefined;
     private _draftContext: string | null = null;
@@ -127,6 +97,7 @@ export class FlowUIConversation extends LitElement {
     constructor() {
         super();
         installComposerSizing(this);
+        installComposerReadiness(this, () => Boolean(this._draftContext && !this.host?.editing));
         observeStreamRender(this, 'conversation', () => this.host?.store.streaming === true);
         this.host = null;
         this.settings = {};
@@ -146,8 +117,6 @@ export class FlowUIConversation extends LitElement {
 
     override disconnectedCallback() {
         super.disconnectedCallback();
-        this._firstInput?.observer.disconnect();
-        this._firstInput = null;
         this._feed?.disconnect();
         this._feed = null;
         this._unsubscribe?.();
@@ -186,8 +155,15 @@ export class FlowUIConversation extends LitElement {
 
     override updated(changed: PropertyValues<this>) {
         if (changed.has('host')) this._subscribe();
-        this._observeFirstInput();
         if (!this.isConnected) return;
+        const draft = this.host?.composerDraft;
+        if (draft?.text && this._draftContext && !this.editing && !this.host?.hitlMode
+            && this.renderRoot.querySelector('textarea:read-write')) {
+            // A node action can prefill an empty composer once. Never submit or replace an existing draft.
+            const text = draft.text;
+            draft.text = '';
+            this._usePrompt(text, false);
+        }
         const feed = this.hasAttribute('data-empty') ? null : this.renderRoot.querySelector<HTMLElement>('.task-feed');
         const store = this.host?.store;
         const mounted = this._feed?.viewport !== feed;
@@ -342,7 +318,7 @@ export class FlowUIConversation extends LitElement {
     private _user(text: string, files?: A2aFileSource[]) {
         const chips = files?.map(file => {
             const name = presentText(file.original_name);
-            const content = html`${flowUIGlyph('file-text', 15, this.host?.platformUiOrigin)}${name}`;
+            const content = html`${flowUIGlyph('file-text', 15, this.host?.platformUiOrigin)}<span class="file-name" title=${name}>${name}</span>`;
             return this.host?.sessionNavigation && typeof file.url === 'string' && file.url
                 ? html`<button type="button" class="composer-file-chip" aria-label=${flowUIText(this._locale, 'open_file', { name })}
                     @click=${(event: Event) => event.currentTarget && openSessionFile(event.currentTarget, { ...file })}>${content}</button>`
@@ -354,7 +330,7 @@ export class FlowUIConversation extends LitElement {
 
     private _interrupt(turn: ConversationTurn) {
         const interrupt = turn.interrupt;
-        if (!interrupt) return nothing;
+        if (!interrupt || (interrupt.kind === 'operator_task' && interrupt.question.trim() === turn.user?.text.trim())) return nothing;
         if (interrupt.kind === 'user_message') {
             const question = interrupt.question.trim();
             const last = turn.entries.at(-1);
@@ -570,7 +546,8 @@ export class FlowUIConversation extends LitElement {
                 ? html`<div class="composer-drop-hint" aria-hidden="true">${flowUIText(locale, 'file_upload_hint')}</div>`
                 : nothing}
             ${this._files.length > 0 ? html`<div class="files">${this._files.map((file: File, index: number) => html`<span class="composer-file-chip">
-                ${file.name} · ${formatFileSize(file.size)}
+                <span class="file-name" title=${file.name}>${file.name}</span>
+                <span class="file-size">${formatFileSize(file.size)}</span>
                 <button type="button" aria-label=${flowUIText(locale, 'remove_file', { name: file.name })}
                     @click=${() => { this._files = this._files.filter((_: File, i: number) => i !== index); }}>${flowUIGlyph('close', 16, host.platformUiOrigin)}</button>
             </span>`)}</div>` : ''}

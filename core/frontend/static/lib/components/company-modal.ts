@@ -10,6 +10,7 @@
  *   - создание компании — dispatch COMPANIES_EVENTS.CREATE_REQUESTED, по CREATED
  *     модалка закрывается, затем переход в компанию или обновление сессии на месте.
  */
+import { formAlert } from '../styles/shared/records.styles.js';
 import './fields/platform-field.js';
 import { presentAgreement } from '../events/effects/companies.effect.js';
 import type { Party } from '../events/wire/frontend.gen.js';
@@ -119,11 +120,8 @@ export class CompanyModal extends PlatformFormModal {
             .slug-preview { color: var(--accent); margin-top: var(--space-1); }
 
             .error {
-                margin-top: var(--space-3); padding: var(--space-3);
-                background: rgba(255, 59, 48, 0.1);
-                border: 1px solid rgba(255, 59, 48, 0.3);
-                border-radius: var(--radius-sm);
-                color: var(--error); font-size: var(--text-sm); text-align: center;
+                ${formAlert}
+                margin-top: var(--space-3);
             }
         `,
     ];
@@ -398,7 +396,7 @@ export class CompanyModal extends PlatformFormModal {
                             this.requestUpdate();
                         }}></platform-field>
                     <p class="customer-hint">${t('agreement.customer_hint')}</p>` : ''}
-                ${this.error ? html`<div class="error">${this.error}</div>` : ''}
+                ${this.error ? html`<div class="error" role="alert">${this.error}</div>` : ''}
             </form>
         `;
     }

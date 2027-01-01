@@ -16,12 +16,12 @@ from enum import StrEnum
 from operator import is_none
 
 from a2a.types import Message
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from core.a2a.codec import get_part_data, part_has_data, part_has_text
 from core.files.file_ref import FileRef
 from core.models import StrictBaseModel
-from core.types import JsonObject
+from core.types import JsonObject, require_json_object
 
 CLIENT_TOOL_RESULTS_MEDIA_TYPE = "application/vnd.platform.client-tool-results+json"
 
@@ -80,6 +80,11 @@ class ClientToolCallSpec(StrictBaseModel):
         description="LLM-нода, инициировавшая вызов; клиент показывает её в индикаторе исполнения",
     )
 
+    @field_validator("arguments", mode="plain", json_schema_input_type=JsonObject)
+    @classmethod
+    def preserve_arguments(cls, value: JsonObject) -> JsonObject:
+        # Аргументы могут содержать исходный код. Нормализация пробелов допустима только для ID.
+        return require_json_object(value, "client_tool.arguments")
 
     @property
     def requires_device(self) -> bool:

@@ -8,6 +8,8 @@
  * исполнения закрывается — следующую работу даст очередь.
  */
 
+import { thumbnail, thumbnailImage } from '@platform/lib/styles/shared/thumbnail.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
 import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { scannerHeading } from '../../styles/scanner.styles.js';
@@ -88,15 +90,9 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 color: var(--text-primary);
             }
             .exc-icon {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: 52px;
-                height: 52px;
-                border-radius: var(--radius-xl);
+                ${iconTile(48)}
                 background: var(--tsd-error-subtle);
                 color: var(--tsd-error);
-                flex-shrink: 0;
             }
             .section-title { ${scannerHeading} }
             .reasons {
@@ -129,16 +125,16 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 flex-wrap: wrap;
                 gap: var(--space-3);
             }
+            .photo-add, .photo-thumb { ${thumbnail(84)} }
             .photo-add {
+                padding: var(--space-1);
+                white-space: normal;
                 display: flex;
                 flex-direction: column;
                 align-items: center;
                 justify-content: center;
                 gap: var(--space-1);
-                width: 84px;
-                height: 84px;
                 border: 1.5px dashed var(--border-strong, var(--border-default));
-                border-radius: var(--radius-sm);
                 background: var(--bg-surface);
                 color: var(--text-secondary);
                 font-size: var(--text-xs);
@@ -147,19 +143,10 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
             }
             .photo-thumb {
                 position: relative;
-                width: 84px;
-                height: 84px;
-                border-radius: var(--radius-sm);
-                overflow: hidden;
                 border: 1px solid var(--border-default);
                 background: var(--bg-subtle, var(--bg-surface));
             }
-            .photo-thumb img {
-                width: 100%;
-                height: 100%;
-                object-fit: cover;
-                display: block;
-            }
+            .photo-thumb img { ${thumbnailImage} }
             .photo-thumb.busy img,
             .photo-thumb.failed img { opacity: 0.35; }
             .photo-state {
@@ -170,7 +157,7 @@ export class StockTsdExceptionSheet extends PlatformBottomSheet {
                 justify-content: center;
                 color: var(--tsd-error);
             }
-            .photo-thumb.failed { width: calc(2 * var(--tsd-touch-min) + var(--space-2)); }
+            .photo-thumb.failed { width: calc(2 * var(--tsd-touch-min) + var(--space-2) + 2px); }
             .photo-thumb .btn {
                 position: absolute;
                 top: 50%;

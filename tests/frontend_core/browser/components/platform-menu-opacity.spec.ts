@@ -72,7 +72,7 @@ describe('platform menu disabled opacity', function () {
         fixtureCleanup();
     });
 
-    it('выключенные пункты тусклее, опасный тоже, длинная подпись обрезается', async () => {
+    it('выключенные пункты тусклее, опасный тоже, длинная подпись переносится', async () => {
         const selected: string[] = [];
         const stage = await fixture<TestEl>(html`
             <div style="padding:var(--space-6);">
@@ -119,8 +119,8 @@ describe('platform menu disabled opacity', function () {
         const label = long.querySelector('.label');
         if (!(label instanceof HTMLElement)) throw new Error('long menu label required');
         expect(label.textContent).to.equal(LONG);
-        expect(getComputedStyle(label).textOverflow).to.equal('ellipsis');
-        expect(label.scrollWidth).to.be.greaterThan(label.clientWidth);
+        expect(label.scrollWidth).to.be.at.most(label.clientWidth);
+        expect(long.offsetHeight).to.be.greaterThan(rename.offsetHeight);
 
         archive.click();
         wipe.click();
@@ -177,8 +177,8 @@ describe('platform menu disabled opacity', function () {
         muted.style.opacity = 'var(--opacity-disabled)';
         document.body.appendChild(muted);
         expect(getComputedStyle(lock).opacity).to.equal(getComputedStyle(muted).opacity);
-        expect(getComputedStyle(long).textOverflow).to.equal('ellipsis');
-        expect(long.scrollWidth).to.be.greaterThan(long.clientWidth);
+        expect(long.scrollWidth).to.be.at.most(long.clientWidth);
+        expect(long.offsetHeight).to.be.greaterThan(open.offsetHeight);
         const emptyFrame = document.querySelector('#empty-frame');
         const compactFrame = document.querySelector('#compact-frame');
         if (!(emptyFrame instanceof HTMLElement) || !(compactFrame instanceof HTMLElement)) {

@@ -1,3 +1,4 @@
+import { responsiveColumns } from '../../styles/shared/grid.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import '../fields/platform-field.js';
@@ -212,13 +213,13 @@ export class PlatformLlmContextEditor extends PlatformElement {
 
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+                ${responsiveColumns('auto-fit', 180)}
                 gap: var(--space-2);
                 min-width: 0;
             }
 
             :host([compact]) .grid {
-                grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+                ${responsiveColumns('auto-fit', 150)}
             }
 
             .actions {

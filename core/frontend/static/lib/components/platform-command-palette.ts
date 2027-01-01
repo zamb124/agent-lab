@@ -12,6 +12,7 @@
  * ></platform-command-palette>
  */
 
+import { menuItem, menuStack } from '../styles/shared/action-menu.styles.js';
 import { css, html, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
@@ -124,6 +125,8 @@ export class PlatformCommandPalette extends PlatformElement {
             }
 
             .results {
+                ${menuStack}
+                min-height: 0;
                 flex: 1;
                 overflow-y: auto;
                 padding: var(--space-1);
@@ -138,50 +141,29 @@ export class PlatformCommandPalette extends PlatformElement {
                 letter-spacing: var(--tracking-wide);
             }
 
-            .item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                width: 100%;
-                box-sizing: border-box;
-                padding: var(--space-2) var(--space-3);
-                border: none;
-                border-radius: var(--radius-sm);
-                background: transparent;
-                color: var(--text-primary);
-                font-family: inherit;
-                font-size: var(--text-sm);
-                text-align: left;
-                cursor: pointer;
-            }
+            .item { ${menuItem} }
 
             .item.is-active {
                 background: var(--glass-tint-medium);
             }
 
             .item-body {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                gap: 2px;
                 flex: 1;
                 min-width: 0;
             }
 
-            .item-label {
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-
-            .item-description {
+            .item-description, .item-hint {
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
             }
 
             .item-hint {
-                flex-shrink: 0;
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
+                max-width: 35%;
+                min-width: 0;
+                text-align: end;
             }
 
             .status {

@@ -19,6 +19,8 @@
  * Кнопки State / Tracing открывают модалки `flows.state`, `flows.tracing`.
  */
 
+import { companyNamespaceHeader } from '@platform/lib/utils/platform-namespace-header.js';
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -178,12 +180,8 @@ export class FlowsExecutionPanel extends PlatformElement {
                 gap: var(--space-2);
             }
             .status-badge {
-                display: inline-flex;
-                align-items: center;
+                ${labelBadge}
                 width: fit-content;
-                padding: 2px 10px;
-                border-radius: var(--radius-full);
-                font-size: 11px;
                 font-weight: var(--font-semibold);
                 letter-spacing: 0.02em;
                 border: 1px solid var(--border-subtle);
@@ -1215,6 +1213,7 @@ export class FlowsExecutionPanel extends PlatformElement {
                             flow-id=${this.flowId}
                             branch-id=${this.branchId}
                             company-id=${this._companyId.value}
+                            .getRequestHeaders=${() => companyNamespaceHeader(this._companyId.value)}
                             base-url="/flows"
                             theme="auto"
                             locale=${locale}

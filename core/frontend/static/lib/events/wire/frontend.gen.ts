@@ -1442,6 +1442,7 @@ export interface FreeProviderDiagnostics {
     "quota_required": boolean;
     "quota_managed": boolean;
     "spend": SpendStatus;
+    "daily_remaining"?: number | null | undefined;
     "route": FreeRoute;
     "eligible": number;
     "charge_review": number;
@@ -1452,7 +1453,7 @@ export interface FreeProviderDiagnostics {
 }
 
 /**
- * One account across all its API keys. Windows slide on Redis time.
+ * One account across all its API keys. Windows slide on the shared PostgreSQL clock.
  */
 export interface FreeProviderQuota {
     "requests_per_minute": number;
@@ -2899,7 +2900,7 @@ export interface SidebarNavEntry {
     [key: string]: unknown;
 }
 
-export type SpendStatus = "unconfirmed" | "expired" | "changed" | "quota_missing" | "confirmed";
+export type SpendStatus = "unconfirmed" | "expired" | "changed" | "quota_missing" | "confirmed" | "automatic";
 
 /**
  * StatusOk

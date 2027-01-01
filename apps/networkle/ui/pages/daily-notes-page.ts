@@ -1,6 +1,8 @@
 /** One cursor for the journal and ranked search. Note updates merge in the list resource.
  * Search and dictation seed the same note editor through networkle/note_compose.
  */
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
+import { countBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { calendarToday, formatPlatformDate, formatPlatformTime, normalizeIsoDateForField } from '@platform/lib/utils/format-platform-date.js';
@@ -149,14 +151,6 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             }
             .journal-actions { --dictation-size: var(--toolbar-action-height); }
             .journal-filters { margin-block-end: var(--space-3); }
-            .search-box kbd {
-                color: var(--text-secondary);
-                font: var(--font-medium) var(--text-sm)/1.4 var(--font-sans);
-                padding-inline: var(--space-2);
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-sm);
-                pointer-events: none;
-            }
             .date-input { margin-inline-start: auto; }
             .cards-scroll {
                 container: notes / inline-size;
@@ -184,11 +178,9 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 font-variant-numeric: tabular-nums;
             }
             .day-count {
+                ${countBadge}
                 background: var(--glass-tint-subtle);
                 color: var(--text-secondary);
-                border-radius: var(--radius-full);
-                min-width: 1.65rem;
-                text-align: center;
             }
             .day-date { margin-inline-start: auto; color: var(--text-secondary); font-size: var(--text-sm); font-weight: var(--font-medium); }
             .tag-index { margin-top: var(--space-5); padding-inline: var(--space-4); }
@@ -309,16 +301,11 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                 .note-card:not(.search-match) .published-at { align-self: start; padding-top: var(--space-1); }
             }
             .note-preview-error {
+                ${inlineAlert}
                 display: grid;
                 grid-template-columns: auto minmax(0, 1fr);
-                gap: var(--space-1) var(--space-2);
+                row-gap: var(--space-1);
                 align-items: center;
-                padding: var(--space-3);
-                border-radius: var(--radius-lg);
-                color: var(--error);
-                background: color-mix(in srgb, currentColor 7%, transparent);
-                overflow-wrap: anywhere;
-                font-size: var(--text-sm);
             }
             .note-preview-error-title { font-weight: var(--font-semibold); }
             .note-preview-error-detail {
@@ -1503,7 +1490,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         const create = this._creatingNote ? this.t('daily_notes_page.add_note_creating')
             : this._hasDraft ? this.t('daily_notes_page.resume') : this.t('daily_notes_page.add_note');
         return html`
-            <page-header full-bleed title=${this.t('daily_notes_page.section_title')}>
+            <page-header full-bleed toolbar title=${this.t('daily_notes_page.section_title')}>
                 <div slot="actions" class="journal-actions">
                     ${this._isMobile ? nothing : html`
                         <platform-button toolbar density="compact" variant="ghost" icon-only aria-label=${this.t('sidebar.nav.settings')}

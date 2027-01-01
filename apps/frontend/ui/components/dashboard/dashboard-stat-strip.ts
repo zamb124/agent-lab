@@ -9,6 +9,7 @@
  * пресентейшнл-плиткам.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { formatBillingRub } from '@platform/lib/utils/company-prices.js';
@@ -27,7 +28,7 @@ export class DashboardStatStrip extends PlatformElement {
             :host { display: block; }
             .strip {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+                ${responsiveColumns('auto-fit', 220)}
                 gap: var(--space-4);
             }
         `,

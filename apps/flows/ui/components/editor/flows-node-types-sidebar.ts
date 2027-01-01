@@ -24,6 +24,8 @@
  * UI-действия: «+» — новый триггер; карандаш/мусор в строке — редактирование / удаление.
  */
 
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -108,13 +110,6 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
                 gap: var(--space-1);
                 min-width: 0;
             }
-            .triggers-empty {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                padding: var(--space-2);
-                text-align: center;
-                border-radius: var(--radius-lg);
-            }
             .trigger-row {
                 display: flex; align-items: center; justify-content: space-between;
                 gap: var(--space-2);
@@ -132,14 +127,7 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
                 flex: 1;
             }
             .trigger-type-icon-wrap {
-                width: 22px;
-                height: 22px;
-                flex-shrink: 0;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
-                box-sizing: border-box;
+                ${iconTile(24)}
             }
             .trigger-row-label {
                 overflow: hidden;
@@ -148,10 +136,8 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
                 line-height: 1.25;
             }
             .trigger-row-actions {
-                display: inline-flex;
-                align-items: center;
+                ${inlineActionRow}
                 flex-shrink: 0;
-                gap: var(--space-1);
             }
 
             article.trigger-row {
@@ -227,13 +213,7 @@ export class FlowsNodeTypesSidebar extends PlatformElement {
 
             /* Карточка типа ноды */
             .node-icon {
-                width: 30px;
-                height: 30px;
-                flex-shrink: 0;
-                border-radius: var(--radius-sm);
-                display: flex;
-                align-items: center;
-                justify-content: center;
+                ${iconTile(32)}
                 box-shadow: var(--glass-shadow-subtle);
             }
             .node-name {

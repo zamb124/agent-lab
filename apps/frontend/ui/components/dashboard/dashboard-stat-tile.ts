@@ -4,6 +4,7 @@
  * Никаких подписок на state, никаких HTTP. Только props.
  */
 
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -59,15 +60,9 @@ export class DashboardStatTile extends PlatformElement {
                 border-color: var(--glass-border-glow);
             }
             .icon {
-                width: 44px;
-                height: 44px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
+                ${iconTile(44)}
                 background: color-mix(in srgb, var(--tile-tone) 18%, transparent);
                 color: var(--tile-tone);
-                flex-shrink: 0;
             }
             .body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
             .label {

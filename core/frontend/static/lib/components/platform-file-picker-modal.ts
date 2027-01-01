@@ -8,6 +8,7 @@
  *   onSelect(file) — { file_id, original_name, content_type, file_size, file_category?, is_public? }
  */
 
+import { responsiveColumns } from '../styles/shared/grid.styles.js';
 import { html, css, nothing } from 'lit';
 import { fileDropZoneStyles, FileDropZone } from './file-drop-zone.js';
 import { preserveFileEntryFocus } from './file-entry.js';
@@ -324,7 +325,7 @@ export class PlatformFilePickerModal extends PlatformModal {
             }
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+                ${responsiveColumns('auto-fill', 9.5, 'rem')}
                 gap: var(--space-3);
                 max-height: 18rem;
                 overflow-y: auto;
@@ -704,7 +705,7 @@ export class PlatformFilePickerModal extends PlatformModal {
                         `}
                 </div>
             </div>
-            ${this.files.renderInput(this._transfer !== null, this._acceptAttr())}
+            ${this.files.renderInput(this._transfer !== null, { accept: this._acceptAttr() })}
         `;
     }
 

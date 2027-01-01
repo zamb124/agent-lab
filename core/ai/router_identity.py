@@ -33,6 +33,7 @@ class AdmissionPlan(StrictBaseModel):
     publication_id: str = Field(pattern=r"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
     scope_digest: Digest
     selection_digest: Digest | None
+    settlement_digest: Digest | None = None
     targets: list[PublishedTarget] = Field(min_length=1, max_length=4)
 
 

@@ -3,6 +3,9 @@
  * быстрые действия (меню, вид, заказы, открыть витрину).
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { cardStack } from '@platform/lib/styles/shared/glass.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -42,18 +45,10 @@ export class ShopHomePage extends PlatformPage {
             .wrap { padding: var(--island-page-inset); }
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+                ${responsiveColumns('auto-fill', 340)}
                 gap: var(--space-4);
             }
-            .card {
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                padding: var(--space-4);
-                background: var(--bg-surface);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
-            }
+            .card { ${cardStack} }
             .card-head { display: flex; align-items: center; gap: var(--space-2); }
             .card-name { font-weight: var(--font-semibold); color: var(--text-primary); flex: 1; }
             .status { font-size: var(--text-xs); font-weight: var(--font-medium); }
@@ -77,17 +72,11 @@ export class ShopHomePage extends PlatformPage {
             .check-item.done platform-icon { color: var(--success); }
             .check-item platform-icon { flex-shrink: 0; }
             .demo-badge {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-                font-size: var(--text-xs);
+                ${labelBadge}
                 font-weight: var(--font-medium);
                 color: var(--accent);
                 border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
                 background: color-mix(in srgb, var(--accent) 10%, transparent);
-                border-radius: var(--radius-full);
-                padding: 1px var(--space-2);
-                white-space: nowrap;
             }
             .publish-cta {
                 border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);

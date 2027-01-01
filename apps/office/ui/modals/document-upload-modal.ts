@@ -5,7 +5,7 @@ import { repeat } from 'lit/directives/repeat.js';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { FileDropZone, fileDropZoneStyles } from '@platform/lib/components/file-drop-zone.js';
 import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
-import { menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { buildOfficeDocumentFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -65,7 +65,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
                 color: var(--text-secondary);
             }
             .summary { margin: 0; }
-            .remove { ${menuTrigger} }
+            .remove { ${compactIconAction} }
             .status { display: grid; gap: var(--space-2); margin-top: var(--space-1); }
             .status-line { display: flex; gap: var(--space-2); align-items: center; }
             .status-line platform-icon { flex: none; }
@@ -266,7 +266,7 @@ export class OfficeDocumentUploadModal extends PlatformFormModal {
             <platform-file-card class=${entry.status} action="preview" .fileName=${entry.file.name}
                 .mimeType=${entry.file.type} .fileSize=${entry.file.size}>
                 ${entry.status !== 'done' && !this.loading ? html`
-                    <button slot="actions" type="button" class="remove surface-action"
+                    <button slot="actions" type="button" class="remove"
                         aria-label=${this.t('document_upload_modal.remove_file', { name: entry.file.name })}
                         @click=${() => this.removeEntry(entry)}>
                         <platform-icon name="close" size="16"></platform-icon>

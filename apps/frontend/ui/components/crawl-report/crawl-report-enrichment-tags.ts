@@ -1,3 +1,4 @@
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css, nothing, type PropertyDeclarations } from 'lit';
 import '@platform/lib/components/fields/platform-field.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -27,17 +28,12 @@ export class CrawlReportEnrichmentTags extends PlatformElement {
                 align-items: center;
             }
             .tag {
-                max-width: 100%;
-                box-sizing: border-box;
-                padding: var(--space-1) var(--space-2);
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
+                ${labelBadge}
                 background: var(--selection-bg);
                 color: var(--selection-text);
-                overflow-wrap: anywhere;
             }
             .tag.muted { background: var(--glass-tint-subtle); color: var(--text-secondary); }
-            :host([compact]) .tag { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+            :host([compact]) .tag { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
             .title { color: var(--text-secondary); font-size: var(--text-xs); margin-top: var(--space-1); }
         `,
     ];

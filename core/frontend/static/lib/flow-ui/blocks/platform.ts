@@ -1,8 +1,3 @@
-/**
- * Платформенные блоки: conversation, slot, agent_identity, avatar, run_trace, tool_activity,
- * browser_preview, skill_activity, action_preview, action_result, reflection, activity, agent_plan.
- */
-
 import '../../components/platform-work-item-picker.js';
 import { renderContextProgress } from '../../components/llm/context-progress.js';
 import { isPlainRecord } from '../../events/payload.js';
@@ -15,17 +10,11 @@ import { memoryBanksOfInterface } from '../runtime/memory-activity.js';
 import { taskActivity, type FlowUiActivityItem } from '../runtime/conversation.js';
 import { shown, blockText as text, blockUrl } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
-import { flowUIText } from '../utils/text.js';
+import { flowUISkillTitle, flowUIText } from '../utils/text.js';
 import type { FlowUiBlockRenderer } from '../runtime/flow-ui-store.js';
 
 function initials(name: string): string {
-    return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => {
-        const letter = part[0];
-        if (letter === undefined) {
-            throw new Error('flow-ui: avatar initial missing');
-        }
-        return letter.toUpperCase();
-    }).join('');
+    return name.trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0).toUpperCase()).join('');
 }
 
 /** Иконка ноутбука для чипов local-инструментов: действие происходит на машине пользователя. */
@@ -45,21 +34,23 @@ export function activityChips(items: readonly FlowUiActivityItem[], locale = 'ru
     const active = items.filter(item => item.status === 'running');
     const running = active.find(item => item.kind === 'context') ?? active.at(-1);
     const failed = items.find(item => item.status === 'error');
-    const captionFor = (item: FlowUiActivityItem) => {
-        if (item.kind === 'skill') return flowUIText(locale, 'assistant_skill', { name: item.label });
-        if (item.kind !== 'tool') return item.label;
-        if (item.label === 'search' || item.label === 'web_search') return flowUIText(locale, 'assistant_search');
-        if (item.label === 'agent_plan_write') return flowUIText(locale, 'assistant_plan');
-        return flowUIText(locale, 'assistant_tool', { name: item.label.replaceAll('_', ' ') });
-    };
+    const attention = failed ?? items.filter(item => item.status === 'rejected'
+        || item.status === 'cancelled' || item.status === 'unconfirmed' || item.status === 'waiting').at(-1);
+    const captionFor = ({ label, kind, status }: FlowUiActivityItem) =>
+        kind === 'error' || status === 'running' || status === 'done' ? label
+            : `${label} · ${flowUIText(locale, 'tool_status_' + status)}`;
     const label = running ? captionFor(running) : phase;
     const wave = html`<span class="wave" aria-hidden="true"><i></i><i></i><i></i></span>`;
     const signal = label ? html`<span class="typing" role="status">
         ${wave}${keyed(label, html`<span class="phase">${label}</span>`)}</span>` : nothing;
     if (!items.length) return signal;
-    const mark = (item: FlowUiActivityItem) => item.status === 'running' ? wave : item.memory || item.kind === 'memory' ? MEMORY_BRAIN_ICON
+    const mark = (item: FlowUiActivityItem) => item.status === 'running' ? wave
+        : item.status === 'error' ? flowUIGlyph('alert-triangle', 14)
+        : item.status === 'unconfirmed' || item.status === 'waiting' ? flowUIGlyph('info', 14)
+        : item.status === 'rejected' || item.status === 'cancelled' ? flowUIGlyph('close', 14)
+        : item.memory || item.kind === 'memory' ? MEMORY_BRAIN_ICON
         : item.kind === 'local_tool' ? LOCAL_DEVICE_ICON : flowUIGlyph(item.kind === 'reasoning' ? 'git-branch'
-            : item.kind === 'skill' ? 'list' : item.kind === 'error' ? 'close' : 'check', 14);
+            : item.kind === 'skill' ? 'list' : 'check', 14);
     const row = (item: FlowUiActivityItem) => {
         if (item === running && item.kind === 'context') return renderContextProgress(item.label, item.percent);
         const isLocal = item.kind === 'local_tool';
@@ -107,13 +98,17 @@ export function activityChips(items: readonly FlowUiActivityItem[], locale = 'ru
     if (!history.length) return current;
     const rows = repeat(history, item => `${item.kind}:${String(item.id)}`, row);
     if (!label && history.length === 1) return html`<div class="fu-chips">${rows}</div>`;
+    const summary = attention ?? history.filter(item => item.kind === 'tool' || item.kind === 'local_tool').at(-1);
     return html`<details class="fu-activity" ?data-error=${!!failed}>
-        <summary>${!running && phase && !failed ? signal : html`<span aria-hidden="true" class="step-marks">
-            ${history.slice(-3).map(item => html`<span>${mark(item)}</span>`)}</span>
-            ${failed ? captionFor(failed) : flowUIText(locale, 'assistant_activity')}`}
+        <summary>${!running && phase && !attention ? signal : html`
+            ${summary ? html`<span class="step-label">
+                <span class="step-mark" aria-hidden="true">${mark(summary)}</span>${captionFor(summary)}
+            </span>` : nothing}
+            <span class="step-title"><span class="step-mark" aria-hidden="true">${flowUIGlyph('list', 14)}</span>
+                ${flowUIText(locale, 'assistant_activity')}</span>`}
             <span class="step-count">${history.length}</span></summary>
         <div class="fu-chips">${rows}</div>
-    </details>${failed && !running ? signal : current}`;
+    </details>${attention && !running ? signal : current}`;
 }
 
 function statusTone(status: unknown): 'danger' | 'success' | 'info' {
@@ -209,7 +204,7 @@ export const PLATFORM_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Ob
         if (title === null) return nothing;
         const status = block.status === 'loading' ? 'running' : (block.status === 'failed' ? 'error' : 'done');
         return html`<div class="fu-chips"><span class="fu-chip" data-kind="skill" data-status=${status} data-agent-skill-id=${block.agent_skill_id}>
-            ${flowUIText(ctx.locale, 'skill_label')}: ${title}
+            ${flowUISkillTitle(ctx.locale, String(block.agent_skill_id), title)}
         </span></div>`;
     },
 
@@ -220,6 +215,10 @@ export const PLATFORM_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Ob
         const params = isPlainRecord(block.parameters) ? block.parameters : {};
         const changes = params.changes ?? params.flow_changes;
         const entries = Object.entries(isPlainRecord(changes) ? changes : params).filter(([key]) => key !== 'pending_action_id');
+        const previous = isPlainRecord(changes) && isPlainRecord(params.previous) ? params.previous : {};
+        const field = (key: string) => key === 'code' ? flowUIText(ctx.locale, 'decision_code')
+            : ['name', 'description', 'namespace', 'note_date', 'tags', 'variables', 'prompt'].includes(key)
+                ? flowUIText(ctx.locale, 'decision_field_' + key) : key.replaceAll('_', ' ');
         const id = params.pending_action_id;
         const status = typeof id === 'string' ? ctx.store.localState('decision:' + id).status : undefined;
         const settled = status === 'applied' || status === 'rejected' || status === 'sending';
@@ -227,9 +226,10 @@ export const PLATFORM_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Ob
             <div class="head"><span>${title}</span>${settled ? nothing : html`<span class="fu-badge" data-tone="info">${flowUIText(ctx.locale, 'action_preview_label')}</span>`}</div>
             ${settled ? html`<span class="fu-status" role="status" data-tone=${status === 'applied' ? 'success' : 'info'}>${flowUIText(ctx.locale, 'decision_' + status)}</span>`
                 : html`<p>${status === 'failed' ? flowUIText(ctx.locale, 'decision_failed') : summary}</p>`}
-            ${entries.length > 0 ? html`<dl>${entries.map(([key, value]) => html`<dt>${key === 'code' ? flowUIText(ctx.locale, 'decision_code') : key}</dt><dd>${key === 'code' || typeof value === 'object'
+            ${entries.length > 0 ? html`<dl>${entries.map(([key, value]) => html`<dt>${field(key)}</dt><dd>${key === 'code' || typeof value === 'object'
                 ? html`<details><summary>${flowUIText(ctx.locale, 'decision_details')}</summary><pre class="fu-code">${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre></details>`
-                : String(value)}</dd>`)}</dl>` : ''}
+                : !id ? String(value) : html`${typeof previous[key] === 'string' ? html`<del>${previous[key]}</del>` : nothing}
+                    <ins>${key === 'namespace' && value === 'default' ? flowUIText(ctx.locale, 'decision_field_default_space') : String(value)}</ins>`}</dd>`)}</dl>` : ''}
         </div>`;
     },
 

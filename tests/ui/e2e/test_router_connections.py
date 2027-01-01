@@ -16,6 +16,10 @@ from openai import AuthenticationError, PermissionDeniedError
 from playwright.async_api import Locator, Page, expect
 
 from apps.frontend.di import FrontendDi
+from core.ai.company_settings import CompanyAIProviders
+from core.ai.llm_models_service import LLMModelsService
+from core.ai.models import AIModelRecord
+from core.ai.providers import AICapability
 from core.ai.router_routes import RouterTarget
 from core.billing.service import BillingService
 from core.models.billing_resource_price import BillingResourcePrice
@@ -26,6 +30,7 @@ from tests.fixtures.ai_provider_defaults import build_test_ai_providers
 from tests.fixtures.auth import AccountCompany, Principal
 from tests.fixtures.emulators import serve_http
 from tests.fixtures.financial import post_test_movement
+from tests.fixtures.router_gateway import openai_chat_deployment as openai_chat_deployment
 from tests.fixtures.router_gateway import router_executable as router_executable
 from tests.fixtures.services import LiveStack
 from tests.fixtures.test_database_env import TEST_ROUTER_PROVIDER_PORT, router_identity_env
@@ -44,6 +49,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
 from tests.ui.e2e.platform_menu import select_settings_section
 from tests.ui.harness import AppUI, dismiss_cookie_banner, ui_set_platform_field
 from tests.ui.ingress import ui_ingress
+from tests.ui.personas import UiTestUser
 
 
 @pytest.mark.asyncio
@@ -56,7 +62,7 @@ async def test_provider_link_from_apex(frontend_ui: AppUI, ui_page_system: Page,
     target = "/ai-router/providers?capability=llm_chat"
     if choose_company:
         picker = "/select-company?" + urlencode({"return_path": target})
-        await page.goto(frontend_ui.apex_origin + picker, wait_until="domcontentloaded")
+        _ = await page.goto(frontend_ui.apex_origin + picker, wait_until="domcontentloaded")
         await page.locator("select-company-page .company-card.active").click(timeout=30_000)
     else:
         response = await page.goto(frontend_ui.apex_origin + target, wait_until="domcontentloaded")
@@ -139,6 +145,71 @@ async def test_company_provider_key_lifecycle(frontend_ui: AppUI, ui_page_system
     await expect(account).to_have_count(0)
 
 
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.catalog_writer
+@pytest.mark.timeout(120)
+async def test_openai_models_follow_task_in_company_settings(
+    frontend_ui: AppUI, ui_page_system: Page, ui_user_system: UiTestUser, local_providers: LLMModelsService, tmp_path: Path,
+) -> None:
+    """Signed discovery, search, persistence and reload on desktop and mobile."""
+    company_id = ui_user_system.company_id
+    assert company_id is not None
+    company = await Company.get(company_id)
+    assert company is not None
+    original = CompanyAIProviders.from_metadata(company.metadata).to_metadata_dict()
+    rows = await local_providers.fetch_model_records_by_provider("openai")
+    ids = [row.ai_model_id for row in rows]
+    previous = await AIModelRecord.get_many(ids)
+    page = ui_page_system
+    try:
+        _ = await AIModelRecord.sync_catalog(rows)
+        await frontend_ui.open(page)
+        for task, width in (("llm_chat", 1280), ("llm_summarize", 390), ("llm_format_markdown", 390)):
+            await page.set_viewport_size({"width": width, "height": 844})
+            _ = await page.goto(
+                f"{frontend_ui.origin}/ai-router/providers?capability={task}&builtin=openai",
+                wait_until="domcontentloaded",
+            )
+            await dismiss_cookie_banner(page, optional=True)
+            card = page.locator("company-ai-providers[router-page] .capability-card")
+            await expect(card).to_be_visible(timeout=30_000)
+            editor = card.locator("platform-llm-config-editor")
+            field = editor.locator('platform-field[type="enum"] input:visible').first
+            save = card.locator(".actions > platform-button button:visible").last
+            await expect(save).to_be_disabled()
+            await field.scroll_into_view_if_needed()
+            await field.click()
+            options = page.locator("[data-enum-value]:visible")
+            await expect(options.filter(has_text="gpt-4o-mini")).to_be_visible()
+            await expect(options).to_have_count(2)
+            values = [await item.get_attribute("data-enum-value") for item in await options.all()]
+            assert sorted(value for value in values if value) == ["gpt-4.1", "gpt-4o-mini"]
+            assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            _ = await page.screenshot(path=tmp_path / f"openai-{task}-{width}.png", animations="disabled", scale="css")
+            await field.fill("mini")
+            await expect(options).to_have_count(1)
+            await page.locator('[data-enum-value="gpt-4o-mini"]:visible').click()
+            await expect(field).to_have_value("gpt-4o-mini")
+            await expect(save).to_be_enabled()
+            await save.click()
+            await expect(editor).to_have_js_property("clearable", True)
+            _ = await page.reload(wait_until="domcontentloaded")
+            await expect(field).to_have_value("gpt-4o-mini", timeout=30_000)
+            company = await Company.get(company_id)
+            assert company is not None
+            saved = CompanyAIProviders.from_metadata(company.metadata).get_capability_override(AICapability(task))
+            assert saved and saved.provider == "openai" and saved.model == "gpt-4o-mini"
+            assert not saved.connection_ref
+    finally:
+        company = await Company.get(company_id)
+        assert company is not None
+        await company.replace_ai_providers(original)
+        _ = await AIModelRecord.objects.filter(ai_model_id__in=ids).delete()
+        if previous:
+            _ = await AIModelRecord.sync_catalog(list(previous.values()))
+
+
 async def _key_form(page: Page) -> tuple[Locator, Locator]:
     modal = page.locator("frontend-create-api-key-modal")
     name = modal.locator(".key-terms platform-field[type=string]").first.locator("input:visible")
@@ -182,6 +253,7 @@ async def test_router_empty_catalog(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_router_console_key_lifecycle(
     frontend_ui: AppUI, flows_shell: AppUI, frontend_client_http: AsyncClient, frontend_di: FrontendDi, unused_tcp_port: int,
     ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], unique_id: str, live_stack: LiveStack,

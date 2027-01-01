@@ -2,6 +2,7 @@
  * Стили тулбара заметки, портированного в slot actions у page-header (тенит networkle-note-page).
  * DOM рендерится через lit render() из NetworkleNoteCardView, поэтому стили карточки на этот узел не действуют.
  */
+import { inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { noteActionStyles } from './note-actions.styles.js';
 import { css } from 'lit';
 
@@ -15,10 +16,8 @@ export const networkleNotePageMobileToolbarHostStyles = css`
     }
 
     .networkle-note-page-card-toolbar-host .header-actions {
-        display: inline-flex;
-        gap: var(--space-1);
+        ${inlineActionRow}
         flex-shrink: 0;
-        align-items: center;
     }
 
     .networkle-note-page-card-toolbar-host .pill-btn {

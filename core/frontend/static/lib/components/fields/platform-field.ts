@@ -126,7 +126,10 @@ export class PlatformField extends PlatformElement {
             }
 
             @media (max-width: 767px) {
-                :host([toolbar]) { --control-height-compact: var(--control-height); }
+                :host([toolbar]) {
+                    --control-height-compact: var(--toolbar-action-height);
+                    --control-min-tap-target: var(--toolbar-action-height);
+                }
             }
 
             :host([heading]) {
@@ -148,7 +151,7 @@ export class PlatformField extends PlatformElement {
 
             @media (pointer: coarse), (hover: none) {
                 /* Embedded fields have no outer padding to extend the touch target. */
-                platform-field-shell[embed][editable] > :is(platform-field-date:not([datetime]), platform-field-array) {
+                platform-field-shell[embed][editable] > :is(platform-field-date:not([datetime]), platform-field-array, platform-field-string) {
                     --field-pill-number-spin-height: var(--control-min-tap-target);
                     --field-pill-input-size: max(16px, 1rem);
                 }

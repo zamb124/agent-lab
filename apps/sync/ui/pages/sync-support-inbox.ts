@@ -1,3 +1,5 @@
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { CreatedTaskCatalog } from '@platform/lib/utils/created-task-catalog.js';
 import '@platform/lib/components/platform-work-item-picker.js';
 import { isPlainRecord, isPlatformEventType } from '@platform/lib/events/payload.js';
@@ -37,7 +39,7 @@ export class SyncSupportInbox extends PlatformPage {
         header, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
         h1 { font-size: var(--text-xl); margin: 0 auto 0 0; }
         .filters .toggle { margin-inline-start: auto; }
-        .filters .extra { flex-basis: 100%; gap: var(--space-1); display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+        .filters .extra { flex-basis: 100%; gap: var(--space-1); display: grid; ${responsiveColumns('auto-fit', 9, 'rem')} }
         .filters { border-block: 1px solid var(--border-subtle); padding-block: var(--space-1); }
         @container support-inbox (max-width: 34rem) {
             h1 { flex-basis: 100%; }
@@ -75,7 +77,7 @@ export class SyncSupportInbox extends PlatformPage {
         .status p { margin: 0; }
         .unread { display: inline-flex; align-items: center; gap: var(--space-1);
             color: var(--accent); font-size: var(--text-sm); font-weight: var(--font-medium); }
-        .unread::before { content: ''; width: .5rem; height: .5rem; background: currentColor; border-radius: 50%; }
+        .unread::before { ${statusDot} content: ''; background: currentColor; }
         .claim-notice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
         .claim-notice bdi { overflow-wrap: anywhere; }
         .deadline { font-variant-numeric: tabular-nums; }

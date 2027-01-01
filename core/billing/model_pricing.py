@@ -7,12 +7,24 @@ from decimal import Decimal
 from math import isfinite
 from typing import Annotated, Literal
 
-from linnex_native import charge_units, charge_usd, quote_tokens, token_rates, validate_prompt
+from linnex_native import (
+    charge_units,
+    charge_usd,
+    quote_tokens,
+    remaining_amount,
+    token_rates,
+    validate_prompt,
+)
 from pydantic import Field, StrictInt
 
 from core.models.base import StrictBaseModel
 from core.models.billing_models import TariffPlan
 from core.models.exchange_rate import ExchangeRate
+
+
+def remaining_rub(limit: Decimal | float, *charges: Decimal) -> Decimal:
+    """Compare prices and holds without rounding to the Python decimal context."""
+    return Decimal(remaining_amount(str(limit), [str(charge) for charge in charges]))
 
 
 def unit_total(price: Decimal, quantity: int) -> Decimal:

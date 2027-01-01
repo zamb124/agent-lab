@@ -1,3 +1,5 @@
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
+import { denseControl } from '@platform/lib/styles/shared/control.styles.js';
 import { css, html, type TemplateResult } from 'lit';
 import '@platform/lib/components/platform-icon.js';
 import { accessRow, grantIcon } from '../styles/networkle-shared.styles.js';
@@ -25,17 +27,15 @@ export const accessGrantStyles = css`
         white-space: nowrap;
     }
     .grant-role {
-        padding: 2px var(--space-2);
+        ${labelBadge}
         background: var(--selection-bg);
         color: var(--selection-text);
-        border-radius: var(--radius-full);
-        font-size: var(--text-xs);
         font-weight: var(--font-semibold);
     }
     .revoke-btn {
+        ${denseControl}
         background: transparent;
         border: 1px solid transparent;
-        border-radius: var(--control-radius-dense);
         color: var(--text-secondary);
         padding: var(--space-1) var(--space-2);
         font-size: var(--text-xs);

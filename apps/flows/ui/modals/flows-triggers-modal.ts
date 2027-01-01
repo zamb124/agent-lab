@@ -5,6 +5,7 @@
  * Редактор открывается через `flows.trigger_editor`.
  */
 
+import { inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { formSectionStyles } from '@platform/lib/styles/shared/form.styles.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
@@ -72,10 +73,8 @@ export class FlowsTriggersModal extends PlatformModal {
                 overflow: auto;
             }
             .trg-row-actions {
-                display: inline-flex;
-                align-items: center;
+                ${inlineActionRow}
                 flex-wrap: wrap;
-                gap: var(--space-1);
             }
         `,
     ];

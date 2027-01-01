@@ -1607,9 +1607,9 @@ describe('Router application grants', function () {
             expect(getComputedStyle(qs(activity, 'h3')).color).to.equal(headingColor);
             expect(activity.querySelectorAll('[data-unit=cache-share]')).to.have.length(1);
             expect(qs(activity, '[data-unit=cache-share]').textContent).to.match(/50\s?%/);
-            const share = qs<HTMLProgressElement>(activity, '.receipt-usage progress');
-            expect(share.value).to.equal(100);
-            expect(share.max).to.equal(200);
+            const share = qs(activity, '.receipt-usage [role=meter]');
+            expect(share.getAttribute('aria-valuenow')).to.equal('100');
+            expect(share.getAttribute('aria-valuemax')).to.equal('200');
             expect(qs(activity, '[data-unit=cache-read] b').textContent).to.equal('100');
             expect(qs(activity, '[data-unit=cache-write] b').textContent).to.equal('15');
             expect(activity.textContent).to.include(locale === 'ru' ? 'Обычный ввод 85' : 'Uncached input 85');

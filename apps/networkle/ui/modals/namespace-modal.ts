@@ -19,12 +19,17 @@
  *   - На SUCCEEDED — `namespacesResource.load()` + `closeAfterSave()`.
  */
 
+import { renderNamespaceTemplates } from '@platform/lib/components/namespace-template-picker.js';
+import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import '../components/networkle-memory-connect.js';
 import { createMemoryBank } from '../_helpers/namespace-name.js';
+import {
+    grantIconName, grantPickerStyles, renderGrantRoles, renderGrantSubjects,
+    ROLE_VIEWER, SUBJECT_COMPANY, SUBJECT_PUBLIC, SUBJECT_USER,
+} from '../components/access-grant-picker.js';
 import { accessGrantStyles, renderAccessGrantRow } from '../components/access-grant-row.js';
-import { clearSelection, emptyBlock, emptyHint, metaRow, metadataPanel } from '../styles/networkle-shared.styles.js';
-import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
+import { emptyBlock, emptyHint, metaRow, metadataPanel } from '../styles/networkle-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 
@@ -90,10 +95,6 @@ const MODE_EDIT = 'edit';
 const TAB_INFO = 'info';
 const TAB_GRANTS = 'grants';
 
-const SUBJECT_PUBLIC = 'public';
-const SUBJECT_USER = 'user';
-const SUBJECT_COMPANY = 'company';
-
 const NETWORKLE_INTEGRATION_ICON_BASE = '/networkle/ui/static/assets/integrations';
 
 function networkleIntegrationIconHref(providerId: unknown): string {
@@ -102,11 +103,6 @@ function networkleIntegrationIconHref(providerId: unknown): string {
     }
     return `${NETWORKLE_INTEGRATION_ICON_BASE}/${encodeURIComponent(providerId)}.svg`;
 }
-
-const ROLE_VIEWER = 'viewer';
-const ROLE_EDITOR = 'editor';
-const ROLE_ADMIN = 'admin';
-const ROLES = [ROLE_VIEWER, ROLE_EDITOR, ROLE_ADMIN];
 
 export class NetworkleNamespaceModal extends PlatformFormModal {
     static modalKind = 'networkle.namespace';
@@ -141,6 +137,8 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
         accessGrantStyles,
+        grantPickerStyles,
+        pickerGridStyles,
         css`
 
             /* Строка только для раскладки: без наложения pill chrome .form-group и inner .field-pill из platform-field. */
@@ -155,53 +153,12 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
                 margin-bottom: 0;
             }
 
-            .template-grid {
-                display: grid;
-                gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-            }
-            .template-card {
-                border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-lg);
-                background: var(--networkle-surface-muted);
-                padding: var(--space-3);
-                cursor: pointer;
-                text-align: left;
-                transition: border-color var(--motion-duration-micro),
-                            background var(--motion-duration-micro),
-                            transform var(--motion-duration-micro);
-            }
-            .template-card:hover {
-                border-color: var(--selection-stroke);
-                transform: translateY(-1px);
-            }
-            .template-card.active {
-                border-color: var(--selection-stroke);
-                background: var(--selection-bg);
-            }
-            .template-title {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                font-weight: 600;
-                margin-bottom: var(--space-1);
-            }
-            .template-description {
-                color: var(--text-secondary);
-                font-size: var(--text-xs);
-                line-height: 1.4;
-            }
             .template-id {
-                margin-top: var(--space-2);
-                border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-full);
-                display: inline-flex;
-                padding: 2px var(--space-2);
+                margin-top: auto;
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
                 font-family: var(--font-mono);
+                overflow-wrap: anywhere;
             }
 
             .hint {
@@ -282,104 +239,6 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
                 border-radius: var(--radius-md);
                 background: var(--networkle-surface-muted);
                 margin-top: var(--space-3);
-            }
-            .field-label { ${sectionCaption} }
-            .subject-chips {
-                display: flex;
-                gap: var(--space-2);
-                flex-wrap: wrap;
-            }
-            .subject-chip {
-                display: grid;
-                gap: 2px;
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-full);
-                background: var(--networkle-surface);
-                cursor: pointer;
-                text-align: left;
-            }
-            .subject-chip.picked {
-                border-color: var(--accent);
-                background: var(--selection-bg);
-            }
-            .subject-chip:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
-            .subject-chip .chip-title {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-                font-size: var(--text-sm);
-                color: var(--text-primary);
-                font-weight: 500;
-            }
-            .subject-chip .chip-desc {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
-            .role-chips {
-                display: flex;
-                gap: var(--space-2);
-            }
-            .role-chip {
-                padding: 4px 12px;
-                border-radius: var(--radius-full);
-                border: 1px solid var(--networkle-stroke);
-                background: var(--networkle-surface);
-                color: var(--text-secondary);
-                font-size: var(--text-xs);
-                cursor: pointer;
-            }
-            .role-chip.picked {
-                border-color: var(--accent);
-                background: var(--accent);
-                color: var(--text-on-accent);
-            }
-            .typeahead {
-                display: grid;
-                gap: var(--space-2);
-            }
-            .typeahead .selected {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-                padding: 4px var(--space-2);
-                background: var(--selection-bg);
-                border: 1px solid var(--accent);
-                border-radius: var(--radius-full);
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                width: fit-content;
-            }
-            .clear-btn { ${clearSelection} }
-            .results {
-                display: grid;
-                gap: 2px;
-                max-height: 180px;
-                overflow-y: auto;
-                border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-md);
-                background: var(--networkle-surface);
-            }
-            .result-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                cursor: pointer;
-                border: none;
-                background: transparent;
-                color: var(--text-primary);
-                text-align: left;
-                font-size: var(--text-sm);
-            }
-            .result-row:hover { background: var(--selection-bg); }
-            .result-row .email {
-                margin-left: auto;
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
             }
             .hint-row {
                 font-size: var(--text-xs);
@@ -565,17 +424,9 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
         return recordList(result.items);
     }
 
-    _hasPublicGrant() {
-        return this._grants().some((grant) => grant.grant_type === SUBJECT_PUBLIC);
-    }
-
     _onPickSubject(subject: string) {
         this._grantSubject = subject;
         this._grantSubmitError = '';
-    }
-
-    _onPickRole(role: string) {
-        this._grantRole = role;
     }
 
     _onUserQueryInput(e: CustomEvent<{ value: string }>) {
@@ -651,13 +502,6 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
 
     _onRevokeGrant(grantId: string) {
         this._grantRevokeOp.run({ grant_id: grantId });
-    }
-
-    _iconForSubject(subject: string): string {
-        if (subject === SUBJECT_PUBLIC) return 'globe';
-        if (subject === SUBJECT_USER) return 'user';
-        if (subject === SUBJECT_COMPANY) return 'building';
-        return 'lock';
     }
 
     _formatGrantTarget(grant: Record<string, unknown>): string {
@@ -843,48 +687,15 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
     }
 
     _renderTemplates() {
-        const items = this._availableTemplates();
-        if (this._templates.loading && items.length === 0) {
-            return html`<platform-empty-state loading></platform-empty-state>`;
-        }
-        if (items.length === 0) {
-            return html`<platform-empty-state icon="layers" title=${this.t('namespace_modal.templates_empty')}></platform-empty-state>`;
-        }
-        const draft = this._createForm.draft;
-        return html`
-            <div class="template-grid">
-                ${items.map((template) => {
-                    const templateId = template.template_id;
-                    if (typeof templateId !== 'string' || templateId.length === 0) {
-                        throw new Error('namespace-modal: template_id required');
-                    }
-                    const templateName = typeof template.name === 'string' ? template.name : templateId;
-                    const templateDescription = typeof template.description === 'string' ? template.description : '';
-                    return html`
-                    <button
-                        type="button"
-                        class="template-card ${draft.template_id === templateId ? 'active' : ''}"
-                        @click=${() => this._onTemplateSelect(templateId)}
-                    >
-                        <div class="template-title">
-                            <platform-icon name=${this._templateIcon(template.icon)} size="16"></platform-icon>
-                            ${templateName}
-                        </div>
-                        <div class="template-description">
-                            ${templateDescription.length > 0 ? templateDescription : this.t('namespace_modal.template_no_description')}
-                        </div>
-                        <div class="template-id">${templateId}</div>
-                    </button>
-                `;
-                })}
-            </div>
-        `;
-    }
-
-    _templateIcon(icon: unknown): string {
-        if (typeof icon !== 'string') return 'folder';
-        const value = icon.trim();
-        return value.length === 0 ? 'folder' : value;
+        return renderNamespaceTemplates({
+            emptyTitle: this.t('namespace_modal.templates_empty'),
+            noDescription: this.t('namespace_modal.template_no_description'),
+            items: this._availableTemplates(),
+            loading: this._templates.loading,
+            selected: this._createForm.draft.template_id,
+            showId: true,
+            onSelect: id => this._onTemplateSelect(id),
+        });
     }
 
     _namespaceItemForEdit(): Record<string, unknown> | null {
@@ -1147,7 +958,7 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
     _renderGrantItem(grant: Record<string, unknown>): TemplateResult {
         const target = this._formatGrantTarget(grant);
         return renderAccessGrantRow({
-            icon: this._iconForSubject(typeof grant.grant_type === 'string' ? grant.grant_type : ''),
+            icon: grantIconName(typeof grant.grant_type === 'string' ? grant.grant_type : ''),
             target,
             role: this.t(`namespace_modal.grants_role_${typeof grant.role === 'string' ? grant.role : ''}`),
             revokeLabel: this.t('namespace_modal.grants_revoke'),
@@ -1164,19 +975,15 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
 
     _renderGrantForm() {
         const busy = this._grantCreateOp.busy;
+        const t = (key: string) => this.t(`namespace_modal.grants_${key}`);
         return html`
             <div class="grant-form">
                 <div class="field-label">${this.t('namespace_modal.grants_add_title')}</div>
-                <div>
-                    <div class="field-label">${this.t('namespace_modal.grants_subject_label')}</div>
-                    <div class="subject-chips">
-                        ${this._renderSubjectChip(SUBJECT_USER, 'user', false)}
-                        ${this._renderSubjectChip(SUBJECT_COMPANY, 'building', false)}
-                    </div>
-                </div>
+                ${renderGrantSubjects(t, this._grantSubject, subject => this._onPickSubject(subject),
+                    'hidden')}
                 ${this._grantSubject === SUBJECT_USER ? this._renderUserPicker() : nothing}
                 ${this._grantSubject === SUBJECT_COMPANY ? this._renderCompanyInput() : nothing}
-                ${this._renderRolePicker()}
+                ${renderGrantRoles(t, this._grantRole, role => { this._grantRole = role; })}
                 ${this._grantSubmitError.length > 0
                     ? html`<div class="submit-error">${this._grantSubmitError}</div>`
                     : nothing}
@@ -1191,41 +998,6 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
                             ? this.t('namespace_modal.grants_submitting')
                             : this.t('namespace_modal.grants_submit')}
                     </button>
-                </div>
-            </div>
-        `;
-    }
-
-    _renderSubjectChip(subject: string, icon: string, disabled: boolean): TemplateResult {
-        const picked = this._grantSubject === subject;
-        return html`
-            <button
-                type="button"
-                class="subject-chip ${picked ? 'picked' : ''}"
-                ?disabled=${disabled && !picked}
-                @click=${() => this._onPickSubject(subject)}
-            >
-                <span class="chip-title">
-                    <platform-icon name=${icon} size="14"></platform-icon>
-                    ${this.t(`namespace_modal.grants_subject_${subject}`)}
-                </span>
-                <span class="chip-desc">${this.t(`namespace_modal.grants_subject_${subject}_desc`)}</span>
-            </button>
-        `;
-    }
-
-    _renderRolePicker() {
-        return html`
-            <div>
-                <div class="field-label">${this.t('namespace_modal.grants_role_label')}</div>
-                <div class="role-chips">
-                    ${ROLES.map((role) => html`
-                        <button
-                            type="button"
-                            class="role-chip ${this._grantRole === role ? 'picked' : ''}"
-                            @click=${() => this._onPickRole(role)}
-                        >${this.t(`namespace_modal.grants_role_${role}`)}</button>
-                    `)}
                 </div>
             </div>
         `;

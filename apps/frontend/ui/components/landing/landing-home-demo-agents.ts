@@ -1,6 +1,7 @@
 /**
  * Секция главной: три публичных демо-агента (lawyer, support_demo, psy) + flow-ui-drawer.
  */
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
@@ -59,7 +60,7 @@ export class LandingHomeDemoAgents extends PlatformElement {
             }
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+                ${responsiveColumns('auto-fill', 280)}
                 gap: var(--space-6);
             }
             .card-image {

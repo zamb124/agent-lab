@@ -1,11 +1,9 @@
-import { types as debugTypes } from "node:util";
-
 let stepPlan = {depth: 64, breakpoints: []};
 globalThis.linnexDebugLine = (line, values, ...pending) => {
     const breakpoint = stepPlan.breakpoints.includes(line);
     if (!stepPlan.depth && !breakpoint) return;
-    const stack = new Error().stack.split("\n").slice(2).filter(row => /\/user\.m[jt]s:/.test(row))
-        .map(row => row.trim().split(" (")[0].slice(3));
+    const stack = sites(new Error()).filter(site => site.getFileName() === userURL)
+        .map(site => site.getFunctionName() || "<module>");
     if (stack.length > stepPlan.depth && !breakpoint) return;
     let remaining = FLOW_DEBUG_NODES;
     const snapshot = (value, depth = 0) => {

@@ -2,6 +2,8 @@
  * Glass Morphism — общие стили для glassmorphism-эффектов
  * Используются во всех компонентах платформы
  */
+import { responsiveColumns } from './grid.styles.js';
+import { iconTile } from './icon-tile.styles.js';
 import { css } from 'lit';
 
 export const glassStyles = css`
@@ -42,29 +44,56 @@ export const glassStyles = css`
     .glass-interactive:focus-visible { outline: var(--focus-outline); }
 `;
 
+/** Common geometry for standalone object cards, including selectable ones. */
+export const cardFrame = css`
+    box-sizing: border-box;
+    min-width: 0;
+    border-radius: var(--radius-lg);
+    overflow-wrap: anywhere;
+`;
+
+export const borderedCard = css`
+    ${cardFrame}
+    border: 1px solid var(--glass-border-subtle);
+`;
+
+/** Neutral object surface, independent of the content layout. */
+export const cardSurface = css`
+    ${borderedCard}
+    background: var(--glass-solid-subtle);
+`;
+
+export const cardStack = css`
+    ${borderedCard}
+    display: flex;
+    flex-direction: column;
+    padding: var(--space-4);
+    gap: var(--space-3);
+    background: var(--bg-surface);
+`;
+
+export const compactCardStack = css`
+    ${cardStack}
+    padding: var(--space-3);
+    gap: var(--space-2);
+`;
+
 /** Catalog entries with independent controls or a single link. For selection use platform-picker-card. */
 export const catalogCardStyles = css`
     .catalog-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+        ${responsiveColumns('auto-fit', 19, 'rem')}
         gap: var(--space-3);
     }
     .catalog-grid--compact {
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+        ${responsiveColumns('auto-fit', 13, 'rem')}
     }
     .catalog-card {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-3);
-        min-width: 0;
-        padding: var(--space-4);
-        border-radius: var(--radius-lg);
+        ${cardStack}
         background: var(--glass-solid-subtle);
-        border: 1px solid var(--border-subtle);
-        box-sizing: border-box;
+        border-color: var(--border-subtle);
         text-align: start;
         color: var(--text-primary);
-        overflow-wrap: anywhere;
         transition: var(--motion-transition-interactive);
     }
     .catalog-card:hover,
@@ -89,12 +118,7 @@ export const catalogCardStyles = css`
         margin-inline-start: auto;
     }
     .catalog-icon {
-        width: 36px;
-        height: 36px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: var(--radius-md);
+        ${iconTile(36)}
         color: var(--platform-btn-primary-text);
     }
     .catalog-icon.tone-accent { background: var(--accent); }

@@ -1,9 +1,5 @@
 """Общие контракты platform capabilities и code execution."""
 
-from core.capabilities.error_response import (
-    code_execution_failed_response,
-    code_validation_failed_response,
-)
 from core.capabilities.lsp_workspace import LanguageSdk, build_lsp_workspace
 from core.capabilities.models import (
     CAPABILITY_LANGUAGE_SET,
@@ -111,8 +107,6 @@ __all__ = [
     "SANDBOX_CAPABILITY_TOKEN_AUDIENCE",
     "active_execution_token_public_key_b64",
     "assert_capability_allowed",
-    "code_execution_failed_response",
-    "code_validation_failed_response",
     "derive_ed25519_public_key_b64",
     "derive_execution_token_keypair_from_secret",
     "execution_token_exp",

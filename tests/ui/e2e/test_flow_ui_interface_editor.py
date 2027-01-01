@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 import pytest
 from playwright.async_api import Page, Route, expect
@@ -106,7 +107,7 @@ async def test_flow_ui_interface_editor_opens_with_canvas_and_problems(
 async def test_lara_reviews_interface_changes_in_the_shared_drawer(
     mock_llm_redis: SeedMockLLM,
     flows_ui: AppUI, ui_page_system: Page,
-    auth_token_system: str, unique_id: str,
+    auth_token_system: str, unique_id: str, tmp_path: Path,
 ) -> None:
     page = ui_page_system
     flow_id = flows_doc_flow_id("iface_lara", unique_id)
@@ -156,16 +157,27 @@ async def test_lara_reviews_interface_changes_in_the_shared_drawer(
         metadata = require_json_object(params["metadata"])
         assert set(require_json_array(metadata["client_tools"])) == {"flows_editor_read_interface", "flows_editor_propose_interface"}
         assert require_json_object(metadata["variables"])["screen"] == "flow_editor_interface"
-        review = page.locator("platform-confirm-modal")
+        review = page.locator("flows-interface-editor platform-draft-review[active]")
         await expect(review.locator("summary")).to_contain_text("FAQ", timeout=65_000)
+        await expect(page.locator("flow-ui-drawer[open]")).to_have_count(0)
         tabs = page.locator(INTERFACE_PAGE_TAB_SELECTOR)
         await expect(tabs).to_have_count(1)
-        await review.locator(".btn-primary").click()
+        _ = await page.screenshot(path=tmp_path / "interface-review.png", animations="disabled")
+        await review.locator('[data-action="apply"] button').click()
         await expect(tabs).to_have_count(2)
+        changed = page.locator("flows-interface-editor .frame[data-lara-change]")
+        feedback = page.locator("flows-interface-editor .draft-feedback")
+        await expect(changed).to_have_css("outline-style", "solid")
+        await expect(feedback).to_contain_text("FAQ")
+        _ = await page.screenshot(path=tmp_path / "interface-applied.png", animations="disabled")
         await expect(flows_interface_canvas_block(page, "heading")).to_contain_text("How to order")
-        await expect(page.locator(chat)).to_contain_text("Draft updated.", timeout=30_000)
         await page.locator("flows-interface-toolbar").get_by_role("button", name=re.compile(r"^(Undo|Отменить)$")).click()
         await expect(tabs).to_have_count(1)
+        await expect(changed).to_have_count(0)
+        await expect(feedback).to_have_count(0)
+        _ = await page.screenshot(path=tmp_path / "interface-undo.png", animations="disabled")
+        await page.locator("flows-editor-header").get_by_role("button", name=re.compile(r"\bLara\b")).click()
+        await expect(page.locator(chat)).to_contain_text("Draft updated.", timeout=30_000)
     finally:
         await page.unroute("**/api/v1/lara", seed_next_model_turn)
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

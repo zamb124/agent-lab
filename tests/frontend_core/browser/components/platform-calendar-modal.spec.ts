@@ -64,7 +64,11 @@ describe('platform-calendar-modal', () => {
         expect(modal._eventMetadata).to.deep.equal({});
         expect(modal._eventAttachments).to.deep.equal([]);
         expect(root.querySelector('.event-compose-row platform-button')).to.exist;
-        qs(root, '.event-dialog-header-actions button').click();
+        const close = qs(root, '.event-dialog-icon-btn');
+        const size = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 32;
+        expect(close.offsetWidth).to.equal(size);
+        expect(close.offsetHeight).to.equal(size);
+        close.click();
         await elementUpdated(modal);
         expect(root.querySelector('.event-compose')).to.equal(null);
         expect(api.calls.some(call => call.url.endsWith('/calendar/events'))).to.equal(false);

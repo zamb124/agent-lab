@@ -51,6 +51,7 @@ from core.context import reset_context, set_context
 from core.identity.system_bootstrap import build_system_admin_job_context
 from core.models.billing_models import UsageRecord
 from core.models.identity_models import Company
+from core.models.router_operation import RouterOperation
 from core.utils.time import utcnow
 from scripts.testing.load_metrics import elapsed, timings
 from scripts.testing.paths import RUN_DIR
@@ -158,6 +159,16 @@ async def test_flow_auto_free_turn(
             client, None, messages, None, state.context_id, state.task_id, None, state, iteration=iteration,
         )]
 
+    async def await_reset() -> None:
+        assert (await RouterOperation.free_pauses([provider]))[provider] == 1
+        assert frontend_di.router_http.access is not None
+        cache = frontend_di.router_http.access.free_models
+        assert cache is not None
+        assert not any(item.provider == provider for item in await cache.available_records(llm))
+        async with asyncio.timeout(4):
+            while await RouterOperation.free_pauses([provider]):
+                await asyncio.sleep(0.1)
+
     since = utcnow()
     async with record.context():
         await ensure_workflow_started(di=di, state=state, flow_id=flow, branch_id=state.branch_id)
@@ -205,6 +216,7 @@ async def test_flow_auto_free_turn(
         assert limited.value.response.status_code == 429
         assert limited.value.response.headers["x-linnex-model-refused"] == "true"
         assert sends[2:] == ["Bearer limited-pool-key"]
+        await await_reset()
         config.api_key = "free-key"
         confirm_emulated_free(llm, provider)
         assert len(await read(7)) > 1
@@ -215,6 +227,7 @@ async def test_flow_auto_free_turn(
             _ = await read(6)
         assert veto.value.response.status_code == 429
         assert sends[4:] == ["Bearer veto-pool-key"]
+        await await_reset()
         config.api_key = "uncertain-pool-key"
         confirm_emulated_free(llm, provider)
         with pytest.raises(httpx2.HTTPStatusError) as uncertain:

@@ -5,11 +5,12 @@
  * описание с AI-автозаполнением, метки. Один экземпляр на create/edit.
  */
 
-import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { photoPickerStyles, renderPhotoPicker } from '@platform/lib/components/photo-picker.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
-import { unsafeHTML } from 'lit/directives/unsafe-html.js';
+import { filterGroupStyles, renderFilterTag } from '@platform/lib/components/filter-tag.js';
+import { badgeIcon, renderAllergens, toggleProductTag } from '../components/product-tags.js';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -35,11 +36,6 @@ interface NutritionValue {
     fat_g?: number;
     carb_g?: number;
 }
-
-const ALLERGEN_CODES = [
-    'gluten', 'dairy', 'egg', 'fish', 'shellfish', 'nuts', 'peanuts',
-    'soy', 'sesame', 'mustard', 'celery', 'lupin', 'molluscs', 'sulphites',
-] as const;
 
 export interface ProductDraft {
     product_id?: string;
@@ -125,44 +121,24 @@ export class ShopProductModal extends PlatformModal {
     };
 
     static override styles = [
+        filterGroupStyles,
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
         css`
             .body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
             .top { display: grid; grid-template-columns: 120px 1fr; gap: var(--space-4); align-items: start; }
-            .photo-box {
-                width: 120px; height: 120px; border-radius: var(--radius-lg);
-                border: 1px dashed var(--glass-border-subtle);
-                background: color-mix(in srgb, var(--text-primary) 4%, transparent);
-                cursor: pointer; overflow: hidden; position: relative;
-                display: flex; flex-direction: column; align-items: center; justify-content: center;
-                gap: var(--space-1); color: var(--text-tertiary); font-size: var(--text-xs);
-            }
-            .photo-box:hover { border-color: var(--accent); color: var(--accent); }
-            .photo-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+            ${photoPickerStyles}
             .photo-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2); }
             .fields { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
             .row2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
             .desc-row { display: flex; flex-direction: column; gap: var(--space-2); }
             .desc-ai { align-self: flex-end; }
-            .badges { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-            .bchip {
-                display: inline-flex; align-items: center; gap: var(--space-1);
-                padding: var(--space-1) var(--space-2); border-radius: var(--radius-full);
-                border: 1px solid var(--border-default); background: var(--glass-solid-subtle);
-                color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--font-medium);
-                cursor: pointer; user-select: none;
-            }
-            .bchip.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
-            .bchip svg { width: 13px; height: 13px; fill: currentColor; }
             .actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
             .sec-title { ${sectionCaption} }
             .nutri-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); }
             .ov-field { position: relative; }
             .ov-field > platform-catalog-source-badge { position: absolute; top: -9px; right: 0; z-index: 1; }
-            .photo-box platform-catalog-source-badge { position: absolute; top: -9px; right: -4px; z-index: 2; }
             @media (max-width: 560px) {
                 .top { grid-template-columns: 1fr; }
-                .photo-box { width: 100%; height: 160px; }
             }
         `,
     ];
@@ -275,42 +251,6 @@ export class ShopProductModal extends PlatformModal {
             resettable
             @catalog-source-reset=${() => this._resetField(field)}
         ></platform-catalog-source-badge>`;
-    }
-
-    private _iconSvg(path: string) {
-        return unsafeHTML(`<svg viewBox="0 -960 960 960"><path d="${path}"/></svg>`);
-    }
-
-    private _allergenLabel(code: string): string {
-        switch (code) {
-            case 'gluten': return this.t('menu.allergen_gluten');
-            case 'dairy': return this.t('menu.allergen_dairy');
-            case 'egg': return this.t('menu.allergen_egg');
-            case 'fish': return this.t('menu.allergen_fish');
-            case 'shellfish': return this.t('menu.allergen_shellfish');
-            case 'nuts': return this.t('menu.allergen_nuts');
-            case 'peanuts': return this.t('menu.allergen_peanuts');
-            case 'soy': return this.t('menu.allergen_soy');
-            case 'sesame': return this.t('menu.allergen_sesame');
-            case 'mustard': return this.t('menu.allergen_mustard');
-            case 'celery': return this.t('menu.allergen_celery');
-            case 'lupin': return this.t('menu.allergen_lupin');
-            case 'molluscs': return this.t('menu.allergen_molluscs');
-            case 'sulphites': return this.t('menu.allergen_sulphites');
-            default: throw new Error(`ShopProductModal: unknown allergen ${code}`);
-        }
-    }
-
-    private _toggleAllergen(code: string) {
-        this._allergens = this._allergens.includes(code)
-            ? this._allergens.filter((item) => item !== code)
-            : [...this._allergens, code];
-    }
-
-    private _toggleBadge(key: string) {
-        this._badges = this._badges.includes(key)
-            ? this._badges.filter((b) => b !== key)
-            : [...this._badges, key];
     }
 
     private get _saving(): boolean {
@@ -440,15 +380,13 @@ export class ShopProductModal extends PlatformModal {
                     ></platform-catalog-product-card>
                 ` : nothing}
                 <div class="top">
-                    <button class="photo-box" title=${this.t('menu.photo_pick')}
-                        style="position:relative"
-                        ?disabled=${this._uploadOp.busy}
-                        @click=${() => this.renderRoot.querySelector<HTMLInputElement>('#photo-input')?.click()}>
-                        ${this._photoPreview === ''
-                            ? html`<platform-icon name="image" size="24"></platform-icon><span>${this.t('menu.photo_pick')}</span>`
-                            : html`<img src=${this._photoPreview} alt="">`}
+                    <div class="ov-field">
+                        ${renderPhotoPicker({
+                            layout: 'product', id: 'photo-input', label: this.t('menu.photo_pick'),
+                            preview: this._photoPreview, busy: this._uploadOp.busy, onChange: this._uploadPhoto,
+                        })}
                         ${this._badge('image_file_ids')}
-                    </button>
+                    </div>
                     <div class="fields">
                         <div class="ov-field">
                             <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('menu.field_name')} .value=${this._name}
@@ -463,11 +401,6 @@ export class ShopProductModal extends PlatformModal {
                         </div>
                     </div>
                     <div class="photo-actions">
-                        ${renderFileInput({
-                            id: 'photo-input',
-                            accept: 'image/*',
-                            onChange: this._uploadPhoto,
-                        })}
                         ${this._photoFileId !== ''
                             ? html`<platform-button density="compact" variant="accent" ?loading=${this._aiEnhanceOp.busy} @click=${() => this._enhancePhoto()}>
                                   <platform-icon name="sparkle" size="14"></platform-icon> ${this.t('menu.ai_enhance')}
@@ -491,9 +424,10 @@ export class ShopProductModal extends PlatformModal {
                     </platform-button>
                 </div>
                 ${badges.length > 0
-                    ? html`<div class="badges">${badges.map((b) => html`
-                          <button type="button" class="bchip ${this._badges.includes(b.key) ? 'on' : ''}"
-                              @click=${() => this._toggleBadge(b.key)}>${this._iconSvg(b.icon_path)} ${b.label}</button>`)}</div>`
+                    ? html`<div class="filter-group">${badges.map(b => renderFilterTag(
+                        html`${badgeIcon(b.icon_path)}<span>${b.label}</span>`, this._badges.includes(b.key),
+                        () => { this._badges = toggleProductTag(this._badges, b.key); },
+                    ))}</div>`
                     : nothing}
                 <platform-field type="array" mode="edit" pill-density="compact" label=${this.t('menu.field_ingredients')}
                     .value=${this._ingredients}
@@ -504,12 +438,7 @@ export class ShopProductModal extends PlatformModal {
                             ? value.filter((item): item is string => typeof item === 'string')
                             : [];
                     }}></platform-field>
-                <div class="sec-title">${this.t('menu.field_allergens')}</div>
-                <div class="badges">
-                    ${ALLERGEN_CODES.map((code) => html`
-                        <button type="button" class="bchip ${this._allergens.includes(code) ? 'on' : ''}"
-                            @click=${() => this._toggleAllergen(code)}>${this._allergenLabel(code)}</button>`)}
-                </div>
+                ${renderAllergens(key => this.t(key), this._allergens, next => { this._allergens = next; })}
                 ${this.nutritionEnabled
                     ? html`
                         <div class="sec-title">${this.t('menu.nutrition_title')}</div>

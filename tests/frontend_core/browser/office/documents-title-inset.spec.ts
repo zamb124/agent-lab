@@ -119,6 +119,7 @@ describe('documents explorer title', function () {
                 await executeServerCommand('review-screenshot', {path: '/tmp/documents-' + mode + '-' + width + '.png'});
                 const field = qs(root, '.search-field').getBoundingClientRect();
                 const buttons = qs(root, '.search-mode-segment').getBoundingClientRect();
+                expect(buttons.height).to.equal(field.height);
                 expect(buttons.right).to.be.at.most(width);
                 expect(field.width).to.be.greaterThan(210);
                 expect(qs(results, '.result-card').getBoundingClientRect().right).to.be.at.most(width);
@@ -167,6 +168,30 @@ describe('documents explorer title', function () {
         await setViewport({ width: 1200, height: 640 });
         await waitUntil(() => create.slot === 'actions');
         expect(qs(shadow(create), 'button')).to.equal(action);
+    });
+
+    it('оставляет заголовку каталога место рядом с поиском и режимами', async () => {
+        seedDocuments('ru');
+        await setViewport({ width: 1100, height: 640 });
+        const bar = await fixture<TestEl>(html`
+            <office-file-toolbar page-title="Все документы"></office-file-toolbar>
+        `);
+        const root = shadow(bar);
+        const header = shadow(qs(root, 'page-header'));
+        const title = qs(header, '.title');
+        const tools = qs(root, '.tools');
+        const create = qs(root, 'platform-button[icon="plus"]');
+        await waitUntil(() => !qs(header, '.more').hidden && title.offsetWidth > 0);
+        expect(create.slot).to.equal('actions');
+        bar.setAttribute('page-title', 'Каталог a3daa81c4d67');
+        bar.setAttribute('content-search-available', '');
+        await waitUntil(() => !!root.querySelector('.search-mode-segment') && title.textContent?.includes('a3daa81c4d67') === true);
+        expect(create.slot).to.equal('actions');
+        expect(create.offsetWidth).to.equal(create.offsetHeight);
+        const line = parseFloat(getComputedStyle(title).lineHeight);
+        expect(title.offsetHeight).to.be.at.most(2 * line + 1);
+        expect(title.getBoundingClientRect().right).to.be.at.most(tools.getBoundingClientRect().left);
+        expect(bar.scrollWidth).to.be.at.most(bar.clientWidth);
     });
 
     it('переключатель вида и все действия помещаются в один ряд на телефоне', async () => {

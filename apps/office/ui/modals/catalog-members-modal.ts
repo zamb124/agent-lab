@@ -10,6 +10,7 @@
  * Для публичного каталога секция add скрыта (бэкенд отклоняет POST members).
  */
 
+import { infoPanel, memberDirectoryStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -56,43 +57,12 @@ export class OfficeCatalogMembersModal extends PlatformFormModal {
 
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
+        memberDirectoryStyles,
         css`
             .members-grid { display: grid; gap: var(--space-4); }
-            .hint {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                padding: var(--space-3);
-                background: var(--glass-solid-subtle);
-                border-radius: var(--radius-md);
-            }
-            .members-list {
-                display: flex; flex-direction: column;
-                gap: var(--space-2);
-            }
-            .member-row {
-                display: flex; align-items: center; gap: var(--space-3);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-            }
-            .member-row .name { flex: 1; font-size: var(--text-sm); color: var(--text-primary); }
-            .candidate-list {
-                display: flex; flex-direction: column;
-                gap: var(--space-1);
-                max-height: 220px;
-                overflow-y: auto;
-            }
-            .candidate-row {
-                display: flex; align-items: center; gap: var(--space-3);
-                padding: var(--space-2) var(--space-3);
-                cursor: pointer;
-                border-radius: var(--radius-md);
-            }
-            .candidate-row:hover {
-                background: var(--glass-solid-medium);
-            }
-            .candidate-row .name { flex: 1; font-size: var(--text-sm); color: var(--text-primary); }
+            .hint { ${infoPanel} }
+            .candidate-list { max-height: 220px; }
+            .member-row .name, .candidate-row .name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); color: var(--text-primary); }
             .empty {
                 color: var(--text-tertiary);
                 font-size: var(--text-sm);
@@ -250,14 +220,12 @@ export class OfficeCatalogMembersModal extends PlatformFormModal {
             ` : html`
                 <div class="candidate-list">
                     ${candidates.map((u: Record<string, unknown>) => html`
-                        <div class="candidate-row" @click=${() => this._onAdd(u.user_id)}>
+                        <button type="button" class="candidate-row" ?disabled=${this._add.busy}
+                                @click=${() => this._onAdd(u.user_id)}>
                             <platform-icon name="user" size="16"></platform-icon>
                             <span class="name">${u.name || u.user_id}</span>
-                            <platform-button variant="secondary" density="dense"
-                                    ?disabled=${this._add.busy}>
-                                ${this.t('catalog_members_modal.add_member')}
-                            </platform-button>
-                        </div>
+                            <span>${this.t('catalog_members_modal.add_member')}</span>
+                        </button>
                     `)}
                 </div>
             `}

@@ -115,7 +115,7 @@ async def test_llm_model_scores_api_upserts_lists_and_deletes_real_shared_row(
     for item in list_body["providers"]:
         diagnostics = item["diagnostics"]
         assert set(diagnostics) == {
-            "route", "spend", "eligible", "expired", "privacy_blocked", "charge_review", "quota_wait_seconds",
+            "route", "spend", "eligible", "expired", "privacy_blocked", "charge_review", "quota_wait_seconds", "daily_remaining",
             "managed", "key_count", "version", "valid_until", "quota", "quota_managed", "quota_required",
         }
         assert diagnostics["route"] in {"not_configured", "blocked", "no_proxy", "direct", "direct_then_proxy", "proxy_then_direct", "proxy"}

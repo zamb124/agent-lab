@@ -2,22 +2,24 @@
 
 import hashlib
 import json
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from core.capabilities.diagnostic import CodeExecutionErrorEnvelope
 from core.clients.redis_client import RedisClient
 from core.models.base import StrictBaseModel
 from core.types import JsonObject, JsonValue
 
-type DebugAction = Literal["into", "over", "out", "continue", "stop"]
+type DebugAction = Literal["into", "over", "out", "continue", "stop", "finish"]
 type Line = Annotated[int, Field(strict=True, gt=0, le=1_000_000)]
 _TTL = 600
 
 
 class DebugSession(StrictBaseModel):
     session_id: UUID
+    break_on_exception: bool = False
     breakpoints: list[Line] = Field(default_factory=list, max_length=128)
 
 
@@ -57,6 +59,13 @@ class DebugPause(StrictBaseModel):
     pause_id: UUID
 
 
+class DebugException(StrictBaseModel):
+    error: CodeExecutionErrorEnvelope
+    call_id: UUID
+    remaining_ms: int = Field(ge=0)
+    pause_id: UUID
+
+
 class StaleDebugCommand(ValueError):
     """The pause has already been consumed or the invocation ended."""
 
@@ -64,19 +73,28 @@ class StaleDebugCommand(ValueError):
 class DebugStatus(StrictBaseModel):
     stale: bool = False
     pause: DebugPause | None = None
+    exception: DebugException | None = None
     page: DebugPage | None = None
+
+    @model_validator(mode="after")
+    def check_payload(self) -> Self:
+        if sum(value is not None for value in (self.pause, self.exception, self.page)) > 1:
+            raise ValueError("Debug response must describe a single stop or page")
+        return self
 
 
 # A page and its remaining lifetime must come from the same paused invocation.
 # Compare the one-use token before reading, even for retries of the same cursor.
 _READ = """
 local state = redis.call('GET', KEYS[1])
-if not state or string.sub(state, 1, 7) ~= 'paused:' then return nil end
+if not state then return nil end
+local terminal = string.sub(state, 1, 10) == 'exception:'
+if not terminal and string.sub(state, 1, 7) ~= 'paused:' then return nil end
 if ARGV[1] ~= '' and state ~= ARGV[1] then return nil end
 local data = redis.call('HGET', KEYS[2], ARGV[2])
 local left = redis.call('PTTL', KEYS[2])
 if not data or left <= 0 then return nil end
-return {data, left}
+return {data, left, terminal and 1 or 0}
 """
 _ADVANCE = """
 local current = redis.call('GET', KEYS[1])
@@ -106,7 +124,8 @@ class DebugChannel:
         _ = await self.redis.eval("return redis.call('DEL', KEYS[1], KEYS[2])", 2, self.key, self._pages)
 
     async def control(self, command: DebugCommand) -> DebugStatus:
-        token = f"paused:{command.pause_id}" if command.pause_id else ""
+        kind = "exception" if command.action == "finish" else "paused"
+        token = f"{kind}:{command.pause_id}" if command.pause_id else ""
         if command.cursor and (not token or command.action):
             raise StaleDebugCommand("Stale debug page")
         if command.action:
@@ -125,6 +144,10 @@ class DebugChannel:
             raise ValueError("Invalid debug response")
         if command.cursor:
             return DebugStatus(page=DebugPage.model_validate_json(frame[0]))
+        if frame[2] == 1:
+            exception = DebugException.model_validate_json(frame[0])
+            exception.remaining_ms = frame[1]
+            return DebugStatus(exception=exception)
         pause = DebugPause.model_validate_json(frame[0])
         pause.remaining_ms = frame[1]
         return DebugStatus(pause=pause)

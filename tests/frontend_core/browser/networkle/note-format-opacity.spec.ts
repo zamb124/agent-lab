@@ -282,12 +282,15 @@ describe('note markdown formatting', function () {
         await fixture(html`<networkle-note-card-view .note=${NOTE}></networkle-note-card-view>`);
         const card = noteCard();
         for (const [scope, label] of Object.entries({ agent: 'Общая', user: 'Собеседник', session: 'Сессия' })) {
-            card.note = { ...NOTE, attributes: { scope } };
+            card.note = { ...NOTE, attributes: { scope, subject_user_id: 'user-id', session_id: 'session-id' } };
             await card.updateComplete;
             const badges = shadow(card).querySelectorAll('[data-scope-stamp]');
             expect(badges.length).to.equal(1);
             const badge = badges.item(0);
             expect(badge.getAttribute('data-scope-stamp')).to.equal(scope);
+            expect(badge.getAttribute('title')).to.equal(scope === 'agent' ? label : scope + '-id');
+            expect(getComputedStyle(badge).borderRadius).to.equal('9999px');
+            expect(badge.getBoundingClientRect().height).to.equal(20);
             expect(badge.textContent?.trim()).to.equal(label);
             expect(badge.getBoundingClientRect().width).to.be.greaterThan(0);
         }

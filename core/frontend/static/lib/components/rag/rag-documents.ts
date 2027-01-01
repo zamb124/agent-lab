@@ -1,3 +1,4 @@
+import { statusDot } from '../../styles/shared/badge.styles.js';
 import { css, html, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import type { PlatformElement } from '../../platform-element/index.js';
@@ -49,11 +50,9 @@ export const ragDocumentStyles = [fileDropZoneStyles, css`
         .doc-status::before { flex-shrink: 0; }
     }
     .doc-status::before {
+        ${statusDot}
         content: '';
-        width: var(--space-2);
-        height: var(--space-2);
         background: currentColor;
-        border-radius: var(--radius-full);
     }
     .doc-status[data-status="completed"] { color: var(--success); }
     .doc-status[data-status="failed"], .doc-error { color: var(--error); }

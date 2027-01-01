@@ -1,3 +1,7 @@
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
+import { roundTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
 import { evaluationLayout } from '../../styles/flows-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -205,13 +209,7 @@ export class FlowsEvaluationTranscript extends PlatformElement {
             }
 
             .avatar {
-                width: 28px;
-                height: 28px;
-                border-radius: 50%;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex: 0 0 auto;
+                ${roundTile(28)}
                 border: 1px solid var(--border-subtle);
                 background: var(--glass-solid-medium);
                 color: var(--text-tertiary);
@@ -263,12 +261,12 @@ export class FlowsEvaluationTranscript extends PlatformElement {
             }
 
             .event-card {
+                ${cardFrame}
                 display: grid;
                 grid-template-columns: 28px minmax(0, 1fr);
                 gap: var(--space-3);
                 padding: var(--space-3);
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-lg);
                 background: color-mix(in srgb, var(--glass-solid-medium), transparent 12%);
                 box-shadow: var(--glass-shadow-strong);
             }
@@ -295,12 +293,7 @@ export class FlowsEvaluationTranscript extends PlatformElement {
             }
 
             .event-marker {
-                width: 28px;
-                height: 28px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: 50%;
+                ${roundTile(28)}
                 border: 1px solid var(--border-subtle);
                 background: var(--glass-solid-subtle);
                 color: var(--text-tertiary);
@@ -352,13 +345,10 @@ export class FlowsEvaluationTranscript extends PlatformElement {
             }
 
             .error-box {
-                display: flex;
+                ${inlineAlert}
                 flex-direction: column;
-                gap: 6px;
-                padding: var(--space-3);
-                border: 1px solid color-mix(in srgb, var(--error), transparent 52%);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--error), transparent 90%);
+                align-items: stretch;
+                border: 1px solid var(--error-border);
             }
 
             .error-label {
@@ -381,7 +371,7 @@ export class FlowsEvaluationTranscript extends PlatformElement {
 
             .payload-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+                ${responsiveColumns('auto-fit', 180)}
                 gap: var(--space-2);
             }
 

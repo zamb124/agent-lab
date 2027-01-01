@@ -1,8 +1,17 @@
+import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { fixture, html, waitUntil, elementUpdated } from '../helpers/render.js';
-import { ensureTokensLoaded, qs, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.js';
 import { DebugSnapshot } from '../../../../apps/flows/ui/components/editors/flows-debug-inspector.js';
 import '../../../../apps/flows/ui/components/editors/flows-code-editor.js';
 import type { DebugPause } from '@platform/lib/events/wire/flows.gen.js';
+
+export function watchCopies() {
+    const copies: unknown[] = [];
+    getPlatformBus().subscribeAny(event => {
+        if (event.type === CoreEvents.UI_CLIPBOARD_COPY_REQUESTED) copies.push(event.payload);
+    });
+    return copies;
+}
 
 export function pause(): DebugPause {
     return {
@@ -32,5 +41,31 @@ export async function mount(language: string, source: string) {
     await waitUntil(() => editor._editorView, 'CodeMirror', { timeout: 15000 });
     editor._snapshot = new DebugSnapshot(pause(), language, null);
     await elementUpdated(editor);
+    return editor;
+}
+
+export async function mountException(suffix = '') {
+    const code = [
+        'def average(total, count):', '    return total / count', '',
+        'def summarize(xs):', '    return average(sum(xs), len(xs))', '',
+        'async def run(args, state):', '    return summarize(args["rows"])',
+    ].join('\n') + suffix;
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
+    const revision = 'sha256:' + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+    const editor = await mount('python', code);
+    const root = shadow(editor);
+    editor._snapshot = null;
+    editor.issues = {failure_count: 1, failures: [{error: {
+        stage: 'user', service: 'sandbox', message: 'division by zero', exception_type: 'ZeroDivisionError',
+        diagnostic: {
+            source: {language: 'python', entrypoint: 'run', revision}, kind: 'exception',
+            frames: [
+                {scope: 'user', function: 'average', role: 'origin', location: {kind: 'range', start: [2, 12], end: [2, 25]}},
+                {scope: 'user', function: 'summarize', role: 'caller', location: {kind: 'line', line: 5}},
+                {scope: 'user', function: 'run', role: 'caller', location: {kind: 'line', line: 8}},
+            ], truncated: false, causes: [],
+        },
+    }}]};
+    await waitUntil(() => q(root, '.cm-exception-line-range'), 'verified range');
     return editor;
 }

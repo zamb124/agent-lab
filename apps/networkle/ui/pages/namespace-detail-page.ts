@@ -28,6 +28,8 @@
  *     если ещё не в allowed → namespace_update с расширенным списком.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
 import { boardColumn, detailPanel, metaRow, metadataPanel, panelHeading } from '../styles/networkle-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -331,18 +333,16 @@ export class NetworkleNamespaceDetailPage extends PlatformPage {
             .types-grid {
                 display: grid;
                 gap: var(--space-2);
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+                ${responsiveColumns('auto-fit', 260)}
             }
             .type-card {
                 display: grid;
                 grid-template-columns: minmax(0, 1fr);
-                overflow-wrap: anywhere;
                 gap: var(--space-1);
                 padding: var(--space-3);
                 border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-lg);
+                ${cardFrame}
                 background: var(--networkle-surface);
-                min-width: 0;
             }
             .type-card.locked { background: var(--glass-tint-subtle); }
             .type-card.allowed { border-color: var(--accent); }

@@ -165,7 +165,11 @@ describe('composer opacity', function () {
         expect(shadow(root).activeElement).to.equal(tools);
         await setViewport({ width: 390, height: 720 });
         expect(field.clientWidth).to.be.at.least(240);
-        expect(tools.offsetWidth).to.be.at.least(44);
+        const size = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 44;
+        for (const button of [tools, sendButton(root)]) {
+            expect(button.offsetHeight).to.equal(size);
+            expect(button.offsetWidth).to.equal(size);
+        }
     });
 
     it('слишком длинный текст гасит отправку общей непрозрачностью', async () => {

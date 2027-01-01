@@ -6,6 +6,8 @@
  * после успешной загрузки списка провайдеров).
  */
 
+import { cardSurface } from '@platform/lib/styles/shared/glass.styles.js';
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
@@ -23,11 +25,9 @@ export class RagProviderStatus extends PlatformElement {
         css`
             :host { display: block; margin-bottom: var(--space-3); }
             .provider-card {
+                ${cardSurface}
                 padding: var(--space-3) var(--space-4);
-                background: var(--glass-solid-subtle);
                 backdrop-filter: blur(var(--glass-blur-medium));
-                border-radius: var(--radius-lg);
-                border: 1px solid var(--glass-border-subtle);
             }
             .label {
                 font-size: var(--text-xs);
@@ -38,9 +38,7 @@ export class RagProviderStatus extends PlatformElement {
             }
             .provider-info { display: flex; align-items: center; gap: var(--space-2); }
             .status {
-                display: inline-block;
-                width: 8px; height: 8px;
-                border-radius: 50%;
+                ${statusDot}
                 background: var(--success);
                 box-shadow: 0 0 8px var(--success);
             }

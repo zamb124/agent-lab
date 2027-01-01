@@ -7,11 +7,15 @@ import './platform-icon.js';
 export const fileDropZoneStyles = [surfaceActionStyles, css`
     .file-drop-target {
         display: grid;
+        border-radius: var(--radius-xl);
         grid-template-columns: minmax(0, 1fr);
         min-width: 0;
         gap: var(--space-4);
     }
     .drop-zone {
+        box-sizing: border-box;
+        min-width: 0;
+        border-radius: inherit;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -19,7 +23,6 @@ export const fileDropZoneStyles = [surfaceActionStyles, css`
         gap: var(--space-2);
         padding: var(--space-5);
         border: 1px dashed var(--glass-border-strong);
-        border-radius: var(--radius-xl);
         background: var(--glass-solid-subtle);
         box-shadow: var(--glass-inner-glow-subtle), var(--glass-shadow-subtle);
         font: inherit;
@@ -30,20 +33,24 @@ export const fileDropZoneStyles = [surfaceActionStyles, css`
         transition: var(--motion-transition-colors);
         --_surface-hover-border: var(--accent);
     }
+    .drop-zone.with-actions {
+        align-items: stretch;
+        padding: var(--space-3);
+        font-weight: inherit;
+    }
     .drop-zone.compact {
         flex-direction: row;
         padding: var(--space-3);
         font-size: var(--text-sm);
     }
     .drop-zone:disabled { cursor: default; color: var(--text-secondary); }
-    .drop-zone platform-icon { flex: none; color: var(--accent); }
+    .drop-zone > platform-icon { flex: none; color: var(--accent); }
     .drop-hint { font-size: var(--text-sm); font-weight: var(--font-medium); color: var(--text-secondary); }
     .file-drop-target[data-drag] {
         outline: var(--focus-outline);
         outline-offset: -2px;
-        border-radius: var(--radius-xl);
     }
-    .file-drop-target[data-drag] > .drop-zone:enabled {
+    .file-drop-target[data-drag] > .drop-zone:is(:enabled, .with-actions) {
         background: var(--accent-subtle);
         border-color: var(--accent);
     }
@@ -54,10 +61,12 @@ type Selection = { onFile: (file: File) => void; onMultiple: () => void } | { on
 /** A single picker for toolbar, button, drop and optional paste. Transfers belong to the host. */
 export class FileDropZone {
     private readonly input = createRef<HTMLInputElement>();
+    private readonly folder = createRef<HTMLInputElement>();
 
     constructor(private readonly selection: Selection) {}
 
     readonly open = () => this.input.value?.click();
+    readonly openFolder = () => this.folder.value?.click();
 
     private select(files: FileList) {
         const first = files.item(0);
@@ -75,9 +84,11 @@ export class FileDropZone {
         this.select(files);
     };
 
-    renderInput(disabled: boolean, accept?: string) {
+    renderInput(disabled: boolean, options: { accept?: string; directory?: boolean; dataRole?: string } = {}) {
         return renderFileInput({
-            inputRef: this.input, multiple: 'onFiles' in this.selection, disabled, ...(accept ? { accept } : {}),
+            ...options,
+            inputRef: options.directory ? this.folder : this.input,
+            multiple: 'onFiles' in this.selection, disabled,
             onChange: event => {
                 event.stopPropagation();
                 if (event.currentTarget instanceof HTMLInputElement && event.currentTarget.files) {

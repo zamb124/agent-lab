@@ -30,7 +30,7 @@ describe('taskActivity local tool highlighting', () => {
         );
         expect(items).toHaveLength(1);
         expect(items[0]!.kind).toBe('local_tool');
-        expect(items[0]!.label).toBe('read · documents/отчёт.txt');
+        expect(items[0]!.label).toBe('Чтение локального файла · documents/отчёт.txt');
     });
 
     it('uses command as the visible target for local_shell', () => {
@@ -44,7 +44,7 @@ describe('taskActivity local tool highlighting', () => {
             'ru',
         );
         expect(items[0]!.kind).toBe('local_tool');
-        expect(items[0]!.label).toBe('shell · python scripts/build.py');
+        expect(items[0]!.label).toBe('Команда на устройстве · python scripts/build.py');
     });
 
 
@@ -63,13 +63,13 @@ describe('taskActivity local tool highlighting', () => {
                 {
                     artifactId: 'a2',
                     name: 'tool_result:c1',
-                    parts: [{ data: { tool: 'local_read', tool_call_id: 'c1', result: 'содержимое' } }],
+                    parts: [{ data: { tool: 'local_read', tool_call_id: 'c1', outcome: 'ok', result: 'содержимое' } }],
                 },
             ],
         };
         const items = taskActivity(task, { show_activity: true, tool_calls: 'detailed', errors: 'detailed' }, 'ru');
         expect(items).toHaveLength(1);
-        expect(items[0]!.label).toBe('read · documents/отчёт.txt');
+        expect(items[0]!.label).toBe('Чтение локального файла · documents/отчёт.txt');
         expect(items[0]!.status).toBe('done');
     });
 
@@ -84,6 +84,6 @@ describe('taskActivity local tool highlighting', () => {
             'ru',
         );
         expect(items[0]!.kind).toBe('tool');
-        expect(items[0]!.label).toBe('web_search');
+        expect(items[0]!.label).toBe('Поиск в интернете');
     });
 });

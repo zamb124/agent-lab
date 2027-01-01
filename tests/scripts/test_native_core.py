@@ -41,6 +41,7 @@ def test_router_links_the_same_pure_crates_without_a_python_runtime() -> None:
 def test_billing_gate_rejects_an_independent_journal_formula() -> None:
     for path, name in (
         ("core/billing/router.py", "router_scope_digest"),
+        ("core/billing/router.py", "router_settlement"),
         ("core/ai/router_access.py", "router_selection_digest"),
     ):
         code = (ROOT / path).read_text()

@@ -5497,6 +5497,66 @@
         "title": "CodeContractAnalyzeResponse",
         "description": "Ответ статического анализа кода sandbox."
       },
+      "CodeDiagnostic": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "exception",
+              "thrown_value",
+              "panic",
+              "returned_error",
+              "build"
+            ],
+            "title": "Kind"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceRevision"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionFrame"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "title": "Frames"
+          },
+          "causes": {
+            "items": {
+              "$ref": "#/components/schemas/ExceptionCause"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Causes"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "no_stack"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "source",
+          "frames",
+          "causes",
+          "truncated"
+        ],
+        "title": "CodeDiagnostic"
+      },
       "CodeDocumentationResponse": {
         "properties": {
           "markdown": {
@@ -5576,6 +5636,93 @@
         ],
         "title": "CodeEdgeCondition",
         "description": "Типизированное условие перехода через durable code activity."
+      },
+      "CodeExecutionErrorEnvelope": {
+        "properties": {
+          "service": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Service"
+          },
+          "stage": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Stage"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Message"
+          },
+          "exception_type": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Exception Type"
+          },
+          "diagnostic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CodeDiagnostic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stdout": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stdout"
+          },
+          "stderr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stderr"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "service",
+          "stage",
+          "message",
+          "exception_type"
+        ],
+        "title": "CodeExecutionErrorEnvelope"
       },
       "CodeLspSession": {
         "properties": {
@@ -14799,6 +14946,49 @@
         ],
         "title": "ExceptionAbsorbAllowName"
       },
+      "ExceptionCause": {
+        "properties": {
+          "parent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "exception_type": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Exception Type"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 4096,
+            "title": "Message"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionFrame"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "title": "Frames"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "parent",
+          "exception_type",
+          "message",
+          "frames"
+        ],
+        "title": "ExceptionCause"
+      },
       "ExecuteRequest": {
         "properties": {
           "debug": {
@@ -14890,6 +15080,18 @@
       },
       "ExecuteResponse": {
         "properties": {
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionFailure"
+            },
+            "type": "array",
+            "title": "Failures"
+          },
+          "failure_count": {
+            "type": "integer",
+            "title": "Failure Count",
+            "default": 0
+          },
           "success": {
             "type": "boolean",
             "title": "Success"
@@ -15039,6 +15241,92 @@
         ],
         "title": "ExecutionExceptionRecord",
         "description": "Запись об исключении, обработанном как ответ (режим exception_as_response)."
+      },
+      "ExecutionFailure": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/CodeExecutionErrorEnvelope"
+          },
+          "item_index": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Index"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ExecutionFailure"
+      },
+      "ExecutionFrame": {
+        "properties": {
+          "function": {
+            "type": "string",
+            "maxLength": 128,
+            "title": "Function"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "user",
+              "library"
+            ],
+            "title": "Scope"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "origin",
+              "creation",
+              "caller"
+            ],
+            "title": "Role"
+          },
+          "location": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SourceRange"
+              },
+              {
+                "$ref": "#/components/schemas/SourcePoint"
+              },
+              {
+                "$ref": "#/components/schemas/SourceLine"
+              },
+              {
+                "$ref": "#/components/schemas/MissingLocation"
+              }
+            ],
+            "title": "Location",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "line": "#/components/schemas/SourceLine",
+                "point": "#/components/schemas/SourcePoint",
+                "range": "#/components/schemas/SourceRange",
+                "unavailable": "#/components/schemas/MissingLocation"
+              }
+            }
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "function",
+          "scope",
+          "role",
+          "location"
+        ],
+        "title": "ExecutionFrame"
       },
       "ExecutionState-Input": {
         "properties": {
@@ -33617,6 +33905,30 @@
         "title": "MethodOption",
         "description": "Один пункт выбора способа подтверждения в `methods` из start."
       },
+      "MissingLocation": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "unavailable",
+            "title": "Kind"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "external",
+              "unsupported_location"
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "title": "MissingLocation"
+      },
       "MobileCompletion": {
         "properties": {
           "ticket": {
@@ -39730,6 +40042,94 @@
         "title": "SimpleEdgeCondition",
         "description": "Типизированное условие перехода по значению из ExecutionState."
       },
+      "SourceLine": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "line",
+            "title": "Kind"
+          },
+          "line": {
+            "type": "integer",
+            "maximum": 1048577.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Line"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "line"
+        ],
+        "title": "SourceLine"
+      },
+      "SourcePoint": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "point",
+            "title": "Kind"
+          },
+          "start": {
+            "items": {
+              "type": "integer",
+              "maximum": 1048577.0,
+              "exclusiveMinimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Start"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "start"
+        ],
+        "title": "SourcePoint"
+      },
+      "SourceRange": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "range",
+            "title": "Kind"
+          },
+          "start": {
+            "items": {
+              "type": "integer",
+              "maximum": 1048577.0,
+              "exclusiveMinimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Start"
+          },
+          "end": {
+            "items": {
+              "type": "integer",
+              "maximum": 1048577.0,
+              "exclusiveMinimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "End"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "start",
+          "end"
+        ],
+        "title": "SourceRange"
+      },
       "SourceResponse": {
         "properties": {
           "path": {
@@ -39765,6 +40165,39 @@
           "source"
         ],
         "title": "SourceResponse"
+      },
+      "SourceRevision": {
+        "properties": {
+          "language": {
+            "type": "string",
+            "enum": [
+              "python",
+              "javascript",
+              "typescript",
+              "go",
+              "csharp"
+            ],
+            "title": "Language"
+          },
+          "entrypoint": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Entrypoint"
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$",
+            "title": "Revision"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "language",
+          "entrypoint",
+          "revision"
+        ],
+        "title": "SourceRevision"
       },
       "Span": {
         "properties": {
@@ -42544,6 +42977,16 @@
       },
       "ValidateResponse": {
         "properties": {
+          "execution_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CodeExecutionErrorEnvelope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "valid": {
             "type": "boolean",
             "title": "Valid"

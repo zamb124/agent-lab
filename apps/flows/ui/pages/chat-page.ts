@@ -1,5 +1,6 @@
 /** User-facing Flow UI host. Chat is only the default document template. */
 
+import { companyNamespaceHeader } from '@platform/lib/utils/platform-namespace-header.js';
 import { renderFlowVoicePrice } from '@platform/lib/components/platform-price-chip.js';
 import '../modals/flows-browser-preview-modal.js';
 import { selectedPaymentRoute } from '@platform/lib/components/llm/model-registry.js';
@@ -384,6 +385,7 @@ export class ChatPage extends PlatformPage {
                     branch-id=${this._branch()}
                     context-id=${this._contextId}
                     company-id=${owner.companyId}
+                    .getRequestHeaders=${() => companyNamespaceHeader(owner.companyId)}
                     user-id=${owner.userId}
                     .renderVoicePrice=${renderFlowVoicePrice}
                     model-picker

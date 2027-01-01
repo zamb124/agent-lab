@@ -23,6 +23,7 @@
  *   - 'change' { config }  // полный объект (мерж с предыдущим)
  */
 
+import { inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { inlineAlert, inlineNotice } from '@platform/lib/styles/shared/records.styles.js';
 import { watchProviderSettings } from '@platform/lib/components/llm/provider-settings-link.js';
@@ -32,7 +33,7 @@ import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { describeModel, modelOptionBadge } from '@platform/lib/components/llm/model-registry.js';
 import {
-    completeFallbacks, fallbackDrafts, matchesFallbackPayer, type StepRoute, stepRoute, LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER, modelChoice, modelEnumConfig,
+    completeFallbacks, fallbackDrafts, matchesFallbackPayer, type StepRoute, stepRoute, LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER, modelChoice,
 } from '@platform/lib/components/llm/model-choice.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -208,9 +209,7 @@ export class FlowsLlmConfigEditor extends PlatformElement {
                 white-space: nowrap;
             }
             .fallback-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--toolbar-action-gap);
+                ${inlineActionRow}
             }
             .fallback-body {
                 padding: 0 var(--space-2) var(--space-2);
@@ -557,7 +556,7 @@ export class FlowsLlmConfigEditor extends PlatformElement {
                             .label=${this.t('llm_config_editor.model')}
                             .hint=${this._modelHint(provider, model)}
                             .value=${model}
-                            .config=${{ ...modelEnumConfig(provider, modelEnumValues), disabledGroup }}
+                            .config=${{ values: modelEnumValues, allowBlank: false, disabledGroup }}
                             ?disabled=${!this.readOnly && (!provider || !!providerReason || !!providers?.error || !models?.options.length)}
                             @change=${this.readOnly ? nothing : (e: CustomEvent) => this._onString('model', e.detail.value)}
                         ></platform-field>

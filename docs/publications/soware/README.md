@@ -1,11 +1,15 @@
 # Soware
 
 - Волна: 1
-- Статус: закрыто 2026-11-30, не платим
+- Статус: карточка опубликована, проверено 1 января 2027 года
 - Куда: mailto:info@soware.ru
 - Дата отправки: 2026-11-30
-- Номер заявления:
-- URL карточки:
+- Код ГРПП в Soware — 643-00-0022064-0001-7053
+- [Публичная карточка](https://soware.ru/products/linnex) и [категория платформ для ИИ-агентов](https://soware.ru/categories/ai-agent-creation-and-management-platforms)
+
+1 января сверили разработчика ЛАЙНЕКС, домен linnex.io и категорию. Доступны [аналоги](https://soware.ru/products/linnex/alternatives), [вопросы](https://soware.ru/products/linnex/faq) и шесть страниц сравнения с [SimpleOne GenAI](https://soware.ru/compare/linnex-vs-simpleone-genai), [Подпислоном](https://soware.ru/compare/linnex-vs-podpislon-ai-agents), [ФАРАДЕЕМ](https://soware.ru/compare/linnex-vs-faradey-ai), [Когнитумом](https://soware.ru/compare/linnex-vs-cognitum), [AiHummer](https://soware.ru/compare/linnex-vs-aihummer) и [Kata](https://soware.ru/compare/linnex-vs-kata). Учитываем одну площадку. Дата и основание публикации неизвестны.
+
+8 января проверить характеристики. В сводке указан только бесплатный вариант, язык интерфейса не заполнен. Для уточнения использовать существующую карточку без покупки профиля.
 
 30 ноября письмо отправили на info@soware.ru. Команда площадки ответила, что бесплатного варианта нет. [Ответ и решение владельца](#ответ) сохранены ниже. На 28 декабря заявка закрыта.
 

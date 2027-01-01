@@ -37,6 +37,7 @@ _OFFLINE = "http://127.0.0.1:1/unreachable"
 
 
 @pytest.mark.parametrize("mode", ["managed", "byok"])
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_cold_catalog_without_control(
     frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi,
     router_executable: Path, control: RouterControl, mode: str,
@@ -151,7 +152,7 @@ async def test_change_during_publication_discards_stale_snapshot(
 ) -> None:
     _, paid = project_pair(auth_principal.company_id, auth_principal.user_id, "https://example.test/v1")
     row = AIModelRecord(
-        provider=paid.provider, model_id=uuid4().hex, capabilities=(AICapability.LLM_CHAT,),
+        provider=paid.provider, model_id=uuid4().hex, capabilities=(AICapability.LLM_CHAT,), payload={"endpoints": ["chat/completions"]},
         context_length=131072, availability_status="available",
     )
     target = paid.model_copy(update={"project_id": "support", "provider_model": row.model_id})
@@ -188,6 +189,7 @@ async def test_change_during_publication_discards_stale_snapshot(
         _ = await AIModelRecord.delete_by_id(row.ai_model_id)
 
 
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_suspension_invalidates_publication(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, control: RouterControl,
     unique_id: str, offline_catalog: tuple[str, str],
@@ -289,6 +291,7 @@ async def test_catalog_parity_and_control_request_count(
 
 
 @pytest.mark.parametrize(("change", "expected"), [("pause", 401), ("regrant", 403)])
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_catalog_discards_authorization_in_flight(
     frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, control: RouterControl,
     router_executable: Path, change: str, expected: int,
@@ -351,6 +354,7 @@ async def test_catalog_discards_authorization_in_flight(
         assert paid.model_id not in reply.text and secret not in reply.text
 
 
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_publisher_restores_only_available_models_after_restart(
     auth_principal: Principal, frontend_di: FrontendDi, control: RouterControl, offline_catalog: tuple[str, str],
 ) -> None:
@@ -363,7 +367,7 @@ async def test_publisher_restores_only_available_models_after_restart(
     revision, url = offline_catalog
     _, paid = project_pair(auth_principal.company_id, auth_principal.user_id, "https://example.test/v1")
     disabled = AIModelRecord(
-        provider=paid.provider, model_id=uuid4().hex, capabilities=(AICapability.LLM_CHAT,),
+        provider=paid.provider, model_id=uuid4().hex, capabilities=(AICapability.LLM_CHAT,), payload={"endpoints": ["chat/completions"]},
         context_length=131072, availability_status="disabled",
     )
     other = paid.model_copy(update={"model_id": "test/other", "provider_model": disabled.model_id})

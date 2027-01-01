@@ -135,6 +135,8 @@ describe('canvas help section tracking', function () {
                 throw new Error(`shortcut row ${index} required`);
             }
             expect(kbd.textContent).to.equal(keys);
+            expect(getComputedStyle(kbd).borderRadius).to.equal('6px');
+            expect(kbd.offsetHeight).to.equal(20);
             expect(row.textContent).to.contain(label);
             expect(kbd.scrollWidth).to.be.at.most(kbd.clientWidth + 1);
         });

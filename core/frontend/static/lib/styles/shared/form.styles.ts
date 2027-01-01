@@ -176,11 +176,12 @@ const formAuxStyles = css`
         transition: var(--motion-transition-interactive);
         flex-shrink: 0;
         font-size: 11px;
-        color: white;
+        color: var(--text-on-accent);
         background: var(--glass-tint-subtle);
     }
 
-    .form-item.selected .form-checkbox {
+    .form-item.selected .form-checkbox,
+    .form-checkbox:has(input:checked) {
         background: var(--accent);
         border-color: var(--accent);
     }

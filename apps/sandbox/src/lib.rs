@@ -3,6 +3,7 @@ pub mod build;
 mod calculator;
 mod debug;
 mod dependencies;
+mod diagnostic;
 pub use dependencies::lock;
 mod documentation;
 mod documents;

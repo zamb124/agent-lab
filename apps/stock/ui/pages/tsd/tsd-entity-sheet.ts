@@ -8,6 +8,8 @@
  * скан-сессии (`count` без документа, `scan/open` по документу).
  */
 
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
+import { thumbnail } from '@platform/lib/styles/shared/thumbnail.styles.js';
 import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
@@ -97,14 +99,8 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 gap: var(--space-4);
             }
             .photo, .photo-placeholder {
-                width: 84px;
-                height: 84px;
-                border-radius: var(--radius-sm);
+                ${thumbnail(84)}
                 background: var(--bg-secondary);
-                flex-shrink: 0;
-            }
-            .photo {
-                object-fit: cover;
             }
             .photo-placeholder {
                 display: flex;
@@ -137,11 +133,11 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
                 gap: var(--space-2);
             }
             .lot-card {
+                ${cardFrame}
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
                 padding: var(--space-3) var(--space-4);
-                border-radius: var(--radius-lg);
                 background: var(--bg-secondary);
             }
             .lot-row {
@@ -181,13 +177,10 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
             }
             .skeleton {
                 height: 52px;
-                border-radius: var(--radius-xl);
             }
-            .name-placeholder {
+            .motion-skeleton.name-placeholder {
                 display: inline-block;
                 width: 140px;
-                height: 14px;
-                border-radius: var(--radius-md);
                 vertical-align: middle;
             }
             .actions {
@@ -349,7 +342,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         if (this._entityKind !== 'lot') return '';
         if (lot === null) {
             return this._lotsList.busy
-                ? html`<div class="lot-card"><div class="skeleton motion-skeleton"></div></div>`
+                ? html`<div class="lot-card"><div class="skeleton motion-skeleton" aria-busy="true"></div></div>`
                 : '';
         }
         const exp = readInstantMilliseconds(lot.expiration_at);
@@ -406,7 +399,7 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
         return html`
             <div class="quant-row">
                 <span class="quant-loc">
-                    ${name !== null ? name : html`<span class="name-placeholder motion-skeleton"></span>`}
+                    ${name !== null ? name : html`<span class="name-placeholder motion-skeleton" data-shape="line"></span>`}
                 </span>
                 <span class="quant-res">${Number(reserved) > 0 ? this.t('entity.reserved', { qty: tsdFormatQty(reserved) }) : ''}</span>
                 <span class="quant-qty">${tsdFormatQty(qty)}</span>
@@ -427,8 +420,8 @@ export class StockTsdEntitySheet extends PlatformBottomSheet {
             <div class="section-title">${this.t('entity.stock_title')}</div>
             ${this._quants.loading ? html`
                 <div class="quant-list motion-skeleton-group">
-                    <div class="skeleton motion-skeleton"></div>
-                    <div class="skeleton motion-skeleton"></div>
+                    <div class="skeleton motion-skeleton" data-shape="card"></div>
+                    <div class="skeleton motion-skeleton" data-shape="card"></div>
                 </div>
             ` : items.length === 0 ? html`
                 <div class="empty">${this.t('entity.stock_empty')}</div>

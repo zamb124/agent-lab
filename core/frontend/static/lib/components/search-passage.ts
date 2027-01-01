@@ -1,3 +1,4 @@
+import { cardFrame } from '../styles/shared/glass.styles.js';
 import { css, html, nothing, type TemplateResult } from 'lit';
 import { isPlainRecord } from '../events/payload.js';
 import type { PlatformElement } from '../platform-element/index.js';
@@ -7,16 +8,14 @@ import './platform-icon.js';
 
 export const searchPassageStyles = css`
     .result-card {
+        ${cardFrame}
         container: passage / inline-size;
         display: grid;
         grid-template-columns: minmax(0, 1fr);
         gap: var(--space-3);
-        min-width: 0;
         padding: var(--space-4);
         border: 1px solid var(--border-subtle);
-        border-radius: var(--radius-lg);
         background: var(--bg-primary);
-        overflow-wrap: anywhere;
     }
     .result-header {
         display: flex;

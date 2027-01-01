@@ -173,7 +173,7 @@ function providerDiagnostics(value: unknown): FreeProviderDiagnostics {
     const data = anyRecord(value);
     if (!data) throw new Error('Missing Free diagnostics');
     const spend = data.spend;
-    if (spend !== 'confirmed' && spend !== 'unconfirmed' && spend !== 'expired'
+    if (spend !== 'automatic' && spend !== 'confirmed' && spend !== 'unconfirmed' && spend !== 'expired'
         && spend !== 'changed' && spend !== 'quota_missing') {
         throw new Error('Invalid Free spend status');
     }
@@ -203,6 +203,7 @@ function providerDiagnostics(value: unknown): FreeProviderDiagnostics {
     return {
         version: data.version, managed: data.managed, key_count: count('key_count'),
         valid_until: data.valid_until === null ? null : requireUtcInstant(data.valid_until),
+        daily_remaining: data.daily_remaining == null ? null : count('daily_remaining'),
         quota, quota_required: data.quota_required, quota_managed: data.quota_managed,
         route, spend, eligible: count('eligible'), charge_review: count('charge_review'), expired: count('expired'),
         privacy_blocked: count('privacy_blocked'), quota_wait_seconds: count('quota_wait_seconds'),

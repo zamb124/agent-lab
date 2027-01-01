@@ -1,3 +1,4 @@
+import { countBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { css, html, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
 import type { ChannelRead } from '@platform/lib/events/wire/sync.gen.js';
@@ -38,19 +39,9 @@ export function chatShortcut(name: string, avatar: TemplateResult, open: () => v
 
 export const chatBadgeStyles = css`
     .badge {
-        box-sizing: border-box;
-        min-width: 20px;
-        height: 20px;
-        padding: 0 var(--space-1);
-        border-radius: var(--radius-full);
+        ${countBadge}
         background: var(--accent);
         color: var(--text-on-accent);
-        font-size: var(--text-xs);
-        font-variant-numeric: tabular-nums;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-weight: var(--font-bold);
         box-shadow: var(--glass-shadow-subtle);
     }
     .badge.mention { background: var(--error); }

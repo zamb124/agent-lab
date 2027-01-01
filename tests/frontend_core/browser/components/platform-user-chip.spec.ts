@@ -14,7 +14,9 @@ import {
     workItemCountsOp,
     worktrackerWorkItemFactories,
 } from '@platform/lib/events/resources/work-items.resource.js';
-import { qs, shadow, type TestEl } from '../helpers/dom.js';
+import { formStyles } from '@platform/lib/styles/shared/form.styles.js';
+import { memberChoice, memberChoiceStyles } from '@platform/lib/components/member-choice.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 describe('platform-user-chip', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
@@ -94,6 +96,40 @@ describe('platform-user-chip', () => {
         expect(open).to.exist;
         expect(open.payload.kind).to.equal('platform.user_info');
         expect(open.payload.props.userId).to.equal('u1');
+    });
+
+    it('выбор участника по имени и с клавиатуры не открывает профиль', async () => {
+        await ensureTokensLoaded();
+        const member = { user_id: 'u1', name: 'Александра Сергеевна Максимова', email: 'alexandra@example.org' };
+        getPlatformBus().dispatch(CoreEvents.AUTH_USER_LOADED, { user: { user_id: 'self', name: 'me' } });
+        getPlatformBus().dispatch(TEAM_EVENTS.MEMBERS_LOADED, { items: [member] });
+        const toggles: string[] = [];
+        const list = await fixture<HTMLElement>(html`
+            <div class="members-list" style="width: 220px">
+                ${memberChoice(member, () => false, id => toggles.push(id))}
+            </div>
+        `);
+        const style = document.createElement('style');
+        style.textContent = [...formStyles, memberChoiceStyles].map(s => s.cssText).join('\n');
+        list.append(style);
+        const row = qs(list, '.member-row');
+        const chip = shadow(qs(row, 'platform-user-chip'));
+        const input = qs<HTMLInputElement>(row, 'input');
+        expect(chip.querySelector('button')).to.equal(null);
+        expect(getComputedStyle(row).borderRadius).to.equal('12px');
+        expect(row.scrollWidth).to.be.at.most(row.clientWidth);
+        for (const text of chip.querySelectorAll<HTMLElement>('.name, .email')) {
+            expect(text.scrollWidth).to.be.at.most(text.clientWidth);
+        }
+        expect(input.getAttribute('aria-label')).to.equal(member.name);
+        qs(chip, '.name').click();
+        expect(input.checked).to.equal(true);
+        input.focus();
+        await sendKeys({ press: 'Space' });
+        expect(input.checked).to.equal(false);
+        await sendKeys({ press: 'Enter' });
+        expect(input.checked).to.equal(true);
+        expect(toggles).to.deep.equal(['u1', 'u1', 'u1']);
     });
 
     it('interactive=false → клик не открывает модалку', async () => {

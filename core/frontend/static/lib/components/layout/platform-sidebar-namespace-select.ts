@@ -147,16 +147,10 @@ export class PlatformSidebarNamespaceSelect extends PlatformElement {
             .panel:focus { outline: none; }
             .commands [data-command] {
                 ${menuItem}
-                font-family: inherit;
-                text-align: start;
-                overflow-wrap: anywhere;
                 transition: var(--motion-transition-colors);
             }
             .commands [data-command]:is(:hover, :focus-visible) {
                 background: var(--glass-tint-medium);
-            }
-            @media (pointer: coarse), (hover: none) {
-                .commands [data-command] { min-height: var(--control-min-tap-target); }
             }
         `,
     ];

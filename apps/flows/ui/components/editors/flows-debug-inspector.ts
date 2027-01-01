@@ -1,6 +1,8 @@
 import { css, html, nothing, type PropertyDeclarations, type PropertyValues, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import '@platform/lib/components/platform-modal-search-field.js';
+import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-icon.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { Inspection } from '@platform/lib/codemirror/debugger.js';
 import type { DebugPage, DebugPause, DebugValueInfo } from '@platform/lib/events/wire/flows.gen.js';
@@ -24,7 +26,7 @@ interface Entry {
     size: number | null;
     children: Entry[];
     cursor?: string | null | undefined;
-    loading?: boolean;
+    loading?: Promise<void> | undefined;
     failed?: boolean;
     pending?: Entry | undefined;
     change: 'added' | 'changed' | null;
@@ -114,15 +116,23 @@ export class DebugSnapshot extends EventTarget implements Inspection {
         this.roots.sort((a, b) => rank(a) - rank(b));
     }
 
-    async load(parent: Entry) {
-        if (!this.fetchPage || !parent.cursor || parent.loading) return;
-        parent.loading = true;
+    load(parent: Entry) {
+        if (parent.loading) return parent.loading;
+        if (!this.fetchPage || !parent.cursor) return;
         parent.failed = false;
+        parent.loading = this.appendPage(parent, parent.cursor).finally(() => {
+            parent.loading = undefined;
+            this.dispatchEvent(new Event('change'));
+        });
         this.dispatchEvent(new Event('change'));
+        return parent.loading;
+    }
+
+    private async appendPage(parent: Entry, cursor: string) {
         try {
-            const page = await this.fetchPage(parent.cursor);
-            if (!page || page.pause_id !== this.pause.pause_id ||
-                page.values.some(info => JSON.stringify(info.path.slice(0, -1)) !== parent.key)) {
+            const page = await this.fetchPage?.(cursor);
+            if (!page || page.pause_id !== this.pause.pause_id || page.next_cursor === cursor ||
+                page.values.some(info => JSON.stringify(info.path.slice(0, -1)) !== parent.key || this.entries.has(JSON.stringify(info.path)))) {
                 parent.failed = true;
                 return;
             }
@@ -135,10 +145,23 @@ export class DebugSnapshot extends EventTarget implements Inspection {
         } catch (error) {
             if (!(error instanceof Error)) throw error;
             parent.failed = true;
-        } finally {
-            parent.loading = false;
-            this.dispatchEvent(new Event('change'));
         }
+    }
+
+    // Only explicit copy reads unopened descendants. Share the page request
+    // with tooltips/expansion and stop as soon as the user leaves this pause.
+    async loadSubtree(entry: Entry, active: () => boolean): Promise<boolean> {
+        while (entry.cursor) {
+            if (!active()) return false;
+            const page = this.load(entry);
+            if (!page) return false;
+            await page;
+            if (entry.failed) return false;
+        }
+        for (const child of entry.children) {
+            if ((child.cursor || child.children.length) && !await this.loadSubtree(child, active)) return false;
+        }
+        return active();
     }
 
     hint(name: string) {
@@ -191,6 +214,30 @@ export class DebugSnapshot extends EventTarget implements Inspection {
     }
 }
 
+function hasValue(entry: Entry) {
+    return entry.status === 'value' || entry.status === 'numeric' || entry.status === 'undefined'
+        || (entry.status === 'partial' && entry.raw != null);
+}
+
+function clipboardValue(entry: Entry, language: string) {
+    let partial = false;
+    function collect(node: Entry): unknown {
+        const {status, raw, children} = node;
+        if (status === 'partial' || !hasValue(node)) partial = true;
+        if (status === 'masked') return '•••';
+        if (!hasValue(node)) return '…';
+        if (status === 'undefined') return 'undefined';
+        if (raw === null || typeof raw !== 'object') return raw;
+        if (node.size !== null && node.size !== children.length) partial = true;
+        if (Array.isArray(raw)) return children.map(collect);
+        return Object.fromEntries(children.map(child => [child.path.at(-1), collect(child)]));
+    }
+    const value = collect(entry);
+    const text = value !== null && typeof value === 'object' ? JSON.stringify(value, null, 2)
+        : typeof value === 'string' && entry.status !== 'numeric' ? value : display(entry, language);
+    return {text, partial};
+}
+
 class FlowsDebugInspector extends PlatformElement {
     static i18nNamespace = 'flows';
     static override properties: PropertyDeclarations = {
@@ -199,7 +246,13 @@ class FlowsDebugInspector extends PlatformElement {
     declare snapshot: DebugSnapshot | null;
     declare focused?: {path: Path; outside: boolean; local: boolean};
     private unsubscribe?: () => void;
+    private copying: Entry | null = null;
     private readonly hoverTree = new TreeState();
+
+    override willUpdate(changed: PropertyValues<this>) {
+        super.willUpdate(changed);
+        if (changed.has('snapshot')) this.copying = null;
+    }
 
     override updated(changed: PropertyValues<this>) {
         super.updated(changed);
@@ -225,7 +278,46 @@ class FlowsDebugInspector extends PlatformElement {
     static override styles = css`
         :host { display: block; min-width: 0; white-space: normal; color: var(--text-primary); font: var(--text-xs)/1.5 var(--font-mono); }
         .filter { padding: var(--space-1) var(--space-2) var(--space-2); }
-        .line { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; min-width: 0; padding: var(--space-1) var(--space-2); overflow-wrap: anywhere; }
+        .line {
+            display: flex;
+            align-items: baseline;
+            flex-wrap: wrap;
+            min-width: 0;
+            column-gap: var(--space-1);
+            padding: var(--space-1) var(--space-2);
+            overflow-wrap: anywhere;
+        }
+        .field {
+            --copy-size: var(--control-height-micro);
+            position: relative;
+            box-sizing: border-box;
+            min-width: 0;
+            max-width: 100%;
+            padding-inline-end: var(--copy-size);
+        }
+        .field .op, [data-copy] {
+            position: absolute;
+            inset-inline-end: 0;
+            width: var(--copy-size);
+        }
+        .field .op { text-align: center; }
+        [data-copy] {
+            inset-block-start: calc((1.5em - var(--copy-size)) / 2);
+            color: var(--text-secondary);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity var(--motion-duration-micro);
+        }
+        .field:is(:hover, :focus-within, :has([data-busy])) [data-copy] {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .field:is(:hover, :focus-within) .op { visibility: hidden; }
+        @media (pointer: coarse), (hover: none) {
+            .field { --copy-size: var(--control-min-tap-target); padding-block: calc((var(--copy-size) - 1.5em) / 2); }
+            .field .op { display: none; }
+            [data-copy] { inset-block-start: 0; opacity: 1; pointer-events: auto; }
+        }
         .line:hover { background: var(--glass-tint-medium); }
         .name { color: var(--text-primary); font-weight: 500; }
         .type { color: var(--text-purple); margin-inline-start: auto; }
@@ -246,6 +338,56 @@ class FlowsDebugInspector extends PlatformElement {
         .more { margin-inline: var(--space-2); color: var(--text-secondary); }
     `;
 
+    private async copy(entry: Entry, name: string | null) {
+        const snapshot = this.snapshot;
+        if (!snapshot) return;
+        const error_i18n_key = 'flows:logs_modal.toast_copy_failed';
+        if (name !== null) {
+            // A slower, paginated value must not overwrite a later name copy.
+            if (this.copying) {
+                this.copying = null;
+                this.requestUpdate();
+            }
+            this.copyToClipboard(name, {success_i18n_key: 'flows:code_editor.name_copied', error_i18n_key});
+            return;
+        }
+        if (!hasValue(entry) || this.copying) return;
+        this.copying = entry;
+        this.requestUpdate();
+        const active = () => this.isConnected && this.snapshot === snapshot && this.copying === entry;
+        try {
+            if ((entry.cursor || entry.children.length) && !await snapshot.loadSubtree(entry, active)) {
+                if (active()) this.toast('code_editor.copy_value_failed', {type: 'error'});
+                return;
+            }
+            if (!active()) return;
+            const {text, partial} = clipboardValue(entry, snapshot.language);
+            this.copyToClipboard(text, {
+                success_i18n_key: partial ? 'flows:code_editor.partial_copied' : 'flows:code_editor.value_copied',
+                error_i18n_key,
+            });
+        } finally {
+            if (this.copying === entry) {
+                this.copying = null;
+                this.requestUpdate();
+            }
+        }
+    }
+
+    private copyButton(entry: Entry, name: string | null) {
+        const value = name === null;
+        const busy = value && this.copying === entry;
+        return html`<platform-button data-copy=${value ? 'value' : 'name'} icon-only density="dense" variant="ghost"
+            aria-label=${this.t(value ? 'code_editor.copy_value' : 'code_editor.copy_name')}
+            ?data-busy=${busy} .loading=${busy} ?disabled=${value && !!this.copying}
+            @mousedown=${(event: MouseEvent) => event.preventDefault()}
+            @click=${(event: MouseEvent) => {
+                event.preventDefault();
+                event.stopPropagation();
+                void this.copy(entry, name);
+            }}><platform-icon name="copy" size="14" aria-hidden="true"></platform-icon></platform-button>`;
+    }
+
     private row(entry: Entry, root = false): TemplateResult {
         if (!this.snapshot) return html``;
         const {status, raw, change, children, key, path} = entry;
@@ -254,8 +396,8 @@ class FlowsDebugInspector extends PlatformElement {
         const count = itemCount(entry);
         const note = status === 'value' || status === 'numeric' || status === 'undefined' ? '' : this.t('code_editor.' + status);
         const body = html`
-            <span class="name">${name}</span>
-            ${text ? html`<span class="op">=</span><span class=${'value ' + (status === 'numeric' ? status : typeof raw)}>${text}</span>` : nothing}
+            <span class="field"><span class="name">${name}</span>${text ? html`<span class="op">=</span>` : nothing}${this.copyButton(entry, name)}</span>
+            ${text ? html`<span class="field"><span class=${'value ' + (status === 'numeric' ? status : typeof raw)}>${text}</span>${hasValue(entry) ? this.copyButton(entry, null) : nothing}</span>` : nothing}
             ${note ? html`<span class="note">${note}</span>` : nothing}
             ${change ? html`<span class="note">${this.t('code_editor.' + change)}</span>` : nothing}
             ${entry.type ? html`<span class="type">${entry.type}${count ? html`<span class="count"> · ${count}</span>` : nothing}</span>` : nothing}

@@ -205,7 +205,12 @@ describe('Публичный поиск', () => {
             const top = header.getBoundingClientRect().top;
             const form = qs(root, '.search-shell');
             expect(form.getBoundingClientRect().bottom - top).to.be.at.most(220);
-            expect(qs(root, '.send-button').offsetHeight).to.be.at.least(44);
+            const size = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 44;
+            for (const selector of ['.send-button', '.icon-tool']) {
+                const command = qs(form, selector);
+                expect(command.offsetWidth).to.equal(size);
+                expect(command.offsetHeight).to.equal(size);
+            }
             expect(form.scrollWidth).to.be.at.most(form.clientWidth + 1);
         } finally {
             await setViewport(viewport);

@@ -5,7 +5,7 @@
 import { fixture, html, expect, oneEvent, elementUpdated, aTimeout } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-command-palette.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 const ITEMS = [
     { id: 'p1', label: 'Онбординг', group: 'Страницы', icon: 'file' },
@@ -36,6 +36,21 @@ describe('platform-command-palette', () => {
     beforeEach(() => {
         resetPlatformState();
         bootstrapTestBus();
+    });
+
+    it('разделяет команды и переносит подписи без горизонтальной прокрутки', async () => {
+        await ensureTokensLoaded();
+        const el = await mountPalette(async () => [
+            { id: 'one', label: 'Документ'.repeat(20), description: 'Описание', hint: 'Shift'.repeat(14) },
+            { id: 'two', label: 'Назад' },
+        ]);
+        await openPalette(el);
+        const [first, second] = itemsOf(el);
+        expect(first!.scrollWidth).to.equal(first!.clientWidth);
+        expect(qs(first!, '.item-description').getBoundingClientRect().top)
+            .to.be.at.least(qs(first!, '.item-label').getBoundingClientRect().bottom);
+        expect(second!.getBoundingClientRect().top - first!.getBoundingClientRect().bottom).to.equal(4);
+        expect(getComputedStyle(second!).borderRadius).to.equal('8px');
     });
 
     it('закрыта по умолчанию', async () => {

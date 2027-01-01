@@ -7,6 +7,8 @@
  * Events: change { value }, segment-close { value }
  */
 
+import { selectedSegment, flushSegmentGroup, segmentGroup, segmentButton } from '../styles/shared/control.styles.js';
+import { updateIndicator } from '../styles/shared/badge.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -98,18 +100,7 @@ export class PlatformSegmentedControl extends PlatformElement {
                 display: flex;
                 width: 100%;
             }
-            .root {
-                display: inline-flex;
-                align-items: stretch;
-                gap: var(--toolbar-action-gap);
-                padding: 3px;
-                border-radius: var(--radius-full);
-                border: 1px solid var(--border-subtle);
-                background: var(--glass-solid-subtle);
-                max-width: 100%;
-                min-width: 0;
-                box-sizing: border-box;
-            }
+            .root { ${segmentGroup} }
             :host(:not([orientation='vertical'])) .root {
                 overflow-x: auto;
                 overscroll-behavior-inline: contain;
@@ -148,26 +139,16 @@ export class PlatformSegmentedControl extends PlatformElement {
                 min-width: 0;
             }
             .segment {
-                min-height: var(--segment-height);
+                ${segmentButton}
                 position: relative;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
                 gap: var(--space-1);
-                border: none;
-                border-radius: inherit;
-                background: transparent;
-                color: var(--text-secondary);
-                cursor: pointer;
-                font: inherit;
-                font-size: var(--text-sm);
-                font-weight: var(--font-medium);
                 transition: var(--motion-transition-colors);
-                box-sizing: border-box;
                 white-space: nowrap;
             }
-            :host(:not([density])),
-            :host([density='default']) { --segment-height: var(--control-height-compact); }
+            :host { --segment-height: var(--control-height-compact); }
             :host([density='dense']) { --segment-height: var(--control-height-dense); }
             :host([density='compact']) { --segment-height: var(--control-height-micro); }
             :host([density='dense']) .segment {
@@ -180,10 +161,6 @@ export class PlatformSegmentedControl extends PlatformElement {
             :host([full-width][density='compact']:not([orientation='vertical'])) .segment {
                 padding-inline: var(--space-1);
             }
-            :host(:not([density])) .segment,
-            :host([density='default']) .segment {
-                padding: 0 var(--space-3);
-            }
             :host([icon-only]) .segment {
                 width: var(--segment-height);
                 min-width: var(--segment-height);
@@ -194,10 +171,7 @@ export class PlatformSegmentedControl extends PlatformElement {
                 min-width: 0;
             }
             :host([slot='actions'][icon-only]) .root {
-                gap: 0;
-                padding: 0;
-                border: 0;
-                box-shadow: inset 0 0 0 1px var(--border-subtle);
+                ${flushSegmentGroup}
             }
             :host([slot='actions'][icon-only]) .segment {
                 width: var(--page-header-action-size);
@@ -211,18 +185,14 @@ export class PlatformSegmentedControl extends PlatformElement {
                 }
                 :host(:not([full-width])) .segment-wrap { min-width: var(--control-height); }
                 :host(:not([full-width])) .segment { flex: 1; }
-                /* The touch target itself fills the rail. No extra vertical inset. */
-                :host([toolbar][density='compact']) .root {
-                    padding: 0;
-                    border: 0;
-                    box-shadow: inset 0 0 0 1px var(--border-subtle);
-                }
             }
             @media (hover: hover) and (pointer: fine) {
                 .segment:enabled:hover:not([data-active='true']) { background: var(--glass-solid-medium); }
                 .segment:enabled:hover:not([data-active='true'], [data-tone]) { color: var(--text-primary); }
                 .segment:enabled:hover:not(:active)[data-active='true'] { background-image: linear-gradient(var(--glass-tint-medium), var(--glass-tint-medium)); }
             }
+            .segment[data-active='true'] { ${selectedSegment} }
+            .segment[data-tone='accent'] { color: var(--accent); }
             .segment[data-tone='success'] { color: var(--success); --_fill: var(--success-bg); --_line: var(--success-border); }
             .segment[data-tone='warning'] { color: var(--warning); --_fill: var(--warning-bg); --_line: var(--warning-border); }
             .segment[data-tone='error'] { color: var(--error); --_fill: var(--error-bg); --_line: var(--error-border); }
@@ -232,11 +202,6 @@ export class PlatformSegmentedControl extends PlatformElement {
             .segment:is([data-tone='accent-secondary'], [data-tone='accent-tertiary']) {
                 --_line: color-mix(in srgb, currentColor 35%, transparent);
             }
-            .segment[data-tone='accent'], .segment[data-active='true']:not([data-tone]) { color: var(--accent); }
-            .segment[data-active='true'] {
-                background-color: var(--_fill, var(--accent-subtle));
-                box-shadow: inset 0 0 0 1px var(--_line, color-mix(in srgb, var(--accent) 24%, transparent)), var(--platform-btn-edge);
-            }
             .segment:disabled {
                 opacity: var(--opacity-disabled);
                 cursor: not-allowed;
@@ -245,23 +210,13 @@ export class PlatformSegmentedControl extends PlatformElement {
                 overflow: hidden;
                 text-overflow: ellipsis;
             }
-            .indicator {
-                position: absolute;
-                top: 2px;
-                right: 2px;
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
-                background: var(--warning);
-                box-shadow: 0 0 6px var(--warning);
-                pointer-events: none;
-            }
+            .indicator { ${updateIndicator} }
             .segment-close {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                width: 24px;
-                min-width: 24px;
+                width: var(--inline-action-size);
+                min-width: var(--inline-action-size);
                 border: none;
                 background: transparent;
                 color: var(--text-tertiary);

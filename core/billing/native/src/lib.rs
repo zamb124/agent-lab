@@ -1,5 +1,6 @@
 //! Pure, exact metering. No provider, database or Python runtime in the Router build.
 pub mod admission;
+pub mod settlement;
 use bigdecimal::BigDecimal;
 use std::{collections::HashMap, str::FromStr};
 
@@ -14,8 +15,18 @@ pub enum Error {
 }
 
 pub fn amount(raw: &str) -> Result<BigDecimal, Error> {
+    decimal(raw, 128, false)
+}
+
+/// A posted total can contain the product of three bounded inputs (USD, FX, markup)
+/// plus accumulated digits. Never apply the narrower provider limit to that product.
+pub fn ledger_amount(raw: &str) -> Result<BigDecimal, Error> {
+    decimal(raw, 1024, true)
+}
+
+fn decimal(raw: &str, bound: i64, signed: bool) -> Result<BigDecimal, Error> {
     let bad = || Error::Invalid("Invalid decimal amount");
-    if raw.len() > 128
+    if raw.len() > bound as usize
         || !raw
             .bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-'))
@@ -24,7 +35,7 @@ pub fn amount(raw: &str) -> Result<BigDecimal, Error> {
     }
     let value = BigDecimal::from_str(raw).map_err(|_| bad())?;
     // Bound the scale before doing arithmetic on provider-controlled numbers.
-    if value < 0 || !(-128..=128).contains(&value.fractional_digit_count()) {
+    if (!signed && value < 0) || !(-bound..=bound).contains(&value.fractional_digit_count()) {
         return Err(bad());
     }
     Ok(value)

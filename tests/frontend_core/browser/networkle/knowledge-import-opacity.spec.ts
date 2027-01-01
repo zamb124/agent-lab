@@ -52,14 +52,16 @@ function panelOf(root: ImportModal): HTMLElement {
     return panel;
 }
 
+function footerButton(root: ImportModal, label: string) {
+    const host = [...shadow(root).querySelectorAll('.ki-footer-row platform-button')]
+        .find(node => node.textContent?.includes(label));
+    return host?.shadowRoot?.querySelector('button');
+}
+
 function buttonByText(root: ImportModal, label: string): HTMLButtonElement {
-    const found = [...shadow(root).querySelectorAll('button.ki-btn')].find((node) => {
-        return node instanceof HTMLButtonElement
-            && node.textContent !== null
-            && node.textContent.includes(label);
-    });
-    if (!(found instanceof HTMLButtonElement)) throw new Error(`import button ${label} required`);
-    return found;
+    const button = footerButton(root, label);
+    if (!button) throw new Error(`import button ${label} required`);
+    return button;
 }
 
 function seedNetworkle(): void {
@@ -167,16 +169,15 @@ describe('knowledge import opacity', function () {
             selection: 'yard',
         }, { source: 'local' });
         seedNetworkle();
-        await waitUntil(() => {
-            const back = shadow(root).querySelector('button.ki-btn--ghost');
-            return back instanceof HTMLButtonElement && back.textContent !== null && back.textContent.includes('Назад');
-        }, 'import wizard', { timeout: 3000 });
+        await waitUntil(() => !!footerButton(root, 'Назад'), 'import wizard', { timeout: 3000 });
         const content = shadow(root).querySelector('.modal-content');
         if (!(content instanceof HTMLElement)) throw new Error('import content required');
         expect(getComputedStyle(content).paddingTop).to.equal('16px');
         expect(getComputedStyle(content).paddingLeft).to.equal('16px');
         const back = buttonByText(root, 'Назад');
         const next = buttonByText(root, 'Далее');
+        expect(back.offsetHeight).to.equal(next.offsetHeight);
+        expect(getComputedStyle(back).borderRadius).to.equal(getComputedStyle(next).borderRadius);
         expect(back.disabled).to.equal(true);
         expect(next.disabled).to.equal(false);
         expect(getComputedStyle(back).opacity).to.equal(mutedOpacity);
@@ -187,6 +188,13 @@ describe('knowledge import opacity', function () {
         expect(root._step).to.equal(stepBefore);
         expect(shadow(root).textContent).to.contain('Граф знаний');
         expect(shadow(root).textContent).to.contain('Только заметки');
+        const commands = Array.from(shadow(root).querySelectorAll<HTMLButtonElement>('.header-buttons > button.header-btn'));
+        expect(commands).to.have.length(2);
+        const appearance = commands.map(button => {
+            const style = getComputedStyle(button);
+            return [button.offsetWidth, button.offsetHeight, style.borderRadius, style.backgroundColor];
+        });
+        expect(appearance[0]).to.deep.equal(appearance[1]);
         await shoot(panelOf(root), MODE_SHOT);
 
         next.click();
@@ -224,11 +232,7 @@ describe('knowledge import opacity', function () {
         expect(start.disabled).to.equal(false);
         start.click();
         await waitUntil(() => {
-            const found = [...shadow(root).querySelectorAll('button.ki-btn--primary')].find((node) => {
-                return node instanceof HTMLButtonElement
-                    && node.textContent !== null
-                    && node.textContent.includes('Запускаем');
-            });
+            const found = footerButton(root, 'Запускаем');
             return found instanceof HTMLButtonElement
                 && found.disabled === true
                 && getComputedStyle(found).opacity === mutedOpacity;
@@ -238,8 +242,27 @@ describe('knowledge import opacity', function () {
         expect(starts).to.equal(1);
         const summaryLabel = shadow(root).querySelector('.ki-summary-label');
         if (!(summaryLabel instanceof HTMLElement)) throw new Error('summary label required');
-        expect(getComputedStyle(summaryLabel).letterSpacing).to.equal('0.48px');
+        const style = getComputedStyle(summaryLabel);
+        const tracking = parseFloat(style.getPropertyValue('--tracking-wide')) * parseFloat(style.fontSize);
+        expect(parseFloat(style.letterSpacing)).to.be.closeTo(tracking, 0.001);
+        const cards = shadow(root).querySelectorAll<HTMLElement>('.ki-summary-card');
+        expect(cards).to.have.length(7);
+        expect(cards[1]!.getBoundingClientRect().right).to.equal(cards[2]!.getBoundingClientRect().right);
+        expect(cards[5]!.getBoundingClientRect().bottom).to.equal(cards[6]!.getBoundingClientRect().bottom);
         await shoot(panelOf(root), START_SHOT);
+
+        await setViewport({ width: 320, height: 840 });
+        await waitUntil(() => panelOf(root).offsetWidth <= 320, 'narrow summary');
+        expect(new Set([...cards].map(card => card.offsetTop)).size).to.equal(4);
+        for (const card of cards) {
+            expect(card.scrollWidth).to.be.at.most(card.clientWidth);
+            expect(card.getBoundingClientRect().right).to.be.at.most(320);
+        }
+        const previous = buttonByText(root, 'Назад').getBoundingClientRect();
+        const submit = buttonByText(root, 'Запускаем').getBoundingClientRect();
+        expect(previous.height).to.equal(submit.height);
+        expect(previous.top).to.equal(submit.top);
+        expect(previous.right).to.be.lessThan(submit.left);
 
         root._step = 9;
         let thrown: unknown = null;

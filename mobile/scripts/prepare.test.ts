@@ -57,6 +57,8 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
             assert.ok(shell.timeoutMs > shell.retryMs && shell.retryMs > shell.progressMs && shell.progressMs > 0);
             assert.equal(shell.retryMs, 8000);
             assert.equal(shell.retryTitle, 'Повторить');
+            assert.ok(shell.retryMinHeight >= 48);
+            assert.equal(shell.retryIconGap, 8);
             for (const key of ['loadingTitle', 'slowTitle', 'slowHint', 'failedTitle', 'connectionHint']) {
                 assert.equal(typeof shell[key], 'string', key);
                 assert.ok(shell[key].trim(), key);

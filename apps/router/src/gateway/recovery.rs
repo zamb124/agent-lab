@@ -1,25 +1,35 @@
-//! Failure-only delivery of the original evidence. No admission or provider requests here.
-use super::storage::{Connection, Database, LIMIT, Session};
-use super::{Shared, control::Ack, public_key};
+//! Restricted receipt commands and redelivery. No admission or provider requests here.
+use super::storage::{Connection, Database, LIMIT};
+use super::{
+    Shared,
+    control::Ack,
+    public_key,
+    settlement::{Command, Direct},
+};
 use crate::metrics::Metrics;
 use futures_util::{StreamExt, stream};
 use linnex_capabilities::{Fingerprint, Issuer, Verifier};
 use std::{
     env,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 use tokio::{
     sync::Semaphore,
     time::{sleep, timeout},
 };
-use tokio_postgres::Client;
+pub(super) enum Stored {
+    Recorded,
+    Pending,
+    Refused,
+    Unavailable,
+}
 
 const ACCESS: &str = "
        AND NOT has_function_privilege('public.router_identity(text)','EXECUTE')
+       AND has_function_privilege('public.router_pending_byok(text,text)','EXECUTE')
+       AND has_function_privilege('public.router_finish_byok(text,text,text)','EXECUTE')
+       AND NOT has_function_privilege('public.router_add_usage(public.router_operations,text,text,jsonb,jsonb)','EXECUTE')
        AND has_function_privilege('public.router_defer_receipt(text,text,integer)','EXECUTE')
        AND has_function_privilege('public.router_claim_receipts()','EXECUTE')
        AND has_function_privilege('public.router_pause_receipt(text,bigint,integer)','EXECUTE')
@@ -30,6 +40,7 @@ pub(super) struct Recovery {
     previous: Option<Verifier>,
     database: Database,
     // Keep recovery independent from a burst of failed foreground confirmations.
+    direct: Connection,
     writer: Connection,
     worker: Connection,
     writes: Semaphore,
@@ -44,6 +55,10 @@ fn fingerprint(id: &str, body: &[u8]) -> String {
 }
 
 impl Recovery {
+    pub(super) fn direct_grant(&self, id: &str, endpoint: &str) -> Direct {
+        Direct::issue(&self.signer, id, endpoint)
+    }
+
     pub(super) fn configured() -> Result<Option<Self>, &'static str> {
         let raw = match env::var("ROUTER_RECEIPT_DSN") {
             Err(env::VarError::NotPresent)
@@ -80,6 +95,7 @@ impl Recovery {
             signer,
             previous,
             database,
+            direct: Connection::default(),
             writer: Connection::default(),
             worker: Connection::default(),
             writes: Semaphore::new(16),
@@ -91,6 +107,46 @@ impl Recovery {
         self.healthy.load(Ordering::Acquire)
     }
 
+    /// A single typed statement. Delivery and recovery keep independent connections.
+    pub(super) async fn finish_byok(
+        &self,
+        body: &[u8],
+        command: &Command<'_>,
+        budget: Duration,
+        metrics: &Metrics,
+    ) -> Ack {
+        use tokio_postgres::types::Type;
+        let send = async {
+            let session = self.direct.acquire(&self.database).await?;
+            let wire = std::str::from_utf8(body).map_err(|_| ())?;
+            let row = session
+                .client
+                .query_typed_one(
+                    "SELECT public.router_finish_byok($1,$2,$3)",
+                    &[
+                        (&wire, Type::TEXT),
+                        (&command.proof, Type::TEXT),
+                        (&command.state, Type::TEXT),
+                    ],
+                )
+                .await
+                .map_err(|_| ())?;
+            row.try_get::<_, bool>(0).map_err(|_| ())
+        };
+        match timeout(budget, send).await {
+            Ok(Ok(true)) => {
+                metrics.direct_receipts.inc();
+                Ack::Recorded
+            }
+            Ok(Ok(false)) => Ack::Refused,
+            _ => {
+                self.direct.discard();
+                metrics.recovery_errors.inc();
+                Ack::Transient
+            }
+        }
+    }
+
     /// Only an exact match to the original committed receipt may recover a lost acknowledgement.
     pub(super) async fn confirm_or_defer(
         &self,
@@ -98,7 +154,7 @@ impl Recovery {
         body: &[u8],
         delay: i32,
         metrics: &Metrics,
-    ) -> bool {
+    ) -> Stored {
         let result = timeout(LIMIT, async {
             let _permit = self.writes.acquire().await.map_err(|_| ())?;
             let wire = std::str::from_utf8(body).map_err(|_| ())?;
@@ -118,28 +174,72 @@ impl Recovery {
         match result {
             Ok(Ok(status)) if status == "recorded" => {
                 metrics.confirmed_by_store.inc();
-                return true;
+                Stored::Recorded
             }
-            Ok(Ok(status)) if status == "deferred" => metrics.deferred.inc(),
-            Ok(Ok(status)) if status == "refused" => metrics.not_deferred.inc(),
+            Ok(Ok(status)) if status == "deferred" => Stored::Pending,
+            Ok(Ok(status)) if status == "refused" => {
+                metrics.not_deferred.inc();
+                Stored::Refused
+            }
             _ => {
                 self.writer.discard();
                 metrics.recovery_errors.inc();
+                Stored::Unavailable
             }
         }
-        false
     }
 
-    async fn claim(&self) -> Result<(Arc<Session>, Vec<tokio_postgres::Row>), ()> {
+    /// The original sender owns attempt zero. A later lease always wins this update.
+    pub(super) async fn apply_backoff(
+        &self,
+        id: &str,
+        attempt: i64,
+        last: bool,
+        ack: &Ack,
+        metrics: &Metrics,
+    ) {
+        if last || matches!(ack, Ack::Refused) {
+            metrics.recovery_stopped.inc();
+        }
+        let delay = match ack {
+            Ack::Refused => 0,
+            Ack::Delayed(seconds) => *seconds,
+            _ => return, // the lease already includes backoff
+        };
+        let lane = if attempt == 0 {
+            &self.writer
+        } else {
+            &self.worker
+        };
+        let paused = async {
+            let client = lane.acquire(&self.database).await?;
+            client
+                .client
+                .execute(
+                    "SELECT public.router_pause_receipt($1,$2,$3)",
+                    &[&id, &attempt, &delay],
+                )
+                .await
+                .map_err(|_| ())
+        };
+        if !matches!(timeout(LIMIT, paused).await, Ok(Ok(_))) {
+            lane.discard();
+            metrics.recovery_errors.inc();
+        }
+    }
+
+    async fn claim(&self) -> Result<Vec<tokio_postgres::Row>, ()> {
         let client = self.worker.acquire(&self.database).await?;
-        let rows = client.client
+        client
+            .client
             .query(
-                "SELECT operation_id,body,proof,attempt,last_attempt FROM public.router_claim_receipts()",
+                "SELECT c.operation_id,c.body,c.proof,c.attempt,c.last_attempt,d.method,d.binding
+                 FROM public.router_claim_receipts() c
+                 LEFT JOIN LATERAL public.router_pending_byok(c.operation_id,c.proof) d ON true",
                 &[],
             )
             .await
-            .map_err(|_| ())?;
-        Ok((client, rows))
+            .map_err(|_| ())
     }
 }
 
@@ -154,10 +254,10 @@ pub(super) async fn run(gateway: Shared) {
             .healthy
             .store(matches!(result, Ok(Ok(_))), Ordering::Release);
         let delay = match result {
-            Ok(Ok((client, rows))) => {
+            Ok(Ok(rows)) => {
                 let full = rows.len() == 8;
                 stream::iter(rows)
-                    .for_each_concurrent(8, |row| replay(&gateway, store, &client.client, row))
+                    .for_each_concurrent(8, |row| replay(&gateway, store, row))
                     .await;
                 if full {
                     Duration::from_millis(100)
@@ -178,53 +278,53 @@ pub(super) async fn run(gateway: Shared) {
     }
 }
 
-async fn replay(gateway: &Shared, store: &Recovery, client: &Client, row: tokio_postgres::Row) {
-    let (Ok(id), Ok(wire), Ok(proof), Ok(attempt), Ok(last)) = (
+async fn replay(gateway: &Shared, store: &Recovery, row: tokio_postgres::Row) {
+    let (Ok(id), Ok(wire), Ok(proof), Ok(attempt), Ok(last), Ok(method), Ok(binding)) = (
         row.try_get::<_, &str>(0),
         row.try_get::<_, &str>(1),
         row.try_get::<_, &str>(2),
         row.try_get::<_, i64>(3),
         row.try_get::<_, bool>(4),
+        row.try_get::<_, Option<&str>>(5),
+        row.try_get::<_, Option<&str>>(6),
     ) else {
         gateway.metrics.recovery_errors.inc();
         return;
     };
-    let verified = std::iter::once(store.signer.verifier())
-        .chain(store.previous)
-        .any(|key| {
-            key.verify(proof)
-                .is_ok_and(|bytes| bytes == fingerprint(id, wire.as_bytes()).as_bytes())
-        });
-    let ack = if verified {
+    let expected = fingerprint(id, wire.as_bytes());
+    let verified = |key: Verifier| {
+        key.verify(proof)
+            .is_ok_and(|bytes| bytes == expected.as_bytes())
+    };
+    let current = verified(store.signer.verifier());
+    let ack = if !current && !store.previous.is_some_and(verified) {
+        Ack::Refused
+    } else if current && let (Some(method), Some(binding)) = (method, binding) {
+        let grant = store.direct_grant(id, method);
+        let command = serde_json::from_str(wire)
+            .ok()
+            .and_then(|v| grant.command(&v).ok());
+        if let Some(command) = command
+            && grant.binding() == binding
+        {
+            store
+                .finish_byok(wire.as_bytes(), &command, LIMIT, &gateway.metrics)
+                .await
+        } else {
+            Ack::Refused
+        }
+    } else {
+        // A public verification key can verify the old wire but cannot issue a proof.
         gateway
             .submit_wire(id, wire.to_owned().into(), Duration::from_secs(4))
             .await
-    } else {
-        Ack::Refused
     };
     // Only the settlement transaction removes evidence. Even a spurious 200 cannot delete it.
     if matches!(ack, Ack::Recorded) {
         gateway.metrics.recovered.inc();
         return;
     }
-    if last || matches!(ack, Ack::Refused) {
-        gateway.metrics.recovery_stopped.inc();
-    }
-    let delay = match ack {
-        Ack::Delayed(seconds) => seconds,
-        Ack::Refused => 0,
-        _ => return, // the lease already includes backoff
-    };
-    let paused = async {
-        client
-            .execute(
-                "SELECT public.router_pause_receipt($1,$2,$3)",
-                &[&id, &attempt, &delay],
-            )
-            .await
-    };
-    if !matches!(timeout(LIMIT, paused).await, Ok(Ok(_))) {
-        store.worker.discard();
-        gateway.metrics.recovery_errors.inc();
-    }
+    store
+        .apply_backoff(id, attempt, last, &ack, &gateway.metrics)
+        .await;
 }

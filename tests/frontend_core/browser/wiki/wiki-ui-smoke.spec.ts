@@ -24,7 +24,7 @@ import '../../../../apps/wiki/ui/components/sheets/wiki-tree-sheet.js';
 import '../../../../apps/wiki/ui/modals/wiki-move-page-modal.js';
 import '../../../../apps/wiki/ui/modals/wiki-page-access-modal.js';
 import '../../../../apps/wiki/ui/modals/wiki-import-report-modal.js';
-import { buildLineDiff } from '../../../../apps/wiki/ui/pages/wiki-history-page.js';
+import { buildLineDiff } from '@platform/lib/utils/line-diff.js';
 import type { TestEl } from '../helpers/dom.js';
 
 describe('wiki ui', () => {
@@ -291,6 +291,24 @@ describe('wiki page panel state', () => {
 });
 
 describe('buildLineDiff', () => {
+    it('сохраняет неизменённые строки между далёкими правками в длинном файле', () => {
+        const lines = Array.from({length: 4000}, (_, index) => String(index));
+        const before = lines.join('\n');
+        lines.splice(3800, 0, 'inserted');
+        lines.splice(30, 1, 'replaced');
+        const rows = buildLineDiff(before, lines.join('\n'));
+        expect(rows.filter(row => row.kind !== 'same').map(row => row.text)).to.deep.equal(['30', 'replaced', 'inserted']);
+    });
+
+    it('восстанавливает обе версии при перестановке, повторах и добавлении перевода строки', () => {
+        for (const [before, after] of [['a\nb\na', 'a\na\nb\n'], ['a\nb', 'b\na'], ['a\n'.repeat(1500), 'b\n'.repeat(1500)]] as const) {
+            const rows = buildLineDiff(before, after);
+            expect(rows.filter(row => row.kind !== 'added').map(row => row.text).join('\n')).to.equal(before);
+            expect(rows.filter(row => row.kind !== 'removed').map(row => row.text).join('\n')).to.equal(after);
+            expect(rows.some(row => row.kind === 'added')).to.equal(true);
+        }
+    });
+
     it('одинаковый текст не даёт изменений', () => {
         const rows = buildLineDiff('первая\nвторая', 'первая\nвторая');
         expect(rows.every((row) => row.kind === 'same')).to.be.true;

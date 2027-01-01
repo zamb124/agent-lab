@@ -4,11 +4,10 @@
 
 import '@platform/lib/components/platform-price-chip.js';
 import { ragIndexIcon } from '@platform/lib/components/file-entry.js';
-import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
+import { inlineWarning, sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
-import { buttonStyles, surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { buttonStyles, compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import { formatFileSize } from '@platform/lib/utils/format-file-size.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
@@ -44,7 +43,6 @@ export class OfficeFileDetailsPanel extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         buttonStyles,
-        surfaceActionStyles,
         css`
             :host {
                 display: flex;
@@ -70,7 +68,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
             }
-            .close-btn { ${menuTrigger} }
+            .close-btn { ${compactIconAction} }
             .actions {
                 display: flex;
                 flex-wrap: wrap;
@@ -121,17 +119,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
             .rag-index-value--pending { color: var(--warning); }
             .rag-index-value--failed { color: var(--error); }
             .rag-index-value--absent { color: var(--text-tertiary); }
-            .missing-banner {
-                display: flex;
-                gap: var(--space-2);
-                align-items: flex-start;
-                padding: var(--space-3);
-                border-radius: var(--radius-lg);
-                border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
-                background: color-mix(in srgb, var(--warning) 12%, transparent);
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-            }
+            .missing-banner { ${inlineWarning} }
             .missing-banner strong {
                 display: block;
                 margin-bottom: var(--space-1);
@@ -395,7 +383,7 @@ export class OfficeFileDetailsPanel extends PlatformElement {
             <div class="head">
                 <span class="head-title">${this.t('details.title')}</span>
                 ${this.document || this.selectedCatalog ? html`
-                    <button class="close-btn surface-action" type="button" aria-label=${this.t('close', {}, 'common')} @click=${this._close}>
+                    <button class="close-btn" type="button" aria-label=${this.t('close', {}, 'common')} @click=${this._close}>
                         <platform-icon name="close" size="16"></platform-icon>
                     </button>
                 ` : ''}

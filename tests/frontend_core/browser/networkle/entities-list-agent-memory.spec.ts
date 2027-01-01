@@ -246,7 +246,7 @@ describe('networkle entities list — agent memory namespace', function () {
             }));
         };
         await setViewport({ width: 1280, height: 1000 });
-        qs(root, '.filters-row > button.filter-chip:nth-last-child(2)').click();
+        qs(root, '.quick-filters .filter-group > button.filter-tag:nth-last-child(2)').click();
         await waitUntil(() => pages.length >= 2 && root.querySelectorAll('.row-action').length === 2, 'next page');
         expect(pages[0]).to.deep.include({ namespace: 'agent-brain', filters: { field: 'status', op: '$eq', value: 'active' } });
         expect(pages[1]).to.deep.equal({ ...pages[0], cursor: 'more' });
@@ -265,7 +265,7 @@ describe('networkle entities list — agent memory namespace', function () {
             });
         };
         const root = await renderList();
-        qs(root, '.filters-row > button.filter-chip:nth-last-child(2)').click();
+        qs(root, '.quick-filters .filter-group > button.filter-tag:nth-last-child(2)').click();
         await waitUntil(() => queryBodies.at(-1)?.filters && !root.querySelector('.list-results[inert]'));
         const stop = getPlatformBus().subscribeType(CoreEvents.UI_TOAST_SHOW, event => notices.push(event.payload));
         try {
@@ -421,9 +421,17 @@ describe('networkle entities list — agent memory namespace', function () {
         expect(root.querySelector('networkle-entity-detail-page')).to.equal(null);
         expect(list.scrollTop).to.equal(scroll);
         expect(bar.activeCount).to.equal(1);
+        const typeAppearance = () => {
+            const type = qs(root, '.entity-type-badge');
+            const style = getComputedStyle(type);
+            return [type.textContent, type.offsetHeight, style.borderRadius, style.backgroundColor, style.color];
+        };
+        const cardType = typeAppearance();
+        expect(cardType[1]).to.equal(20);
         const mobileView = qs(shadow(qs(root, 'page-header platform-button[icon-only]:nth-of-type(2)')), 'button');
         mobileView.click();
         await waitUntil(() => root.querySelector('.entities-table platform-work-item-badge')?.shadowRoot?.textContent?.includes('Review contract'));
+        expect(typeAppearance()).to.deep.equal(cardType);
         const tableBadge = qs(root, '.entities-table platform-work-item-badge');
         const tableTrigger = qs(shadow(tableBadge), 'button');
         tableTrigger.focus();

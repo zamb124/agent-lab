@@ -23,7 +23,7 @@ import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { TEAM_EVENTS } from '@platform/lib/events/index.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/components/platform-user-chip.js';
+import { memberChoice, memberChoiceStyles } from '@platform/lib/components/member-choice.js';
 import '@platform/lib/components/platform-empty-state.js';
 
 export class SyncChannelCreateModal extends PlatformFormModal {
@@ -50,37 +50,13 @@ export class SyncChannelCreateModal extends PlatformFormModal {
 
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
+        memberChoiceStyles,
         css`
             .channel-create-block {
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
                 margin-bottom: var(--space-6);
-            }
-            .members-list {
-                max-height: 240px;
-                overflow-y: auto;
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-                padding: var(--space-2);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-subtle);
-            }
-            .member-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-1) var(--space-2);
-                cursor: pointer;
-                border-radius: var(--radius-sm);
-            }
-            .member-row:hover {
-                background: var(--glass-solid-medium);
-            }
-            .member-row platform-user-chip {
-                pointer-events: none;
             }
             .members-empty {
                 padding: var(--space-2);
@@ -214,24 +190,9 @@ export class SyncChannelCreateModal extends PlatformFormModal {
                     ${!teamLoading && candidates.length === 0 ? html`
                         <platform-empty-state icon="users" title=${this.t('channel_modal.members_empty')}></platform-empty-state>
                     ` : ''}
-                    ${candidates.map((m: Record<string, unknown>) => {
-                        const userId = typeof m.user_id === 'string' ? m.user_id : '';
-                        return html`
-                        <label class="member-row">
-                            <input
-                                type="checkbox"
-                                aria-label=${typeof m.name === 'string' && m.name.trim() ? m.name : m.email || userId}
-                                .checked=${this._isSelected(userId)}
-                                @change=${() => this._toggleMember(userId)}
-                            />
-                            <platform-user-chip
-                                user-id=${userId}
-                                size="md"
-                                ?interactive=${false}
-                            ></platform-user-chip>
-                        </label>
-                    `;
-                    })}
+                    ${candidates.map(member => memberChoice(
+                        member, id => this._isSelected(id), id => this._toggleMember(id),
+                    ))}
                 </div>
             </div>
 

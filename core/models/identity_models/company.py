@@ -364,9 +364,10 @@ class Company(PlatformModel):
             return company
 
     @classmethod
-    async def lock_by_id(cls, company_id: str) -> Self:
+    async def lock_by_id(cls, company_id: str, *, shared: bool = False) -> Self:
         """Блокировка компании для операций с балансом, выдачи и отзыва ключей внутри shared-транзакции."""
-        company = await cls.objects.filter(company_id=company_id).for_update().get_or_none()
+        query = cls.objects.filter(company_id=company_id)
+        company = await (query.for_share() if shared else query.for_update()).get_or_none()
         if company is None:
             raise ValueError(f"Company {company_id} not found")
         return company

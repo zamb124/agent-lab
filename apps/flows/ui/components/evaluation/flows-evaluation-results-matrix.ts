@@ -1,3 +1,4 @@
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { evaluationLayout } from '../../styles/flows-shared.styles.js';
 import { rowMeta, rowTitle } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
@@ -142,11 +143,7 @@ export class FlowsEvaluationResultsMatrix extends PlatformElement {
             }
 
             .dot {
-                display: inline-block;
-                flex: 0 0 auto;
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
+                ${statusDot}
                 background: var(--border-strong);
                 box-shadow: 0 0 0 3px color-mix(in srgb, var(--border-strong), transparent 84%);
             }

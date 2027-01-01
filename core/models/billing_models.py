@@ -79,6 +79,10 @@ class UsageRecord(PlatformModel):
         db_index=True,
     )
 
+    async def insert_usage(self) -> None:
+        """Only the admission or span owner can accept a replay. Never update a prior debit."""
+        _ = await type(self).objects.create(instance=self)
+
     @classmethod
     async def by_span_and_rule(cls, span_id: str, rule_id: str) -> Self | None:
         if span_id.strip() == "" or rule_id.strip() == "":

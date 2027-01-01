@@ -7,6 +7,8 @@
  * ``block-action {blockId, action}``, ``image-upload {blockId, property, file}`` — файл иконки; хост грузит и пишет URL.
  */
 
+import { selectedSegment, segmentGroup } from '@platform/lib/styles/shared/control.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { css, html, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -103,8 +105,8 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
         .html-open:hover { filter: brightness(1.06); }
         .html-open:focus-visible { outline: var(--focus-outline); }
         .html-open-mark {
-            width: 36px; height: 36px; flex: none; display: grid; place-items: center;
-            border-radius: var(--radius-md); background: var(--glass-tint-strong);
+            ${iconTile(36)}
+            background: var(--glass-tint-strong);
         }
         .html-open-copy { display: grid; gap: 1px; min-width: 0; flex: 1; }
         .html-open-copy strong { font-size: 13.5px; font-weight: 750; letter-spacing: -.02em; }
@@ -130,14 +132,12 @@ export class FlowsInterfacePropertiesPanel extends PlatformElement {
         .align-field { display: grid; gap: 6px; }
         .align-label { font-size: 12px; font-weight: 550; color: var(--text-secondary); }
         .align-picker {
-            display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2px; padding: 3px;
-            border-radius: var(--radius-full); border: 1px solid var(--border-subtle); background: var(--glass-solid-subtle);
+            ${segmentGroup}
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
         }
         .align-picker platform-button { width: 100%; min-width: 0; color: var(--text-secondary); }
-        .align-picker platform-button[aria-pressed='true'] {
-            background: var(--accent-subtle); color: var(--accent);
-            box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
-        }
+        .align-picker platform-button[aria-pressed='true'] { ${selectedSegment} }
         .align-glyph { width: 16px; height: 14px; display: grid; gap: 2px; pointer-events: none; }
         .align-glyph i { display: block; background: currentColor; border-radius: var(--radius-full); }
         .align-glyph[data-axis='align'] { align-content: center; }

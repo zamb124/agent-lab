@@ -2,6 +2,9 @@
  * QueuesPage — очереди задач (операторские и общие).
  */
 
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { isSupportQueue } from '@platform/lib/utils/work-item-state.js';
@@ -37,16 +40,16 @@ export class WorktrackerQueuesPage extends PlatformPage {
                 width: 100%;
             }
             .create-card {
+                ${cardFrame}
                 margin-bottom: var(--space-5);
                 padding: var(--space-4);
-                border-radius: var(--radius-lg);
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-tint-subtle);
             }
             .create-grid {
                 display: grid;
                 gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+                ${responsiveColumns('auto-fit', 220)}
             }
             .create-actions {
                 display: flex;
@@ -83,13 +86,7 @@ export class WorktrackerQueuesPage extends PlatformPage {
                 background: var(--glass-tint-medium);
             }
             .queue-icon {
-                flex-shrink: 0;
-                width: 36px;
-                height: 36px;
-                border-radius: var(--radius-md);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
+                ${iconTile(36)}
                 background: var(--accent-subtle);
                 color: var(--accent);
             }

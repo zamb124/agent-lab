@@ -461,6 +461,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
     private _onNodeRunFired: () => void;
     private _onNodeRunOpenFullEvent: (event: Event) => void;
     private _testRunClientId: string;
+    private _executionGeneration = 0;
 
     constructor() {
         super();
@@ -626,7 +627,10 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         if (!op) {
             throw new Error(`flows-base-node-editor: op ${handler.opName} not bound in constructor`);
         }
-        el.viewModel = handler.formatViewModel({
+        const result = op.lastResult;
+        const hasInspector = (matchCtx.nodeType === 'code' || matchCtx.nodeType === 'map')
+            && isPlainObject(result) && result.success === false && Array.isArray(result.failures) && result.failures.length > 0;
+        el.viewModel = hasInspector ? null : handler.formatViewModel({
             op,
             nodeId: this.nodeId,
             nodeTest: this._ragNodeTest === null ? null : this._ragNodeTest.value,
@@ -753,8 +757,16 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         if (!op) {
             throw new Error(`flows-base-node-editor: op ${handler.opName} not bound in constructor`);
         }
+        const generation = ++this._executionGeneration;
+        const { nodeId, flowId, branchId } = this;
         return handler.run({
             debug,
+            report: issues => {
+                if (generation === this._executionGeneration && this.isConnected && this.nodeId === nodeId
+                    && this.flowId === flowId && this.branchId === branchId) {
+                    this.emit('execution-issues', issues);
+                }
+            },
             host: this,
             op,
             requestClientId: this._testRunClientId,

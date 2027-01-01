@@ -36,6 +36,7 @@
  * Живые обновления — полный набор push-событий для обоих canvas-view.
  */
 
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { readInstantMilliseconds, utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { html, css, nothing } from 'lit';
@@ -459,13 +460,11 @@ export class NetworkleGraphWorkspace extends PlatformElement {
                     &:not([aria-expanded="true"]) { background: var(--glass-tint-medium); }
                 }
                 .mobile-controls .filtered::after {
+                    ${statusDot}
                     content: '';
                     position: absolute;
                     top: var(--space-2);
                     right: var(--space-2);
-                    width: var(--space-2);
-                    height: var(--space-2);
-                    border-radius: var(--radius-full);
                     background: var(--accent);
                 }
                 .mobile-controls span {

@@ -10,7 +10,8 @@
  *      опции создаются в группе одним проходом.
  */
 
-import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { photoPickerStyles, renderPhotoPicker } from '@platform/lib/components/photo-picker.js';
 import { shopBadge } from '../styles/shop-shared.styles.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
@@ -81,6 +82,7 @@ export class ShopModifiersModal extends PlatformModal {
     private _detachOp: OpController;
     private _suggestOp: OpController;
     private _uploadOp: OpController;
+    private _uploadOptionId = '';
     private _locale: SelectController<string>;
 
     declare _groups: GroupRow[];
@@ -129,24 +131,15 @@ export class ShopModifiersModal extends PlatformModal {
             .badge.req { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
             .badge.abs { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
             .group-body { border-top: 1px solid var(--glass-border-subtle); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
-            .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-2); align-items: end; }
+            .settings { display: grid; ${responsiveColumns('auto-fit', 150)} gap: var(--space-2); align-items: end; }
             .opt-row {
-                display: grid; grid-template-columns: 30px minmax(0, 2fr) 90px auto auto auto;
+                display: grid; grid-template-columns: var(--dense-action-size) minmax(0, 2fr) 90px auto auto auto;
                 gap: var(--space-2); align-items: center;
                 padding: var(--space-1) 0;
                 border-bottom: 1px solid var(--glass-border-subtle);
             }
             .opt-row:last-child { border-bottom: 0; }
-            .opt-photo {
-                width: 28px; height: 28px; border-radius: var(--radius-sm);
-                border: 1px dashed var(--glass-border-subtle);
-                background: color-mix(in srgb, var(--text-primary) 4%, transparent);
-                cursor: pointer; overflow: hidden; padding: 0;
-                display: flex; align-items: center; justify-content: center;
-                color: var(--text-tertiary);
-            }
-            .opt-photo:hover { border-color: var(--accent); color: var(--accent); }
-            .opt-photo img { width: 100%; height: 100%; object-fit: cover; }
+            ${photoPickerStyles}
             .opt-nutri {
                 display: grid; grid-template-columns: repeat(4, 1fr);
                 gap: var(--space-2); padding: 0 0 var(--space-1) 38px;
@@ -277,6 +270,7 @@ export class ShopModifiersModal extends PlatformModal {
         const input = e.target as HTMLInputElement;
         const file = input.files && input.files[0];
         if (!file) return;
+        this._uploadOptionId = o.shop_modifier_option_id;
         const result = await this._uploadOp.run({
             file,
             spec: buildShopProductFileCreateSpecJson({ shopId: this.shopId }),
@@ -447,16 +441,11 @@ export class ShopModifiersModal extends PlatformModal {
                 <div class="sec-title">${this.t('modifiers.options_title')} · ${priceLabel}</div>
                 ${g.options.map((o) => html`
                     <div class="opt-row">
-                        <button class="opt-photo" title=${this.t('modifiers.option_photo')}
-                            ?disabled=${this._uploadOp.busy}
-                            @click=${() => this.renderRoot.querySelector<HTMLInputElement>(`#opt-file-${o.shop_modifier_option_id}`)?.click()}>
-                            ${o.photo_file_id !== null
-                                ? html`<img src="/shop/api/v1/files/download/${o.photo_file_id}?v=sm!sq" alt="">`
-                                : html`<platform-icon name="image" size="14"></platform-icon>`}
-                        </button>
-                        ${renderFileInput({
-                            id: `opt-file-${o.shop_modifier_option_id}`,
-                            accept: 'image/*',
+                        ${renderPhotoPicker({
+                            layout: 'compact', id: `opt-file-${o.shop_modifier_option_id}`,
+                            label: this.t('modifiers.option_photo'), disabled: this._uploadOp.busy,
+                            busy: this._uploadOp.busy && this._uploadOptionId === o.shop_modifier_option_id,
+                            preview: o.photo_file_id === null ? '' : `/shop/api/v1/files/download/${o.photo_file_id}?v=sm!sq`,
                             onChange: (e: Event) => this._uploadOptionPhoto(o, e),
                         })}
                         <platform-field

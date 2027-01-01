@@ -513,61 +513,39 @@ async def test_update_source_and_target_entity_id_updates_both_ends(unique_id: s
 
 
 @pytest.mark.asyncio
-async def test_delete_loops_and_duplicate_edges_drops_self_loop_and_keeps_edge(unique_id: str) -> None:
-    company_id = f"rel-dedup-{unique_id}"
-    other_company_id = f"rel-dedup-other-{unique_id}"
-    entity_id = f"ent-dedup-{unique_id}"
-    _bind_company(company_id)
-    try:
-        loop = await Relationship.create(
-            Relationship(
-                relationship_id=f"loop-{unique_id}",
-                company_id=company_id,
-                source_entity_id=entity_id,
-                target_entity_id=entity_id,
-                relationship_type="link",
-                namespace="default",
-            )
-        )
-        kept = await Relationship.create(
-            Relationship(
-                relationship_id=f"kept-{unique_id}",
-                company_id=company_id,
-                source_entity_id=entity_id,
-                target_entity_id=f"peer-{unique_id}",
-                relationship_type="link",
-                namespace="default",
-            )
-        )
-        foreign_loop = await Relationship.create(
-            Relationship(
-                relationship_id=f"foreign-loop-{unique_id}",
-                company_id=other_company_id,
-                source_entity_id=entity_id,
-                target_entity_id=entity_id,
-                relationship_type="link",
-                namespace="default",
-            )
-        )
-        await Relationship.delete_loops_and_duplicate_edges(entity_id)
-        assert await Relationship.get(loop.relationship_id) is None
-        assert await Relationship.get(kept.relationship_id) is not None
-        assert await Relationship.get(foreign_loop.relationship_id) is not None
-        await Relationship.delete_loops_and_duplicate_edges(entity_id)
-        assert await Relationship.get(kept.relationship_id) is not None
-        assert (
-            await Relationship.delete_by_company_and_relationship_id(
-                company_id,
-                kept.relationship_id,
-            )
-            == 1
-        )
-        assert (
-            await Relationship.delete_by_company_and_relationship_id(
-                other_company_id,
-                foreign_loop.relationship_id,
-            )
-            == 1
-        )
-    finally:
-        clear_context()
+async def test_merge_removes_collisions_before_rewriting_both_ends(unique_id: str) -> None:
+    company = f"merge-{unique_id}"
+    other = f"foreign-{unique_id}"
+    old, new, peer = (f"{key}-{unique_id}" for key in ("old", "new", "peer"))
+
+    async def edge(key: str, source: str, target: str, *, namespace: str = "default",
+                   tenant: str = company, kind: str = "link") -> str:
+        value = await Relationship.create(Relationship(
+            relationship_id=f"{key}-{unique_id}", company_id=tenant, source_entity_id=source,
+            target_entity_id=target, relationship_type=kind, namespace=namespace,
+        ))
+        return value.relationship_id
+
+    # Exercise both cases: the winning edge may belong to either record.
+    outgoing = await edge("a", old, peer)
+    incoming = await edge("b", peer, new)
+    namespace = await edge("c", old, peer, namespace="archive")
+    separate = await edge("d", peer, old, kind="mentions")
+    foreign = await edge("e", old, peer, tenant=other)
+    redundant = [
+        await edge("x", new, peer), await edge("y", peer, old),
+        await edge("forward", old, new), await edge("backward", new, old),
+        await edge("loop", new, new), await edge("self", old, old),
+    ]
+    assert await Relationship.update_source_and_target_entity_id(company, old, new) == 3
+    for key in redundant:
+        assert await Relationship.get(key) is None
+    for key, source, target in (
+        (incoming, peer, new), (outgoing, new, peer), (namespace, new, peer),
+        (separate, peer, new), (foreign, old, peer),
+    ):
+        saved = await Relationship.get(key)
+        assert saved and (saved.source_entity_id, saved.target_entity_id) == (source, target)
+    assert await Relationship.update_source_and_target_entity_id(company, old, new) == 0
+    assert await Relationship.delete_touching_in_company(new, company) == 4
+    assert await Relationship.delete_touching_in_company(old, other) == 1

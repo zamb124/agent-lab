@@ -1,3 +1,4 @@
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { privateWsPayload } from '@platform/lib/events/factories/async-op.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { html, css } from 'lit';
@@ -40,7 +41,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
             details[open] summary { margin-bottom: var(--space-3); }
             .caps-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+                ${responsiveColumns('auto-fit', 10, 'rem')}
                 gap: var(--space-2) var(--space-4);
                 font-size: var(--text-sm);
                 margin-top: var(--space-1);

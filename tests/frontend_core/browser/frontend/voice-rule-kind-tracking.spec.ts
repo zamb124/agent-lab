@@ -190,7 +190,7 @@ describe('voice rule kind badges', function () {
         const stage = await fixture<TestEl>(html`
             <div style="width:760px;">
                 <span id="size" style="display:none;font-size:var(--text-xs);font-weight:var(--font-semibold);"></span>
-                <span id="pad" style="display:none;padding:var(--space-1) var(--space-2);"></span>
+                <span id="pad" style="display:none;min-height:var(--badge-min-height);padding-inline:var(--space-2);"></span>
                 <span id="info" style="display:none;color:var(--text-blue);background:var(--info-bg);"></span>
                 <span id="warn" style="display:none;color:var(--warning);background:var(--warning-bg);"></span>
                 <span id="ok" style="display:none;color:var(--success);background:var(--success-bg);"></span>
@@ -243,7 +243,9 @@ describe('voice rule kind badges', function () {
         for (const badge of [aliasBadge, regexBadge, stressBadge]) {
             expect(getComputedStyle(badge).fontSize).to.equal(getComputedStyle(size).fontSize);
             expect(getComputedStyle(badge).fontWeight).to.equal(getComputedStyle(size).fontWeight);
-            expect(getComputedStyle(badge).paddingTop).to.equal(getComputedStyle(pad).paddingTop);
+            expect(getComputedStyle(badge).minHeight).to.equal(getComputedStyle(pad).minHeight);
+            expect(badge.offsetHeight).to.equal(count.offsetHeight);
+            expect(badge.offsetHeight).to.equal(20);
             expect(getComputedStyle(badge).paddingLeft).to.equal(getComputedStyle(pad).paddingLeft);
         }
         expect(getComputedStyle(aliasBadge).color).to.equal(getComputedStyle(info).color);
@@ -252,6 +254,11 @@ describe('voice rule kind badges', function () {
         expect(getComputedStyle(stressBadge).color).to.equal(getComputedStyle(ok).color);
         expect(getComputedStyle(alias).opacity).to.equal('1');
         expect(getComputedStyle(stress).opacity).to.equal(getComputedStyle(muted).opacity);
+        for (const row of [alias, stress]) {
+            const language = row.querySelector<HTMLElement>('.rule-lang')!;
+            expect(language.offsetHeight).to.equal(badgeOf(row).offsetHeight);
+            expect(getComputedStyle(language).borderRadius).to.equal(getComputedStyle(badgeOf(row)).borderRadius);
+        }
         expect(alias.querySelector('.rule-lang')?.textContent?.trim()).to.equal('ru');
         expect(regex.querySelector('.rule-lang')).to.equal(null);
         expect(stress.querySelector('.rule-lang')?.textContent?.trim()).to.equal('en');

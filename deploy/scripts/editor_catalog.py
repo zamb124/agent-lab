@@ -11,8 +11,12 @@ from apps.flows.config import FlowSettings
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.agent_skill import AgentSkill, parse_skill_md
 from apps.flows.src.models.flow_config import BranchConfig, FlowConfig
-from apps.flows.src.services.flows_loader import FlowsLoader
-from apps.flows.src.services.platform_assistant_skills import install_platform_skill
+from apps.flows.src.services.flows_loader import FlowsLoader, read_bundle_flow_config
+from apps.flows.src.services.platform_assistant_skills import (
+    LARA_PLATFORM_SKILL_ROOTS,
+    PLATFORM_ASSISTANT_SEED_SKILL_IDS,
+    install_platform_skill,
+)
 from core.app.factory import prepare_service_settings
 from core.context import reset_context, set_context
 from core.di.kit import ProcessIdentity
@@ -20,14 +24,22 @@ from core.di.process import open_di
 from core.models.context_models import Context
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, User
+from core.types import JsonArray, require_json_array, require_json_object
 
 BUNDLES = Path("apps/flows/bundles")
-SKILLS = ("code-node", "flows-node-edit")
+SKILLS = ("code-node", "flows-node-edit", "flows-editor", "flows-platform", "llm-node-config")
 
 
 async def editor_branches(root: Path) -> dict[str, BranchConfig]:
     loader = FlowsLoader(root / BUNDLES, registry_path=Path("apps/flows/registry.yaml"))
-    return await loader.build_bundle_branches("lara", suffix="_helper")
+    return await loader.build_bundle_branches("lara", suffix="_helper", names=("flows", "stock", "networkle"))
+
+
+def skill_roots(root: Path) -> JsonArray:
+    raw = read_bundle_flow_config(root / BUNDLES / "lara/flow.json")
+    nodes = require_json_object(raw["nodes"], "nodes")
+    main = require_json_object(nodes["main"], "main")
+    return require_json_array(main["agent_skills"], "agent_skills")
 
 
 def normalized(branch: BranchConfig) -> BranchConfig:
@@ -78,10 +90,28 @@ async def sync(di: FlowsDi, roots: list[Path], company_id: str, apply: bool) -> 
             updated[key] = target[key]
         else:
             _ = updated.pop(key, None)
-    changes = int(updated != flow.branches)
-    async with AgentSkill.seed_catalog(company_id, SKILLS) as skills:
-        for key in SKILLS:
-            installed = skills[key]
+    if not flow.nodes or "main" not in flow.nodes:
+        raise ValueError("Missing Lara main node")
+    main = flow.nodes["main"]
+    current_roots = main.get("agent_skills")
+    desired_roots: JsonArray = [*LARA_PLATFORM_SKILL_ROOTS]
+    if skill_roots(Path.cwd()) != desired_roots:
+        raise ValueError("Bundled Lara skill roots do not match the platform catalog")
+    if current_roots != desired_roots and not any(current_roots == skill_roots(root) for root in roots):
+        raise ValueError("Company-specific Lara skill roots")
+    nodes = {**flow.nodes, "main": {**main, "agent_skills": desired_roots}}
+    changed = updated != flow.branches or nodes != flow.nodes
+    changes = int(changed)
+    async with AgentSkill.seed_catalog(company_id, PLATFORM_ASSISTANT_SEED_SKILL_IDS) as skills:
+        for key in PLATFORM_ASSISTANT_SEED_SKILL_IDS:
+            installed = skills.get(key)
+            if installed is None:
+                changes += 1
+                if apply:
+                    await install_platform_skill(di.files_service, key, None)
+                continue
+            if key not in SKILLS:
+                continue
             refs: dict[str, tuple[int, str]] = {}
             missing: dict[str, tuple[int, str | None]] = {}
             for ref in installed.references:
@@ -115,8 +145,9 @@ async def sync(di: FlowsDi, roots: list[Path], company_id: str, apply: bool) -> 
             changes += 1
             if apply:
                 await install_platform_skill(di.files_service, key, installed)
-        if apply and updated != flow.branches:
-            _ = await FlowConfig.create_version(flow.model_copy(update={"branches": updated}), base_version=flow.version)
+        if apply and changed:
+            revision = flow.model_copy(update={"branches": updated, "nodes": nodes})
+            _ = await FlowConfig.create_version(revision, base_version=flow.version)
     return changes
 
 

@@ -5,12 +5,13 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Literal, Self
 from uuid import UUID
 
 from linnex_native import (
     MissingCacheEvidence,
     router_scope_digest,
+    router_settlement,
     validate_amount,
     validate_totals,
 )
@@ -31,6 +32,7 @@ from core.billing.model_pricing import (
     TokenCharge,
     TokenChargeLine,
     TokenTariff,
+    remaining_rub,
     unit_total,
 )
 from core.config.models import FreeProviderQuota
@@ -46,6 +48,9 @@ from core.models.router_key import (
 from core.pagination import CursorPage
 from core.types import JsonObject, JsonValue, parse_json_object
 from core.utils.time import Instant
+
+if TYPE_CHECKING:
+    from linnex_native import CapturedPrice, Evidence, SettlementAction
 
 type Identifier = Annotated[str, Field(min_length=1, max_length=255)]
 type Digest = Annotated[str, Field(pattern="^[a-f0-9]{64}$")]
@@ -89,7 +94,7 @@ class RouterDailyBudget(StrictBaseModel):
     ) -> Self:
         return cls(
             charged_rub=charged, held_rub=held, resets_at=resets_at,
-            remaining_rub=None if limit is None else max(_ZERO, limit - charged - held),
+            remaining_rub=None if limit is None else max(_ZERO, remaining_rub(limit, charged, held)),
         )
 
 
@@ -177,9 +182,7 @@ class RouterUnitPrice(StrictBaseModel):
         return unit_total(self.unit_rub, self.units)
 
     @classmethod
-    def from_snapshot(cls, data: JsonObject, units: int | None) -> Self | None:
-        if units is None or data.get("source") != PROVIDER_INFERENCE or data.get("units") != units:
-            return None
+    def from_snapshot(cls, data: JsonObject) -> Self:
         return cls.model_validate({name: data[name] for name in cls.model_fields})
 
 
@@ -371,14 +374,53 @@ class RouterReceipt(StrictBaseModel):
 
     operation_id: UUID
     outcome: Literal["completed", "rejected", "unknown"]
+    provider_retry_after: int | None = Field(default=None, strict=True, ge=1, le=86400)
     usage: ProviderUsage | None = None
     inference_units: Counter | None = None
     proxy_connect_us: Counter | None = None
     proxy_connect_failed: StrictBool | None = None
-    proxy_attempt: Literal["replacement"] | None = None
+    proxy_attempt: Literal["replacement", "not_sent"] | None = None
+
+    def settlement(
+        self, origin: str, endpoint: str, held: Decimal, tariff: JsonObject | None,
+    ) -> tuple[SettlementAction, Decimal | None]:
+        """Project the locked price and the independent receipt onto the shared Billing contract."""
+        evidence: Evidence
+        if self.usage is not None:
+            cost = str(self.usage.cost) if self.usage.cost is not None else None
+            evidence = ("image" if isinstance(self.usage, RouterImageUsage) else "tokens", cost, None)
+        elif self.inference_units is not None:
+            evidence = ("units", None, self.inference_units)
+        elif self.provider_retry_after is not None:
+            evidence = ("pause", None, self.provider_retry_after)
+        else:
+            evidence = ("missing", None, None)
+
+        terms: CapturedPrice
+        if tariff is None:
+            terms = ("byok", None, None)
+        elif tariff.get("source") == PROVIDER_INFERENCE:
+            local = RouterUnitPrice.from_snapshot(tariff)
+            terms = ("units", str(local.unit_rub), local.units)
+        elif tariff.get("source") == "platform_free":
+            provider = tariff.get("provider")
+            terms = ("free", provider if isinstance(provider, str) else "", None)
+        else:
+            quote = captured_charge(tariff, self.usage) if self.outcome == "completed" and self.usage is not None else None
+            terms = ("managed", str(quote) if quote is not None else None, None)
+        action, rub = router_settlement(origin, endpoint, str(held), self.outcome, terms, evidence)
+        if action == "conflict":
+            raise RouterConflictError(str(self.operation_id), changed=True)
+        return action, Decimal(rub) if rub is not None else None
 
     @model_validator(mode="after")
     def check_evidence(self) -> Self:
+        if self.proxy_attempt == "not_sent" and (
+            self.outcome != "rejected" or self.provider_retry_after is not None or self.proxy_connect_us is not None
+        ):
+            raise ValueError("An unsent request cannot have provider or connection evidence")
+        if self.provider_retry_after is not None and (self.outcome != "rejected" or self.proxy_connect_failed):
+            raise ValueError("A provider delay requires an upstream rejection")
         if self.proxy_connect_failed is False or (self.proxy_connect_failed and self.proxy_connect_us is not None):
             raise ValueError("Conflicting proxy observations")
         if self.inference_units is not None and (
@@ -463,8 +505,8 @@ def settled_pricing(
     if not snapshot_data or snapshot_data.get("source") == "platform_free" or charged is None:
         return None
     if inference_units is not None:
-        price = RouterUnitPrice.from_snapshot(snapshot_data, inference_units)
-        return price if price is not None and usage is None and price.total == charged else None
+        price = RouterUnitPrice.from_snapshot(snapshot_data)
+        return price if price.units == inference_units and usage is None and price.total == charged else None
     if usage is None:
         return None
     tariff = captured_tariff(snapshot_data)
@@ -485,7 +527,7 @@ def settled_pricing(
         baseline = tariff.quote(usage.prompt_tokens, usage.completion_tokens, 0, 0).total
         comparison = RouterCacheComparison(
             without_cache_rub=baseline,
-            difference_rub=abs(baseline - charged),
+            difference_rub=remaining_rub(baseline, charged).copy_abs(),
             effect="saving" if baseline > charged else "premium" if baseline < charged else "unchanged",
         )
     return RouterTokenPrice(source="tokens", lines=quote.lines, comparison=comparison)

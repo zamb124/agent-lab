@@ -8,6 +8,7 @@
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
+import { iconTile } from '../styles/shared/icon-tile.styles.js';
 import './platform-icon.js';
 import './platform-button.js';
 
@@ -80,25 +81,22 @@ export class PlatformEmptyState extends PlatformElement {
                 grid-row: span 2;
                 aspect-ratio: 1;
             }
-            .line {
+            .motion-skeleton.line {
                 height: var(--space-2);
                 width: 76%;
             }
             .line:last-child { width: 48%; }
             .icon {
-                display: grid;
-                place-items: center;
-                padding: var(--space-3);
-                border-radius: var(--radius-lg);
+                ${iconTile(48)}
+                margin-bottom: var(--space-1);
                 color: var(--accent);
                 background: var(--accent-subtle);
                 box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent);
             }
-            :host(:not([compact])) .icon {
-                border-radius: var(--radius-xl);
-                margin-bottom: var(--space-1);
+            :host([compact]) .icon {
+                ${iconTile(36)}
+                margin-bottom: 0;
             }
-            :host([compact]) .icon { padding: var(--space-2); }
             .title {
                 max-width: min(100%, 32ch);
                 text-wrap: balance;
@@ -137,7 +135,7 @@ export class PlatformEmptyState extends PlatformElement {
                     padding-block: var(--space-3);
                 }
                 :host(:not([compact])) .icon {
-                    padding: var(--space-2);
+                    ${iconTile(44)}
                     margin-bottom: 0;
                 }
                 .actions { margin-top: 0; }
@@ -171,9 +169,9 @@ export class PlatformEmptyState extends PlatformElement {
     private _row() {
         return html`
             <div class="row">
-                <span class="thumbnail motion-skeleton"></span>
-                <span class="line motion-skeleton"></span>
-                <span class="line motion-skeleton"></span>
+                <span class="thumbnail motion-skeleton" data-shape="sheet"></span>
+                <span class="line motion-skeleton" data-shape="line"></span>
+                <span class="line motion-skeleton" data-shape="line"></span>
             </div>
         `;
     }

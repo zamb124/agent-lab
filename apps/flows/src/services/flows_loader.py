@@ -415,14 +415,14 @@ class FlowsLoader:
         )
         return flow_config.flow_id
 
-    async def build_bundle_branches(self, bundle_id: str, *, suffix: str) -> dict[str, BranchConfig]:
+    async def build_bundle_branches(self, bundle_id: str, *, suffix: str, names: tuple[str, ...] = ()) -> dict[str, BranchConfig]:
         """Материализует только выбранные ветки, без загрузки остального графа."""
         directory = self.bundles_dir / bundle_id
         path = find_bundle_flow_config(directory)
         if path is None:
             raise ValueError(f"Missing bundle {bundle_id}")
         raw = require_json_object(read_bundle_flow_config(path)["branches"], "branches")
-        selected = {key: item for key, item in raw.items() if key.endswith(suffix)}
+        selected = {key: item for key, item in raw.items() if key.endswith(suffix) or key in names}
         branches = await self._load_branches_with_prompts(directory, {"branches": selected})
         await self._ensure_references_resolved(self._collect_reference_ids({}, branches))
         return {

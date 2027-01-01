@@ -210,6 +210,14 @@ export const fieldPillStyles = css`
         min-height: var(--field-pill-number-spin-height);
     }
 
+    /* Chromium leaves the anonymous fieldset content box at its intrinsic height. */
+    @media (pointer: coarse), (hover: none) {
+        fieldset.field-pill[data-mode='edit']:not(.field-pill--embed, .field-pill--textarea) .field-pill-control {
+            min-height: max(var(--field-pill-number-spin-height),
+                calc(var(--control-min-tap-target) - 2 * var(--field-pill-padding-y) - 2px));
+        }
+    }
+
     .field-pill-control-main {
         flex: 1;
         min-width: 0;

@@ -25,9 +25,12 @@
  */
 
 import '@platform/lib/components/platform-modal-search-field.js';
+import {
+    grantIconName, grantPickerStyles, renderGrantRoles, renderGrantSubjects,
+    ROLE_VIEWER, SUBJECT_COMPANY, SUBJECT_PUBLIC, SUBJECT_USER,
+} from '../components/access-grant-picker.js';
 import { accessGrantStyles, renderAccessGrantRow } from '../components/access-grant-row.js';
-import { accessRow, clearSelection, emptyBlock, entityIcon, entityTitle, sectionDivider } from '../styles/networkle-shared.styles.js';
-import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
+import { accessRow, emptyBlock, entityIcon, entityTitle, sectionDivider } from '../styles/networkle-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
@@ -59,16 +62,6 @@ const GRANTS_LIST_OP = 'networkle/grants_list';
 const GRANT_CREATE_OP = 'networkle/grant_create';
 const GRANT_REVOKE_OP = 'networkle/grant_revoke';
 const TEAM_SEARCH_FACETS = 'networkle/team_search';
-
-const SUBJECT_PUBLIC = 'public';
-const SUBJECT_USER = 'user';
-const SUBJECT_COMPANY = 'company';
-
-const ROLE_VIEWER = 'viewer';
-const ROLE_EDITOR = 'editor';
-const ROLE_ADMIN = 'admin';
-
-const ROLES = [ROLE_VIEWER, ROLE_EDITOR, ROLE_ADMIN];
 
 function anyRecord(value: unknown): Record<string, unknown> | null {
     return isPlainRecord(value) ? value : null;
@@ -113,6 +106,7 @@ export class NetworkleShareModal extends PlatformModal {
     static override styles: CSSResultGroup = [
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
         accessGrantStyles,
+        grantPickerStyles,
         css`
             .body {
                 display: grid;
@@ -137,116 +131,7 @@ export class NetworkleShareModal extends PlatformModal {
                 display: grid;
                 gap: var(--space-3);
             }
-            .field-label { ${sectionCaption} }
 
-            .subject-chips {
-                display: flex;
-                gap: var(--space-2);
-                flex-wrap: wrap;
-            }
-            .subject-chip {
-                flex: 1 1 140px;
-                display: grid;
-                gap: 2px;
-                padding: var(--space-3);
-                border-radius: var(--radius-full);
-                border: 1px solid var(--networkle-stroke);
-                background: var(--networkle-surface);
-                cursor: pointer;
-                color: var(--text-primary);
-            }
-            .subject-chip.picked {
-                border-color: var(--accent);
-                background: var(--selection-bg);
-                box-shadow: 0 0 0 1px var(--accent) inset;
-            }
-            .subject-chip:disabled {
-                opacity: var(--opacity-disabled);
-                cursor: not-allowed;
-            }
-            .subject-chip .chip-title {
-                font-size: var(--text-sm);
-                font-weight: 600;
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-            }
-            .subject-chip .chip-desc {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
-
-            .role-chips {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-2);
-            }
-            .role-chip {
-                flex: 1 1 auto;
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-full);
-                border: 1px solid var(--networkle-stroke);
-                background: var(--networkle-surface);
-                color: var(--text-primary);
-                cursor: pointer;
-                font-size: var(--text-sm);
-                text-align: center;
-            }
-            .role-chip.picked {
-                border-color: var(--accent);
-                background: var(--selection-bg);
-                color: var(--accent);
-                font-weight: 600;
-            }
-
-            .typeahead {
-                position: relative;
-                display: grid;
-                gap: var(--space-1);
-            }
-            .typeahead .selected {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: 4px var(--space-2);
-                background: var(--selection-bg);
-                border: 1px solid var(--accent);
-                border-radius: var(--radius-full);
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                width: fit-content;
-            }
-            .typeahead .selected .clear-btn { ${clearSelection} }
-            .typeahead .results {
-                display: grid;
-                gap: 2px;
-                max-height: 220px;
-                overflow-y: auto;
-                border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-md);
-                background: var(--networkle-surface);
-            }
-            .typeahead .results .result-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                cursor: pointer;
-                border: none;
-                background: transparent;
-                color: var(--text-primary);
-                text-align: left;
-                width: 100%;
-                font-size: var(--text-sm);
-            }
-            .typeahead .results .result-row:hover {
-                background: var(--selection-bg);
-            }
-            .typeahead .results .result-row .email {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-                margin-left: auto;
-            }
             .typeahead .hint {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
@@ -344,10 +229,6 @@ export class NetworkleShareModal extends PlatformModal {
     _onPickSubject(subject: string) {
         this._subject = subject;
         this._submitFailedMessage = '';
-    }
-
-    _onPickRole(role: string) {
-        this._role = role;
     }
 
     _onUserQueryInput(e: CustomEvent<{ value: string }>) {
@@ -510,7 +391,7 @@ export class NetworkleShareModal extends PlatformModal {
             throw new Error('share-modal: grant role and grant_id required');
         }
         return renderAccessGrantRow({
-            icon: this._iconForSubject(grantType),
+            icon: grantIconName(grantType),
             target,
             role: this.t(`share_modal.role_${role}`),
             revokeLabel: this.t('share_modal.revoke'),
@@ -535,63 +416,16 @@ export class NetworkleShareModal extends PlatformModal {
         return grant.grant_type;
     }
 
-    _iconForSubject(subject: string): string {
-        if (subject === SUBJECT_PUBLIC) return 'globe';
-        if (subject === SUBJECT_USER) return 'user';
-        if (subject === SUBJECT_COMPANY) return 'building';
-        return 'lock';
-    }
-
     _renderForm() {
+        const t = (key: string) => this.t(`share_modal.${key}`);
         return html`
             <div class="section-title">${this.t('share_modal.add_grant')}</div>
             <div class="form-grid">
-                <div>
-                    <div class="field-label">${this.t('share_modal.subject_label')}</div>
-                    <div class="subject-chips">
-                        ${this._renderSubjectChip(SUBJECT_PUBLIC, 'globe', this._hasPublicGrant())}
-                        ${this._renderSubjectChip(SUBJECT_USER, 'user', false)}
-                        ${this._renderSubjectChip(SUBJECT_COMPANY, 'building', false)}
-                    </div>
-                </div>
+                ${renderGrantSubjects(t, this._subject, subject => this._onPickSubject(subject),
+                    this._hasPublicGrant() ? 'granted' : 'available')}
                 ${this._subject === SUBJECT_USER ? this._renderUserPicker() : nothing}
                 ${this._subject === SUBJECT_COMPANY ? this._renderCompanyInput() : nothing}
-                ${this._subject === SUBJECT_PUBLIC ? nothing : this._renderRolePicker()}
-            </div>
-        `;
-    }
-
-    _renderSubjectChip(subject: string, icon: string, disabled: boolean): TemplateResult {
-        const picked = this._subject === subject;
-        return html`
-            <button
-                type="button"
-                class="subject-chip ${picked ? 'picked' : ''}"
-                ?disabled=${disabled && !picked}
-                @click=${() => this._onPickSubject(subject)}
-            >
-                <span class="chip-title">
-                    <platform-icon name=${icon} size="14"></platform-icon>
-                    ${this.t(`share_modal.subject_${subject}`)}
-                </span>
-                <span class="chip-desc">${this.t(`share_modal.subject_${subject}_desc`)}</span>
-            </button>
-        `;
-    }
-
-    _renderRolePicker() {
-        return html`
-            <div>
-                <div class="field-label">${this.t('share_modal.role_label')}</div>
-                <div class="role-chips">
-                    ${ROLES.map((role) => html`
-                        <button
-                            type="button"
-                            class="role-chip ${this._role === role ? 'picked' : ''}"
-                            @click=${() => this._onPickRole(role)}
-                        >${this.t(`share_modal.role_${role}`)}</button>
-                    `)}
-                </div>
+                ${this._subject === SUBJECT_PUBLIC ? nothing : renderGrantRoles(t, this._role, role => { this._role = role; })}
             </div>
         `;
     }

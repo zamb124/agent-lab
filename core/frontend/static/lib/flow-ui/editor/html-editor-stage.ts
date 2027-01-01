@@ -3,6 +3,7 @@
  * Viewport / theme / Reload живут на тулбаре превью, не в шапке модалки.
  */
 
+import { responsiveColumns } from '../../styles/shared/grid.styles.js';
 import { css, html, nothing, type TemplateResult } from 'lit';
 import { HTML_EDITOR_SNIPPETS, HTML_EDITOR_VIEWPORTS } from './html-editor-api.js';
 import type { HtmlEditorT } from './html-editor-inspector.js';
@@ -75,7 +76,7 @@ export const htmlEditorStageStyles = css`
     }
     .stage .overlay p { margin: 0; font-size: 12px; color: var(--text-secondary); }
     .stage .overlay[data-kind='error'] p { color: var(--error); font-family: var(--font-mono); font-size: 11.5px; }
-    .stage .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+    .stage .cards { display: grid; ${responsiveColumns('auto-fill', 140)} gap: 6px; }
     .stage .cards button {
         margin: 0; padding: 10px 8px; border: 1px solid var(--border-subtle); border-radius: var(--control-radius);
         background: var(--glass-solid-subtle); color: var(--text-primary); font: inherit; font-size: 12px;

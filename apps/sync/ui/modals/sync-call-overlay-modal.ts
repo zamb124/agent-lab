@@ -1,3 +1,5 @@
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { regularIconAction, actionRow, toolbarIconAction } from '@platform/lib/styles/shared/button.styles.js';
 /**
  * sync-call-overlay-modal — полноэкранный оверлей звонка WebRTC (P2P / SFU).
  *
@@ -13,7 +15,8 @@
  * Сворачивание сохраняет комнату и потоки до завершения звонка.
  */
 
-import { menuItem } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
+import { menuItem, menuList, menuSurface } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { randomUuid } from '@platform/lib/utils/uuid.js';
 import '@platform/lib/components/platform-price-chip.js';
@@ -406,9 +409,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 text-transform: uppercase;
             }
             .recording-dot {
-                width: 10px;
-                height: 10px;
-                border-radius: 50%;
+                ${statusDot}
                 background: var(--error);
             }
 
@@ -438,7 +439,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 .video-grid.trio .tile:first-child { grid-column: auto; }
             }
             .video-grid.many {
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, clamp(136px, 30vw, 320px)), 1fr));
+                ${responsiveColumns('auto-fit', css`clamp(136px, 30vw, 320px)`)}
                 grid-auto-rows: minmax(144px, 1fr);
             }
             @media (orientation: portrait) {
@@ -559,29 +560,20 @@ export class SyncCallOverlayModal extends PlatformModal {
             .tile-fs { top: var(--space-2); right: var(--space-2); }
             .tile-actions { top: var(--space-2); left: var(--space-2); }
             .tile-action-menu {
+                ${menuList}
                 position: absolute;
                 top: calc(var(--space-2) + var(--control-height-compact) + var(--toolbar-action-gap));
                 left: var(--space-2);
                 width: min(220px, 100% - 2 * var(--space-2));
-                box-sizing: border-box;
                 overflow: auto;
                 max-height: calc(100% - 50px);
-                padding: var(--space-1);
                 background: var(--sync-call-panel-strong);
-                border: 1px solid var(--sync-call-border-strong);
-                border-radius: var(--radius-lg);
+                border-color: var(--sync-call-border-strong);
                 z-index: 60;
             }
             .tile-action-menu button {
-                width: 100%;
-                padding: 8px 10px;
-                background: transparent;
-                border: none;
-                border-radius: var(--radius-sm);
+                ${menuItem}
                 color: var(--sync-call-text);
-                text-align: left;
-                cursor: pointer;
-                font-size: var(--text-sm);
             }
             .tile-action-menu button:hover { background: var(--sync-call-surface-strong); }
 
@@ -610,15 +602,10 @@ export class SyncCallOverlayModal extends PlatformModal {
             }
             .chat-header > span { margin-inline-end: auto; }
             .chat-close {
-                width: var(--control-height); height: var(--control-height);
+                ${regularIconAction}
                 border: 1px solid var(--sync-call-border-strong);
                 background: var(--sync-call-surface);
                 color: var(--sync-call-text);
-                border-radius: var(--radius-full);
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
             }
             .chat-list {
                 overscroll-behavior: contain;
@@ -774,17 +761,16 @@ export class SyncCallOverlayModal extends PlatformModal {
             }
 
             .menu {
+                ${menuSurface}
                 position: absolute;
                 bottom: calc(100% + var(--space-2));
-                box-sizing: border-box;
                 width: min(320px, 100%);
                 max-height: calc(100dvh - 144px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
                 overflow: auto;
                 overscroll-behavior: contain;
                 padding: var(--space-2);
                 background: var(--sync-call-panel-strong);
-                border: 1px solid var(--sync-call-border-strong);
-                border-radius: var(--radius-lg);
+                border-color: var(--sync-call-border-strong);
                 color: var(--sync-call-text);
                 z-index: 100;
             }
@@ -992,6 +978,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                 align-items: stretch;
                 gap: var(--space-2);
                 width: min(200px, 38vw);
+                min-width: calc(2 * var(--toolbar-action-height) + var(--toolbar-action-gap) + 2 * var(--space-2) + 2px);
                 padding: var(--space-2);
                 border-radius: var(--radius-lg);
                 background: var(--sync-call-panel);
@@ -1008,26 +995,17 @@ export class SyncCallOverlayModal extends PlatformModal {
                 display: block;
             }
             .local-share-pip-actions {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 6px;
+                ${actionRow}
                 justify-content: flex-end;
             }
             .local-share-pip-actions button {
-                min-width: 36px;
-                height: 36px;
-                padding: 0 8px;
-                border-radius: var(--radius-full);
+                ${toolbarIconAction}
                 border: none;
                 background: var(--sync-call-surface-strong);
                 color: var(--sync-call-text);
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
             }
             .local-share-pip-actions button:hover {
-                background: var(--sync-call-surface-strong);
+                background: var(--sync-call-border-strong);
             }
             .local-share-pip-restore {
                 position: absolute;
@@ -1045,10 +1023,7 @@ export class SyncCallOverlayModal extends PlatformModal {
             .local-share-pip-restore:hover {
                 background: var(--sync-call-panel-strong);
             }
-            .local-share-pip--controls-only {
-                width: auto;
-                min-width: min(200px, 38vw);
-            }
+            .local-share-pip--controls-only { width: auto; }
             .local-share-pip--controls-only .local-share-pip-actions {
                 justify-content: center;
             }
@@ -1086,10 +1061,8 @@ export class SyncCallOverlayModal extends PlatformModal {
             .menu-row-btn {
                 ${menuItem}
                 margin: 0 0 var(--space-2);
-                padding-block: 10px;
                 background: var(--sync-call-surface);
                 color: var(--sync-call-text);
-                font-family: inherit;
             }
             .menu-row-btn:hover {
                 background: var(--sync-call-surface-strong);
@@ -2433,7 +2406,7 @@ export class SyncCallOverlayModal extends PlatformModal {
                         const joined = present.has(id);
                         return html`
                             <div class="employee-row">
-                                <platform-user-chip user-id=${id} size="sm" ?interactive=${false}></platform-user-chip>
+                                <platform-user-chip user-id=${id} size="sm" .interactive=${false}></platform-user-chip>
                                 ${joined ? html`<platform-icon name="check" size="20" title=${this.t('call_overlay.employee_here')}></platform-icon>`
                                     : html`<platform-button icon="plus" icon-only variant="secondary"
                                         title=${this.t('call_overlay.employee_invite', { name: item.name })}

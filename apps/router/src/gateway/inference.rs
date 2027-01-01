@@ -1,5 +1,6 @@
 //! Private calls share control authentication, transport, body limits and error boundaries.
 use super::{Failure, INVALID, NO_ROUTE, Outcome, Receipt, RequestContext, Shared, UNKNOWN};
+use crate::providers::catalog::{Catalog, Page};
 use crate::providers::{Adapter, Credential, Operation};
 use crate::transport::{Egress, connect_failed_before_send, read_body, send_upstream};
 use axum::{
@@ -64,6 +65,7 @@ impl Replica {
             headers,
             egress: Egress::Direct,
             needs_usd: false,
+            free_pool: false,
             can_replace_proxy: false,
             direct_backup: false,
         })
@@ -317,8 +319,8 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
         value.set_sensitive(true);
         headers.insert(field, value);
     }
-    let profile = crate::providers::catalog::Catalog::from_grant(target).ok_or(NO_ROUTE)?;
-    if let crate::providers::catalog::Catalog::Balance(account) = profile
+    let mut profile = Catalog::from_grant(target).ok_or(NO_ROUTE)?;
+    if let Catalog::Balance(account) = &profile
         && let Some(field) = account.key_header()
     {
         let bearer = headers.remove(header::AUTHORIZATION).ok_or(NO_ROUTE)?;
@@ -337,8 +339,12 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
         (Egress::Direct, Some(proxy), backup) => replacement(backup, proxy, false)?,
         _ => return Err(NO_ROUTE),
     };
-    // At most two GETs. A failed CONNECT sends no request to the provider.
-    for retry in 0..3 {
+    // One retry budget for the entire snapshot. Continuations stay on the
+    // granted origin. Never follow a URL supplied by the upstream.
+    let mut cursor = None;
+    let mut retry = 0;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(95);
+    while retry < 3 {
         let client = g
             .transport
             .for_route(route.clone(), endpoint)
@@ -347,13 +353,26 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
             .get(&url)
             .headers(headers.clone())
             .header(header::ACCEPT, "application/json");
+        let request = match &cursor {
+            Some(after) => request.query(&[("after", after)]),
+            None => request,
+        };
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(Failure::provider(StatusCode::GATEWAY_TIMEOUT));
+        }
         g.metrics.attempts.inc();
-        let result = catalog_get(request, Duration::from_secs(30)).await;
+        let result = catalog_get(request, remaining.min(Duration::from_secs(30))).await;
         let response = match result {
             Ok(CatalogReply::Data(body)) => {
-                let body = profile
-                    .normalize(body)
-                    .ok_or_else(|| Failure::provider(StatusCode::BAD_GATEWAY))?;
+                let body = match profile.normalize(body) {
+                    Some(Page::After(after)) => {
+                        cursor = Some(after);
+                        continue;
+                    }
+                    Some(Page::Complete(bytes)) => bytes,
+                    None => return Err(Failure::provider(StatusCode::BAD_GATEWAY)),
+                };
                 return Ok((
                     [
                         ("x-linnex-attempt", attempt),
@@ -387,6 +406,7 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
         };
         if let Some(next) = next {
             route = next;
+            retry += 1;
             g.metrics.replacements.inc();
             continue;
         }
@@ -411,6 +431,7 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
                 .clamp(1 + retry, 5);
             drop(response);
             tokio::time::sleep(Duration::from_secs(wait)).await;
+            retry += 1;
             continue;
         }
         let status = response?.status();
@@ -493,7 +514,7 @@ pub(super) async fn execute(
         {
             replacement = Some(next);
             if let Some(active) = &mut receipt {
-                active.replacement = true;
+                active.attempt = Some(super::control::ProxyAttempt::Replacement);
             }
             g.metrics.replacements.inc();
             continue;

@@ -3,6 +3,7 @@
  * Presentational: row in / row-change out.
  */
 
+import { inlineActionRow } from '../../styles/shared/button.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -82,9 +83,7 @@ export class PlatformSchemaParameterCard extends PlatformElement {
                 gap: var(--space-2);
             }
             .card-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${inlineActionRow}
                 flex-shrink: 0;
             }
             .row-2 {

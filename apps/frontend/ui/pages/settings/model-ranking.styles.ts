@@ -1,3 +1,5 @@
+import { selectedSegment, segmentGroup, segmentButton } from '@platform/lib/styles/shared/control.styles.js';
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { css } from 'lit';
 import { iconCommandStyles } from '@platform/lib/styles/shared/button.styles.js';
 
@@ -52,12 +54,9 @@ export const modelRankingStyles = css`
     }
     .rank-toolbar { padding: var(--space-3); }
     .rank-toolbar platform-field { flex: 1 1 190px; min-width: 0; max-width: 350px; }
-    .ranking .score-filter {
-        display: flex; align-items: stretch; padding: 3px; gap: 2px; background: var(--bg-primary);
-        border: 1px solid var(--line); border-radius: var(--radius-full);
-    }
-    .score-filter button { padding: 0 var(--space-3); border-radius: var(--radius-full); min-height: calc(var(--control-height) - 8px); color: var(--text-secondary); }
-    .score-filter [aria-pressed=true] { background: var(--tint); color: var(--violet); font-weight: 600; }
+    .ranking .score-filter { ${segmentGroup} }
+    .score-filter button { ${segmentButton} }
+    .score-filter [aria-pressed=true] { ${selectedSegment} }
     .score-filter b {
         display: inline-block; font-size: var(--text-xs); font-variant-numeric: tabular-nums;
         background: var(--glass-tint-subtle); border-radius: var(--radius-full);
@@ -85,15 +84,13 @@ export const modelRankingStyles = css`
     .rank-row:nth-of-type(3n+2) .monogram { color: var(--info); background: color-mix(in srgb, var(--info) 13%, var(--bg-primary)); }
     .rank-row:nth-of-type(3n) .monogram { color: var(--success); background: color-mix(in srgb, var(--success) 12%, var(--bg-primary)); }
     .rank-state { display: inline-flex; align-items: center; gap: 7px; color: var(--text-secondary); font-size: var(--text-xs); font-weight: 550; }
-    .rank-state::before { content: ''; width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: currentColor; }
+    .rank-state::before { ${statusDot} content: ''; background: currentColor; }
     .rank-state[data-tone=available] { color: var(--success); }
     .rank-state[data-tone=restricted], .rank-state[data-tone=degraded], .rank-state[data-tone=cooldown] { color: var(--warning); }
     .rank-state[data-tone=error] { color: var(--error); }
     .rank-state[data-tone=insufficient]::before { box-shadow: inset 0 0 0 1px currentColor; background: transparent; }
     .rank-score { white-space: nowrap; font-weight: 650; display: flex; align-items: center; gap: var(--space-2); }
-    .rank-score meter { flex: 1 1 0; min-width: 0; height: 10px; }
-    .rank-score meter::-webkit-meter-bar { background: var(--line); border: none; }
-    .rank-score meter::-webkit-meter-optimum-value { background: var(--accent); border-radius: var(--radius-xs); }
+    .rank-score .progress-track { flex: 1 1 0; min-width: 0; }
     .rank-grid > :last-child { text-align: right; }
     .rank-grid > * { min-width: 0; overflow-wrap: anywhere; }
     .score-filter button { white-space: nowrap; }
@@ -137,7 +134,7 @@ export const modelRankingStyles = css`
         .rank-state { grid-column: 1; }
         .rank-grid { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); padding: var(--space-3); }
         .rank-score { grid-column: 2; grid-row: 1; justify-content: end; }
-        .rank-score meter { flex: 0 1 45px; width: 45px; }
+        .rank-score .progress-track { flex: 0 1 45px; width: 45px; }
         .rank-grid > :last-child { color: var(--text-secondary); font-size: var(--text-xs); }
         .rank-detail summary { min-height: var(--control-height); }
         .rank-title .cluster {

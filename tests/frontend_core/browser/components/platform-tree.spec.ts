@@ -76,6 +76,35 @@ describe('platform-tree', () => {
         expect(rows(el).length).to.equal(2);
     });
 
+    it('показывает полное название в узкой колонке и сохраняет место для меню', async () => {
+        await ensureTokensLoaded();
+        const el = await mountTree({
+            nodes: [
+                NODES[0],
+                { id: 'guides', label: 'Инструкции для сотрудников', parent_id: 'root', icon: 'folder' },
+                { id: 'code', label: 'Quarterly_Report_2026_International_Operations', parent_id: 'root', count: 12 },
+            ],
+            menuItems: () => [{ id: 'delete', label: 'Удалить', danger: true }],
+        });
+        qs(rowById(el, 'root'), '.twisty').click();
+        await elementUpdated(el);
+        for (const width of [280, 350]) {
+            el.style.width = `${width}px`;
+            for (const id of ['guides', 'code']) {
+                const row = rowById(el, id);
+                const label = qs(row, '.label');
+                expect(label.scrollWidth).to.equal(label.clientWidth);
+                expect(label.scrollHeight).to.equal(label.clientHeight);
+                expect(row.scrollWidth).to.equal(row.clientWidth);
+                expectControlSpacing([label, qs(row, '.row-menu')], 4);
+            }
+            const text = qs(rowById(el, 'guides'), '.label');
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            expect(range.getClientRects().length).to.equal(width === 280 ? 2 : 1);
+        }
+    });
+
     it('шеврон скрыт у листьев', async () => {
         const el = await mountTree();
 

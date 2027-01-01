@@ -7,6 +7,8 @@
  * `.head` и собственные табличные правила запрещены.
  */
 
+import { cardSurface } from '@platform/lib/styles/shared/glass.styles.js';
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { css } from 'lit';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
@@ -56,9 +58,7 @@ export const stockPageStyles = css`
 
     /* Карточка-остров под таблицу. */
     .table-card {
-        border: 1px solid var(--glass-border-subtle);
-        border-radius: var(--radius-lg);
-        background: var(--glass-solid-subtle);
+        ${cardSurface}
         overflow: hidden;
     }
     .table-card .scroll { overflow-x: auto; }
@@ -103,20 +103,14 @@ export const stockPageStyles = css`
     .icon-btn { ${compactIconAction} }
 
     /* --- Бейджи состояний (волны, партии, рефлекс-решения) --- */
-    .lot-badge, .wave-state, .decision-status {
-        display: inline-flex;
-        align-items: center;
-        padding: 2px 10px;
-        border-radius: var(--radius-full);
-        font-size: var(--text-xs);
+    .lot-badge, .wave-state, .decision-status, .date-soon, .date-expired {
+        ${labelBadge}
         font-weight: var(--font-medium);
-        white-space: nowrap;
     }
     .records-table :is(.badge, .lot-badge, .wave-state, .decision-status) { justify-self: start; }
     .lot-badge.ok { background: var(--success-bg); color: var(--success); }
     .lot-badge.soon, .date-soon { background: var(--warning-bg); color: var(--warning); }
     .lot-badge.expired, .lot-badge.blocked, .date-expired { background: var(--error-bg); color: var(--error); }
-    .date-soon, .date-expired { padding: 2px 8px; border-radius: var(--radius-full); }
     .wave-state-draft { background: var(--bg-secondary); color: var(--text-secondary); }
     .wave-state-released { background: var(--accent-subtle); color: var(--accent); }
     .wave-state-done { background: var(--success-bg); color: var(--success); }

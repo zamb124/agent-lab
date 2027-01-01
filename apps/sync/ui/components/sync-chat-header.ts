@@ -8,13 +8,15 @@
  *           useOp('sync/calls_invite'), dispatch overlay_expanded.
  */
 
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
+import { regularIconAction, inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { joinCall } from '../_helpers/call-actions.js';
 import type { SyncPresenceSlice } from '../events/sync.types.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
-import { menuItem, menuSurface } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { menuItem, menuList } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css, nothing } from 'lit';
 import { buildScenarioDocumentationUrl, documentationService } from '@platform/lib/utils/documentation-url.js';
 import { isStandaloneOrNativeAppShell } from '@platform/lib/utils/native-app-shell.js';
@@ -59,7 +61,6 @@ export class SyncChatHeader extends PlatformElement {
         css`
         ${priceActionStyles}
         :host {
-            --chat-control-size: var(--control-height);
             display: flex;
             align-items: center;
             gap: var(--space-3);
@@ -74,27 +75,22 @@ export class SyncChatHeader extends PlatformElement {
             background: var(--accent-gradient);
             color: var(--text-inverse);
         }
-        @media (pointer: coarse), (hover: none) {
-            :host { --chat-control-size: var(--control-min-tap-target); }
-        }
         ${chatAvatarStyles}
-        .avatar, .back-btn, .icon-btn {
+        .avatar {
             box-sizing: border-box;
-            width: var(--chat-control-size);
-            height: var(--chat-control-size);
+            width: var(--regular-action-size);
+            height: var(--regular-action-size);
             flex: none;
             align-items: center;
             justify-content: center;
         }
+        .back-btn, .icon-btn { ${regularIconAction} }
         .back-btn {
             display: none;
             background: transparent;
             border: none;
             color: var(--text-primary);
-            padding: var(--space-2);
             margin-left: calc(var(--space-2) * -1);
-            border-radius: var(--radius-full);
-            cursor: pointer;
         }
         .back-btn:hover { background: var(--glass-tint-medium); }
         @media (max-width: 767px) {
@@ -138,19 +134,13 @@ export class SyncChatHeader extends PlatformElement {
         .resume .title, .resume .subtitle { color: var(--text-on-accent); }
 
         .actions {
-            display: inline-flex;
-            align-items: center;
-            gap: var(--space-1);
+            ${inlineActionRow}
             position: relative;
         }
         .icon-btn {
             background: var(--glass-tint-medium);
             border: none;
             color: var(--text-tertiary);
-            padding: 10px;
-            cursor: pointer;
-            border-radius: var(--radius-full);
-            display: inline-flex;
             transition: background var(--motion-duration-micro), color var(--motion-duration-micro);
         }
         .icon-btn:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
@@ -181,15 +171,12 @@ export class SyncChatHeader extends PlatformElement {
             min-width: min(220px, 90vw);
             max-height: 70dvh;
             overflow-y: auto;
-            ${menuSurface}
+            ${menuList}
             z-index: 30;
         }
         .menu-flyout :is(button, a) {
             ${menuItem}
             text-decoration: none;
-        }
-        @media (max-width: 767px) {
-            .menu-flyout :is(button, a) { min-height: var(--platform-bottom-nav-tap-target); }
         }
         .menu-flyout :is(button, a):hover { background: var(--glass-tint-medium); }
         .menu-flyout .ws-row {
@@ -202,14 +189,12 @@ export class SyncChatHeader extends PlatformElement {
             border-top: 1px solid var(--glass-border-medium);
         }
         .ws-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
+            ${statusDot}
             background: var(--text-tertiary);
         }
         .ws-dot.connected { background: var(--success); }
         .ws-dot.connecting { background: var(--warning); }
-        .text .motion-skeleton { width: min(100%, 12rem); height: 1em; }
+        .text .motion-skeleton { width: min(100%, 12rem); }
         .overflow-anchor {
             display: flex;
             position: relative;
@@ -378,7 +363,7 @@ export class SyncChatHeader extends PlatformElement {
                 </span>
                 <div class="text">
                     ${this._channels.loading
-                        ? html`<span class="motion-skeleton" aria-hidden="true"></span>`
+                        ? html`<span class="motion-skeleton" data-shape="line" aria-hidden="true"></span>`
                         : html`<span class="title">${this.t('chat_header.channel_fallback')}</span>`}
                 </div>
             `;

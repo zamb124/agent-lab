@@ -7,6 +7,8 @@
  * списком `items` — sort внутри siblings назначает сервер.
  */
 
+import { denseControl } from '@platform/lib/styles/shared/control.styles.js';
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
@@ -98,20 +100,14 @@ export class ShopCategoryTree extends PlatformElement {
             .row {
                 display: flex; align-items: center; position: relative;
             }
-            .toggle {
-                display: inline-flex; align-items: center; justify-content: center;
-                width: var(--control-height-dense); height: var(--control-height-dense); border: 0; background: transparent;
-                color: var(--text-tertiary); cursor: pointer; flex-shrink: 0; padding: 0;
-                border-radius: var(--radius-full);
-            }
-            .toggle:hover { color: var(--text-primary); }
+            .toggle { ${compactIconAction} }
             .toggle:disabled { visibility: hidden; }
             .toggle platform-icon { transition: transform 0.18s ease; }
             .toggle.expanded platform-icon { transform: rotate(90deg); }
 
             .treeitem {
-                display: flex; align-items: center; gap: 2px;
-                flex: 1; min-width: 0; height: 32px;
+                display: flex; align-items: center; flex-wrap: wrap; gap: var(--toolbar-action-gap);
+                flex: 1; min-width: 0; min-height: var(--dense-action-size);
                 padding: 0 var(--space-1) 0 0;
                 border: 1px solid transparent; border-radius: var(--radius-md);
                 background: transparent; color: var(--text-secondary);
@@ -149,7 +145,7 @@ export class ShopCategoryTree extends PlatformElement {
 
             .item-main {
                 display: flex; align-items: center; gap: 6px;
-                flex: 1; min-width: 0; height: 100%;
+                flex: 1 1 8rem; min-width: 0; min-height: var(--dense-action-size);
                 border: 0; background: transparent; padding: 0;
                 color: inherit; font: inherit; text-align: left; cursor: pointer;
             }
@@ -171,17 +167,20 @@ export class ShopCategoryTree extends PlatformElement {
                 padding: 0 var(--space-1);
             }
             .treeitem.active .count { color: var(--accent); }
-            .row:hover .count, .row:focus-within .count { opacity: 0; }
 
             .ops {
-                display: none; align-items: center; flex-shrink: 0; padding-right: 2px;
+                display: none; align-items: center; flex-wrap: wrap;
+                gap: var(--toolbar-action-gap); margin-inline-start: auto;
             }
             .treeitem:hover .ops, .treeitem:focus-within .ops { display: inline-flex; }
-            @media (hover: none) { .ops { display: inline-flex; } }
+            @media (hover: none), (pointer: coarse) {
+                .treeitem.active .ops { display: inline-flex; }
+                .item-label { white-space: normal; overflow-wrap: anywhere; }
+            }
 
             .add-row {
                 display: flex; align-items: center; gap: 6px;
-                height: 32px; margin: 2px 0 0; padding: 0 var(--space-2) 0 calc(var(--control-height-dense) + 6px);
+                min-height: var(--dense-action-size); margin: 2px 0 0; padding: 0 var(--space-2) 0 calc(var(--dense-action-size) + 6px);
                 border: 1px dashed color-mix(in srgb, var(--text-tertiary) 35%, transparent);
                 border-radius: var(--radius-md); background: transparent;
                 color: var(--text-tertiary); font: inherit; font-size: var(--text-sm);
@@ -205,20 +204,22 @@ export class ShopCategoryTree extends PlatformElement {
             }
 
             .movebar {
-                display: inline-flex; align-items: center; margin: 2px 0 4px 26px;
+                display: inline-flex; flex-wrap: wrap; align-items: center;
+                gap: var(--toolbar-action-gap); padding: var(--space-1);
+                margin-block: var(--space-1);
                 border: 1px solid var(--glass-border-subtle); border-radius: var(--radius-md);
                 background: var(--bg-surface); overflow: hidden;
             }
-            .movebar platform-button + platform-button { margin-left: 1px; }
 
             .edit-row {
-                display: flex; align-items: center; height: 32px; gap: 6px;
+                display: flex; align-items: center; min-height: var(--dense-action-size); gap: 6px;
                 padding-right: var(--space-1);
             }
-            .edit-row .toggle-space { width: var(--control-height-dense); flex-shrink: 0; }
+            .edit-row .toggle-space { width: var(--dense-action-size); flex-shrink: 0; }
             .edit-input {
-                flex: 1; min-width: 0; height: 26px; padding: 0 var(--space-2);
-                border: 1px solid var(--accent); border-radius: var(--control-radius-dense);
+                ${denseControl}
+                flex: 1; min-width: 0; padding: 0 var(--space-2);
+                border: 1px solid var(--accent);
                 background: var(--bg-surface); color: var(--text-primary);
                 font: inherit; font-size: var(--text-sm); outline: none;
                 box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
@@ -676,13 +677,13 @@ export class ShopCategoryTree extends PlatformElement {
                         <span class="count">${count}</span>
                     </button>
                     <span class="ops">
-                        <platform-button icon-only density="dense" variant="ghost" title=${this.t('menu.cat_add_child')}
+                        <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.cat_add_child')}
                             @click=${(e: Event) => { e.stopPropagation(); this._beginCreate(cat.shop_category_id); }}
                         ><platform-icon name="plus" size="13"></platform-icon></platform-button>
-                        <platform-button icon-only density="dense" variant="ghost" title=${this.t('menu.cat_rename')}
+                        <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.cat_rename')}
                             @click=${(e: Event) => { e.stopPropagation(); this._beginRename(cat); }}
                         ><platform-icon name="edit" size="13"></platform-icon></platform-button>
-                        <platform-button icon-only density="dense" variant="ghost-danger" title=${this.t('menu.category_remove')}
+                        <platform-button icon-only density="compact" variant="ghost-danger" title=${this.t('menu.category_remove')}
                             @click=${(e: Event) => { e.stopPropagation(); this.emit('tree-remove', { id: cat.shop_category_id }); }}
                         ><platform-icon name="trash" size="13"></platform-icon></platform-button>
                     </span>
@@ -690,19 +691,19 @@ export class ShopCategoryTree extends PlatformElement {
             </div>
             ${active && this._editingId === '' ? html`
                 <div class="movebar" style="margin-left: ${depth * 14 + 26}px">
-                    <platform-button icon-only density="dense" variant="ghost" title=${this.t('menu.move_up')}
+                    <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.move_up')}
                         ?disabled=${index <= 0}
                         @click=${() => this._moveSibling(cat.shop_category_id, -1)}
                     ><platform-icon name="chevron-up" size="13"></platform-icon></platform-button>
-                    <platform-button icon-only density="dense" variant="ghost" title=${this.t('menu.move_down')}
+                    <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.move_down')}
                         ?disabled=${index === -1 || index >= siblings.length - 1}
                         @click=${() => this._moveSibling(cat.shop_category_id, 1)}
                     ><platform-icon name="chevron-down" size="13"></platform-icon></platform-button>
-                    <platform-button icon-only density="dense" variant="ghost" title=${this.t('menu.cat_indent')}
+                    <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.cat_indent')}
                         ?disabled=${index <= 0}
                         @click=${() => this._indent(cat.shop_category_id)}
                     ><platform-icon name="chevron-right" size="13"></platform-icon></platform-button>
-                    <platform-button icon-only density="dense" variant="ghost" title=${this.t('menu.cat_outdent')}
+                    <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.cat_outdent')}
                         ?disabled=${isRoot}
                         @click=${() => this._outdent(cat.shop_category_id)}
                     ><platform-icon name="chevron-left" size="13"></platform-icon></platform-button>
@@ -726,7 +727,7 @@ export class ShopCategoryTree extends PlatformElement {
         return html`
             <div class="head">
                 <span class="head-title">${this.t('menu.categories_title')}</span>
-                <platform-button icon-only density="dense" variant="ghost" title=${this.t('menu.new_category')}
+                <platform-button icon-only density="compact" variant="ghost" title=${this.t('menu.new_category')}
                     @click=${() => this._beginCreate(ROOT_CREATE)}
                 ><platform-icon name="plus" size="13"></platform-icon></platform-button>
             </div>

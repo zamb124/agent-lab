@@ -5,7 +5,7 @@ import { registerFactory } from '@platform/lib/events/factory-registry.js';
 import { bootstrapFlowsEditor, FLOW_CANVAS_FACTORIES } from '../../helpers/flows-dataflow-fixtures.js';
 import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import '@platform/lib/components/platform-json-tree.js';
-import { q, qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 /** 1×1 PNG */
 const TINY_PNG_B64 =
@@ -74,6 +74,7 @@ describe('platform-json-tree', () => {
     });
 
     it('toggles base64 image preview on image payload objects', async () => {
+        await ensureTokensLoaded();
         const tree = await fixture<TestEl>(html`
             <platform-json-tree
                 .value=${{
@@ -91,6 +92,8 @@ describe('platform-json-tree', () => {
         await elementUpdated(tree);
         expect(q(shadow(tree), '.image-preview')).to.equal(null);
         const toggle = qs(shadow(tree), '.row[data-path="result.page"] .image-toggle');
+        expect(toggle.offsetWidth).to.equal(matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 24);
+        expect(toggle.offsetHeight).to.equal(toggle.offsetWidth);
         toggle.click();
         await elementUpdated(tree);
         const preview = qs(shadow(tree), '.image-preview img');

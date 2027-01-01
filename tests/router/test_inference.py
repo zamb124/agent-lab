@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
@@ -34,6 +34,8 @@ from core.config.models import InferenceInfraConfig
 from core.config.router_egress import RouterEgressPolicy
 from core.context import reset_context, set_context
 from core.errors.boundary import PlatformUnavailableError
+from core.http.proxy_pool import ProxyPool
+from core.http.router_egress import RouterEgress
 from core.middleware.auth.route_config import RouteMatcher
 from core.models.billing_models import UsageRecord
 from core.models.billing_resource_price import BillingResourcePrice
@@ -790,6 +792,23 @@ async def _check_inference_proxy(
         access.proxy = ProxyConfig(enabled=True, proxies=[f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"])
         if not direct_first:
             access.proxy.proxies.insert(0, "http://127.0.0.1:1")
+        preference = access.control.egress.preference
+        fastest = preference.fastest
+        approved = list(access.proxy.proxies)
+
+        async def withdraw(scope: str, routes: list[str], *, reserve_probe: bool) -> list[str] | None:
+            ranked = await fastest(scope, routes, reserve_probe=reserve_probe)
+            access.proxy.proxies = approved[:-1]
+            return ranked
+
+        previous = await access.control.billing.router_project_activity(cid, "inference")
+        # A rejected admission may already have reserved a probe. Isolate both Redis and local rankings.
+        isolated = RouterEgress(uuid4().hex, ProxyPool(), preference, policy=access.control.egress.policy)
+        with patch.object(access.control, "egress", isolated), patch.object(preference, "fastest", withdraw):
+            denied = await invoke("embeddings", body, provider="openai", byok=True, timeout=10)
+        assert denied.status_code == 403 and not received
+        assert (await access.control.billing.router_project_activity(cid, "inference")).items == previous.items
+        access.proxy.proxies = approved
         result = await invoke("embeddings", body, provider="openai", byok=True, timeout=10)
         assert result.status_code == 200
     assert received == [f"POST {origin}/embeddings HTTP/1.1\r\n".encode()]

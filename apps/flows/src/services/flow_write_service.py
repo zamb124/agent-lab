@@ -4,16 +4,17 @@ from __future__ import annotations
 
 from apps.flows.config import get_settings
 from apps.flows.src.flow_ui.problems import assert_flow_ui_publishable
-from apps.flows.src.models.flow_api import FlowCreateRequest
+from apps.flows.src.models.flow_api import FlowCreateRequest, FlowProgramRefresh
 from apps.flows.src.models.flow_config import (
     BranchConfig,
     CodeEdgeCondition,
     Edge,
     FlowConfig,
+    FlowType,
     FlowVariableConfig,
 )
 from apps.flows.src.resources.merge import branch_nodes
-from apps.flows.src.runners.remote import RemoteSandboxRunner
+from apps.flows.src.runners.remote import PublicationRefresh, RemoteSandboxRunner
 from apps.flows.src.services.agent_memory_provisioner import AgentMemoryNamespaceProvisioner
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.services.flow_employee_provisioning import sync_flow_employee
@@ -58,18 +59,25 @@ class FlowWriteService:
         self._mail_service: MailService = mail_service
         self._agent_memory_provisioner: AgentMemoryNamespaceProvisioner = agent_memory_provisioner
 
-    async def pin_programs(self, flow: FlowConfig) -> None:
+    async def pin_programs(
+        self, flow: FlowConfig, *, refresh: PublicationRefresh | None = None,
+    ) -> tuple[int, int]:
         """Сервер закрепляет снимок SDK до открытия транзакции версии."""
-        async def publish(source: str, language: str, entrypoint: str | None, branch: str) -> str:
+        checked = changed = 0
+
+        async def publish(source: str, language: str, entrypoint: str | None, branch: str, previous: object) -> str:
+            nonlocal checked, changed
             known = match_capability_language(language)
             if known is None:
                 raise ValueError(f"Unsupported code language: {language}")
             result = await self._runner.validate(
                 language=known, code=source, entrypoint=entrypoint, kind="node",
-                flow_id=flow.flow_id, branch_id=branch,
+                flow_id=flow.flow_id, branch_id=branch, refresh=refresh,
             )
             if result.program_id is None:
                 raise ValueError(result.error.message if result.error else "SDK publication failed")
+            checked += 1
+            changed += int(previous != result.program_id)
             return result.program_id
 
         async def pin(
@@ -77,7 +85,7 @@ class FlowWriteService:
             config: BranchConfig | None,
         ) -> None:
             if nodes:
-                effective = branch_nodes(flow.nodes, config)
+                effective = branch_nodes(flow.nodes, config) if config is not None else nodes
                 for node_id, node in nodes.items():
                     snapshot = effective[node_id]
                     if snapshot.get("node_type") not in ("code", "map"):
@@ -89,18 +97,34 @@ class FlowWriteService:
                         raise ValueError(f"Node '{node_id}': code is required for publication")
                     if not isinstance(language, str) or (entrypoint is not None and not isinstance(entrypoint, str)):
                         raise ValueError(f"Node '{node_id}': invalid function declaration")
-                    node["program_id"] = await publish(code, language, entrypoint, branch)
+                    node["program_id"] = await publish(code, language, entrypoint, branch, node.get("program_id"))
             if edges:
                 for edge in edges:
                     condition = edge.condition
                     if isinstance(condition, CodeEdgeCondition):
                         condition.program_id = await publish(
-                            condition.code, condition.language, condition.entrypoint, branch,
+                            condition.code, condition.language, condition.entrypoint, branch, condition.program_id,
                         )
 
         await pin("default", flow.nodes, flow.edges, None)
         for branch_id, branch in flow.branches.items():
             await pin(branch_id, branch.nodes, branch.edges, branch)
+        return checked, changed
+
+    async def refresh_programs(self, flow_id: str, version: str) -> FlowProgramRefresh:
+        """Rebind only saved SDK sources. Never run user code or rewrite old revisions."""
+        candidate = await self.load_base(flow_id, version)
+        if candidate.flow_type != FlowType.LOCAL:
+            raise ValueError("Only local flows can publish functions")
+        checked, changed = await self.pin_programs(candidate, refresh=PublicationRefresh())
+        # Recheck the version inside the publication lock even on a cache hit.
+        # A program-only revision cannot change ownership, sharing or user settings.
+        _ = await FlowConfig.create_version(candidate, base_version=version, allow_audience_revocation=False)
+        if candidate.version != version:
+            await self._notify_revision(candidate)
+        return FlowProgramRefresh(
+            flow_id=flow_id, previous_version=version, version=candidate.version, checked=checked, changed=changed,
+        )
 
     async def replace_current(
         self,
@@ -146,13 +170,17 @@ class FlowWriteService:
     async def publish_revision(self, flow_config: FlowConfig, existing: FlowConfig) -> FlowConfig:
         await self.persist(flow_config, previous=existing)
         await sync_flow_employee(self._authz_service, self._mail_service, flow_config)
+        await self._notify_revision(flow_config)
+        return flow_config
+
+    @staticmethod
+    async def _notify_revision(flow_config: FlowConfig) -> None:
         scope = require_company()
         await publish_event_to_user(
             user_id=scope.user_id,
             type="flows/flow/updated",
             payload={"flow_id": flow_config.flow_id, "version": flow_config.version},
         )
-        return flow_config
 
     def _assert_publishable(
         self,
@@ -166,7 +194,7 @@ class FlowWriteService:
                 assert_flow_ui_publishable(branch_cfg.interface, limits)
 
     async def persist(self, flow_config: FlowConfig, *, previous: FlowConfig | None) -> None:
-        await self.pin_programs(flow_config)
+        _ = await self.pin_programs(flow_config)
         await self._agent_memory_provisioner.ensure_flow_shape(
             resources=flow_config.resources,
             branches=flow_config.branches,

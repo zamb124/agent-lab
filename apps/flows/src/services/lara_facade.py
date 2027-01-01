@@ -118,6 +118,26 @@ def flow_config_from_flow_api_response(response: JsonObject) -> FlowConfig:
     return FlowConfig.model_validate(payload)
 
 
+def validated_node_patch(node_id: str, node_before: JsonObject, patch: JsonObject) -> JsonObject:
+    project = node_before.get("node_type") == "code_agent"
+    if "program_id" in patch or (project and "catalog_id" in patch):
+        raise ValueError("Project identities are assigned by the publication service")
+    if project and node_before.get("program_id") and any(
+        key in patch and patch[key] != node_before.get(key)
+        for key in ("language", "invoke_kind", "invoke_argv", "invoke_listen_port", "git_url", "source_sha")
+    ):
+        patch = {**patch, "program_id": None}
+    node_after: JsonObject = {**node_before, **patch}
+    try:
+        _ = GraphNodeConfig.model_validate(node_after)
+    except ValueError as exc:
+        raise ValueError(
+            f"patch for node '{node_id}' produces an invalid GraphNodeConfig: {exc}."
+            + " Use canonical node schema field names (node_type, not type)."
+        ) from exc
+    return patch
+
+
 class LaraFacade:
     """Безопасный фасад для тулов: preview/apply через ActionEngine."""
 
@@ -266,22 +286,8 @@ class LaraFacade:
         node_before = graph_nodes.get(node_id)
         if node_before is None:
             raise ValueError(f"Node '{node_id}' not found in branch '{resolved_branch_id}'")
-        project = node_before.get("node_type") == "code_agent"
-        if "program_id" in patch or (project and "catalog_id" in patch):
-            raise ValueError("Project identities are assigned by the publication service")
-        if project and node_before.get("program_id") and any(
-            key in patch and patch[key] != node_before.get(key)
-            for key in ("language", "invoke_kind", "invoke_argv", "invoke_listen_port", "git_url", "source_sha")
-        ):
-            patch = {**patch, "program_id": None}
+        patch = validated_node_patch(node_id, node_before, patch)
         node_after: JsonObject = {**node_before, **patch}
-        try:
-            _ = GraphNodeConfig.model_validate(node_after)
-        except ValueError as exc:
-            raise ValueError(
-                f"patch for node '{node_id}' produces an invalid GraphNodeConfig: {exc}."
-                + " Use canonical node schema field names (node_type, not type)."
-            ) from exc
         action = await self._action_engine.preview_action(
             company_id=company_id,
             user_id=user_id,

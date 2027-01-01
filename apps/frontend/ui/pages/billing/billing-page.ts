@@ -10,6 +10,7 @@
  *   - кнопка «Top up» открывает FrontendTopupModal
  *   - кнопки «Change plan» (free/basic/premium/enterprise) — billingPlanChangeOp
  */
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
@@ -105,19 +106,19 @@ export class FrontendBillingPage extends PlatformPage {
             :host { display: block; }
             .price-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+                ${responsiveColumns('auto-fit', 20, 'rem')}
                 gap: var(--space-2) var(--space-4);
                 margin-block-start: var(--space-3);
             }
             .price-grid platform-price-chip { border-bottom: 1px solid var(--border-subtle); }
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+                ${responsiveColumns('auto-fit', 13, 'rem')}
                 gap: var(--page-card-gap);
                 margin-block: var(--space-3);
             }
             @media (max-width: 599px) {
-                .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr)); }
+                .grid { ${responsiveColumns('auto-fit', 10.5, 'rem')} }
             }
             .stat-meta { font-size: var(--text-xs); color: var(--text-tertiary); }
 

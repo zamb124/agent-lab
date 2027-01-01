@@ -55,6 +55,8 @@ import {
     wrapInSection,
 } from '../../_helpers/interface-editor-domain.js';
 import { commitInterfaceDraft, interfaceDocumentKey, interfaceDraftDirty, readDraft, stableStringify, writeDraft } from './interface-editor-drafts.js';
+import '@platform/lib/components/platform-draft-review.js';
+import { draftFeedback, draftFeedbackStyles, renderDraftFeedback } from '../editor/draft-feedback.js';
 import { interfaceEditorStyles } from './flows-interface-editor.styles.js';
 import { editorFrameWidth, inlineTextControl, type InlineEdit } from '../../_helpers/interface-editor-helpers.js';
 import './flows-interface-pages-tabs.js';
@@ -85,7 +87,7 @@ export class FlowsInterfaceEditor extends PlatformElement {
     declare _inlineEdit: InlineEdit | null;
     declare _menuOpen: boolean;
 
-    static override styles: CSSResultGroup = [PlatformElement.styles, flowUIEditorChromeTokens, interfaceEditorStyles];
+    static override styles: CSSResultGroup = [PlatformElement.styles, flowUIEditorChromeTokens, interfaceEditorStyles, draftFeedbackStyles];
     private _ui: ControllerFor<'flows/interface_editor'>;
     private _editor: ControllerFor<'flows/editor'>;
     private _schemaOp: OpController;
@@ -587,6 +589,8 @@ export class FlowsInterfaceEditor extends PlatformElement {
         const selected = typeof selectedBlockId === 'string' && selectedBlockId !== '' ? locateBlock(page, selectedBlockId).block : null;
         const drop = this._drop;
         const inlineEdit = this._inlineEdit;
+        const feedback = !ui.preview && ui.history ? draftFeedback.get(ui.history) : undefined;
+        const reviewed = feedback?.target === page.page_id;
         return html`
             <flows-interface-pages-tabs .document=${draft} .pageId=${ui.pageId!}
                 @page-select=${(event: CustomEvent) => (this._ui.selectPage({ pageId: event.detail.pageId }))}
@@ -618,7 +622,11 @@ export class FlowsInterfaceEditor extends PlatformElement {
                 <div class="canvas" @click=${this._onCanvasClick} @dblclick=${this._onCanvasDblClick}
                     @dragover=${this._onDragOver} @drop=${this._onDrop} @dragleave=${() => { this._drop = null; }}
                     @scroll=${() => this._scheduleFrame()}>
-                    <div class="frame" data-preview=${ui.preview! ? 'true' : 'false'} style=${`width:min(100%, ${editorFrameWidth(ui.viewport)}px)`}>
+                    <platform-draft-review .revision=${ui.preview ? undefined : ui.history}></platform-draft-review>
+                    ${reviewed && feedback ? renderDraftFeedback(feedback, key => this.t(key), () => {
+                        if (this._ui.value.history === ui.history) this.undo();
+                    }) : nothing}
+                    <div class="frame" ?data-lara-change=${reviewed} data-preview=${ui.preview! ? 'true' : 'false'} style=${`width:min(100%, ${editorFrameWidth(ui.viewport)}px)`}>
                         ${ui.preview!
                             ? html`<platform-flow-ui profile="editor_test" display="panel" theme="auto" flow-id=${this.flowId} branch-id=${this.branchId} page-id=${ui.pageId!} base-url="/flows" .initialDocument=${draft}></platform-flow-ui>`
                             : html`<platform-flow-ui editing theme="auto" flow-id=${this.flowId} page-id=${ui.pageId!} .initialDocument=${draft} .sampleState=${this._sampleState}

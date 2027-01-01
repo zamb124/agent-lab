@@ -7,6 +7,8 @@ globs:
   - "scripts/seo/**"
   - "scripts/docs/seo_postbuild.py"
   - "blog/**"
+  - "docs/publications/**"
+  - ".cursor/skills/marketer/**"
   - "seo-dist/**"
 alwaysApply: false
 ---
@@ -38,6 +40,14 @@ alwaysApply: false
 
 19. Аналитика посетителей — `SeoAnalyticsMiddleware` (`apps/frontend/seo/analytics_middleware.py`, ставится через `extra_middlewares`): на каждый публичный GET/HEAD логирует `seo.visit` (surface/path/locale/host/country/ua_family/bot/referer/visitor/utm_*). Поверхность — `surface_of` в `analytics.py` (реестр + префиксы docs/blog/llms/sitemap/robots/favicon/indexnow); новые индексируемые поверхности попадают автоматически. Внутренний трафик визитом не считается: `spa_shell=1`, UA `headlesschrome` (пререндер снапшотов) и `seo-smoke` классифицируются `internal-renderer` и пропускаются. Сырой IP в лог запрещён — идентичность `visitor` это HMAC(ip|ua)[:16] от `auth.jwt_secret_key`. Страна — `core/geoip` (DB-IP Lite CSV, в образе через `ARG GEOIP_DB_VERSION`, CC-BY атрибуция `core/geoip/NOTICE.md` → `/app/data/geoip/NOTICE.md`); включается `geoip.enabled` (prod — app-conf.k8s-overlay), база прогревается в `frontend_startup`, при включённом geoip отсутствие файла падает стартап. События `seo.*` получают Loki-лейбл `log_type=seo` (alloy stage.template) и retention 60d (`retention_stream` в loki.yaml); дашборд `21-seo-visibility`, алерты `seo-bot-crawl-silent` (72h без ботов) и `seo-visits-silent` (24h без людей) страхуются наличием `seo.smoke_*` — отличают реальную тишину от мёртвого пайплайна. `seo.snapshot.served` (source fresh/stale/rendered/miss) и `seo.snapshot.wrote` покрывают SWR-конвейер; `seo.lead_saved` — серверная конверсия формы заявки с однородными `utm_*`, `referer_host` (GEO-атрибуция конверсий без utm-меток) и `landing_path` — событие самодостаточно для анализа конверсий по страницам входа; `seo.indexnow_*` несёт `providers` (api.indexnow.org + yandex.ru статусы). Схему алертов/дашбордов сторожат гейты `repo.grafana_alerts`/`repo.grafana_dashboards`.
 20. На linnex.io используется только Яндекс.Метрика (`yandex_metrika_id`). Правила запуска счётчика для SPA и статических страниц → frontend.mdc § Сервис frontend. Первый хит даёт init, следующие переходы — trackPublicHit. Цели `landing_start` (клик входа с главной), `landing_example_open`, `landing_rule_change`, `demo_view` (видимость секции), `demo_start` и `lead_submit` шлются `trackPublicGoal` (ym reachGoal); заводятся в UI Метрики как JavaScript-события. UTM-метки визита — `utm_of` (`apps/frontend/seo/analytics.py`) в пяти полях `utm_*` события `seo.visit` (пустые строки при отсутствии — однородная схема Loki). Атрибуция заявки — `apps/frontend/ui/_helpers/lead-attribution.ts`: семантика «первый вход, но последняя кампания» (запись при первом визите даже без utm, перезапись визитом с `utm_source`), хранилище `platform:frontend:lead_attribution`; поля `utm_*`/`referer_host`/`landing_path` уходят в payload формы, хранятся в `lead_requests` (миграция `0020_lead_attribution`) и показываются в `leads-requests-page.ts`; отправка формы логируется `seo.lead_saved` — дашборд `21-seo-visibility` имеет секцию «Источники и конверсии» (utm_source/campaign визитов и заявок, заявки без utm по referer_host).
+
+### Продвижение продуктов
+
+- В каждой самостоятельной карточке назови бесплатное создание компании и одно действие в базовом сервисе. Укажи отдельно условия доступа и оплаты выбранной модели, функции или внедрения. Сверяй с главной и тарифами на дату публикации. [без гейта]
+- На снимке показывай осмысленный пример с демонстрационными данными. Имена тестовых пользователей, заполнители, служебные коды и личные данные недопустимы. [без гейта]
+- Единица позиционирования — продукт и задача покупателя. Общая карточка бренда, подключение MCP, отраслевое решение и самостоятельный продукт различаются. Ссылка ведёт на публичную страницу задачи в реестре. Упоминание соседнего сервиса подтверждает только описанную связь. [без гейта]
+- Карточка продукта содержит отдельную пользу, проверяемое действие, ограничения и соответствующий ему кадр из демонстрационного пространства или публичной страницы. На иллюстрации интерфейса сохраняются реальные состояния и надписи. Предварительный показ подписан. Секреты и клиентские данные в публичных материалах запрещены. [без гейта]
+- Публикация подтверждается доступной без авторизации карточкой и её содержанием. Статус формы, одобрение, включение в выдачу, упоминание в ответе ИИ и переходы учитываются отдельно. Один URL публикации с несколькими рубриками учитывается в общем итоге один раз. [без гейта]
 
 ## Запреты
 

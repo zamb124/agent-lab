@@ -2,7 +2,7 @@
  * Static vs expression value editor for PlatformVariable payload.base.
  */
 
-import { surfaceActionStyles } from '../../styles/shared/button.styles.js';
+import { filterGroupStyles, renderFilterTag } from '../filter-tag.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -29,31 +29,8 @@ export class PlatformVariableValueEditor extends PlatformElement {
     declare expression: string;
     declare readonly: boolean;
 
-    static override styles: CSSResultGroup = [PlatformElement.styles, surfaceActionStyles, css`
+    static override styles: CSSResultGroup = [PlatformElement.styles, filterGroupStyles, css`
         :host { display: block; }
-        .tabs {
-            display: flex;
-            flex-wrap: wrap;
-            gap: var(--space-2);
-            margin-bottom: var(--space-3);
-        }
-        .tab {
-            padding: var(--space-2) var(--space-3);
-            border: 1px solid var(--glass-border-subtle);
-            border-radius: var(--radius-full);
-            background: transparent;
-            color: var(--text-secondary);
-            cursor: pointer;
-            font-size: var(--text-sm);
-        }
-        .tab:disabled { cursor: default; opacity: 0.6; }
-        .tab[aria-pressed="true"] {
-            --_surface-hover: var(--accent-subtle);
-            --_surface-hover-border: var(--accent);
-            border-color: var(--accent);
-            color: var(--accent);
-            background: var(--accent-subtle);
-        }
         .field { margin-bottom: var(--space-3); }
     `];
 
@@ -91,13 +68,13 @@ export class PlatformVariableValueEditor extends PlatformElement {
     override render(): TemplateResult {
         const kind = this.valueKind === 'expression' ? 'expression' : 'static';
         return html`
-            <div class="tabs">
-                ${(['static', 'expression'] as const).map(option => html`
-                    <button type="button" class="tab surface-action" aria-pressed=${String(kind === option)}
-                        ?disabled=${this.readonly} @click=${() => this._setKind(option)}>
-                        ${this.t(option === 'static' ? 'editor.value_kind_static' : 'editor.value_kind_expression')}
-                    </button>
-                `)}
+            <div class="filter-group spaced" role="group">
+                ${(['static', 'expression'] as const).map(option => renderFilterTag(
+                    this.t(option === 'static' ? 'editor.value_kind_static' : 'editor.value_kind_expression'),
+                    kind === option,
+                    () => this._setKind(option),
+                    this.readonly,
+                ))}
             </div>
             <div class="field">
                 <platform-field

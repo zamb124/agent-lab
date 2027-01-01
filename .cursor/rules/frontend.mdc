@@ -111,7 +111,7 @@ _helpers/           чистые функции сервиса, резолвер
 
 ### Lara
 
-- Каждый `PlatformApp` задаёт `static platformAssistant = { serviceId, branchId, showLauncher, launcherPosition? }` (`launcherPosition` — `bottom-right` или `bottom-left`, только стартовый угол); `PlatformApp.render()` монтирует ровно один `<flow-ui-drawer>` Lara (`flow_id=lara`).
+- Каждый `PlatformApp` задаёт `static platformAssistant = { serviceId, branchId, showLauncher, launcherPosition? }` (`launcherPosition` — `bottom-right` или `bottom-left`, только стартовый угол); `PlatformApp.render()` монтирует ровно один `<flow-ui-drawer>` Lara (`flow_id=lara`). Наличие ветки запуска в каталоге проверяет `tests/frontend_core/browser/base/PlatformApp.spec.ts`.
 - Branch задаёт фокус точки входа, каталог Agent Skills одинаков во всех SPA; контекст — `getPlatformAssistantContextVariables(routeKey, params)`: компактные канонические id без секретов и коллекций, тело графа Lara читает тулами → `agent_skills.mdc`. `[без гейта]`
 - Открытие из UI — только `openPlatformLaraAssistant()` (`core/frontend/static/lib/flow-ui/shell/preferences.ts`, событие `platform-lara-open`); сервисные toggle-события запрещены. `[без гейта]`
 - Геометрия, drag, resize и persist — только `<flow-ui-drawer>` (`core/frontend/static/lib/flow-ui/shell/drawer-geometry.ts`); сервис их не копирует. Публичный и гостевой маршрут скрывает Lara через `shouldRenderPlatformAssistant(routeKey, params)`. `[без гейта]`

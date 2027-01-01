@@ -203,14 +203,41 @@ export function dismissHover(view: EditorView) {
     return true;
 }
 
-export function debugGutter(state: EditorState, points: number[], active: number, toggle: (line: number) => void, data?: Inspection) {
+interface SourceMark {
+    line: number;
+    column?: number | undefined;
+    end?: number[] | undefined;
+}
+
+function sourceOffset(doc: Text, line: number, column = 1) {
+    if (!Number.isInteger(line) || line < 1 || line > doc.lines) return null;
+    const row = doc.line(line);
+    if (!Number.isInteger(column) || column < 1 || column > row.length + 1) return null;
+    return row.from + column - 1;
+}
+
+function markSource(doc: Text, mark: SourceMark | undefined, ranges: Range<Decoration>[], style: string) {
+    if (!mark) return;
+    const from = sourceOffset(doc, mark.line, mark.column);
+    if (from === null) return;
+    const to = mark.end ? sourceOffset(doc, mark.end[0]!, mark.end[1]) : null;
+    if (mark.end && (to === null || to <= from)) return;
+    ranges.push(Decoration.line({class: style}).range(doc.line(mark.line).from));
+    if (to !== null) ranges.push(Decoration.mark({class: style + '-range'}).range(from, to));
+    return mark.line;
+}
+
+export function debugGutter(state: EditorState, points: number[], active: number, toggle: (line: number) => void,
+    data?: Inspection, origin?: SourceMark, selected?: SourceMark) {
     const ranges: Range<Decoration>[] = [];
+    const failure = markSource(state.doc, origin, ranges, 'cm-exception-line');
+    if (selected?.line !== failure) markSource(state.doc, selected, ranges, 'cm-caller-line');
     const paused = active > 0 && active <= state.doc.lines;
     if (paused) ranges.push(Decoration.line({class: 'cm-debug-line'}).range(state.doc.line(active).from));
     const inspect = paused && data ? inspectAtPause(state, active, data, ranges) : [];
     return [
         lineNumbers({
-            formatNumber: number => (active === number ? '▶ ' : points.includes(number) ? '● ' : '') + String(number),
+            formatNumber: number => (failure === number ? '⊗ ' : active === number ? '▶ ' : points.includes(number) ? '● ' : '') + String(number),
             domEventHandlers: {
                 mousedown(view, line) {
                     toggle(view.state.doc.lineAt(line.from).number);
@@ -223,6 +250,7 @@ export function debugGutter(state: EditorState, points: number[], active: number
     ];
 }
 
-export function revealDebugLine(doc: Text, line: number) {
-    return EditorView.scrollIntoView(doc.line(Math.min(doc.lines, line)).from, { y: 'nearest' });
+export function revealDebugLine(doc: Text, line: number, column?: number) {
+    const pos = sourceOffset(doc, line, column);
+    return pos === null ? null : EditorView.scrollIntoView(pos, { y: column ? 'center' : 'nearest' });
 }

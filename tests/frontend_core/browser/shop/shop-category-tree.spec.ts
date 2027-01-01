@@ -5,6 +5,8 @@
  * tree-create, tree-rename, tree-remove, product-drop.
  */
 
+import { ensureTokensLoaded, qs, qsa, shadow } from '../helpers/dom.js';
+import { expectControlSpacing, expectToolbarGeometry } from '../helpers/control-geometry.js';
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '../../../../apps/shop/ui/components/shop-category-tree.js';
@@ -254,6 +256,32 @@ describe('shop-category-tree: movebar активной строки', () => {
     beforeEach(() => {
         resetPlatformState();
         bootstrapTestBus();
+    });
+
+    it('keeps the active row and move controls inside a narrow tree', async () => {
+        await ensureTokensLoaded();
+        const el = await treeFixture({ activeId: 'cat_a1' });
+        el.style.width = '252px';
+        const root = el.shadowRoot;
+        const row = qs(root, '.treeitem.active');
+        qs(row, '.item-main').focus();
+        const actions = (host: Element) => qsa(host, 'platform-button').map(btn => qs(shadow(btn), 'button'));
+        const bar = qs(root, '.movebar');
+        const size = parseFloat(getComputedStyle(el).getPropertyValue('--dense-action-size'));
+        for (const group of [qs(row, '.ops'), bar]) {
+            const buttons = actions(group);
+            expectToolbarGeometry(buttons);
+            expectControlSpacing(buttons, 4);
+            for (const button of buttons) expect(button.offsetWidth).to.equal(size);
+            expect(group.scrollWidth).to.be.at.most(group.clientWidth);
+        }
+        expect(el.scrollWidth).to.be.at.most(el.clientWidth);
+        expect(qs(row, '.item-label').clientWidth).to.be.greaterThan(60);
+        qs(root, '.head platform-button').click();
+        await elementUpdated(el);
+        const input = qs(root, '.edit-input');
+        expect(input.offsetHeight).to.equal(size);
+        expect(getComputedStyle(input).borderRadius).to.equal('8px');
     });
 
     it('стрелка вверх переставляет с предыдущим sibling', async () => {

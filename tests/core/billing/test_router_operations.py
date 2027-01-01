@@ -12,6 +12,7 @@ from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.router import (
     RouterAdmission,
     RouterConflictError,
+    RouterDailyBudget,
     RouterDecision,
     RouterReceipt,
     RouterTokenPrice,
@@ -19,7 +20,7 @@ from core.billing.router import (
     RouterUsage,
     RouterUsdPrice,
 )
-from core.billing.service import BillingService
+from core.billing.service import BillingService, UsagePrecisionError
 from core.models.billing_models import TariffPlan, UsageRecord
 from core.models.billing_resource_price import BillingResourcePrice
 from core.models.exchange_rate import ExchangeRate
@@ -27,11 +28,12 @@ from core.models.identity_models import Company
 from core.models.router_operation import RouterOperation
 from core.models.router_reconciliation import RouterReconciliation
 from core.pagination import decode_cursor
+from core.types import JsonObject
 from core.utils.time import utcnow
 from tests.fixtures.router_billing import AGE, admission, admit, service
 
 
-def completed(request: RouterAdmission, cost: float | None) -> RouterReceipt:
+def completed(request: RouterAdmission, cost: float | Decimal | None) -> RouterReceipt:
     return RouterReceipt(
         operation_id=request.operation_id, outcome="completed",
         usage=RouterUsage.model_validate({
@@ -47,12 +49,11 @@ async def test_receipt_must_match_the_locked_network_path(system_user_id: str) -
     request = await admission(system_user_id, origin="company")
     cid, oid = request.company_id, str(request.operation_id)
     with pytest.raises(ValueError, match="network binding"):
-        _ = await RouterOperation.receipt_binding(oid)
+        _ = await RouterOperation.receipt_company_id(oid)
     _ = await billing.admit_router_operation(
         cid, lambda _: (request, None), max_age=AGE, network_path={"proxy": "first"},
     )
-    company, initial_path = await RouterOperation.receipt_binding(oid)
-    assert company == cid and initial_path == {"proxy": "first"}
+    assert await RouterOperation.receipt_company_id(oid) == cid
     # A connection replacement won the race after preflight but before settlement.
     async with atomic(using="shared"):
         _ = await Company.lock_by_id(cid)
@@ -60,14 +61,21 @@ async def test_receipt_must_match_the_locked_network_path(system_user_id: str) -
         assert current
         await current.replace_network_path({"proxy": "second"})
     receipt = completed(request, None)
+
+    def validate_path(path: JsonObject) -> None:
+        if path != expected:
+            raise RouterConflictError(oid, changed=True)
+
+    expected = {"proxy": "first"}
     with pytest.raises(RouterConflictError):
-        _ = await billing.settle_router_operation(cid, receipt, expected_path=initial_path)
+        _ = await billing.settle_router_operation(cid, receipt)
+    with pytest.raises(RouterConflictError):
+        _ = await billing.settle_router_operation(cid, receipt, validate_path=validate_path)
     pending = await RouterOperation.get(oid)
     assert pending and pending.state == "admitted" and pending.receipt is None
     assert await UsageRecord.by_span_and_rule(oid, "router:inference") is None
-    _, replacement_path = await RouterOperation.receipt_binding(oid)
-    assert replacement_path == {"proxy": "second"}
-    settled, fresh = await billing.settle_router_operation(cid, receipt, expected_path=replacement_path)
+    expected = {"proxy": "second"}
+    settled, fresh = await billing.settle_router_operation(cid, receipt, validate_path=validate_path)
     assert fresh and settled.state == "settled" and settled.charged_rub == 0
     usage = await UsageRecord.by_span_and_rule(oid, "router:inference")
     assert usage and usage.user_id == system_user_id and usage.usage_id == settled.usage_id
@@ -394,6 +402,42 @@ async def test_reconciliation_is_audited_and_idempotent(system_user_id: str, usd
         )
     company = await Company.get(req.company_id)
     assert company and company.balance == 20 and company.current_month_spent == 5
+
+
+@pytest.mark.parametrize("price", ["1e-31", "0.0012345678901234567890123456789123", "1e-30"])
+async def test_unrepresentable_price_or_new_balance_retains_exact_evidence(
+    system_user_id: str, usd_rub_rate: ExchangeRate, price: str,
+) -> None:
+    billing = service()
+    request = await admission(system_user_id, balance=20)
+    original = await admit(billing, request, max_age=AGE)
+    assert original.tariff and original.tariff["rate_id"] == usd_rub_rate.rate_id
+    receipt = completed(request, Decimal(price))
+    for fresh in (True, False):
+        operation, applied = await billing.settle_router_operation(request.company_id, receipt)
+        assert fresh == applied and operation.held_rub == 10 and operation.state == "reconciliation"
+        assert operation.charged_rub is None and operation.usage_id is None and operation.receipt
+        saved = RouterReceipt.model_validate(operation.receipt, context="stored")
+        assert saved == receipt
+    assert await UsageRecord.by_span_and_rule(original.operation_id, "router:inference") is None
+    company = await Company.get(request.company_id)
+    assert company and company.balance == 20 and company.current_month_spent == 0
+
+
+async def test_reservation_must_round_trip_before_admission(system_user_id: str) -> None:
+    request = await admission(system_user_id)
+    request = request.model_copy(update={"maximum_usd": None, "maximum_token_rub": Decimal("1e-29")})
+    with pytest.raises(UsagePrecisionError):
+        _ = await admit(service(), request, max_age=AGE)
+    assert await RouterOperation.get(str(request.operation_id)) is None
+    assert await RouterOperation.held_for_company(request.company_id) == 0
+
+
+def test_budget_does_not_round_back_up_to_the_next_reservation() -> None:
+    budget = RouterDailyBudget.from_totals(Decimal(1), utcnow(), Decimal("1e-31"), Decimal("0.5"))
+    assert budget.remaining_rub is not None
+    assert budget.remaining_rub == Decimal("0.4999999999999999999999999999999")
+    assert budget.remaining_rub < Decimal("0.5")
 
 
 async def test_budget_window_by_admission_day(system_user_id: str, usd_rub_rate: ExchangeRate) -> None:

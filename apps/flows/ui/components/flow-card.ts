@@ -2,6 +2,8 @@
  * FlowCard - карточка flow в sidebar
  * Expandable с отображением веток (branches)
  */
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
+import { actionRow } from '@platform/lib/styles/shared/button.styles.js';
 import type { FlowResponse } from '@platform/lib/events/wire/flows.gen.js';
 import { catalogCoverStyles, renderCatalogCover } from '@platform/lib/components/catalog-cover.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
@@ -13,7 +15,7 @@ import '@platform/lib/components/platform-empty-state.js';
 import './branch-item.js';
 import { isPlainObject } from '../_helpers/flows-resolvers.js';
 import { resolveFlowCoverGradient } from '../_helpers/flow-cover-gradients.js';
-import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
+import { cardFrame, glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
 export class FlowCard extends PlatformElement {
@@ -40,7 +42,7 @@ export class FlowCard extends PlatformElement {
             }
 
             .flow-card {
-                border-radius: var(--radius-lg);
+                ${cardFrame}
                 background: transparent;
                 border: 1px solid transparent;
                 transition: var(--motion-transition-interactive);
@@ -64,9 +66,7 @@ export class FlowCard extends PlatformElement {
             }
 
             .flow-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${actionRow}
                 padding: var(--space-1);
             }
 
@@ -133,12 +133,9 @@ export class FlowCard extends PlatformElement {
             }
 
             .bundle-update-indicator {
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
+                ${statusDot}
                 background: var(--warning);
                 box-shadow: var(--flows-bundle-update-shadow);
-                flex-shrink: 0;
             }
 
             .expand-icon {

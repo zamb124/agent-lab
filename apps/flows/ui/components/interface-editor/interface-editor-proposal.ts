@@ -1,5 +1,5 @@
 import { inlineTextProperty } from '@platform/lib/flow-ui/editor/inline-text-edit.js';
-import type { ConfirmChange } from '@platform/lib/components/platform-confirm-modal.js';
+import type { DraftChange } from '@platform/lib/components/platform-draft-review.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import {
     containerBlocks, documentProblems, findPage, frozenStateFields, insertBlock, insertPage,
@@ -26,7 +26,7 @@ export function interfaceProposal(
     let document = source;
     let pageId = source.start_page_id;
     let blockId = '';
-    const review: ConfirmChange[] = [];
+    const review: DraftChange[] = [];
     const blockText = (block: FlowUiBlock) => {
         const key = inlineTextProperty(block.type);
         const text = key && block[key];

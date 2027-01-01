@@ -2,6 +2,8 @@
  * flows-durable-history-modal — журнал durable workflow, lineage веток и time-travel.
  */
 
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
+import { labelBadge, statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -283,14 +285,13 @@ export class FlowsDurableHistoryModal extends PlatformModal {
                 overflow-wrap: anywhere;
             }
             .lineage-panel {
+                ${cardFrame}
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-lg);
                 background: var(--glass-solid-subtle);
                 padding: var(--space-3);
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
-                min-width: 0;
             }
             .lineage-head {
                 display: flex;
@@ -363,9 +364,7 @@ export class FlowsDurableHistoryModal extends PlatformModal {
                 letter-spacing: 0.04em;
             }
             .branch-chip__active-dot {
-                width: 6px;
-                height: 6px;
-                border-radius: var(--radius-full);
+                ${statusDot}
                 background: var(--success);
             }
             .durable-summary {
@@ -383,9 +382,8 @@ export class FlowsDurableHistoryModal extends PlatformModal {
             }
             .timeline-panel,
             .detail-panel {
-                min-width: 0;
+                ${cardFrame}
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-lg);
                 background: var(--glass-solid-subtle);
                 overflow: visible;
                 display: flex;
@@ -489,14 +487,9 @@ export class FlowsDurableHistoryModal extends PlatformModal {
                 font-size: var(--text-xs);
             }
             .event-phase {
-                display: inline-flex;
-                align-items: center;
-                min-height: 18px;
-                padding: 0 6px;
-                border-radius: var(--radius-sm);
+                ${labelBadge}
                 background: var(--glass-tint-subtle);
                 color: var(--text-secondary);
-                font-size: 10px;
                 font-weight: var(--font-semibold);
                 text-transform: uppercase;
                 letter-spacing: 0.03em;

@@ -3,6 +3,9 @@
  * assistant column resize.
  */
 
+import { render } from 'lit';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { draftFeedbackStyles, renderDraftFeedback } from '../../../../apps/flows/ui/components/editor/draft-feedback.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState } from '../helpers/reset.js';
 import { bootstrapPlatformBus } from '@platform/lib/events/index.js';
@@ -12,7 +15,7 @@ import {
 } from '../../../../apps/flows/ui/_helpers/flows-editor-property-panel-prefs.js';
 import '@platform/lib/components/platform-button.js';
 import '../../../../apps/flows/ui/components/editor/flows-floating-panel.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 function panelButtonByIcon(el: TestEl, iconName: string) {
     const buttons = qsa(shadow(el), '.panel-actions platform-button');
@@ -60,6 +63,48 @@ describe('flows-floating-panel', () => {
         expect(name.textContent).to.contain('My Node');
         const slot = qs(shadow(el), 'slot');
         expect(slot).to.not.be.null;
+    });
+
+    it('после применения в шапке есть доступная отмена без смещения редактора', async function () {
+        this.timeout(15_000);
+        await ensureTokensLoaded();
+        const previous = {width: innerWidth, height: innerHeight};
+        const host = await fixture<HTMLElement>(html`<div></div>`);
+        const parent = host.attachShadow({mode:'open'});
+        const sheet = draftFeedbackStyles.styleSheet;
+        if (!sheet) throw new Error('Missing draft styles');
+        parent.adoptedStyleSheets = [sheet];
+        let calls = 0;
+        const feedback = renderDraftFeedback({target:'code', labels:['Код']},
+            key => key.endsWith('undo') ? 'Отменить' : 'Lara · В черновике', () => { calls++; }, true);
+        const show = (active: boolean) => render(html`
+            <flows-floating-panel panel-id="review-undo" ai-enabled ai-active header-icon="code" header-title="docs_search">
+                ${active ? feedback : null}
+                <div slot="editor">Editor</div>
+            </flows-floating-panel>`, parent);
+        try {
+            for (const width of [390, 1090]) {
+                await setViewport({width, height: 720});
+                show(false);
+                const panel = qs(parent, 'flows-floating-panel');
+                await elementUpdated(panel);
+                for (const animation of panel.getAnimations()) await animation.finished;
+                const header = qs(shadow(panel), '.panel-header');
+                const height = header.getBoundingClientRect().height;
+                show(true);
+                await new Promise(requestAnimationFrame);
+                const status = qs(parent, '.draft-feedback');
+                expect(status.assignedSlot?.name).to.equal('header-status');
+                expect(header.getBoundingClientRect().height).to.equal(height);
+                expect(status.getBoundingClientRect().right).to.be.at.most(
+                    qs(shadow(panel), '.panel-actions').getBoundingClientRect().left);
+                expect(qs(shadow(panel), '.panel-name').getBoundingClientRect().width).to.be.greaterThan(0);
+                await executeServerCommand('activate-button', { name: 'Отменить', touch: navigator.maxTouchPoints > 0 });
+            }
+            expect(calls).to.equal(2);
+        } finally {
+            await setViewport(previous);
+        }
     });
 
     it('collapse toggle сворачивает body', async () => {

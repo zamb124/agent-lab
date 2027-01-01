@@ -6,6 +6,12 @@
  */
 import { css } from 'lit';
 
+export const skeletonLine = css`
+    display: block;
+    height: var(--space-3);
+    border-radius: var(--radius-full);
+`;
+
 /** Shared with standalone Flow UI and list renderers that omit the full platform theme. */
 export const skeletonStyles = css`
     @keyframes platformSkeletonPulse {
@@ -17,6 +23,36 @@ export const skeletonStyles = css`
     .motion-skeleton {
         border-radius: var(--radius-md);
         background-color: var(--glass-tint-medium);
+    }
+
+    .motion-skeleton[data-shape="line"] { ${skeletonLine} }
+    .motion-skeleton[data-shape="sheet"] { border-radius: var(--radius-sm); }
+
+    .motion-skeleton[data-shape="card"] { border-radius: var(--radius-xl); }
+
+    .skeleton-rows,
+    .skeleton-conversation {
+        display: grid;
+        align-content: start;
+        gap: var(--space-2);
+        min-width: 0;
+    }
+    .skeleton-rows > .motion-skeleton,
+    .skeleton-conversation > .motion-skeleton { height: var(--control-height); }
+    .skeleton-conversation > .motion-skeleton { border-radius: var(--radius-2xl); }
+    .skeleton-conversation { gap: var(--space-3); }
+    .motion-skeleton[data-shape="outgoing"] {
+        justify-self: end;
+        width: 46%;
+        border-bottom-right-radius: var(--radius-inset);
+    }
+    .motion-skeleton[data-shape="incoming"] {
+        width: 66%;
+        border-bottom-left-radius: var(--radius-inset);
+    }
+    .skeleton-conversation > .motion-skeleton:nth-child(2) {
+        width: 86%;
+        height: calc(var(--control-height) + var(--space-5));
     }
 
     @media (prefers-reduced-motion: no-preference) {

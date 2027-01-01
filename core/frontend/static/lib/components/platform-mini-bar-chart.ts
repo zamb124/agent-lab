@@ -2,6 +2,7 @@
  * platform-mini-bar-chart — горизонтальная stacked bar chart.
  */
 
+import { statusDot } from '../styles/shared/badge.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -60,12 +61,7 @@ export class PlatformMiniBarChart extends PlatformElement {
                 font-size: var(--text-xs);
                 color: var(--text-secondary);
             }
-            .swatch {
-                width: 8px;
-                height: 8px;
-                border-radius: var(--radius-full);
-                flex-shrink: 0;
-            }
+            .swatch { ${statusDot} }
             .empty {
                 font-size: var(--text-sm);
                 color: var(--text-tertiary);

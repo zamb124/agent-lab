@@ -45,7 +45,7 @@ function validProvider() {
             version: 'b'.repeat(64), managed: false, key_count: 2, valid_until: '2027-01-03T00:00:00Z',
             quota: null, quota_required: false, quota_managed: false,
             spend: 'confirmed', route: 'direct_then_proxy', eligible: 1, charge_review: 0,
-            expired: 0, privacy_blocked: 0, quota_wait_seconds: 0,
+            expired: 0, privacy_blocked: 0, quota_wait_seconds: 0, daily_remaining: null,
         },
         availability: 'available',
         model_count: 1,
@@ -95,6 +95,8 @@ describe('normalizeLlmModelScoreList', () => {
         expect(() => parse({ ...provider.diagnostics, version: '' })).toThrow(/Invalid Free policy/);
         expect(() => parse({ ...provider.diagnostics, quota: {} })).toThrow(/Invalid Free quota/);
         expect(() => parse({ ...provider.diagnostics, key_count: -1 })).toThrow(/Invalid Free count/);
+        expect(() => parse({ ...provider.diagnostics, daily_remaining: -1 })).toThrow(/Invalid Free count/);
+        expect(() => parse({ ...provider.diagnostics, daily_remaining: 0, spend: 'automatic' })).not.toThrow();
         expect(() => parse(undefined)).toThrow(/Missing Free diagnostics/);
         expect(() => parse({ ...provider.diagnostics, route: 'unknown' })).toThrow(/Invalid Free route/);
         expect(() => parse({ ...provider.diagnostics, spend: 'unknown' })).toThrow(/Invalid Free spend/);

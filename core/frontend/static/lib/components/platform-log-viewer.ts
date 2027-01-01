@@ -4,6 +4,7 @@
  * Копирование: `this.emit('copy-request', { text })`.
  */
 
+import { inlineIconAction } from '../styles/shared/button.styles.js';
 import { utcInstant } from '../utils/instant.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -147,22 +148,12 @@ export class PlatformLogViewer extends PlatformElement {
                 padding-top: 0;
             }
             .log-copy-btn {
-                background: transparent;
-                border: none;
-                cursor: pointer;
-                color: var(--text-tertiary);
-                box-sizing: border-box;
-                display: grid;
-                place-items: center;
-                width: var(--space-6);
-                aspect-ratio: 1;
-                padding: 0;
-                border-radius: var(--radius-full);
+                ${inlineIconAction}
                 opacity: 0;
-                transition: opacity 0.1s;
+                transition: opacity var(--motion-duration-micro);
             }
             @media (pointer: coarse), (hover: none) {
-                .log-copy-btn { width: var(--control-min-tap-target); opacity: 1; }
+                .log-copy-btn { opacity: 1; }
             }
             .log-entry:hover .log-copy-btn {
                 opacity: 1;

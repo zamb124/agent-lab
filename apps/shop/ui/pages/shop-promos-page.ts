@@ -7,6 +7,7 @@
  * опа `shop/promos_list`: `shop/catalog/changed` перезапускает его.
  */
 
+import { cardStack } from '@platform/lib/styles/shared/glass.styles.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { filterChip, shopBadge } from '../styles/shop-shared.styles.js';
 import { html, css, nothing } from 'lit';
@@ -126,13 +127,7 @@ export class ShopPromosPage extends PlatformPage {
         css`
             :host { display: block; height: 100%; overflow: hidden; }
             .wrap { height: 100%; overflow-y: auto; padding: var(--island-page-inset); display: flex; flex-direction: column; gap: var(--space-4); }
-            .card {
-                background: var(--bg-surface);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                padding: var(--space-4);
-                display: flex; flex-direction: column; gap: var(--space-3);
-            }
+            .card { ${cardStack} }
             .row { display: flex; gap: var(--space-2); align-items: end; flex-wrap: wrap; }
             .row platform-field { flex: 1; min-width: 130px; }
             .sec-title { ${sectionCaption} }

@@ -132,30 +132,33 @@ def _direct_financial_update(node: ast.Call) -> bool:
 
 
 _ROUTER_JOURNAL = {
-    "core/billing/router.py": ("RouterAdmission", "scope_digest", "router_scope_digest"),
-    "core/ai/router_access.py": ("RouterApplicationAccess", "bind_selection", "router_selection_digest"),
+    "core/billing/router.py": (
+        ("RouterAdmission", "scope_digest", "router_scope_digest"),
+        ("RouterReceipt", "settlement", "router_settlement"),
+    ),
+    "core/ai/router_access.py": (("RouterApplicationAccess", "bind_selection", "router_selection_digest"),),
 }
 
 
 def router_journal_errors(path: str, tree: ast.Module) -> list[str]:
-    rule = _ROUTER_JOURNAL.get(path)
-    if rule is None:
+    if path not in _ROUTER_JOURNAL:
         return []
-    owner, method, native = rule
-    imported = any(
-        isinstance(node, ast.ImportFrom) and node.module == "linnex_native"
-        and any(item.name == native and not item.asname for item in node.names) for node in tree.body
-    )
-    for cls in tree.body:
-        if not isinstance(cls, ast.ClassDef) or cls.name != owner:
-            continue
-        for member in cls.body:
-            if isinstance(member, ast.FunctionDef) and member.name == method:
-                calls = [node.func for node in ast.walk(member) if isinstance(node, ast.Call)]
-                if (imported and any(isinstance(fn, ast.Name) and fn.id == native for fn in calls)
-                        and not any(isinstance(fn, ast.Attribute) and fn.attr in {"sha256", "hexdigest"} for fn in calls)):
-                    return []
-    return [f"{path}: {owner}.{method} должен использовать общий расчёт linnex_native.{native}"]
+    imported = {
+        item.name for node in tree.body if isinstance(node, ast.ImportFrom) and node.module == "linnex_native"
+        for item in node.names if not item.asname
+    }
+    methods = {
+        (cls.name, member.name): member for cls in tree.body if isinstance(cls, ast.ClassDef)
+        for member in cls.body if isinstance(member, ast.FunctionDef)
+    }
+    errors: list[str] = []
+    for owner, method, native in _ROUTER_JOURNAL[path]:
+        target = methods.get((owner, method))
+        calls = [node.func for node in ast.walk(target) if isinstance(node, ast.Call)] if target else []
+        if (native not in imported or not any(isinstance(fn, ast.Name) and fn.id == native for fn in calls)
+                or any(isinstance(fn, ast.Attribute) and fn.attr in {"sha256", "hexdigest"} for fn in calls)):
+            errors.append(f"{path}: {owner}.{method} должен использовать общий расчёт linnex_native.{native}")
+    return errors
 
 
 def main() -> int:

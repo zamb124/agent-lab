@@ -173,6 +173,7 @@ pub struct Plan {
     executables: BTreeSet<String>,
     build: Build,
     task: String,
+    source_map: Option<serde_json::Value>,
     shim: Vec<u8>,
 }
 impl Plan {
@@ -202,6 +203,14 @@ impl Plan {
             "invalid guest digest"
         );
         let source_digest = snapshot(&files)?;
+        let source_map = if function {
+            let bytes = files
+                .remove(crate::diagnostic::MAP)
+                .context("missing SDK source map")?;
+            Some(serde_json::from_slice(&bytes)?)
+        } else {
+            None
+        };
         let raw = files.get("sandbox.toml").context("sandbox.toml required")?;
         let recipe: Recipe = toml::from_str(std::str::from_utf8(raw)?)?;
         ensure!(
@@ -309,6 +318,7 @@ impl Plan {
             executables,
             build,
             task,
+            source_map,
             shim,
         })
     }
@@ -333,7 +343,14 @@ impl Plan {
         files.insert(".linnex-task.json".into(), task.as_bytes().to_vec());
         files.insert(".linnex-shim".into(), self.shim.clone());
         exec.insert(".linnex-shim".into());
-        worker.store.compose(digest, files, &exec)
+        worker.store.compose_program(
+            digest,
+            files,
+            &exec,
+            self.source_map
+                .as_ref()
+                .filter(|_| digest == self.record.runtime_digest),
+        )
     }
     pub async fn deploy(mut self, worker: &Worker, meter: &Meter<'_>) -> Result<Program> {
         let registry = &meter.engine.registry;

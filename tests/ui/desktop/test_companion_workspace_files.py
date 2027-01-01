@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -310,7 +311,7 @@ async def test_desktop_workspace_encodings_and_truncation(desktop: DesktopBridge
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
-async def test_workspace_move_and_delete_decisions(desktop: DesktopBridge) -> None:
+async def test_workspace_move_and_delete_decisions(desktop: DesktopBridge, tmp_path: Path) -> None:
     shell, _, _ = await open_signed_in_chat(desktop)
     page = desktop.page
     desktop.permission_mode = "allow_all"
@@ -328,11 +329,13 @@ async def test_workspace_move_and_delete_decisions(desktop: DesktopBridge) -> No
     )
     card = shell.locator(".approval")
     await expect(card).to_contain_text(dest)
+    _ = await card.screenshot(path=tmp_path / "device-move.png", animations="disabled")
     await card.locator(".allow").click()
     outcome, _ = await move
     assert outcome == "ok" and not source.exists() and target.read_bytes() == original
     delete = asyncio.create_task(_run_tool(page, "remove", "local_delete", {"path": dest}))
     await expect(card).to_contain_text("local_delete")
+    _ = await card.screenshot(path=tmp_path / "device-delete.png", animations="disabled")
     await page.keyboard.press("Escape")
     outcome, _ = await delete
     assert outcome == "rejected" and target.read_bytes() == original
@@ -341,7 +344,7 @@ async def test_workspace_move_and_delete_decisions(desktop: DesktopBridge) -> No
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
-async def test_workspace_files_round_trip(desktop: DesktopBridge, unique_id: str) -> None:
+async def test_workspace_files_round_trip(desktop: DesktopBridge, unique_id: str, tmp_path: Path) -> None:
     answer = f"ready-{unique_id}"
     await desktop.mock_llm_redis([{"type": "text", "content": answer}])
     shell, chat, composer = await open_signed_in_chat(desktop)
@@ -364,6 +367,7 @@ async def test_workspace_files_round_trip(desktop: DesktopBridge, unique_id: str
     await expect(card).to_contain_text(src)
     await expect(card).to_contain_text(context)
     await expect(card.locator(".always")).to_have_count(0)
+    _ = await card.screenshot(path=tmp_path / "device-upload.png", animations="disabled")
     await card.locator(".allow").click()
     results = await upload
     outcome, output = local_wave.single(results)

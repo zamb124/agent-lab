@@ -1,6 +1,10 @@
 /**
  * Страница admin billing (system): scope компании, каталог цен, правила settlement, usage.
  */
+import { inlineActionRow, inlineIconAction } from '@platform/lib/styles/shared/button.styles.js';
+import { metricGrid } from '@platform/lib/styles/shared/metric.styles.js';
+import '@platform/lib/components/platform-metric-card.js';
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
@@ -344,12 +348,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 overflow-wrap: anywhere;
             }
             .source {
-                display: inline-flex;
-                align-items: center;
-                min-height: 22px;
-                padding: 0 var(--space-2);
-                border-radius: var(--radius-sm);
-                font-size: var(--text-xs);
+                ${labelBadge}
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
@@ -391,32 +390,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
             }
-            .summary-row {
-                display: grid;
-                grid-template-columns: repeat(4, minmax(0, 1fr));
-                gap: var(--space-3);
-                margin-bottom: var(--space-3);
-            }
-            .summary-item {
-                padding: var(--space-3);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
-                background: var(--glass-solid-medium);
-                min-width: 0;
-            }
-            .summary-value {
-                display: block;
-                color: var(--text-primary);
-                font-weight: var(--font-semibold);
-                font-size: var(--text-lg);
-                overflow-wrap: anywhere;
-            }
-            .summary-label {
-                display: block;
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                margin-top: var(--space-1);
-            }
+            .summary-row { ${metricGrid} margin-bottom: var(--space-3); }
             .rules-error {
                 color: var(--error);
                 font-size: var(--text-sm);
@@ -468,41 +442,18 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 flex-shrink: 0;
             }
             .match-combo-control {
-                display: grid;
-                grid-template-columns: auto minmax(0, 1fr);
-                gap: var(--space-1);
+                display: flex;
+                flex-wrap: wrap;
                 align-items: center;
-                box-sizing: border-box;
+                gap: var(--toolbar-action-gap);
             }
             .match-mode-picker {
-                display: inline-flex;
-                align-items: center;
-                gap: 2px;
-                align-self: stretch;
-                padding-right: var(--space-1);
-                border-right: 1px solid var(--glass-border-subtle);
-                box-sizing: border-box;
+                ${inlineActionRow}
+                flex-wrap: wrap;
             }
             .match-mode-btn {
-                width: var(--inline-action-size);
-                height: var(--inline-action-size);
-                min-width: 24px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                padding: 0;
+                ${inlineIconAction}
                 border: 1px solid transparent;
-                border-radius: var(--radius-full);
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: pointer;
-            }
-            .match-mode-btn:hover,
-            .match-mode-btn:focus-visible {
-                color: var(--text-primary);
-                background: var(--glass-solid-medium);
-                border-color: var(--glass-border-subtle);
-                outline: none;
             }
             .match-mode-btn[aria-pressed="true"] {
                 color: var(--accent);
@@ -510,6 +461,8 @@ export class FrontendBillingAdminPage extends PlatformPage {
                 border-color: color-mix(in srgb, var(--accent) 38%, transparent);
             }
             .match-value-input {
+                flex: 1 1 8rem;
+                min-width: 0;
                 padding: 0 var(--space-2);
             }
             .rule-subsection {
@@ -570,7 +523,6 @@ export class FrontendBillingAdminPage extends PlatformPage {
 
             @media (max-width: 900px) {
                 .filters,
-                .summary-row,
                 .rule-grid,
                 .match-grid,
                 .kv-editor-row,
@@ -1203,7 +1155,7 @@ export class FrontendBillingAdminPage extends PlatformPage {
                     </div>
                 </div>
                 ${showCompanyPricing && typeof companyPrices?.managed_usd_multiplier === 'number' ? html`
-                    <p class="source">${this.t('platform_billing_page.managed_usd_formula', {
+                    <p class="section-subtitle">${this.t('platform_billing_page.managed_usd_formula', {
                         multiplier: this._formatNumber(companyPrices.managed_usd_multiplier),
                     })}</p>
                 ` : null}
@@ -2164,22 +2116,16 @@ export class FrontendBillingAdminPage extends PlatformPage {
     _renderUsageSummary(summary: Record<string, unknown>) {
         return html`
             <div class="summary-row">
-                <div class="summary-item">
-                    <span class="summary-value">${summary.rows}</span>
-                    <span class="summary-label">${this.t('platform_billing_page.usage_summary_rows')}</span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-value">${this._formatNumber(summary.cost)}</span>
-                    <span class="summary-label">${this.t('platform_billing_page.usage_summary_cost')}</span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-value">${this._formatNumber(summary.quantity)}</span>
-                    <span class="summary-label">${this.t('platform_billing_page.usage_summary_quantity')}</span>
-                </div>
-                <div class="summary-item">
-                    <span class="summary-value">${summary.companies}</span>
-                    <span class="summary-label">${this.t('platform_billing_page.usage_summary_companies')}</span>
-                </div>
+                ${[
+                    [this.t('platform_billing_page.usage_summary_rows'), summary.rows],
+                    [this.t('platform_billing_page.usage_summary_cost'), summary.cost],
+                    [this.t('platform_billing_page.usage_summary_quantity'), summary.quantity],
+                    [this.t('platform_billing_page.usage_summary_companies'), summary.companies],
+                ].map(([label, amount]) => html`
+                    <platform-metric-card grouped density="compact"
+                        .label=${label}
+                        .displayValue=${this._formatNumber(amount)}></platform-metric-card>
+                `)}
             </div>
         `;
     }

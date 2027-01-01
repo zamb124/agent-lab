@@ -66,6 +66,13 @@ describe('uiEffect: CLIPBOARD_COPY_REQUESTED', () => {
         await expect(createUiEffect()(ev(CoreEvents.UI_CLIPBOARD_COPY_REQUESTED, {}), buildCtx(() => ({}), []))).rejects.toThrow(/text/);
     });
 
+    it.each(['', '  ', '  text  '])('сохраняет исходную строку %j', async text => {
+        const dispatched: DispatchedRecord[] = [];
+        await createUiEffect()(ev(CoreEvents.UI_CLIPBOARD_COPY_REQUESTED, {text}), buildCtx(() => ({}), dispatched));
+        expect(navigator.clipboard.writeText).toHaveBeenCalledWith(text);
+        expect(dispatched.map(event => event.type)).toEqual([CoreEvents.UI_CLIPBOARD_COPIED]);
+    });
+
     it('успех → CLIPBOARD_COPIED + toast (если success_i18n_key)', async () => {
         const dispatched: DispatchedRecord[] = [];
         await createUiEffect()(

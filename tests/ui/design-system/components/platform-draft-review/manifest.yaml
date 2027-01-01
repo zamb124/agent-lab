@@ -1,0 +1,14 @@
+component: platform-draft-review
+doc_slug: platform-draft-review
+tier: T0
+title_ru: Изменения в черновике
+title_en: Draft review
+import: "@platform/lib/components/platform-draft-review.js"
+variants:
+  - id: default
+    props:
+      revision: { title: FAQ }
+    scenarios: [render]
+playwright:
+  min_steps: 2
+  min_screenshots: 2

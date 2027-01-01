@@ -8,6 +8,7 @@
  *   - headers — dict<str, str>, @var: / @state: в значениях
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -69,11 +70,7 @@ export class FlowsRemoteFlowEditor extends PlatformElement {
                 gap: var(--space-2);
             }
             .protocol-badge {
-                display: inline-flex;
-                align-items: center;
-                padding: 2px 10px;
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
+                ${labelBadge}
                 font-weight: var(--font-bold);
                 letter-spacing: 0.04em;
                 text-transform: uppercase;

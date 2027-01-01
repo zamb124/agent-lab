@@ -14,7 +14,7 @@ from pydantic import TypeAdapter
 from apps.flows.src.services.tool_definition_builder import build_tool_definition_from_base_tool
 from apps.flows.tools.builtin_catalog import builtin_tools
 from core.capabilities.models import CapabilityDefinition, ToolRoutes
-from core.types import require_json_object
+from core.types import parse_json_object, require_json_object
 from scripts.build.capabilities import catalog_snapshot
 from scripts.gates.kit import REPO_ROOT
 
@@ -89,9 +89,8 @@ def _bundle_call_errors(parameters: dict[str, set[str]]) -> list[str]:
     return issues
 
 
-def _collect_schema_errors() -> tuple[list[str], list[str]]:
+def _collect_schema_errors() -> list[str]:
     hard_errors: list[str] = []
-    description_warnings: list[str] = []
     for path, snapshot in catalog_snapshot().items():
         if not path.is_file() or path.read_bytes() != snapshot.encode():
             hard_errors.append(f"{path.name}: run python -m scripts.build.capabilities")
@@ -121,6 +120,14 @@ def _collect_schema_errors() -> tuple[list[str], list[str]]:
     catalog = builtin_tools()
     if not catalog:
         raise ValueError("Empty builtin catalog")
+    for locale in ("ru", "en"):
+        texts = parse_json_object(
+            (REPO_ROOT / "core/i18n/translations" / locale / "flow_ui.json").read_text(), "flow_ui",
+        )
+        labels = {key.removeprefix("tool_title_") for key, value in texts.items()
+                  if key.startswith("tool_title_") and isinstance(value, str) and value.strip()}
+        for name in sorted(labels.symmetric_difference(catalog)):
+            hard_errors.append(f"{name}: tool titles and builtin catalog disagree in {locale}")
     for tool_id, tool in catalog.items():
         contract = build_tool_definition_from_base_tool(tool)
         if tool.has_flow_operation:
@@ -161,14 +168,14 @@ def _collect_schema_errors() -> tuple[list[str], list[str]]:
                 hard_errors.append(f"{tool_id}: property {property_name!r} must be object schema")
                 continue
             if not property_schema.get("description"):
-                description_warnings.append(f"{tool_id}: property {property_name!r} missing description")
+                hard_errors.append(f"{tool_id}: property {property_name!r} missing description")
 
     for tool_id in sorted(declared_operations.symmetric_difference(flow_operations)):
         hard_errors.append(f"{tool_id}: Sandbox and Flows disagree on the operation")
     for tool_id, operation in bindings.items():
         hard_errors.append(f"{operation.name}: missing tool {tool_id}")
     hard_errors.extend(_bundle_call_errors(calls))
-    return hard_errors, description_warnings
+    return hard_errors
 
 
 def _collect_tools_dir_violations() -> list[str]:
@@ -197,17 +204,7 @@ def _collect_tools_dir_violations() -> list[str]:
 
 
 def main() -> int:
-    schema_errors, description_warnings = _collect_schema_errors()
-    import_errors = _collect_tools_dir_violations()
-    hard_errors = schema_errors + import_errors
-
-    if description_warnings:
-        print(
-            f"check_tool_contracts: WARN ({len(description_warnings)} missing Field descriptions)",
-            file=sys.stderr,
-        )
-        for message in description_warnings:
-            print(f"  {message}", file=sys.stderr)
+    hard_errors = _collect_schema_errors() + _collect_tools_dir_violations()
 
     if hard_errors:
         print(f"check_tool_contracts: FAIL ({len(hard_errors)} issue(s))", file=sys.stderr)

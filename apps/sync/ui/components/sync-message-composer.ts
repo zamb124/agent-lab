@@ -16,6 +16,10 @@
  * Загрузка файла — `useOp('platform/file_create')` с FileCreateSpec.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { chipLabel, removableChip } from '@platform/lib/styles/shared/chip.styles.js';
+import { menuSurface, suggestionItem, suggestionList } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { regularIconAction, compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import type { ReplyDecision } from '@platform/lib/events/wire/sync.gen.js';
 import { keyed } from 'lit/directives/keyed.js';
 import './sync-guide-picker.js';
@@ -160,17 +164,12 @@ export class SyncMessageComposer extends PlatformElement {
             outline: none;
         }
         textarea::placeholder { color: var(--text-tertiary); }
+        button.send, button.icon { ${regularIconAction} }
         button.icon {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: var(--radius-full);
             background: transparent;
             color: var(--text-tertiary);
             border: none;
-            cursor: pointer;
             transition: background var(--motion-duration-micro), color var(--motion-duration-micro);
-            flex-shrink: 0;
         }
         button.icon:hover { background: var(--glass-tint-medium); color: var(--accent); }
         button.icon.recording { color: var(--error); }
@@ -182,17 +181,11 @@ export class SyncMessageComposer extends PlatformElement {
         }
         .decisions platform-button { flex: 1 1 auto; }
         button.send {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
             background: var(--accent);
             color: var(--text-on-accent);
             border: none;
-            border-radius: var(--radius-full);
-            cursor: pointer;
             box-shadow: 0 2px 8px var(--accent-subtle);
             transition: transform var(--motion-duration-micro), box-shadow var(--motion-duration-micro);
-            flex-shrink: 0;
         }
         button.send:hover { transform: translateY(-1px); background: var(--accent-hover); }
         button.send:active { transform: translateY(0); }
@@ -214,8 +207,6 @@ export class SyncMessageComposer extends PlatformElement {
             flex-wrap: wrap;
             gap: var(--space-1);
         }
-        .att span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-        .att platform-icon { flex: none; }
         .upload-feedback {
             display: flex;
             align-items: center;
@@ -225,19 +216,14 @@ export class SyncMessageComposer extends PlatformElement {
         }
         .upload-feedback button { margin-inline-start: auto; }
         .att {
-            display: inline-flex;
+            ${removableChip}
             border: 1px solid var(--island-border);
-            max-width: 100%;
-            min-height: 36px;
-            align-items: center;
-            gap: 4px;
             background: var(--glass-tint-subtle);
-            padding: 4px 10px;
-            border-radius: var(--radius-full);
-            font-size: var(--text-xs);
+            padding-inline-end: var(--space-3);
             color: var(--text-secondary);
             cursor: pointer;
         }
+        .att > span { ${chipLabel} }
         .include-service { align-self: flex-start; }
         .voice-draft {
             display: flex;
@@ -292,42 +278,17 @@ export class SyncMessageComposer extends PlatformElement {
             font-variant-numeric: tabular-nums;
             color: var(--text-secondary);
         }
-        .voice-draft-remove {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: 6px;
-            margin: -4px -4px -4px 0;
-            border: none;
-            border-radius: var(--radius-full);
-            background: transparent;
-            color: var(--text-tertiary);
-            cursor: pointer;
-        }
-        .voice-draft-remove:hover {
-            background: var(--glass-tint-medium);
-            color: var(--text-primary);
-        }
+        .voice-draft-remove { ${compactIconAction} }
         .mention-popup {
+            ${suggestionList}
             position: absolute;
-            bottom: 100%;
+            bottom: calc(100% + var(--toolbar-action-gap));
             left: 0;
-            background: var(--glass-solid-medium);
-            border: 1px solid var(--glass-border-medium);
-            border-radius: var(--radius-lg);
             min-width: min(220px, 100%);
             max-width: 100%;
-            overflow-wrap: anywhere;
-            max-height: 240px;
-            overflow-y: auto;
-            box-shadow: var(--glass-shadow-medium);
             z-index: 10;
         }
-        .mention-popup .item {
-            padding: var(--space-2) var(--space-3);
-            cursor: pointer;
-        }
-        .mention-popup .item:hover, .mention-popup .item.active { background: var(--glass-tint-medium); }
+        .mention-popup .item { ${suggestionItem} }
         .emoji-anchor {
             position: relative;
             display: inline-flex;
@@ -335,29 +296,20 @@ export class SyncMessageComposer extends PlatformElement {
             flex-shrink: 0;
         }
         .emoji-popup {
+            ${menuSurface}
             position: absolute;
             right: 0;
-            bottom: 100%;
-            margin-bottom: 8px;
-            background: var(--glass-solid-strong);
-            border: 1px solid var(--glass-border-medium);
-            border-radius: var(--radius-lg);
+            bottom: calc(100% + var(--toolbar-group-gap));
             width: min(240px, 100cqi);
+            max-height: 40dvh;
+            overflow-y: auto;
             padding: var(--space-2);
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
-            gap: 4px;
-            box-shadow: var(--glass-shadow-medium);
+            ${responsiveColumns('auto-fit', css`var(--dense-action-size)`)}
+            gap: var(--toolbar-action-gap);
             z-index: 10;
-            box-sizing: border-box;
         }
         button.tools { display: none; }
-        button.send, button.icon {
-            box-sizing: border-box;
-            padding: 0;
-            width: var(--control-height);
-            height: var(--control-height);
-        }
         @container message-composer (max-width: 430px) {
             .pill {
                 display: grid;
@@ -390,18 +342,9 @@ export class SyncMessageComposer extends PlatformElement {
         :host([call-id]) .pill:focus-within { border-color: var(--accent); }
         .pill button.icon:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
         .emoji-popup button {
+            ${compactIconAction}
             place-self: center;
-            width: var(--control-height-dense);
-            height: var(--control-height-dense);
-            display: grid;
-            place-items: center;
-            cursor: pointer;
             font-size: var(--text-lg);
-            padding: 0;
-            text-align: center;
-            background: transparent;
-            border: none;
-            border-radius: var(--radius-full);
         }
         .warn { color: var(--error); font-size: var(--text-xs); padding: 0 var(--space-3); }
         .edit-error {
@@ -1078,11 +1021,11 @@ export class SyncMessageComposer extends PlatformElement {
                 ${memberSuggestions.length > 0 ? html`
                     <div class="mention-popup">
                         ${memberSuggestions.map((m: Record<string, unknown>, i: number) => html`
-                            <div
+                            <button type="button" tabindex="-1"
                                 class="item ${i === Math.max(0, Math.min(this._mentionIndex, memberSuggestions.length - 1)) ? 'active' : ''}"
                                 data-user-id=${m.user_id}
                                 @click=${() => this._insertMention(m)}
-                            >${resolveDisplayName(m)}</div>
+                            >${resolveDisplayName(m)}</button>
                         `)}
                     </div>
                 ` : ''}

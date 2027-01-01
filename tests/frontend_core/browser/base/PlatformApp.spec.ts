@@ -13,6 +13,10 @@ import type { PlatformAssistantStaticConfig } from '@platform/lib/base/PlatformA
 import { createAsyncOp } from '@platform/lib/events/factories/async-op.js';
 import { hasFactory } from '@platform/lib/events/factory-registry.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
+import lara from '../../../../apps/flows/bundles/lara/flow.json' with { type: 'json' };
+import { WikiApp } from '../../../../apps/wiki/ui/app/wiki-app.js';
+import { StockApp } from '../../../../apps/stock/ui/app/stock-app.js';
+import { ShopApp } from '../../../../apps/shop/ui/app/shop-app.js';
 import { NetworkleApp } from '../../../../apps/networkle/ui/app/networkle-app.js';
 import { FlowsApp } from '../../../../apps/flows/ui/app/flows-app.js';
 import { GeoApp } from '../../../../apps/geo/ui/app/geo-app.js';
@@ -24,6 +28,9 @@ import { WorktrackerApp } from '../../../../apps/worktracker/ui/app/worktracker-
 import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.js';
 
 const PLATFORM_ASSISTANT_BRANCH_MATRIX = Object.freeze([
+    { serviceId: 'wiki', branchId: 'wiki', app: WikiApp },
+    { serviceId: 'stock', branchId: 'stock', app: StockApp },
+    { serviceId: 'shop', branchId: 'shop', app: ShopApp },
     { serviceId: 'frontend', branchId: 'console', app: FrontendApp },
     { serviceId: 'networkle', branchId: 'networkle', app: NetworkleApp },
     { serviceId: 'geo', branchId: 'geo', app: GeoApp },
@@ -174,8 +181,9 @@ describe('PlatformApp: render', () => {
         expect(messages()).to.have.length(0);
     });
 
-    it('service app roots declare Lara branch for all eight SPA', () => {
+    it('every service launcher targets an installed Lara branch', () => {
         for (const entry of PLATFORM_ASSISTANT_BRANCH_MATRIX) {
+            expect(lara.branches, entry.serviceId).to.have.own.property(entry.app.platformAssistant.branchId);
             expect(entry.app.platformAssistant).to.deep.include({
                 serviceId: entry.serviceId,
                 branchId: entry.branchId,
@@ -230,6 +238,13 @@ describe('PlatformApp: render', () => {
         expect(lara).to.exist;
         expect(lara.config.branchId).to.equal('console');
         expect(lara.config.companyId).to.equal('c1');
+        const route = (id: string) => getPlatformBus().dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {routeKey:'detail', params:{id}});
+        route('a');
+        const pending = el._platformAssistantContextProvider();
+        route('b');
+        const error = await pending.catch((reason: unknown) => reason);
+        expect(error).to.be.instanceOf(Error);
+        expect((await el._platformAssistantContextProvider()).route_key).to.equal('detail');
     });
 
     it('на телефоне лента, пять вкладок и ассистент занимают разные области', async function () {

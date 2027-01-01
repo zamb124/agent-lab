@@ -20,7 +20,8 @@ class Interval:
 
 
 class ProbeTraces:
-    def __init__(self, http: RouterControlHttp) -> None:
+    def __init__(self, http: RouterControlHttp, *, direct: bool) -> None:
+        self._direct: bool = direct
         self._handle: Callable[[Request, str], Awaitable[JSONResponse]] = http.handle
         self._intervals: dict[tuple[str, str], Interval] = {}
 
@@ -44,11 +45,17 @@ class ProbeTraces:
             return {}
         assert isinstance(identity, str) and isinstance(start, float) and isinstance(end, float)
         admit = self._intervals.pop((identity, "admit"))
-        finish = self._intervals.pop((identity, "finish"))
-        # Probe and server run on the same host and use the same monotonic clock.
-        edges = [start, admit.start, admit.end, finish.start, finish.end, end]
+        # Only measure intervals the probe can actually see. The direct path
+        # includes the upstream round trip, PostgreSQL and the response to the client.
+        if self._direct:
+            assert (identity, "finish") not in self._intervals
+            edges = [start, admit.start, admit.end, end]
+            names = ["to_control", "admission", "after_admission"]
+        else:
+            finish = self._intervals.pop((identity, "finish"))
+            edges = [start, admit.start, admit.end, finish.start, finish.end, end]
+            names = ["to_control", "admission", "between_handlers", "confirmation", "to_client"]
         assert edges == sorted(edges)
-        names = ["to_control", "admission", "between_handlers", "confirmation", "to_client"]
         result = {name: round((edges[i + 1] - edges[i]) * 1000, 3) for i, name in enumerate(names)}
         stages: dict[str, float] = {}
         for field in admit.stages.split(", "):

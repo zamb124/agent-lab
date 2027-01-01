@@ -5,6 +5,7 @@
  * используем только совпадающие по task_id данные из traces/session.
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -132,11 +133,9 @@ export class FlowsLogsModal extends PlatformModal {
                 min-width: 0;
             }
             .count-badge {
-                font-size: var(--text-xs);
+                ${labelBadge}
                 color: var(--text-tertiary);
                 background: var(--glass-solid-medium);
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
                 white-space: nowrap;
             }
         `,

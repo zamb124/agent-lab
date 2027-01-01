@@ -8,6 +8,7 @@ import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { flowsResource } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
 import '../../../../apps/flows/ui/pages/chat-page.js';
 import type { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
+import { expectToolbarGeometry } from '../helpers/control-geometry.js';
 import { sendMouse, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
@@ -191,6 +192,11 @@ describe('flows-chat-page Flow UI mount', () => {
                 expect(title.scrollHeight, String(width)).to.be.at.most(title.clientHeight);
                 expect(header.scrollWidth).to.be.at.most(header.clientWidth);
                 expect(header.getBoundingClientRect().height).to.be.at.most(54);
+                expectToolbarGeometry([
+                    qs(header, '.toggle'),
+                    qs(shadow(button), 'button'),
+                    qs(shadow(qs(header, 'platform-button.tools')), 'button'),
+                ]);
                 expect(button.getBoundingClientRect().height).to.be.at.least(44);
             }
             qs(header, 'platform-button.tools').click();

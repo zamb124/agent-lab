@@ -90,6 +90,7 @@ from apps.flows.src.state.interrupt import (
     HandoffInterrupt,
     HandoffMode,
     OperatorTaskInterrupt,
+    UserMessageInterrupt,
 )
 from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.state.trigger_runtime import TriggerRuntimeSnapshot
@@ -1151,6 +1152,8 @@ class BaseChannel(ABC):
                 # сессии цепочки.
                 await self._save_terminal_state(params.session_id, state, "input-required")
                 await emitter.emit_interrupt(state.interrupt)
+                if params.background_kind == "flow_handoff_child" and isinstance(ir.body, UserMessageInterrupt):
+                    await self._handoff_orchestrator_service.show_child_prompt(state, ir.question)
                 await self._send_push_notification(
                     params.task_id,
                     params.context_id,
@@ -1201,6 +1204,8 @@ class BaseChannel(ABC):
                     # child неканселябельным и мертвым для продолжения разговора.
                     await self._save_terminal_state(params.session_id, state, "input-required")
                     await emitter.emit_input_required(final_response)
+                    if params.background_kind == "flow_handoff_child":
+                        await self._handoff_orchestrator_service.show_child_prompt(state, final_response)
                     await self._send_push_notification(
                         params.task_id, params.context_id, "input-required", final_response
                     )

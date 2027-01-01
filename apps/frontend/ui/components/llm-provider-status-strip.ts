@@ -3,6 +3,9 @@
  * Только props; фабрики не импортирует.
  */
 
+import { cardSurface } from '@platform/lib/styles/shared/glass.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import './llm-free-access.js';
@@ -69,20 +72,16 @@ export class LlmProviderStatusStrip extends PlatformElement {
             }
             .strip {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+                ${responsiveColumns('auto-fit', 16, 'rem')}
                 gap: var(--space-2);
             }
             .provider-card {
+                ${cardSurface}
                 display: flex;
                 align-items: center;
                 gap: var(--space-2);
-                border-radius: var(--radius-lg);
-                box-sizing: border-box;
                 min-height: var(--control-height);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
                 padding-inline: var(--space-3);
-                min-width: 0;
             }
             .provider-card:has(button[aria-expanded=true]), .provider-card:hover {
                 border-color: var(--violet);
@@ -107,12 +106,7 @@ export class LlmProviderStatusStrip extends PlatformElement {
             button:focus-visible { outline: none; }
             .provider-card:has(button:focus-visible), llm-free-access:focus-visible { outline: 2px solid var(--violet); }
             llm-free-access { margin-block-end: var(--space-3); border-radius: var(--radius-lg); outline-offset: 2px; }
-            .dot {
-                width: 8px;
-                height: 8px;
-                border-radius: var(--radius-full);
-                flex-shrink: 0;
-            }
+            .dot { ${statusDot} }
             .provider-card[data-tone="success"] .dot { background: var(--success); }
             .provider-card[data-tone="warning"] .dot { background: var(--warning); }
             .provider-card[data-tone="error"] .dot { background: var(--error); }
@@ -133,7 +127,7 @@ export class LlmProviderStatusStrip extends PlatformElement {
         const label = (key: string) => this.t('settings_page.model_scoring.' + key);
         if (d.charge_review) return label('charge_review');
         if (d.route === 'no_proxy' || d.route === 'blocked') return label('route_' + d.route);
-        if (d.spend !== 'confirmed') return label('spend_' + d.spend);
+        if (d.spend !== 'confirmed' && d.spend !== 'automatic') return label('spend_' + d.spend);
         if (d.quota_wait_seconds) return label('quota_wait') + ' · ' + formatDurationSeconds(d.quota_wait_seconds);
         if (!d.eligible && d.privacy_blocked) return label('privacy_blocked');
         if (!d.eligible && d.expired) return label('price_expired');
@@ -186,6 +180,8 @@ export class LlmProviderStatusStrip extends PlatformElement {
         ) {
             return llmProviderErrorClassLabel((key: string) => this.t(key), provider.last_probe.error_class);
         }
+        const remaining = provider.diagnostics?.daily_remaining;
+        if (remaining != null) return this.t('settings_page.model_scoring.daily_remaining') + ' · ' + remaining;
         return provider.last_probe?.ok ? this.t('settings_page.model_scoring.probe_ok') : '';
     }
 
@@ -236,7 +232,7 @@ export class LlmProviderStatusStrip extends PlatformElement {
         }
         const active = this.providers.find(p => p.provider === this.selected);
         return html`
-            ${active?.diagnostics ? keyed(active.provider + active.diagnostics.version, html`
+            ${active?.diagnostics ? keyed(active.provider + active.diagnostics.version + active.diagnostics.spend, html`
                 <llm-free-access tabindex="-1" .provider=${active.provider} .policy=${active.diagnostics}></llm-free-access>
             `) : nothing}
             <div class="strip">

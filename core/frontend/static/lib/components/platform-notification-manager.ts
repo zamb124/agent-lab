@@ -1,4 +1,5 @@
 /** Общий вход в историю уведомлений из профиля и мобильного меню сервисов. */
+import { overlayCountBadge, statusDot } from '../styles/shared/badge.styles.js';
 import { formatPlatformDateTime } from '../utils/format-platform-date.js';
 import { html, css, unsafeCSS } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
@@ -89,11 +90,8 @@ const NOTIF_PANEL_CSS = `
             cursor: pointer;
         }
         .platform-notif-portal__item[data-unread] .platform-notif-portal__item-title::before {
+            ${statusDot.cssText}
             content: '';
-            display: inline-block;
-            width: var(--space-2);
-            height: var(--space-2);
-            border-radius: var(--radius-full);
             background: var(--accent);
             margin-inline-end: var(--space-2);
         }
@@ -193,26 +191,16 @@ export class PlatformNotificationManager extends PlatformElement {
                 border-radius: var(--radius-full);
             }
             .badge {
-                position: absolute;
+                ${overlayCountBadge}
                 inset-block-start: 3px;
                 inset-inline-end: 3px;
-                box-sizing: border-box;
-                min-width: 17px;
-                padding-inline: var(--space-1);
-                border-radius: var(--radius-full);
                 background: var(--accent);
                 color: var(--text-on-accent);
-                font-size: 11px;
-                font-weight: var(--font-semibold);
-                font-variant-numeric: tabular-nums;
-                line-height: 17px;
-                pointer-events: none;
             }
             .bell:has(.badge) platform-icon { translate: -2px 2px; }
             .badge[data-wide] { inset-block-start: 0; inset-inline-end: 0; }
             .bell:has([data-wide]) platform-icon { translate: -3px 4px; }
             @media (forced-colors: active) {
-                .badge { outline: 1px solid ButtonText; }
                 .bell:focus-visible { outline: var(--focus-outline); }
             }
         `,

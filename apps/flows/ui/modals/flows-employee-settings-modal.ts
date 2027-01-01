@@ -14,7 +14,7 @@ import { TEAM_EVENTS } from '@platform/lib/events/index.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-switch.js';
-import '@platform/lib/components/platform-user-chip.js';
+import { memberChoice, memberChoiceStyles } from '@platform/lib/components/member-choice.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-empty-state.js';
 import { asArray, isPlainObject } from '../_helpers/flows-resolvers.js';
@@ -58,6 +58,7 @@ export class FlowsEmployeeSettingsModal extends PlatformFormModal {
 
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
+        memberChoiceStyles,
         css`
             .hero {
                 display: flex;
@@ -153,55 +154,6 @@ export class FlowsEmployeeSettingsModal extends PlatformFormModal {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
                 line-height: 1.5;
-            }
-
-            .members-list {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-                max-height: 240px;
-                overflow-y: auto;
-                padding: var(--space-2);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--border-subtle);
-                background: var(--glass-solid-subtle);
-            }
-
-            .member-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2);
-                border-radius: var(--radius-sm);
-                cursor: pointer;
-                border: 1px solid transparent;
-            }
-
-            .member-row:hover {
-                background: var(--glass-solid-medium);
-            }
-
-            .member-row[data-selected='true'] {
-                border-color: var(--flows-employee-chip-active-border);
-                background: var(--flows-employee-chip-active-bg);
-            }
-
-            .member-check {
-                flex-shrink: 0;
-                width: 20px;
-                height: 20px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-sm);
-                border: 1px solid var(--border-subtle);
-                background: var(--glass-solid-subtle);
-                color: var(--accent);
-            }
-
-            .member-row[data-selected='true'] .member-check {
-                border-color: var(--accent);
-                background: var(--accent-subtle);
             }
 
             .members-empty {
@@ -480,34 +432,9 @@ export class FlowsEmployeeSettingsModal extends PlatformFormModal {
                           ${!teamLoading && candidates.length === 0
                               ? html`<platform-empty-state icon="users" title=${this.t('employee_settings_modal.curators_empty')}></platform-empty-state>`
                               : nothing}
-                          ${candidates.map(
-                              (m) => html`
-                                  <article
-                                      class="member-row"
-                                      role="button"
-                                      tabindex="0"
-                                      data-selected=${this._isSelected(m.user_id) ? 'true' : 'false'}
-                                      @click=${() => this._toggleCurator(m.user_id)}
-                                      @keydown=${(e: KeyboardEvent) => {
-                                          if (e.key === 'Enter' || e.key === ' ') {
-                                              e.preventDefault();
-                                              this._toggleCurator(m.user_id);
-                                          }
-                                      }}
-                                  >
-                                      <span class="member-check" aria-hidden="true">
-                                          ${this._isSelected(m.user_id)
-                                              ? html`<platform-icon name="check" size="12"></platform-icon>`
-                                              : nothing}
-                                      </span>
-                                      <platform-user-chip
-                                          user-id=${m.user_id}
-                                          size="md"
-                                          ?interactive=${false}
-                                      ></platform-user-chip>
-                                  </article>
-                              `,
-                          )}
+                          ${candidates.map(member => memberChoice(
+                              member, id => this._isSelected(id), id => this._toggleCurator(id),
+                          ))}
                       </div>
                   `
                 : nothing}

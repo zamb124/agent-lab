@@ -34,7 +34,7 @@ class ProxyRanking:
             return None
         return sample
 
-    async def select(self, scope: str, routes: list[str]) -> str:
+    async def select(self, scope: str, routes: list[str], *, reserve_probe: bool = True) -> list[str]:
         keys = [self.key(scope, route) for route in routes]
         if not routes:
             raise ValueError("No eligible proxy")
@@ -44,14 +44,12 @@ class ProxyRanking:
             values = dict(zip(routes, await self.redis.get_batch(keys), strict=True))
             now = self.clock()
             samples = {route: self._sample(raw, now) for route, raw in values.items()}
-            ranked, pending = rank_routes(samples, now, 1, SAMPLE_TTL)
+            ranked, pending = rank_routes(samples, now, 2, SAMPLE_TTL)
             selected = ranked[0]
-            if not remaining:
-                return selected
-            if pending is None or await self.redis.compare_and_set(
+            if not reserve_probe or not remaining or pending is None or await self.redis.compare_and_set(
                 self.key(scope, selected), values[selected], pending.model_dump_json(), ttl=SAMPLE_TTL,
             ):
-                return selected
+                return ranked
 
     async def record(self, scope: str, route: str, seconds: float | None) -> bool:
         key = self.key(scope, route)

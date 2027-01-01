@@ -2,6 +2,7 @@
  * Left-rail catalog list for Skill Library.
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -53,14 +54,9 @@ export class FlowsAgentSkillsList extends PlatformElement {
                 margin-top: var(--space-1);
             }
             .badge {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
+                ${labelBadge}
                 background: var(--bg-surface);
                 color: var(--text-tertiary);
-                font-size: 11px;
             }
         `,
     ];

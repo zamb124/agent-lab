@@ -5,6 +5,8 @@
  * Область кода — `flows-code-workbench` (общий UI с code-ресурсом).
  */
 
+import { draftFeedback } from '../editor/draft-feedback.js';
+import type { ExecutionIssues } from '../../_helpers/node-test-run-registry.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import './flows-base-node-editor.js';
@@ -25,6 +27,7 @@ export class FlowsCodeNodeEditor extends PlatformElement {
     static i18nNamespace = 'flows';
 
     static override properties: PropertyDeclarations = {
+        _issues: { state: true },
         nodeId: { type: String },
         flowId: { type: String },
         branchId: { type: String },
@@ -36,6 +39,7 @@ export class FlowsCodeNodeEditor extends PlatformElement {
         dataflowNode: { type: Object },
         embedded: { type: Boolean, reflect: true },
     }
+    declare _issues: ExecutionIssues | undefined;
     declare nodeId: string;
     declare flowId: string;
     declare branchId: string;
@@ -87,6 +91,7 @@ export class FlowsCodeNodeEditor extends PlatformElement {
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate?.(changed);
+        if (changed.has('nodeId') || changed.has('flowId') || changed.has('branchId')) this._issues = undefined;
         if (changed.has('flowVariables')) {
             this._syncCompletionVariableKeys();
         }
@@ -192,14 +197,21 @@ export class FlowsCodeNodeEditor extends PlatformElement {
                     e.stopPropagation();
                     this.emit('change', detail);
                 }}
+                @execution-issues=${(event: CustomEvent<ExecutionIssues>) => {
+                    event.stopPropagation();
+                    this._issues = event.detail;
+                }}
                 @delete-node=${(e: CustomEvent) => this.emit('delete-node', e.detail)}
                 @duplicate-node=${(e: CustomEvent) => this.emit('duplicate-node', e.detail)}
             >
                 <div slot="settings" class="settings-wrap">
                     <flows-code-workbench
                         variant="node"
-                        .scopeKey=${this.nodeId}
+                        .scopeKey=${JSON.stringify([fid, bid, this.nodeId])}
+                        .issues=${this._issues}
                         .code=${code}
+                        .reviewTarget=${cfg}
+                        .changedLines=${draftFeedback.get(cfg)?.lines}
                         .language=${language}
                         .entrypoint=${asString(cfg.entrypoint)}
                         .parametersSchema=${this._parametersSchemaCache}

@@ -4,6 +4,7 @@
  * Колонки: name, embed_id, flow, branch, status, usage. Действия: get_code,
  * edit, delete. Edit открывает create-embed-modal с переданным embedConfig.
  */
+import { infoBanner } from '@platform/lib/styles/shared/records.styles.js';
 import '@platform/lib/components/platform-button.js';
 import { statusTagStyles } from '../styles/frontend-shared.styles.js';
 import { html, css } from 'lit';
@@ -43,15 +44,7 @@ export class FrontendEmbedConfigsPage extends PlatformPage {
 
             platform-empty-state { margin-top: var(--space-4); }
 
-            .info-banner {
-                padding: var(--space-3) var(--space-4);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                margin-bottom: var(--space-4);
-            }
+            .info-banner { ${infoBanner} }
         `,
     ];
 

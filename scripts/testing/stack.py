@@ -67,6 +67,8 @@ from core.utils.process_env import single_thread_math_env
 from core.utils.time import utcnow_iso
 from mobile.scripts.firebase_profile import stack_fcm_env
 from scripts.testing.docker_engine import require_docker
+from scripts.testing.google_workspace import PORT as GOOGLE_WORKSPACE_PORT
+from scripts.testing.google_workspace import emulator_routes
 from scripts.testing.process_preflight_cleanup import TEST_HTTP_HOST, ProcessCatalog, cleanup
 from scripts.testing.processes import is_live
 from scripts.testing.resources import FlowSeedStage, stack_stage
@@ -122,6 +124,8 @@ _TASKIQ_CONSUMER_GROUP = "taskiq"
 COMMON_TEST_ENV: dict[str, str] = {
     **TEST_DATABASE_ENV,
     "TESTING": "true",
+    **{f"GOOGLE_WORKSPACE__API_BASES__{key.upper()}": value
+       for key, value in emulator_routes(f"http://127.0.0.1:{GOOGLE_WORKSPACE_PORT}").items()},
     "PYTHONUNBUFFERED": "1",
     # Статический scope для запросов без X-Test-Scope (браузер/Electron в E2E-фазах -n0).
     TEST_SCOPE_DEFAULT_ENV: TEST_SCOPE_STATIC_E2E,
@@ -436,6 +440,12 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
             # (синтетический pmtiles + glyph/sprite), без внешних загрузок.
             "TILES_DIR": str(_TILES_FIXTURE),
         },
+    ),
+    GranianService(
+        name="google_workspace",
+        app_path="tests.fixtures.google_api_emulator.live:app",
+        port=GOOGLE_WORKSPACE_PORT,
+        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
     ),
     GranianService(
         name="nominatim",

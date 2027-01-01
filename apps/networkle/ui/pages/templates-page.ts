@@ -20,6 +20,8 @@
  * Стадии досок сохраняются через template_update с body.networkle_settings.pipeline_stage_presets.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { borderedCard, compactCardStack } from '@platform/lib/styles/shared/glass.styles.js';
 import { boardColumn, detailPanel } from '../styles/networkle-shared.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -268,8 +270,7 @@ export class NetworkleTemplatesPage extends PlatformPage {
             }
 
             .tpl-card {
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
+                ${borderedCard}
                 background: var(--glass-solid-medium);
                 padding: var(--space-3);
                 cursor: pointer;
@@ -397,7 +398,7 @@ export class NetworkleTemplatesPage extends PlatformPage {
             .grid-2 {
                 display: grid;
                 gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+                ${responsiveColumns('auto-fit', 220)}
             }
 
             .actions-row {
@@ -409,18 +410,10 @@ export class NetworkleTemplatesPage extends PlatformPage {
             .types-grid {
                 display: grid;
                 gap: var(--space-2);
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+                ${responsiveColumns('auto-fit', 260)}
             }
 
-            .type-card {
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                background: var(--glass-solid-medium);
-                padding: var(--space-3);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-            }
+            .type-card { ${compactCardStack} background: var(--glass-solid-medium); }
 
             .type-title {
                 display: flex;

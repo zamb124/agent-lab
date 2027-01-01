@@ -6,6 +6,11 @@
  * рабочая зона, из которой следующие слои запускают очередь и скан-сессии.
  */
 
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
+import { countBadge } from '@platform/lib/styles/shared/badge.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import '@platform/lib/components/platform-metric-card.js';
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import { scannerRow } from '../../styles/stock-shared.styles.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -127,20 +132,7 @@ export class StockTsdHomePage extends PlatformPage {
                 margin-inline: auto;
                 width: 100%;
             }
-            .head-btn {
-                display: none;
-                margin-left: auto;
-                align-items: center;
-                justify-content: center;
-                width: var(--tsd-touch-min);
-                height: var(--tsd-touch-min);
-                border: none;
-                border-radius: var(--radius-full);
-                background: var(--bg-surface);
-                color: var(--text-secondary);
-                cursor: pointer;
-                flex-shrink: 0;
-            }
+            .head-btn { display: none; }
             /* Bottom-nav с профилем живёт до 767px — на десктопе его
                нет, иначе выход из сессии был бы недостижим. */
             @media (min-width: 768px) {
@@ -152,13 +144,13 @@ export class StockTsdHomePage extends PlatformPage {
                 gap: var(--space-3);
             }
             .warehouse-card {
+                ${cardFrame}
                 display: flex;
                 align-items: center;
                 gap: var(--space-4);
                 min-height: var(--tsd-touch-lg);
                 padding: var(--space-4);
                 border: 1px solid var(--border-default);
-                border-radius: var(--radius-lg);
                 background: var(--bg-surface);
                 cursor: pointer;
                 text-align: left;
@@ -174,15 +166,9 @@ export class StockTsdHomePage extends PlatformPage {
                 background: var(--accent-subtle);
             }
             .warehouse-card-icon {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: 44px;
-                height: 44px;
-                border-radius: var(--radius-lg);
+                ${iconTile(44)}
                 background: var(--bg-secondary);
                 color: var(--text-secondary);
-                flex-shrink: 0;
             }
             .warehouse-card.selected .warehouse-card-icon {
                 background: var(--accent);
@@ -335,17 +321,9 @@ export class StockTsdHomePage extends PlatformPage {
             }
             .outbox-text { flex: 1; text-align: start; }
             .outbox-count {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                min-width: 26px;
-                height: 26px;
-                padding: 0 var(--space-2);
-                border-radius: var(--radius-full);
+                ${countBadge}
                 background: var(--bg-surface);
                 color: var(--text-primary);
-                font-size: var(--text-xs);
-                font-weight: var(--font-bold);
             }
             .outbox-list {
                 display: flex;
@@ -378,29 +356,8 @@ export class StockTsdHomePage extends PlatformPage {
             .outbox-banner.expired, .outbox-banner.rejected { background: var(--tsd-error-subtle); color: var(--tsd-error); }
             .pulse {
                 display: grid;
-                grid-template-columns: repeat(3, 1fr);
-                gap: var(--space-3);
-            }
-            .pulse-stat {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-                gap: 2px;
-                padding: var(--space-3);
-                border: 1px solid var(--border-default);
-                border-radius: var(--radius-2xl);
-                background: var(--bg-surface);
-            }
-            .pulse-value {
-                font-size: var(--text-2xl);
-                font-weight: var(--font-bold);
-                color: var(--text-primary);
-                font-variant-numeric: tabular-nums;
-            }
-            .pulse-label {
-                font-size: var(--text-xs);
-                color: var(--text-secondary);
-                text-align: center;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: var(--space-2);
             }
             .pending-cancel {
                 display: flex;
@@ -439,6 +396,7 @@ export class StockTsdHomePage extends PlatformPage {
                 gap: var(--space-3);
             }
             .task-card {
+                ${cardFrame}
                 display: flex;
                 align-items: center;
                 flex-wrap: wrap;
@@ -446,35 +404,20 @@ export class StockTsdHomePage extends PlatformPage {
                 min-height: var(--tsd-touch-lg);
                 padding: var(--space-4);
                 border: 1px solid var(--border-default);
-                border-radius: var(--radius-lg);
                 background: var(--bg-surface);
             }
             .task-release-error {
+                ${inlineAlert}
                 flex-basis: 100%;
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-lg);
-                background: color-mix(in srgb, var(--error) 14%, transparent);
-                color: var(--error);
-                font-size: var(--text-sm);
-                line-height: 1.35;
             }
             .task-releasing {
                 color: var(--text-secondary);
                 font-size: var(--text-sm);
             }
             .task-icon {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: 48px;
-                height: 48px;
-                border-radius: var(--radius-xl);
+                ${iconTile(48)}
                 background: var(--accent-subtle);
                 color: var(--accent);
-                flex-shrink: 0;
             }
             .task-body {
                 display: flex;
@@ -592,11 +535,11 @@ export class StockTsdHomePage extends PlatformPage {
                 min-height: 40vh;
             }
             .scan-card {
+                ${cardFrame}
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
                 padding: var(--space-4);
-                border-radius: var(--radius-lg);
                 border: 2px solid var(--border-default);
                 background: var(--bg-surface);
             }
@@ -1320,18 +1263,12 @@ export class StockTsdHomePage extends PlatformPage {
         if (pulse === null || pulse === undefined || pulse.lines_done === 0) return '';
         return html`
             <div class="pulse">
-                <div class="pulse-stat">
-                    <span class="pulse-value">${pulse.lines_done}</span>
-                    <span class="pulse-label">${this.t('pulse.lines')}</span>
-                </div>
-                <div class="pulse-stat">
-                    <span class="pulse-value">${tsdFormatQty(pulse.units_done)}</span>
-                    <span class="pulse-label">${this.t('pulse.units')}</span>
-                </div>
-                <div class="pulse-stat">
-                    <span class="pulse-value">${tsdFormatQty(pulse.lines_per_hour)}</span>
-                    <span class="pulse-label">${this.t('pulse.per_hour')}</span>
-                </div>
+                <platform-metric-card grouped density="compact" .label=${this.t('pulse.lines')}
+                    .displayValue=${String(pulse.lines_done)}></platform-metric-card>
+                <platform-metric-card grouped density="compact" .label=${this.t('pulse.units')}
+                    .displayValue=${tsdFormatQty(pulse.units_done)}></platform-metric-card>
+                <platform-metric-card grouped density="compact" .label=${this.t('pulse.per_hour')}
+                    .displayValue=${tsdFormatQty(pulse.lines_per_hour)}></platform-metric-card>
             </div>
         `;
     }
@@ -1561,12 +1498,10 @@ export class StockTsdHomePage extends PlatformPage {
                         title=${picking ? this.t('home.pick_warehouse') : context.warehouse_name}
                         subtitle=${this.t(picking ? 'home.pick_warehouse_hint' : 'home.warehouse_active')}
                     >
-                        <button slot="actions" icon-only
-                            class="head-btn"
-                            title=${this.t('bottom_nav.profile')}
+                        <platform-button slot="actions" icon-only icon="user" variant="secondary" class="head-btn"
                             aria-label=${this.t('bottom_nav.profile')}
                             @click=${() => this.openBottomSheet('platform.service_switcher', null)}
-                        ><platform-icon name="user" size="22"></platform-icon></button>
+                        ></platform-button>
                     </page-header>
                 ` : ''}
                 ${picking ? this._renderPicker() : this._renderReady(context)}

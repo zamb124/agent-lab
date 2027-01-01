@@ -1,3 +1,5 @@
+import { regularIconAction } from '@platform/lib/styles/shared/button.styles.js';
+import { chipLabel, chipRemove, removableChip } from '@platform/lib/styles/shared/chip.styles.js';
 import { css, html, nothing } from 'lit';
 import { createRef } from 'lit/directives/ref.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
@@ -9,11 +11,40 @@ import '@platform/lib/components/platform-icon.js';
 import { SEARCH_MODES, SEARCH_QUERY_LIMIT, type PublicSearchMode } from '../_helpers/public-search-route.js';
 
 export const publicSearchStyles = css`
+    .search-line {
+        display: grid;
+        grid-template-columns: var(--control-height) minmax(0, 1fr) repeat(2, var(--regular-action-size));
+        align-items: center;
+        column-gap: var(--toolbar-action-gap);
+    }
+    @media (max-width: 400px) {
+        .search-shell .search-icon { display: none; }
+        .search-line { grid-template-columns: minmax(0, 1fr) repeat(2, var(--regular-action-size)); }
+    }
+    .send-button, .icon-tool { ${regularIconAction} }
+    .search-shell .mode-chip { min-height: var(--regular-action-size); }
+    .file-list {
+        display: flex;
+        min-width: 0;
+        gap: var(--space-2);
+        overflow: auto;
+    }
+    .file-chip { ${removableChip} }
+    .file-label {
+        min-width: 0;
+        display: inline-flex;
+        align-items: baseline;
+        gap: var(--space-1);
+    }
+    .file-name { ${chipLabel} max-width: 16rem; font-size: var(--text-sm); }
+    .file-size { flex: none; color: var(--text-tertiary); }
+    .file-remove { ${chipRemove} }
     .search-shell:focus-within {
         outline: var(--focus-outline);
     }
     input[type='search'] {
         min-width: 0;
+        text-overflow: ellipsis;
         height: 54px;
         border: 0;
         outline: none;
@@ -24,7 +55,7 @@ export const publicSearchStyles = css`
     @media (max-width: 768px) {
         .search-shell .tool-row {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) auto;
+            grid-template-columns: minmax(0, 1fr);
             align-items: center;
             gap: var(--space-1);
             padding-top: var(--space-1);
@@ -40,7 +71,6 @@ export const publicSearchStyles = css`
             font-size: var(--text-sm);
             text-transform: none;
             letter-spacing: var(--tracking-normal);
-            min-height: var(--control-height);
             height: auto;
             white-space: normal;
             line-height: var(--leading-tight);
@@ -49,10 +79,6 @@ export const publicSearchStyles = css`
             overflow-wrap: normal;
         }
         .mode-chip platform-icon { display: none; }
-        .search-shell .icon-tool {
-            width: var(--control-height);
-            height: var(--control-height);
-        }
         .search-shell .file-name { max-width: 11rem; }
     }
     @media (max-width: 360px) {
@@ -67,7 +93,6 @@ interface SearchForm {
     onEscape?: () => boolean;
     placeholder: string;
     files: File[];
-    inlineFiles?: boolean;
     t: (key: string) => string;
     onInput: (query: string) => void;
     onMode: (mode: PublicSearchMode) => void;
@@ -127,7 +152,7 @@ export function renderPublicSearchForm(props: SearchForm) {
                     }}
                     @input=${(event: Event) => { if (event.target instanceof HTMLInputElement) props.onInput(event.target.value); }}
                 />
-                ${props.inlineFiles ? fileTool : nothing}
+                ${fileTool}
                 <button class="send-button" type="submit" aria-label=${props.followup ? t('landing.search_page.ask') : t('landing.search_page.submit')}>
                     <platform-icon name="send" size="18"></platform-icon>
                 </button>
@@ -146,7 +171,6 @@ export function renderPublicSearchForm(props: SearchForm) {
                         </button>
                     `)}
                 </div>
-                ${props.inlineFiles ? nothing : fileTool}
             </div>
             ${props.files.length === 0 ? nothing : html`
                 <div class="file-list" role="list" aria-label=${t('landing.search_page.selected_files')}>

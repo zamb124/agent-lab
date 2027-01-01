@@ -4,6 +4,9 @@
  * маршрута `shop_settings`; правки копятся в sticky-панель «Сохранить».
  */
 
+import { cardStack } from '@platform/lib/styles/shared/glass.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { countBadge, statusDot, stepNumberBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import { optionRow } from '../styles/shop-shared.styles.js';
@@ -179,17 +182,9 @@ export class ShopSettingsPage extends PlatformPage {
             .nav-item platform-icon { flex-shrink: 0; }
             .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             .nav-badge {
-                min-width: 18px;
-                height: 18px;
-                border-radius: var(--radius-full);
+                ${countBadge}
                 background: color-mix(in srgb, var(--warning) 22%, transparent);
                 color: color-mix(in srgb, var(--warning) 72%, var(--text-primary));
-                font-size: var(--text-2xs, 10px);
-                font-weight: var(--font-semibold);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                padding: 0 var(--space-1);
             }
             .content {
                 overflow-y: auto;
@@ -204,15 +199,7 @@ export class ShopSettingsPage extends PlatformPage {
                 color: var(--text-primary);
             }
             .section-sub { margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--text-tertiary); }
-            .card {
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                background: var(--bg-surface);
-                padding: var(--space-4);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
-            }
+            .card { ${cardStack} }
             .zone-map-wrap {
                 position: relative;
                 height: 300px;
@@ -294,7 +281,7 @@ export class ShopSettingsPage extends PlatformPage {
                 font-weight: var(--font-semibold);
                 color: var(--text-primary);
             }
-            .hero-status .dot { width: 10px; height: 10px; border-radius: 50%; }
+            .hero-status .dot { ${statusDot} }
             .hero-text { font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.5; }
             .hero-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
             .link-chip {
@@ -374,15 +361,9 @@ export class ShopSettingsPage extends PlatformPage {
             }
             .option.on { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
             .option-icon {
-                width: 44px;
-                height: 44px;
-                border-radius: var(--radius-md);
+                ${iconTile(44)}
                 background: color-mix(in srgb, var(--text-primary) 5%, transparent);
                 color: var(--text-secondary);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                flex-shrink: 0;
             }
             .option.on .option-icon {
                 background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -399,17 +380,7 @@ export class ShopSettingsPage extends PlatformPage {
             .steps { display: flex; flex-direction: column; gap: var(--space-3); }
             .step { display: flex; gap: var(--space-3); align-items: flex-start; }
             .step-num {
-                width: 24px;
-                height: 24px;
-                border-radius: 50%;
-                background: color-mix(in srgb, var(--accent) 14%, transparent);
-                color: var(--accent);
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex-shrink: 0;
+                ${stepNumberBadge}
             }
             .step-text { font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.5; padding-top: 2px; }
             .connected { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }

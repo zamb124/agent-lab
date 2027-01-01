@@ -7,6 +7,7 @@
  *
  * Все операции копирования — через `this.copyToClipboard(...)`.
  */
+import { codeBlock } from '@platform/lib/styles/shared/code.styles.js';
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -52,14 +53,12 @@ export class FrontendEmbedCodeModal extends PlatformModal {
                 margin-bottom: var(--space-2);
             }
             pre {
-                font-family: var(--font-mono);
+                ${codeBlock}
                 font-size: var(--text-xs);
                 background: var(--glass-solid-subtle);
                 padding: var(--space-3) var(--space-4);
-                border-radius: var(--radius-md);
                 border: 1px solid var(--border-subtle);
                 white-space: pre;
-                overflow-x: auto;
                 overflow-y: auto;
                 word-break: normal;
                 overflow-wrap: normal;

@@ -102,10 +102,6 @@ export class LandingHero extends PlatformElement {
 
             .search-line {
                 min-height: 58px;
-                display: grid;
-                grid-template-columns: var(--control-height) minmax(0, 1fr) var(--control-height);
-                align-items: center;
-                gap: 4px;
             }
 
             .search-icon {
@@ -122,17 +118,10 @@ export class LandingHero extends PlatformElement {
                 color: var(--marketing-cosmic-label);
             }
 
-            .send-button,
-            .icon-tool {
-                width: var(--control-height);
-                height: var(--control-height);
+            .send-button, .icon-tool {
                 border: 0;
-                display: grid;
-                place-items: center;
                 color: var(--marketing-cosmic-bg);
                 background: var(--marketing-cosmic-cyan);
-                border-radius: var(--radius-full);
-                cursor: pointer;
                 transition: transform 180ms ease, background 180ms ease, opacity 180ms ease;
             }
 
@@ -157,13 +146,10 @@ export class LandingHero extends PlatformElement {
             .tool-row {
                 display: flex;
                 align-items: center;
-                justify-content: space-between;
-                gap: 10px;
-                padding-top: 4px;
+                padding-top: var(--space-1);
             }
 
-            .mode-group,
-            .side-tools {
+            .mode-group {
                 display: flex;
                 align-items: center;
                 gap: 8px;
@@ -171,7 +157,6 @@ export class LandingHero extends PlatformElement {
             }
 
             .mode-chip {
-                height: 36px;
                 border: 1px solid var(--marketing-cosmic-panel-border);
                 border-radius: var(--radius-full);
                 display: inline-flex;
@@ -204,78 +189,20 @@ export class LandingHero extends PlatformElement {
             }
 
             .icon-tool {
-                width: var(--control-height-compact);
-                height: var(--control-height-compact);
                 background: var(--marketing-cosmic-glass);
                 border: 1px solid var(--marketing-cosmic-panel-border);
                 color: var(--marketing-cosmic-muted);
             }
 
-            .file-list {
-                display: flex;
-                flex: 1 1 auto;
-                flex-wrap: nowrap;
-                gap: 8px;
-                min-width: 0;
-                overflow-x: auto;
-                padding: 0;
-            }
-
+            .file-list { flex: 1 1 auto; }
             .file-chip {
-                min-width: 0;
-                max-width: 100%;
-                height: 34px;
-                display: inline-flex;
-                align-items: center;
-                gap: 8px;
-                padding: 0 7px 0 10px;
-                border-radius: var(--radius-full);
+                flex: none;
                 color: var(--marketing-cosmic-muted);
                 background: var(--marketing-cosmic-glass);
                 border: 1px solid var(--marketing-cosmic-panel-border);
-                box-sizing: border-box;
             }
-
-            .file-label {
-                min-width: 0;
-                display: inline-flex;
-                align-items: baseline;
-                gap: 6px;
-            }
-
-            .file-name {
-                min-width: 0;
-                max-width: 210px;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                font: 500 13px/1 var(--font-sans);
-            }
-
-            .file-size {
-                flex-shrink: 0;
-                color: var(--marketing-cosmic-label);
-                font-size: 12px;
-                line-height: 1;
-            }
-
-            .file-remove {
-                width: var(--inline-action-size);
-                height: var(--inline-action-size);
-                border: 0;
-                border-radius: var(--radius-full);
-                display: grid;
-                place-items: center;
-                color: var(--marketing-cosmic-muted);
-                background: transparent;
-                cursor: pointer;
-                transition: color 160ms ease, background 160ms ease;
-            }
-
-            .file-remove:hover {
-                color: var(--marketing-cosmic-text);
-                background: var(--marketing-cosmic-glass-strong);
-            }
+            .file-size { color: var(--marketing-cosmic-label); }
+            .file-remove { color: var(--marketing-cosmic-muted); }
 
             .hero-cta-row {
                 display: flex;
@@ -338,7 +265,6 @@ export class LandingHero extends PlatformElement {
                 .hero-title { font-size: clamp(1.75rem, 8.5vw, 3rem); }
                 .search-shell { padding: var(--space-2); }
                 .search-line {
-                    grid-template-columns: 38px minmax(0, 1fr) 42px;
                     min-height: 48px;
                 }
                 input[type='search'] { height: 48px; font-size: 17px; }
@@ -381,8 +307,6 @@ export class LandingHero extends PlatformElement {
                 .hero-cta { font-size: var(--text-sm); }
             }
             @media (max-width: 370px) {
-                .search-icon { display: none; }
-                .search-line { grid-template-columns: minmax(0, 1fr) var(--control-height); }
                 input[type='search'] { font-size: 16px; }
             }
             @media (prefers-reduced-motion: reduce) {
@@ -396,10 +320,16 @@ export class LandingHero extends PlatformElement {
         this._searchQuery = '';
         this._searchMode = 'quick';
         this._selectedFiles = [];
-        /** @type {(() => void) | null} */
-        this._releaseSearchInputViewport = null;
     }
     private _releaseSearchInputViewport: (() => void) | null = null;
+
+    private readonly _shortPrompt = window.matchMedia('(max-width: 370px)');
+    private readonly _updatePrompt = () => this.requestUpdate();
+
+    override connectedCallback(): void {
+        super.connectedCallback();
+        this._shortPrompt.addEventListener('change', this._updatePrompt);
+    }
 
     override firstUpdated(changedProperties: PropertyValues<this>): void {
         super.firstUpdated(changedProperties);
@@ -407,6 +337,7 @@ export class LandingHero extends PlatformElement {
     }
 
     override disconnectedCallback(): void {
+        this._shortPrompt.removeEventListener('change', this._updatePrompt);
         if (this._releaseSearchInputViewport !== null) {
             this._releaseSearchInputViewport();
             this._releaseSearchInputViewport = null;
@@ -464,7 +395,7 @@ export class LandingHero extends PlatformElement {
         return renderPublicSearchForm({
             query: this._searchQuery,
             mode: this._searchMode,
-            placeholder: this.t('hero.search_placeholder'),
+            placeholder: this._shortPrompt.matches ? this.t('search_page.placeholder') : this.t('hero.search_placeholder'),
             files: this._selectedFiles,
             t: (key) => this.t(key),
             onInput: (value) => { this._searchQuery = value; },

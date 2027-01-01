@@ -1,3 +1,6 @@
+import { borderedCard } from '../../styles/shared/glass.styles.js';
+import { responsiveColumns } from '../../styles/shared/grid.styles.js';
+import { stepNumberBadge } from '../../styles/shared/badge.styles.js';
 import { css, html, nothing, type PropertyDeclarations, type PropertyValues, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -70,7 +73,7 @@ export class LlmCompactionEditor extends PlatformElement {
     static override styles = [PlatformElement.styles, progressStyles, css`
         :host { display: block; min-width: 0; container-type: inline-size; }
         .panel {
-            border: 1px solid var(--glass-border-subtle); border-radius: var(--radius-lg);
+            ${borderedCard}
             padding: var(--space-3);
             background: linear-gradient(125deg, color-mix(in srgb, var(--accent) 6%, transparent), transparent 60%);
         }
@@ -84,11 +87,9 @@ export class LlmCompactionEditor extends PlatformElement {
         h4, h5 { margin: 0; font-size: var(--text-sm); font-weight: var(--font-semibold); color: var(--text-primary); }
         p { margin: 0; font-size: var(--text-xs); color: var(--text-secondary); line-height: var(--leading-normal); }
         .number {
-            display: grid; place-items: center; flex-shrink: 0; width: var(--space-6); height: var(--space-6);
-            background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent);
-            border-radius: var(--radius-full); font-size: var(--text-xs); font-variant-numeric: tabular-nums;
+            ${stepNumberBadge}
         }
-        .grid { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fit,minmax(min(100%, 12rem),1fr)); }
+        .grid { display: grid; gap: var(--space-2); ${responsiveColumns('auto-fit', 12, 'rem')} }
         .rule { padding-block-start: var(--space-3); border-block-start: 1px solid var(--glass-border-subtle); }
         .budget {
             display: grid; gap: var(--space-2); padding: var(--space-3);
@@ -100,7 +101,7 @@ export class LlmCompactionEditor extends PlatformElement {
             border-radius: var(--radius-md); background: var(--glass-bg-subtle); }
         .report strong { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
         .figures { display: grid; gap: var(--space-1) var(--space-3);
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+            ${responsiveColumns('auto-fit', 10, 'rem')} }
         .figures p { display: flex; justify-content: space-between; gap: var(--space-2); }
         .figures b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
         .warning { color: var(--text-primary); border-inline-start: 2px solid var(--accent); padding-inline-start: var(--space-2); }

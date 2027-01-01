@@ -3,7 +3,9 @@
 import hmac
 import json
 from collections.abc import Iterator, Sequence
+from hashlib import sha256
 from itertools import groupby
+from secrets import token_hex
 from time import monotonic_ns
 from typing import Literal
 
@@ -16,16 +18,14 @@ from core.ai.free_pool import (
     PlatformFreeModelsCache,
     eligible_for_free_pool,
     local_chat,
+    lock_free_candidate,
 )
-from core.ai.free_spend import free_spend_policies, lock_free_spend_policy
-from core.ai.models import AIModelRecord
-from core.ai.models.model_record import CatalogEntry
-from core.ai.providers import PROVIDER_INFERENCE, ROUTER_CATALOG_METHODS, provider_display_name
+from core.ai.providers import PROVIDER_INFERENCE, provider_display_name
+from core.ai.router_catalog import IMAGE_METHODS, RouterModelCatalog
 from core.ai.router_control import (
     RouterCall,
     RouterControl,
     UnsupportedRouteProfile,
-    image_parameters,
 )
 from core.ai.router_flow import (
     FLOW_PREFIX,
@@ -48,6 +48,7 @@ from core.ai.router_routes import (
 from core.authz.company_grants import CompanyGrants
 from core.authz.service import AuthzService
 from core.billing.router import (
+    FreeQuotaExceeded,
     RouterAdmission,
     RouterBinding,
     RouterModelSelection,
@@ -60,7 +61,7 @@ from core.config.llm_openai_compat import (
 )
 from core.config.router_egress import ProviderEgress, RouterEgressPolicy
 from core.errors.boundary import PlatformUnavailableError
-from core.http.router_egress import NetworkPath
+from core.http.router_egress import ConnectionPlan, NetworkPath, ReplacementGrant
 from core.identity.legal_access import check_workspace
 from core.models.api_key import ApiKeyRecord, RouterKeyAccess
 from core.models.base import StrictBaseModel
@@ -76,8 +77,6 @@ from core.models.router_key import (
 from core.models.router_operation import RouterOperation
 from core.types import JsonObject, model_json_object
 from core.utils.time import utcnow
-
-_IMAGE_METHODS = {"images/generations": "image_parameters", "images/edits": "image_edit_parameters"}
 
 
 class RouterProjectCatalog(StrictBaseModel):
@@ -130,6 +129,21 @@ class RouterApplicationAccess:
         self.free_models: PlatformFreeModelsCache | None = free_models
         self.authz: AuthzService = authz
         self.control: RouterControl = control
+
+    def verify_transport(
+        self, endpoint: str, plan: ConnectionPlan, *, catalog_provider: str | None = None,
+    ) -> None:
+        """Check all proxy credentials again after asynchronous selection, without reranking."""
+        path = plan.path
+        if not (path.proxy or path.alternate_proxy or plan.connect_backup):
+            return
+        if not self.proxy.enabled:
+            raise RouterAccessDenied
+        approved = self.control.egress.candidates(endpoint, self.proxy.proxies, catalog_provider=catalog_provider)
+        if ((path.proxy and approved.get(path.proxy) != plan.egress)
+                or (path.alternate_proxy and approved.get(path.alternate_proxy) != plan.alternate)
+                or (plan.connect_backup and plan.connect_backup not in approved.values())):
+            raise RouterAccessDenied
 
     def _targets(
         self, scope: RouteScope, routing: RouterEgressPolicy, *,
@@ -224,36 +238,13 @@ class RouterApplicationAccess:
             terms.append((target.model_id, item.revision, str(target.maximum_usd), str(target.maximum_token_rub)))
         return selected, router_selection_digest(terms)
 
-    @staticmethod
-    def _supports(target: RouterTarget, method: str, catalog: dict[str, CatalogEntry]) -> bool:
-        key = target.catalog_id
-        if key is None:
-            # Company capabilities are checked against the connection in resolve_connection.
-            return True
-        entry = catalog.get(key)
-        if target.binding is not None and (
-            entry is None
-            or (target.binding.profile == "function_chat_v1" and not entry.supports_tools)
-            or (target.binding.profile == "vision_chat_v1" and "image" not in entry.input_modalities)
-        ):
-            return False
-        supported = ROUTER_CATALOG_METHODS.get(target.provider)
-        if supported is not None and method not in supported:
-            return False
-        if entry is None:
-            return supported is None and method not in _IMAGE_METHODS
-        if method in _IMAGE_METHODS and target.provider == "openrouter":
-            if image_parameters(entry.payload, editing=method == "images/edits") is None:
-                return False
-        return entry.usable_for(ROUTER_METHOD_CAPABILITIES[method])
-
     def _eligible_groups(
         self, scope: RouteScope, routes: Iterator[tuple[RouterConnection, RouterMethod]],
-        catalog: dict[str, CatalogEntry], *, issuing: bool = False,
+        catalog: RouterModelCatalog, *, issuing: bool = False,
     ) -> Iterator[tuple[tuple[RouterConnection, ...], RouterMethod]]:
         """One choice per method. Only a verified publication can have multiple recipients."""
         eligible: Iterator[tuple[RouterConnection, RouterMethod]] = (
-            (item, method) for item, method in routes if self._supports(item.target, method, catalog)
+            (item, method) for item, method in routes if catalog.supports(item.target, method)
         )
         for model, records in groupby(eligible, lambda pair: pair[0].target.model_id):
             publication = self.deployment.publication(scope, model)
@@ -269,31 +260,13 @@ class RouterApplicationAccess:
             yield candidates, "chat/completions"
 
     def _choices(
-        self, scope: RouteScope, routes: Iterator[tuple[RouterConnection, RouterMethod]], catalog: dict[str, CatalogEntry],
+        self, scope: RouteScope, routes: Iterator[tuple[RouterConnection, RouterMethod]], catalog: RouterModelCatalog,
     ) -> Iterator[tuple[RouterConnection, RouterMethod]]:
         for candidates, method in self._eligible_groups(scope, routes, catalog):
             yield candidates[0], method
 
-    @staticmethod
-    def _context_length(
-        target: RouterTarget, method: RouterMethod, catalog: dict[str, CatalogEntry],
-    ) -> int | None:
-        if ROUTER_METHOD_CAPABILITIES[method] != "llm_chat" or not (key := target.catalog_id):
-            return None
-        entry = catalog.get(key)
-        size = entry.context_length if entry else None
-        return size if size is not None and size > 0 else None
-
-    @staticmethod
-    def _image_parameters(
-        target: RouterTarget, method: RouterMethod, catalog: dict[str, CatalogEntry],
-    ) -> JsonObject | None:
-        if method in _IMAGE_METHODS and target.provider == "openrouter" and (key := target.catalog_id):
-            return image_parameters(catalog[key].payload, editing=method == "images/edits")
-        return None
-
     def _preview(
-        self, scope: RouteScope, providers: CompanyAIProviders, catalog: dict[str, CatalogEntry],
+        self, scope: RouteScope, providers: CompanyAIProviders, catalog: RouterModelCatalog,
         *, routing: RouterEgressPolicy, budget: RouterProjectBudget, models: Sequence[str] | None = None,
     ) -> dict[str, list[RouterProjectMethod]]:
         offers: dict[str, list[RouterProjectMethod]] = {}
@@ -303,8 +276,8 @@ class RouterApplicationAccess:
             target = connection.target
             group = self.deployment.published_routes(scope, target.model_id)
             publication = group.preview(candidates) if group else None
-            params = self._image_parameters(target, method, catalog)
-            context = None if publication else self._context_length(target, method, catalog)
+            params = catalog.image_parameters(target, method)
+            context = None if publication else catalog.context_length(target, method)
             label = connection.provider_label or provider_display_name(target.provider)
             # A version of this offer only. Reordering a page or publishing another
             # method must not invalidate an administrator's unrelated selections.
@@ -338,7 +311,7 @@ class RouterApplicationAccess:
         models = list(policy.grants)
         if not all(self._approved(scope, policy, model) for model in models):
             return False
-        entries = await self._project_entries(self.deployment.for_scope(scope, models))
+        entries = await RouterModelCatalog.load(self.deployment.for_scope(scope, models))
         providers = CompanyAIProviders.from_metadata(company.metadata) if policy.billing_mode == "byok" else CompanyAIProviders()
         budgets = await self.control.billing.router_project_budgets(company.company_id, [policy.project_id], at=utcnow())
         routing = await network_policy(self.control.egress.policy, company.company_id)
@@ -356,7 +329,7 @@ class RouterApplicationAccess:
         providers = CompanyAIProviders.from_metadata(company.metadata)
         page: list[RouterProjectCatalog] = []
         visible = projects[offset:offset + limit]
-        catalog = await self._project_entries(
+        catalog = await RouterModelCatalog.load(
             target for project in visible
             for payer in ("company", "platform")
             for target in self.deployment.for_scope((company.company_id, user_id, project, payer))
@@ -372,21 +345,6 @@ class RouterApplicationAccess:
                 managed=self._preview((*scope, "platform"), providers, catalog, routing=routing, budget=budget),
             ))
         return page, len(projects)
-
-    @staticmethod
-    async def _project_entries(targets: Iterator[RouterTarget]) -> dict[str, CatalogEntry]:
-        basic: set[str] = set()
-        images: set[str] = set()
-        for target in targets:
-            if key := target.catalog_id:
-                if target.provider == "openrouter" and any(method in _IMAGE_METHODS for method in target.methods):
-                    images.add(key)
-                else:
-                    basic.add(key)
-        catalog = await AIModelRecord.catalog_entries_by_id_unordered(basic - images)
-        if images:
-            catalog.update(await AIModelRecord.catalog_entries_by_id_unordered(images, include_payload=True))
-        return catalog
 
     async def catalog(self, identity: ApplicationIdentity) -> list[JsonObject]:
         models = await self._catalog_models(identity.record)
@@ -438,7 +396,7 @@ class RouterApplicationAccess:
         _ = await check_workspace(company, record.created_by)
         routing = await network_policy(self.control.egress.policy, record.company_id)
         routes = list(self._allowed_routes(company, record, routing))
-        catalog = await self._project_entries(conn.target for conn, _ in routes)
+        catalog = await RouterModelCatalog.load(conn.target for conn, _ in routes)
         allowed: dict[str, list[RouterMethod]] = {}
         contexts: dict[str, int | None] = {}
         images: dict[str, JsonObject] = {}
@@ -450,17 +408,18 @@ class RouterApplicationAccess:
                 bindings.setdefault(target.model_id, {})[method] = {
                     "target_id": target.publication_ref,
                     "network_mode": routing.mode_for(target.provider),
+                    "effective_mode": routing.egress_for(target.provider, target.endpoint, target.egress),
                     "connection_revision": connection.revision,
                     "destination": router_destination_digest(target.adapter, target.endpoint, target.provider_model),
                     "maximum_usd": str(target.maximum_usd),
                     "maximum_token_rub": str(target.maximum_token_rub),
                 }
             # A public alias can span multiple connections. Never promise a limit from just one.
-            size = None if target.binding else self._context_length(target, method, catalog)
+            size = None if target.binding else catalog.context_length(target, method)
             if contexts.setdefault(target.model_id, size) != size:
                 contexts[target.model_id] = None
-            if (params := self._image_parameters(target, method, catalog)) is not None:
-                images.setdefault(target.model_id, {})[_IMAGE_METHODS[method]] = params
+            if (params := catalog.image_parameters(target, method)) is not None:
+                images.setdefault(target.model_id, {})[IMAGE_METHODS[method]] = params
         return [
             {
                 "id": model, "owned_by": "router", "created": 0, "allowed_methods": list(methods),
@@ -539,7 +498,7 @@ class RouterApplicationAccess:
                     or claims.route.attempt != 0
                     or provider_smoke_model(self.llm, claims.route.provider) != claims.route.model):
                 raise RouterAccessDenied
-        policies = await free_spend_policies(self.llm)
+        policies = await self.free_models.policies(self.llm)
         records = await self.free_models.read_records(self.llm, proxy=proxy, policies=policies)
         if not any(r.provider == claims.route.provider and r.id == claims.route.model for r in records):
             raise RouterAccessDenied
@@ -608,7 +567,7 @@ class RouterApplicationAccess:
         published_modes: dict[str, ProviderEgress] = {}
         confirmed: JsonObject = {}
         proxy = self.proxy
-        publication_catalog: dict[str, CatalogEntry] | None = None
+        publication_catalog: RouterModelCatalog | None = None
         if isinstance(token, str):
             if not token.startswith(FLOW_PREFIX):
                 raise InvalidRouterKey
@@ -639,6 +598,8 @@ class RouterApplicationAccess:
             timing.begin("planning")
             principal, grants = token.record, token.grants
             initial = principal.policy
+            if plan is not None and reconnect:
+                raise RouterAccessDenied
             if self.catalog_revision != (plan.release if plan else None):
                 raise PlatformUnavailableError("Router publication mismatch")
             if not call.permitted_by(initial):
@@ -672,7 +633,7 @@ class RouterApplicationAccess:
                 company = await Company.get(principal.company_id)
                 if company is None:
                     raise RouterAccessDenied
-                publication_catalog = await self._project_entries(self.deployment.for_scope(scope, models))
+                publication_catalog = await RouterModelCatalog.load(self.deployment.for_scope(scope, models))
                 choices = self._choices(scope, self._allowed_routes(company, principal, routing, call), publication_catalog)
                 targets = [connection.target for connection, _ in choices]
             else:
@@ -685,25 +646,23 @@ class RouterApplicationAccess:
             principal_id = principal.key_id
             user_id = principal.created_by
         # Verified pool targets were checked as a batch while reading the snapshot.
-        check_images = call.endpoint in _IMAGE_METHODS and planned.provider == "openrouter"
+        check_images = call.endpoint in IMAGE_METHODS and planned.provider == "openrouter"
         if (not isinstance(planned, VerifiedPoolTarget) and publication_catalog is None
                 and (plan is None or check_images)):
-            catalog = await AIModelRecord.catalog_entries_by_id_unordered(
-                {key for target in targets if (key := target.catalog_id)}, include_payload=check_images,
-            )
+            catalog = await RouterModelCatalog.load(targets)
             if flow and call.endpoint == "generateContent":
                 inputs = call.pricing_dimensions.get("input_images")
-                entry = catalog.get(planned.catalog_id or "")
+                entry = catalog.entry(planned)
                 if (planned.provider != "google" or call.api_version != "v1beta" or type(inputs) is not int
                         or inputs < 0 or inputs > 14 or entry is None):
                     raise RouterAccessDenied
                 capability = "image_edit" if inputs else "image_gen"
                 if (planned.byok_task is not None and planned.byok_task != capability) or not entry.usable_for(capability):
                     raise RouterAccessDenied
-            elif not all(self._supports(target, call.endpoint, catalog) for target in targets):
+            elif not all(catalog.supports(target, call.endpoint) for target in targets):
                 raise RouterAccessDenied
-            if check_images and (key := planned.catalog_id):
-                parameters = image_parameters(catalog[key].payload, editing=call.endpoint == "images/edits")
+            if check_images:
+                parameters = catalog.image_parameters(planned, call.endpoint)
                 if parameters is None:
                     raise RouterAccessDenied
                 call.check_image_parameters(parameters)
@@ -720,12 +679,28 @@ class RouterApplicationAccess:
                     or original.request_digest != call.request_digest or order[1] is None or not self.proxy.enabled):
                 raise RouterAccessDenied
             previous = NetworkPath.model_validate(original.network_path)
+            if previous.replacement_grant is not None:
+                raise RouterAccessDenied
         # Read optional network statistics before taking the key and company locks.
-        path, egress = await self.control.egress.plan(
-            planned.endpoint, network, self.proxy.proxies if self.proxy.enabled else [], previous=previous,
+        pool = self.proxy.proxies if self.proxy.enabled else []
+        transport = await self.control.egress.plan(
+            planned.endpoint, network, pool, previous=previous, prebind=plan is not None,
         )
+        path, egress = transport.path, transport.egress
         current: RouterKeyAccess | None = None
         grant: JsonObject = {}
+        if transport.alternate is not None and plan is not None and isinstance(token, ApplicationIdentity):
+            grant["alternate"] = transport.alternate
+            proof = token_hex(32)
+            grant["replacement_proof"] = proof
+            path.replacement_grant = ReplacementGrant(
+                release=plan.release, publication_id=plan.publication_id, revision=token.record.revision,
+                previous=token.previous, epoch=token.grants.versions[0][2], proof_digest=sha256(proof.encode()).hexdigest(),
+            )
+
+        if plan is not None and planned.cost_origin == "company" and path.proxy is None and not path.can_replace:
+            # Signed by Router for this operation. The proof stays with the receipt signer.
+            path.settlement_digest = plan.settlement_digest
 
         async def lock_principal() -> None:
             nonlocal current
@@ -739,11 +714,7 @@ class RouterApplicationAccess:
         def authorize(company: Company) -> tuple[RouterAdmission, RouterConnection]:
             timing.begin("resolve")
             if (company.status != "active"
-                    or routing.egress_for(planned.provider, planned.endpoint, planned.egress) != network
-                    or (path.proxy is not None and (
-                        not self.proxy.enabled
-                        or self.control.egress.candidates(planned.endpoint, self.proxy.proxies).get(path.proxy) != egress
-                    ))):
+                    or routing.egress_for(planned.provider, planned.endpoint, planned.egress) != network):
                 raise RouterAccessDenied
             selection_digest = None
             if flow is not None:
@@ -804,10 +775,17 @@ class RouterApplicationAccess:
                 raise RouterAccessDenied
             if isinstance(planned, VerifiedPoolTarget):
                 # If approval or its limit changed, roll back the window and grant together.
-                spend = await lock_free_spend_policy(self.llm, planned.provider)
-                if (spend.quota != planned.free_quota
-                        or not eligible_for_free_pool(self.llm, proxy, planned.provider, spend)):
+                if self.free_models is None:
                     raise RouterAccessDenied
+                spend = await self.free_models.lock_policy(self.llm, planned.provider, operation.operation_id)
+                if (spend.quota != planned.free_quota
+                        or not eligible_for_free_pool(self.llm, proxy, planned.provider, spend)
+                        or not await lock_free_candidate(self.llm, planned.provider, planned.model_id, spend)):
+                    raise RouterAccessDenied
+                if spend.upstream_wait:
+                    raise FreeQuotaExceeded(spend.upstream_wait)
+                if previous is None and spend.spend == "automatic":
+                    grant["zero_price_only"] = True
             timing.begin("commit")
             if current is not None and not current.valid():
                 raise InvalidRouterKey
@@ -822,9 +800,9 @@ class RouterApplicationAccess:
                             operation.principal_id, plan.release, plan.publication_id, confirmed,
                         )):
                     raise PlatformUnavailableError("Router publication changed during admission")
-                if previous is None:
-                    grant["scope_digest"] = operation.scope_digest
-                    grant["connection_revision"] = operation.connection_revision
+                grant["scope_digest"] = operation.scope_digest
+                grant["connection_revision"] = operation.connection_revision
+            self.verify_transport(planned.endpoint, transport)
             target = connection.target
             grant.update({"operation_id": operation.operation_id, "egress": egress})
             if previous is None:
@@ -848,6 +826,4 @@ class RouterApplicationAccess:
             lock_principal=lock_principal, before_commit=before_commit,
         )
         timing.begin(None)
-        if previous is not None and previous.proxy is not None:
-            await self.control.egress.observe(previous, None, failed=True)
         return operation, grant

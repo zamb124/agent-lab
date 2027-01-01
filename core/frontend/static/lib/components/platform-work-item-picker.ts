@@ -43,7 +43,7 @@ export class PlatformWorkItemPicker extends PlatformElement {
             .next { margin-inline-start: auto; }
             h3 { font-size: var(--text-sm); font-weight: var(--font-semibold); margin: 0; }
             nav { display: flex; gap: var(--space-2); flex-wrap: wrap; }
-            .placeholder { min-height: 60px; border-radius: var(--radius-md); }
+            .placeholder { min-height: 60px; }
             .date { color: var(--text-secondary); }
         `,
     ];

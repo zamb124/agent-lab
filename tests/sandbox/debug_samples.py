@@ -39,3 +39,30 @@ DEBUG_SOURCES = {
         "var total=20;\ntotal++;\nreturn Task.FromResult<object?>(total * 2);\n}"
     ),
 }
+
+
+# Exact positions in the submitted text. Include a leading blank line and a non-BMP character.
+EXCEPTION_SOURCES = {
+    "python": (
+        "\nasync def run(args, state):\n    return inner()\n\ndef inner():\n    label = '😀'; return 12 / 0\n",
+        [6, 3],
+    ),
+    "javascript": (
+        "\nasync function run(args, state) {\n    return inner();\n}\nfunction inner() {\n"
+        "    const label = '😀'; throw new Error('division');\n}\n", [6, 3],
+    ),
+    "typescript": (
+        "\nasync function run(args:any, state:any) {\n    return inner();\n}\nfunction inner():never {\n"
+        "    const label:string = '😀'; throw new Error('division');\n}\n", [6, 3],
+    ),
+    "go": (
+        "\nfunc run(args, state map[string]any) (any,error) {\n    return inner(),nil\n}\n"
+        "func inner() int {\n    panic(\"division\")\n}\n", [6, 3],
+    ),
+    "csharp": (
+        "\nusing System;\nusing System.Collections.Generic;\nusing System.Threading.Tasks;\n"
+        "async Task<object?> run(Dictionary<string,object?> args, Dictionary<string,object?> state){\n"
+        "    await Task.Yield();\n    return inner();\n}\nint inner(){\n"
+        "    throw new Exception(\"division\");\n}\n", [10, 7],
+    ),
+}

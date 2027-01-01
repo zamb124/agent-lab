@@ -1,3 +1,4 @@
+import { cardSurface } from '@platform/lib/styles/shared/glass.styles.js';
 import '@platform/lib/components/layout/page-header.js';
 import { css, html, nothing, type PropertyValues } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
@@ -15,7 +16,7 @@ import '@platform/lib/components/platform-button.js';
 import { createSelector } from '@platform/lib/events/selectors.js';
 import type { PlatformBusState } from '@platform/lib/events/bus-state.js';
 import {
-    completeFallbacks, fallbackDrafts, isModelIdentifier, matchesFallbackPayer, usesCompanyConnection,
+    completeFallbacks, fallbackDrafts, isModelIdentifier, matchesFallbackPayer, requiresTaskModel, usesCompanyConnection,
     providerSettingsPath, providerSettingsRoute, PROVIDER_SETTINGS_PATH,
 } from '@platform/lib/components/llm/model-choice.js';
 import { taskPaymentBadge } from '@platform/lib/components/llm/llm-config-editor.js';
@@ -135,14 +136,12 @@ export class CompanyAiProviders extends PlatformElement {
             }
 
             .custom-provider-card {
+                ${cardSurface}
                 display: grid;
                 grid-template-columns: minmax(0, 1fr) auto;
                 gap: var(--space-2) var(--space-3);
                 align-items: start;
                 padding: var(--space-3);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
                 font-size: var(--text-xs);
             }
             .custom-provider-card .meta { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
@@ -355,7 +354,7 @@ export class CompanyAiProviders extends PlatformElement {
     private _canSaveCapability(capability: string, cap: Record<string, unknown>): boolean {
         const draft = this._capabilityDrafts[this._draftKey(capability)];
         if (!draft || !isModelIdentifier(draft.provider)) return false;
-        if (capability.startsWith('llm_') && !isModelIdentifier(draft.model)) return false;
+        if (requiresTaskModel(capability, draft.provider) && !isModelIdentifier(draft.model)) return false;
         if (draft.connection_ref && !this._connections.some(row => row.provider === draft.provider && row.ref === draft.connection_ref)) {
             return false;
         }

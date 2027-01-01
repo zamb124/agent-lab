@@ -6,6 +6,20 @@ use std::{
 use tree_sitter::{Node, Parser, Tree};
 
 #[derive(Debug)]
+pub(crate) struct SyntaxError {
+    label: &'static str,
+    pub line: usize,
+    pub column: usize,
+    pub revision: String,
+}
+impl std::fmt::Display for SyntaxError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid {} source at line {}", self.label, self.line)
+    }
+}
+impl std::error::Error for SyntaxError {}
+
+#[derive(Debug)]
 pub(crate) struct PolicyViolation(String);
 
 impl std::fmt::Display for PolicyViolation {
@@ -55,10 +69,17 @@ pub fn parse(lang: &str, source: &str) -> Result<Tree> {
             };
             node = child;
         }
-        bail!(
-            "invalid {label} source at line {}",
-            node.start_position().row + 1
-        );
+        let row = source[..node.start_byte()]
+            .rsplit('\n')
+            .next()
+            .unwrap_or_default();
+        return Err(SyntaxError {
+            label,
+            line: node.start_position().row + 1,
+            column: row.encode_utf16().count() + 1,
+            revision: sandbox_protocol::hash(source.as_bytes()),
+        }
+        .into());
     }
     Ok(tree)
 }
@@ -183,6 +204,15 @@ fn policy(
     let kind = node.kind();
     let value = text(node, src);
     match (lang, kind) {
+        ("csharp", "preproc_line") => bail!("source line directives are not allowed"),
+        ("go", "comment") if value.starts_with("//line ") || value.starts_with("/*line ") => {
+            bail!("source line directives are not allowed")
+        }
+        ("javascript" | "typescript", "comment")
+            if value.contains("sourceURL=") || value.contains("sourceMappingURL=") =>
+        {
+            bail!("external source remapping is not allowed")
+        }
         ("go", "import_spec") => {
             let path = text(
                 node.child_by_field_name("path").context("missing import")?,
@@ -257,13 +287,21 @@ fn policy(
     Ok(())
 }
 
+#[derive(Debug)]
+pub struct Prepared {
+    pub entry: String,
+    pub code: String,
+    // (one-based line, original UTF-16 column, inserted UTF-16 units)
+    pub probes: Vec<[usize; 3]>,
+}
+
 pub fn prepare(
     lang: &str,
     source: &str,
     selected: Option<&str>,
     roots: &Names,
     debug: bool,
-) -> Result<(String, String)> {
+) -> Result<Prepared> {
     ensure!(
         !source.is_empty() && source.len() <= 1 << 20,
         "invalid source size"
@@ -300,6 +338,7 @@ pub fn prepare(
         candidates.next().is_none(),
         "specify a unique entrypoint when declaring multiple functions"
     );
+    let mut probes = Vec::new();
     let code = if debug && lang != "python" {
         let mut edits = Edits {
             lang,
@@ -310,8 +349,19 @@ pub fn prepare(
         ensure!(!edits.points.is_empty(), "no executable block for debugger");
         let mut output = String::new();
         let mut start = 0;
+        let (mut row, mut column) = (1, 1);
         for (pos, fragment) in edits.points {
             ensure!(pos >= start, "overlapping probes");
+            for unit in source[start..pos].encode_utf16() {
+                if unit == 10 {
+                    row += 1;
+                    column = 1;
+                } else {
+                    column += 1;
+                }
+            }
+            ensure!(!fragment.contains('\n'), "probe changed line count");
+            probes.push([row, column, fragment.encode_utf16().count()]);
             output.push_str(&source[start..pos]);
             output.push_str(&fragment);
             start = pos;
@@ -322,7 +372,11 @@ pub fn prepare(
     } else {
         source.to_owned()
     };
-    Ok((entry.to_owned(), code))
+    Ok(Prepared {
+        entry: entry.to_owned(),
+        code,
+        probes,
+    })
 }
 
 struct Edits<'a> {
@@ -619,6 +673,31 @@ mod tests {
     }
 
     #[test]
+    fn rejects_source_remapping_directives_but_not_quoted_text() {
+        for (lang, code) in [
+            ("go", "//line other.go:999\nfunc run(){}"),
+            ("javascript", "function run(){}\n//# sourceURL=foreign.js"),
+            (
+                "typescript",
+                "function run(){}\n//# sourceMappingURL=foreign.map",
+            ),
+            ("csharp", "#line 100 \"foreign.cs\"\nint Run() => 5;"),
+        ] {
+            let result = prepare(lang, code, None, &Names::new(), false);
+            assert!(result.is_err_and(|e| e.is::<PolicyViolation>()), "{lang}");
+        }
+        assert!(
+            prepare(
+                "javascript",
+                "function run(){return '//# sourceURL=ok';}",
+                None,
+                &Names::new(),
+                false
+            )
+            .is_ok()
+        );
+    }
+    #[test]
     fn sdk_policy_rejects_forbidden_code_during_publication() {
         for code in [
             "import os\ndef run(): pass",
@@ -644,7 +723,7 @@ mod tests {
             assert!(message.contains(expected), "{message}");
         }
         let source = "def run(args, state):\n    return \"\"\"Example:\nimport core.context\nfrom apps.flows import demo\n\"\"\"";
-        let (_, code) = prepare("python", source, None, &Names::new(), false).unwrap();
+        let Prepared { code, .. } = prepare("python", source, None, &Names::new(), false).unwrap();
         assert_eq!(code, source);
     }
 
@@ -680,8 +759,8 @@ mod tests {
             );
             let select = |name| prepare(lang, code, name, &Names::new(), false);
             assert!(select(None).is_err(), "{lang}");
-            assert_eq!(select(Some("target")).unwrap().0, "target", "{lang}");
-            assert_eq!(select(Some("other")).unwrap().0, "other");
+            assert_eq!(select(Some("target")).unwrap().entry, "target", "{lang}");
+            assert_eq!(select(Some("other")).unwrap().entry, "other");
             for bad in ["hidden", "", "target()", "target;", "1target", "target\n"] {
                 assert!(select(Some(bad)).is_err(), "{lang} {bad}");
             }
@@ -779,7 +858,7 @@ mod tests {
     fn csharp_probes_read_only_assigned_variables() {
         let source =
             "object run(){\nJsonDocument late;\nvar ready = 1;\nlate = Parse();\nreturn ready;}";
-        let (_, code) = prepare("csharp", source, None, &Names::new(), true).unwrap();
+        let Prepared { code, .. } = prepare("csharp", source, None, &Names::new(), true).unwrap();
         assert!(
             code.contains(r#"{["ready"]=ready},"late");late = Parse()"#),
             "{code}"
@@ -793,7 +872,7 @@ mod tests {
     fn csharp_out_variables_follow_definite_assignment() {
         let source =
             "int run(){\nif(int.TryParse(\"42\",out var total)){\nreturn total;}\nreturn 0;}";
-        let (_, code) = prepare("csharp", source, None, &Names::new(), true).unwrap();
+        let Prepared { code, .. } = prepare("csharp", source, None, &Names::new(), true).unwrap();
         assert!(code.contains(r#"{},"total");if"#), "{code}");
         assert!(
             code.contains(r#"{["total"]=total});return total;"#),
@@ -804,7 +883,8 @@ mod tests {
     fn lexical_bindings_and_loop_items_are_only_read_in_scope() {
         for language in ["javascript", "typescript"] {
             let source = "function run(args){\nconst {x, y: alias} = args;\nfor (let item of args.items){\nlet x = item;\nreturn x;\n}\nreturn alias;\n}";
-            let (_, code) = prepare(language, source, None, &Names::new(), true).unwrap();
+            let Prepared { code, .. } =
+                prepare(language, source, None, &Names::new(), true).unwrap();
             assert!(code.contains(r#"Line(2,{args},"x","alias")"#), "{code}");
             assert!(code.contains(r#"Line(4,{args,alias,item},"x")"#), "{code}");
             assert!(code.contains("Line(5,{args,alias,item,x})"), "{code}");
@@ -830,7 +910,7 @@ mod tests {
                 ".Line(3,",
             ),
         ] {
-            let (_, code) = prepare(lang, source, None, &Names::new(), true).unwrap();
+            let Prepared { code, .. } = prepare(lang, source, None, &Names::new(), true).unwrap();
             assert!(code.contains(probe), "{lang}: {code}");
         }
     }

@@ -121,7 +121,7 @@ async def office_e2e_create_namespace_ui(page: Page, namespace_name: str) -> Non
     await add_btn.click()
     modal = page.locator("office-namespace-create-modal")
     await expect(modal).to_be_visible(timeout=30_000)
-    template = modal.locator("button.template-card").first
+    template = modal.locator(".picker-grid platform-picker-card button").first
     await expect(template).to_be_visible(timeout=60_000)
     await template.click()
     name_input = modal.locator("input.field-pill-input").first

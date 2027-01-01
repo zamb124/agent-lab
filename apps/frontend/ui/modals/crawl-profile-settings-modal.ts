@@ -3,6 +3,7 @@
  *
  * Поля API (apps/search/models/contracts.py::CrawlProfilePatchRequest).
  */
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { html, css } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -38,7 +39,7 @@ export class FrontendCrawlProfileSettingsModal extends PlatformFormModal {
             }
             .grid-2 {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+                ${responsiveColumns('auto-fit', 200)}
                 gap: var(--space-3);
             }
         `,

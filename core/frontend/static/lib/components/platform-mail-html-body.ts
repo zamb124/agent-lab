@@ -1,6 +1,7 @@
 /**
  * Тело письма: sanitized HTML в iframe или plaintext pre-wrap.
  */
+import { inlineNotice } from '../styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
@@ -39,17 +40,9 @@ export class PlatformMailHtmlBody extends PlatformElement {
             }
 
             .mail-html-banner {
-                display: flex;
+                ${inlineNotice}
                 flex-wrap: wrap;
-                align-items: center;
-                gap: var(--space-2);
                 margin-bottom: var(--space-2);
-                padding: 8px 10px;
-                border-radius: var(--radius-md);
-                border: 1px solid var(--border-subtle);
-                background: var(--bg-elevated);
-                color: var(--text-secondary);
-                font-size: 0.8125rem;
             }
 
             .mail-html-frame {

@@ -219,6 +219,7 @@ async def test_lock_timeout_rolls_back_key_use_or_revocation(
     assert await active_router_key(secret) is None
 
 
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_catalog_uses_the_same_contract_as_admission(
     application_url: str,
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,

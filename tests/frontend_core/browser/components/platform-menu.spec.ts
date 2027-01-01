@@ -61,7 +61,7 @@ describe('platform-menu', () => {
 
         expect(qs(rename!, '.label').textContent.trim()).to.equal('Переименовать');
         expect(qs(rename!, '.hint').textContent.trim()).to.equal('F2');
-        expect(qs(rename!, 'platform-icon')).to.exist;
+        expect(qs(rename!, 'platform-icon').getAttribute('aria-hidden')).to.equal('true');
     });
 
     it('клик по пункту эмитит menu-select с id', async () => {

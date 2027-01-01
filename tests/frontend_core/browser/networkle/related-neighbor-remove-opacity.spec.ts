@@ -226,15 +226,31 @@ describe('related neighbor remove opacity', function () {
         expect(cards[0].classList.contains('tone-yellow')).to.equal(true);
         expect(cards[1].classList.contains('tone-violet')).to.equal(true);
         expect(getComputedStyle(cards[0]).paddingTop).to.equal('12px');
-        expect(getComputedStyle(cards[1]).paddingRight).to.equal('88px');
-        const confidence = shadow(live).querySelector('.neighbor-confidence-fill');
-        const score = shadow(live).querySelector('.neighbor-strength-fill');
+        const confidence = shadow(live).querySelector('.neighbor-metric [data-tone="success"]');
+        const score = shadow(live).querySelector('.neighbor-metric [role="meter"]:not([data-tone])');
         if (!(confidence instanceof HTMLElement) || !(score instanceof HTMLElement)) throw new Error('neighbor meters required');
-        expect(confidence.style.width).to.equal('72%');
-        expect(score.style.width).to.equal('40%');
-        const index = shadow(live).querySelector('.neighbor-semantic-index--absent');
+        expect(score.getBoundingClientRect().right).to.equal(confidence.getBoundingClientRect().right);
+        expect(score.getBoundingClientRect().width).to.equal(confidence.getBoundingClientRect().width);
+        for (const meter of [confidence, score]) {
+            expect(getComputedStyle(meter).height).to.equal('6px');
+            expect(meter.getAttribute('aria-hidden')).to.equal('true');
+            const fill = meter.firstElementChild;
+            if (!(fill instanceof HTMLElement)) throw new Error('meter fill required');
+            expect(getComputedStyle(fill).borderRadius).to.equal(getComputedStyle(meter).borderRadius);
+        }
+        expect(confidence.getAttribute('aria-valuenow')).to.equal('72');
+        expect(score.getAttribute('aria-valuenow')).to.equal('40');
+        const index = shadow(live).querySelector('.semantic-index-icon--absent');
         if (!(index instanceof HTMLElement)) throw new Error('absent index required');
         expect(index.getAttribute('title')).to.equal('Текст не проиндексирован для семантического поиска.');
+        expect(index.getBoundingClientRect().width).to.equal(32);
+        const title = cards[1].querySelector('.related-name');
+        if (!(title instanceof HTMLElement)) throw new Error('neighbor heading required');
+        expect(title.getBoundingClientRect().right).to.be.lessThan(index.getBoundingClientRect().left);
+        const removeBox = annaRemove.getBoundingClientRect();
+        const indexBox = index.getBoundingClientRect();
+        expect(indexBox.top + indexBox.height / 2).to.equal(removeBox.top + removeBox.height / 2);
+        expect(getComputedStyle(index).borderRadius).to.equal('12px');
         expect(getComputedStyle(index).opacity).to.equal('0.85');
 
         annaRemove.click();
@@ -259,11 +275,11 @@ describe('related neighbor remove opacity', function () {
         expect(shadow(hidden).querySelector('button.neighbor-remove')).to.equal(null);
         expect(shadow(hidden).querySelectorAll('button.related-card').length).to.equal(2);
 
-        const clampedFill = shadow(rowsEl('clamped')).querySelector('.neighbor-confidence-fill');
-        const zeroScore = shadow(rowsEl('clamped')).querySelector('.neighbor-strength-fill');
+        const clampedFill = shadow(rowsEl('clamped')).querySelector('.neighbor-metric [data-tone="success"]');
+        const zeroScore = shadow(rowsEl('clamped')).querySelector('.neighbor-metric [role="meter"]:not([data-tone])');
         if (!(clampedFill instanceof HTMLElement) || !(zeroScore instanceof HTMLElement)) throw new Error('clamped meters required');
-        expect(clampedFill.style.width).to.equal('100%');
-        expect(zeroScore.style.width).to.equal('0%');
+        expect(clampedFill.getAttribute('aria-valuenow')).to.equal('100');
+        expect(zeroScore.getAttribute('aria-valuenow')).to.equal('0');
     });
 
     it('строка без идентификатора связи падает', async () => {

@@ -1,4 +1,5 @@
 /** Sharing a conversation grants access. Embedding only copies the published page URL. */
+import { selectedSegment, segmentGroup, segmentButton } from '../../styles/shared/control.styles.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { buttonStyles } from '../../styles/shared/button.styles.js';
@@ -43,12 +44,12 @@ export class FlowUIShareMenu extends LitElement {
         }
         .title { font-weight: 650; letter-spacing: -.01em; }
         .copy, .error { font-size: var(--text-xs); line-height: 1.5; color: var(--flow-ui-muted, var(--text-secondary)); }
-        .options { display: flex; padding: 3px; border-radius: var(--radius-full); background: var(--glass-tint-medium); }
-        .options button { flex: 1; min-width: 0; border-radius: inherit; padding-inline: var(--space-1); white-space: normal; font-size: var(--text-xs); }
-        .options button[aria-pressed=true] {
-            color: var(--flow-ui-text); background: var(--glass-solid-strong); box-shadow: var(--platform-btn-edge);
-            font-weight: var(--font-semibold); outline: 1px solid var(--flow-ui-border-strong); outline-offset: -1px;
+        .options { ${segmentGroup} }
+        .options button {
+            ${segmentButton}
+            flex: 1; min-width: 0; padding-inline: var(--space-1); white-space: normal; font-size: var(--text-xs);
         }
+        .options button[aria-pressed=true] { ${selectedSegment} }
         .btn:disabled { cursor: wait; }
         .result { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
         input {

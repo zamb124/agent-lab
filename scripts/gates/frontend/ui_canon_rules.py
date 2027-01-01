@@ -64,7 +64,7 @@ class UiCanonRule:
 
 FIELD_RULE_IDS = frozenset({"raw_controls", "control_tokens", "field_contract", "tag_field_owner"})
 STRICT_UI_RULE_IDS = FIELD_RULE_IDS | {
-    "css_colors", "css_duplicates", "css_radii", "icon_button_shape", "css_undefined_tokens", "accent_contrast", "page_header_layout",
+    "raw_indicators", "css_colors", "css_duplicates", "css_radii", "icon_button_shape", "css_undefined_tokens", "accent_contrast", "page_header_layout",
 }
 
 # Skip Lit event arrows and generic event arguments while scanning a start tag.
@@ -266,6 +266,14 @@ RULES: tuple[UiCanonRule, ...] = (
         "hard",
         "Кнопка с единственной иконкой требует icon-only",
         multiline=True,
+        strip_comments=True,
+    ),
+    UiCanonRule(
+        "raw_indicators",
+        r"(?i)<(?:meter|progress)(?=[\s>/])",
+        ("apps", "lib"),
+        "hard",
+        "Для шкал используйте renderMeter или renderProgress и progressStyles из components/progress.ts",
         strip_comments=True,
     ),
     UiCanonRule(

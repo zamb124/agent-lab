@@ -124,9 +124,13 @@ describe('platform-segmented-control', () => {
             ></platform-segmented-control>
         `);
         const segments = qsa(shadow(el), '.segment');
-        setTimeout(() => segments[1]!.click());
-        const ev = await oneEvent(el, 'change');
-        expect((ev as CustomEvent).detail.value).to.equal('run');
+        const changes: string[] = [];
+        el.addEventListener('change', event => changes.push((event as CustomEvent).detail.value));
+        segments[0]!.click();
+        expect(changes).to.be.empty;
+        segments[1]!.click();
+        segments[1]!.click();
+        expect(changes).to.deep.equal(['run']);
     });
 
     it('emits segment-close for closable items', async () => {

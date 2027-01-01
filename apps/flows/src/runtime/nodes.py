@@ -92,6 +92,7 @@ from apps.flows.src.reflection import (
     evaluate_reflection_gate,
 )
 from apps.flows.src.runners.capability_context import capability_execution_context
+from apps.flows.src.runners.diagnostics import active_diagnostics
 from apps.flows.src.runners.remote import FunctionProgram
 from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from apps.flows.src.runtime.agent_skill_runtime import AgentSkillRuntimeHost
@@ -1708,6 +1709,8 @@ class MapNode(_FunctionNode):
                     language=self.program.language,
                 )
             except CodeExecutionRuntimeError as exc:
+                if (diagnostics := active_diagnostics.get()) is not None:
+                    diagnostics.capture(exc, item_index)
                 if self.failure_policy == "fail_fast":
                     raise
                 return {

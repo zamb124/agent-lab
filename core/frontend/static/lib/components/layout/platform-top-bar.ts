@@ -24,7 +24,7 @@ import { PlatformElement } from '../../platform-element/index.js';
 import type { RouterRoute } from '../../events/reducers/router.js';
 import type { SelectController } from '../../events/select-controller.js';
 import '../platform-icon.js';
-import { surfaceActionStyles } from '../../styles/shared/button.styles.js';
+import { surfaceActionStyles, toolbarIconAction } from '../../styles/shared/button.styles.js';
 import { observeModalLayers } from '../../utils/modal-z-stack.js';
 
 const EDGE_SWIPE_START_X = 20;
@@ -115,18 +115,11 @@ export class PlatformTopBar extends PlatformElement {
             }
 
             .icon-btn {
-                width: var(--toolbar-action-height);
-                height: var(--toolbar-action-height);
-                display: flex;
-                align-items: center;
-                justify-content: center;
+                ${toolbarIconAction}
                 background: var(--glass-tint-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full);
                 color: var(--text-primary);
-                cursor: pointer;
                 transition: var(--motion-transition-colors);
-                flex-shrink: 0;
                 box-shadow: var(--platform-btn-edge);
                 --_surface-hover: var(--glass-tint-strong);
             }

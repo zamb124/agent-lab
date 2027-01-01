@@ -5,6 +5,7 @@
  * Hover preview — `<platform-work-item-preview>` (если `show-preview`).
  */
 
+import { statusDot } from '../styles/shared/badge.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { workItemStateStyles } from '../styles/shared/work-item-state.styles.js';
@@ -114,12 +115,7 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 cursor: pointer;
                 --_surface-hover: var(--glass-tint-medium);
             }
-            .priority-mark {
-                width: 6px;
-                height: 6px;
-                border-radius: 50%;
-                flex-shrink: 0;
-            }
+            .priority-mark { ${statusDot} }
             .priority-mark[data-priority="high"] { background: var(--work-item-priority-high); }
             .priority-mark[data-priority="urgent"] { background: var(--work-item-priority-urgent); }
             .main {
@@ -156,20 +152,6 @@ export class PlatformWorkItemBadge extends PlatformElement {
                 color: var(--text-secondary);
                 font-size: var(--text-xs);
                 line-height: 1.3;
-            }
-            .pill {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 3px 8px;
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
-                font-weight: var(--font-medium);
-                line-height: 1.2;
-            }
-            .pill.kind {
-                color: var(--text-secondary);
-                background: var(--glass-tint-medium);
             }
             .card-top {
                 display: flex;

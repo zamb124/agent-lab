@@ -252,6 +252,12 @@ describe('networkle analysis draft save failure', () => {
                     expect(element.scrollWidth).to.be.at.most(element.clientWidth + 1);
                     expect(element.getBoundingClientRect().right).to.be.at.most(window.innerWidth);
                 }
+                const discard = qs(shadow(qs(root, '.header-buttons platform-button[icon="trash"]')), 'button');
+                const expand = qs(root, '.header-buttons .fullscreen-btn');
+                expect(discard.offsetHeight).to.equal(expand.offsetHeight);
+                expect(discard.offsetWidth).to.equal(expand.offsetWidth);
+                expect(getComputedStyle(discard).borderRadius).to.equal(getComputedStyle(expand).borderRadius);
+                expect(getComputedStyle(discard).backgroundColor).to.equal(getComputedStyle(expand).backgroundColor);
                 await shoot('/tmp/networkle-analysis-complete-mobile.png');
             }
         });

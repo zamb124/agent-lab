@@ -5,6 +5,7 @@
  * Хостит flows-property-panel с focusMode; секции через segmented control.
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -95,18 +96,12 @@ export class FlowsAgentFocusStudio extends PlatformElement {
             }
 
             .studio-badge {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-1) var(--space-3);
-                border-radius: var(--radius-full);
+                ${labelBadge}
                 background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated));
                 color: var(--accent);
-                font-size: var(--text-xs);
                 font-weight: var(--font-semibold);
                 letter-spacing: 0.02em;
                 text-transform: uppercase;
-                flex-shrink: 0;
             }
 
             .studio-title {

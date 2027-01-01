@@ -1,3 +1,6 @@
+import { inlineAlert, inlineNotice } from '@platform/lib/styles/shared/records.styles.js';
+import { renderSkeletonRows } from '@platform/lib/components/loading-skeleton.js';
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { css, html, nothing } from 'lit';
 import type { CSSResultGroup, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -61,21 +64,18 @@ export class ProviderBalancesPanel extends PlatformElement {
         .amount { text-align: end; font-size: var(--text-lg); }
         .amount small { font-size: var(--text-xs); font-weight: var(--font-medium); }
         .state::before {
+            ${statusDot}
             content: '';
-            inline-size: var(--space-2);
-            block-size: var(--space-2);
-            flex: none;
-            border-radius: var(--radius-full);
             background: var(--text-tertiary);
         }
         [data-tone=ok] .state::before { background: var(--success); }
         [data-tone=warning] .state::before { background: var(--warning); }
         [data-tone=empty] .state::before { background: var(--error); }
-        [data-tone=empty] b, [role=alert] { color: var(--error); }
+        [data-tone=empty] b { color: var(--error); }
         [data-tone=warning] b { color: var(--text-secondary); }
         time { font-size: var(--text-xs); text-align: end; }
-        .notice { padding: var(--space-4); background: var(--glass-solid-subtle); border-radius: var(--radius-lg); }
-        .motion-skeleton { height: var(--control-height); margin-bottom: var(--space-2); }
+        .notice[role=status] { ${inlineNotice} }
+        .notice[role=alert] { ${inlineAlert} }
         @container (max-width: 760px) {
             li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: var(--space-3); }
             .amount { grid-area: 1 / 2; font-size: var(--text-base); }
@@ -196,7 +196,7 @@ export class ProviderBalancesPanel extends PlatformElement {
                     ${snapshot.checking ? html`<p class="notice" role="status">${this._label('checking')}</p>` : nothing}
                     ${snapshot.items.length ? this._overview(snapshot.items) : snapshot.checking ? nothing
                         : html`<p class="notice" role="status">${this._label('no_keys')}</p>`}`
-                : html`<div aria-busy="true">${Array.from({ length: 6 }, () => html`<div class="motion-skeleton"></div>`)}</div>`}
+                : renderSkeletonRows(6)}
         `;
     }
 }

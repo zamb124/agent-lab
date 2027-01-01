@@ -83,9 +83,9 @@ function promoApplies(a,pid){if(!a)return false;
 function portionOf(p){return p.portion?`<span class="portion">${esc(p.portion)}</span>`:'';}
 const DEFS=S.badge_defs||{};
 function tags(p){return (p.badges||[]).map(b=>{const d=DEFS[b];
-  return d?`<span class="ptag">${d.icon_path?`<svg viewBox="0 -960 960 960"><path d="${d.icon_path}"/></svg>`:''}${esc(d.label)}</span>`:'';}).join('');}
+  return d?`<span class="store-badge ptag">${d.icon_path?`<svg viewBox="0 -960 960 960"><path d="${d.icon_path}"/></svg>`:''}${esc(d.label)}</span>`:'';}).join('');}
 function badge(pid){const pr=(S.promos||[]).find(x=>promoApplies(x.action,pid));
-  return pr?`<span class="pbadge">${esc(pr.name)}</span>`:'';}
+  return pr?`<span class="store-badge pbadge">${esc(pr.name)}</span>`:'';}
 function priceCell(p){return (!ORDER_ON||p.is_available===false)?`<span class="price">${priceLabel(p)}</span>`:'';}
 function qtyCtl(p){if(!ORDER_ON)return'';
   if(p.is_available===false)return `<span class="soon">Скоро</span>`;

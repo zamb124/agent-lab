@@ -18,17 +18,13 @@ function containerChildren(ctx: FlowUiRenderContext, blocks: unknown) {
 
 function containerItems(value: unknown, label: string): FlowUiRecord[] {
     if (!Array.isArray(value)) throw new Error(`flow-ui: ${label} must be an array`);
-    const items: FlowUiRecord[] = [];
-    for (const item of value) {
-        if (!isPlainRecord(item)) throw new Error(`flow-ui: ${label} item must be an object`);
-        items.push(item);
-    }
-    return items;
+    if (!value.every(isPlainRecord)) throw new Error(`flow-ui: ${label} item must be an object`);
+    return value;
 }
 
 export const LAYOUT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Object.freeze({
     section(block, ctx) {
-        const title = text(ctx, block.title);
+        const title = block.title === undefined ? null : text(ctx, block.title);
         return html`<section class="fu-section" data-container-key=${block.block_id}>
             ${title ? html`<h3>${title}</h3>` : ''}
             ${containerChildren(ctx, block.blocks)}

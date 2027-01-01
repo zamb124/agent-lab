@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 
 from core.documents.viewer.models import OfficeViewerStreamTokenClaims
+from core.frontend.standalone import STANDALONE_CONTROLS
 
 
 def render_viewer_frame_html(
@@ -43,11 +44,13 @@ def render_viewer_frame_html(
             body = f"""
             <style>
               html, body {{ margin: 0; height: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }}
-              #toolbar {{ padding: 8px 12px; border-bottom: 1px solid #334155; background: #1e293b; display: flex; gap: 8px; }}
-              #editor {{ width: 100%; height: calc(100% - 49px); border: 0; padding: 12px; box-sizing: border-box; resize: none; }}
-              button {{ background: #6284e8; color: #fff; border: 0; border-radius: var(--control-radius, 10px); padding: 6px 12px; cursor: pointer; }}
+              {STANDALONE_CONTROLS}
+              body {{ display: grid; grid-template-rows: auto minmax(0, 1fr); }}
+              #toolbar {{ align-items: center; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid #334155; background: #1e293b; display: flex; gap: 8px; }}
+              #editor {{ width: 100%; min-height: 0; height: 100%; border: 0; padding: 12px; box-sizing: border-box; resize: none; }}
+              button {{ background: #6284e8; color: #fff; border: 0; padding: 6px 12px; cursor: pointer; }}
             </style>
-            <div id="toolbar"><button type="button" id="save">Save</button><span id="status"></span></div>
+            <div id="toolbar"><button type="button" id="save" class="toolbar-action">Save</button><span id="status"></span></div>
             <textarea id="editor"></textarea>
             <script>
               const streamUrl = {json_string(stream_url)};
@@ -78,18 +81,19 @@ def render_viewer_frame_html(
         body = f"""
         <style>
           html, body {{ margin: 0; height: 100%; font-family: system-ui, sans-serif; background: #f8fafc; color: #0f172a; }}
+          {STANDALONE_CONTROLS}
           .wrap {{ display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 16px; padding: 24px; box-sizing: border-box; text-align: center; }}
-          a {{ background: #6284e8; color: #fff; text-decoration: none; border-radius: var(--control-radius, 10px); padding: 10px 16px; }}
+          a {{ background: #6284e8; color: #fff; text-decoration: none; padding: 10px 16px; }}
         </style>
         <div class="wrap">
           <h1>{safe_title}</h1>
           <p>{html.escape(claims.content_type)}</p>
-          <a href="{html.escape(stream_url, quote=True)}" download>Download</a>
+          <a class="btn" href="{safe_stream}" download>Download</a>
         </div>
         """
     else:
         raise ValueError(f"Unsupported viewer frame handler: {handler}")
-    return f"<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>{safe_title}</title></head><body>{body}</body></html>"
+    return f"<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{safe_title}</title></head><body>{body}</body></html>"
 
 
 def json_string(value: str) -> str:

@@ -2,6 +2,7 @@
  * Chrome toast stack for Flow UI turn activity on non-conversation pages.
  * Presentational only — no document mutation, no platform EventBus toast bus.
  */
+import { statusDot } from '../../styles/shared/badge.styles.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import type { TurnToast } from '../runtime/turn-activity.js';
 import { flowUIText, resolveFlowUILocale } from '../utils/text.js';
@@ -66,13 +67,10 @@ export class FlowUITurnToasts extends LitElement {
             color: var(--flow-ui-heading, var(--text-primary));
         }
         .pulse {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
+            ${statusDot}
             background: var(--flow-ui-accent, var(--accent));
             box-shadow: 0 0 0 0 color-mix(in srgb, var(--flow-ui-accent, var(--accent)) 55%, transparent);
             animation: pulse 1.2s ease infinite;
-            flex-shrink: 0;
         }
         .toast[data-kind='error'] .pulse {
             background: var(--error);

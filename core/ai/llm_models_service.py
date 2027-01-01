@@ -20,10 +20,10 @@ from core.ai.providers import (
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     PROVIDER_INFERENCE,
-    ZERO_PRICE_LLM_PROVIDER_SLUGS,
     AICapability,
     platform_provider_specs_for_capability,
 )
+from core.ai.providers.specs import PROVIDER_OPENROUTER
 from core.ai.router_network import available_route, scoped_proxy
 from core.ai.task_names import TASK_REFRESH_PLATFORM_FREE_MODELS, TASK_SYNC_LLM_MODELS
 from core.clients.scheduler_client import SchedulerClient
@@ -125,15 +125,6 @@ class LLMModelsService:
         """Public live probe for verified embedding model metadata."""
         return await self._adapter(provider).probe_embedding_dimension(model_id)
 
-    def storage_dimension_for_embedding(self, native_dimension: int | None) -> int | None:
-        """Project native embedding dimension to the current pgvector storage dimension."""
-        if native_dimension is None:
-            return None
-        storage_dimension = self._settings.rag.embedding.api.dimension
-        if native_dimension == storage_dimension:
-            return storage_dimension
-        return None
-
     async def sync_models_by_provider(self, provider: str) -> int:
         """Sync model records from one provider into the single catalog storage."""
         return await self._sync_provider(self._adapter(provider), await scoped_proxy(self._settings.proxy))
@@ -148,10 +139,19 @@ class LLMModelsService:
             if not acquired:
                 raise RuntimeError(f"catalog sync already running for {provider}")
             probes = not catalog_only and can_probe_on_sync(adapter, self._settings.llm, proxy)
-            records = await adapter.list_models(probe_embeddings=probes)
-            count = await AIModelRecord.publish_catalog(
-                provider, records, authoritative=adapter.authoritative_catalog, chat_only=catalog_only,
-            )
+            try:
+                records = await adapter.list_models(probe_embeddings=probes)
+                count = await AIModelRecord.publish_catalog(
+                    provider, records, authoritative=adapter.authoritative_catalog, chat_only=catalog_only,
+                )
+            except Exception:
+                # Only the lock owner may invalidate an observation. Preserve
+                # catalog metadata and independent charge quarantines.
+                if provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
+                    await AIModelRecord.expire_chat_catalog(provider)
+                raise
+            if provider == PROVIDER_OPENROUTER and self._settings.llm.platform_free_pool.enabled:
+                await self._free_models.refresh_limits()
         logger.info("ai.event", records_count=count, provider=provider)
         return count
 
@@ -163,15 +163,10 @@ class LLMModelsService:
         """Observe current tariffs before publication, without making inference requests."""
         providers = PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS
         if scheduled:
-            # Regular discovery also refreshes prices. Reuse its work if it will
-            # remain valid until the next publication. Account quotas have no price TTL.
+            # A single fresh model cannot vouch for a whole provider.
             pool = self._settings.llm.platform_free_pool
-            providers = ZERO_PRICE_LLM_PROVIDER_SLUGS
             cutoff = utcnow() - timedelta(seconds=pool.cache_ttl_seconds - pool.refresh_interval_seconds)
-            fresh = await AIModelRecord.objects.filter(
-                provider__in=list(providers), is_free=True, last_seen_at__gt=cutoff,
-            ).values("provider").all()
-            providers = providers.difference(row["provider"] for row in fresh)
+            providers = providers.difference(await AIModelRecord.fresh_chat_catalogs(providers, cutoff))
         _, failures = await self._sync_providers(chat_providers=providers)
         result = await self._free_models.refresh()
         result["catalog_failures"] = failures
@@ -306,7 +301,9 @@ class LLMModelsService:
         self, capability: AICapability, providers: list[str],
     ) -> dict[str, list[str | JsonObject]]:
         platform = [p for p in providers if p != LINNEX_LLM_PROVIDER and not p.startswith(CUSTOM_PROVIDER_REF_PREFIX)]
-        groups = await AIModelRecord.model_ids_by_providers_asc(platform, capability)
+        groups = await AIModelRecord.model_ids_by_providers_asc(
+            platform, capability, storage_dimension=self._settings.rag.embedding.api.dimension,
+        )
         if LINNEX_LLM_PROVIDER in providers:
             pins = await self._free_models.read_linnex_llms_model_options()
             groups[LINNEX_LLM_PROVIDER] = list(free_options_for_capability(pins, capability, surface="node"))

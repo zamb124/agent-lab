@@ -199,7 +199,7 @@ async def run(args, state):
 async def test_python_runner_blocks_escapes_and_builds_documents(sandbox_services: dict[str, str]) -> None:
     body = await _execute(sandbox_services, "python", _PYTHON_GUARD)
     assert body.status == "completed", (
-        f"{body.error.message}\n{body.error.traceback}" if body.error is not None else body
+        body.error.model_dump_json() if body.error is not None else body
     )
     result = _result(body)
     assert result["xml"] == "xml-ok"

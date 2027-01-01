@@ -2,6 +2,8 @@
  * FlowsHomePage — рабочая главная страница сервиса flows.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { metricGrid } from '@platform/lib/styles/shared/metric.styles.js';
 import '../modals/flows-integrations-modal.js';
 import { rowMeta, rowTitle } from '@platform/lib/styles/shared/records.styles.js';
 import type { FlowResponse } from '@platform/lib/events/wire/flows.gen.js';
@@ -179,11 +181,7 @@ export class FlowsHomePage extends PlatformPage {
             page-header {
                 flex-shrink: 0;
             }
-            .metric-grid {
-                display: grid;
-                gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
-            }
+            .metric-grid { ${metricGrid} }
             .metric-shell {
                 min-height: 112px;
                 display: flex;
@@ -232,7 +230,7 @@ export class FlowsHomePage extends PlatformPage {
             }
             .activity-layout {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+                ${responsiveColumns('auto-fit', 340)}
                 gap: var(--space-3);
             }
             .session-list { justify-content: center; }

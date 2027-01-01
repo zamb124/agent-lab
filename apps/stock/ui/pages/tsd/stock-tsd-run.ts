@@ -9,6 +9,8 @@
  * едут через `scan/step` (любой экран, любой скан → своё действие).
  */
 
+import { thumbnail } from '@platform/lib/styles/shared/thumbnail.styles.js';
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { processIcon } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
@@ -158,17 +160,7 @@ export class StockTsdRun extends PlatformElement {
                 color: var(--text-secondary);
                 font-size: var(--text-sm);
             }
-            .release-error {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-lg);
-                background: color-mix(in srgb, var(--error) 14%, transparent);
-                color: var(--error);
-                font-size: var(--text-sm);
-                line-height: 1.35;
-            }
+            .release-error { ${inlineAlert} }
             .expected {
                 display: flex;
                 align-items: center;
@@ -182,19 +174,11 @@ export class StockTsdRun extends PlatformElement {
             }
             .expected-icon { color: var(--tsd-info); flex-shrink: 0; }
             .expected-img {
-                width: 56px;
-                height: 56px;
-                border-radius: var(--radius-lg);
-                object-fit: cover;
-                flex-shrink: 0;
+                ${thumbnail(56)}
                 background: var(--bg-surface);
             }
             .line-img {
-                width: 32px;
-                height: 32px;
-                border-radius: var(--radius-md);
-                object-fit: cover;
-                flex-shrink: 0;
+                ${thumbnail(32)}
                 background: var(--bg-surface);
             }
             .expected-body {

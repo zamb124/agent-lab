@@ -199,14 +199,17 @@ describe('platform task-surfaces', function () {
     it('holds a keyboard preview through focus transfer and closes it on Escape', async () => {
         const badge = await fixture<TestEl>(html`<platform-work-item-badge interactive .item=${a}></platform-work-item-badge>`);
         const trigger = qs(shadow(badge), 'button');
-        await sendKeys({ press: 'Tab' });
+        // WebKit's default Tab cycle skips buttons. Option+Tab includes them.
+        await sendKeys({ press: 'Alt+Tab' });
         await waitUntil(() => shadow(badge).activeElement === trigger);
         const preview = qs(shadow(badge), 'platform-work-item-preview');
         await waitUntil(() => preview.previewOpen);
         const card = qs(shadow(preview), 'platform-hover-card');
         await elementUpdated(card);
         expect(qs(shadow(card), 'platform-popover').role).to.equal('dialog');
-        qs(shadow(preview), 'button').focus();
+        const open = qs(shadow(qs(shadow(preview), '.preview__footer platform-button')), 'button');
+        expect(getComputedStyle(open).borderRadius).to.equal('9px');
+        open.focus();
         expect(badge._previewPinned).to.be.true;
         await sendKeys({ press: 'Escape' });
         await waitUntil(() => !preview.previewOpen && shadow(badge).activeElement === trigger);

@@ -10,12 +10,13 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.models.agent_skill import AgentSkill
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flows_loader import FlowsLoader, load_tools_to_db
+from core.types import parse_json_object
 from deploy.scripts.editor_catalog import BUNDLES, SKILLS, editor_branches, sync
 from tests.flows.agent_skills_harness import company_scope, seed_lara_skills
 
 
 @pytest.mark.asyncio
-async def test_editor_catalog_tracks_stock_only(di: FlowsDi, unique_id: str, tmp_path: Path) -> None:
+async def test_editor_catalog_updates_verified_defaults_and_preserves_company_edits(di: FlowsDi, unique_id: str, tmp_path: Path) -> None:
     company_id = f"company_{unique_id}"
     async with company_scope(company_id, unique_id, di):
         _ = await load_tools_to_db(flow_access_service=di.flow_access_service, company_id=company_id)
@@ -27,21 +28,42 @@ async def test_editor_catalog_tracks_stock_only(di: FlowsDi, unique_id: str, tmp
         for key in SKILLS:
             relative = Path("_seed/agent_skills") / key
             _ = copytree(BUNDLES / relative, root / relative)
-        prompt = root / "lara/prompts/node_helper.md"
-        _ = prompt.write_text("Installed prompt", encoding="utf-8")
+        for name in ("node_helper", "flows"):
+            prompt = root / f"lara/prompts/{name}.md"
+            _ = prompt.write_text("Installed prompt", encoding="utf-8")
         # Старая версия содержит авторский inline-инструмент. Встроенный ask_user
         # всегда хранится как контракт без исполняемого кода.
         bundle = root / "lara/flow.json"
-        document = json.loads(bundle.read_bytes())
+        document = parse_json_object(bundle.read_text(encoding="utf-8"))
+        branches = document["branches"]
+        assert isinstance(branches, dict)
         source = "async def run(args, state):\n    return args\n"
         for name in ("node_helper", "code_helper"):
-            document["branches"][name]["nodes"]["main"]["tools"].append({
+            branch = branches[name]
+            assert isinstance(branch, dict) and isinstance(branch["nodes"], dict)
+            main = branch["nodes"]["main"]
+            assert isinstance(main, dict) and isinstance(main["tools"], list)
+            main["tools"].append({
                 "tool_id": "archived_echo", "description": "Echo", "code": source,
                 "parameters_schema": {"type": "object", "properties": {}},
             })
-        _ = bundle.write_text(json.dumps(document), encoding="utf-8")
         archived = canonical.model_copy(deep=True)
-        archived.branches.update(await editor_branches(tmp_path))
+        for key in ("stock", "networkle"):
+            del branches[key]
+            del archived.branches[key]
+        assert archived.nodes
+        assert isinstance(document["nodes"], dict)
+        default_node = document["nodes"]["main"]
+        assert isinstance(default_node, dict)
+        roots = default_node["agent_skills"]
+        assert isinstance(roots, list)
+        roots.remove("business-services")
+        archived.nodes["main"]["agent_skills"] = roots
+        await AgentSkill.delete_by_agent_skill_id("warehouse-operations")
+        _ = bundle.write_text(json.dumps(document), encoding="utf-8")
+        previous = await editor_branches(tmp_path)
+        assert {"flows", "node_helper", "code_helper"} <= previous.keys()
+        archived.branches.update(previous)
         for name in ("node_helper", "code_helper"):
             nodes = archived.branches[name].nodes
             assert nodes
@@ -60,13 +82,15 @@ async def test_editor_catalog_tracks_stock_only(di: FlowsDi, unique_id: str, tmp
         skill.references[0].checksum = None
         skill.body_markdown = "Local policy"
         _ = await skill.save()
-        assert await sync(di, [tmp_path], company_id, False) == 2
+        assert await sync(di, [tmp_path], company_id, False) == 3
         untouched = await FlowConfig.current_for_flow("lara")
         assert untouched and untouched.version == archived.version
-        assert await sync(di, [tmp_path], company_id, True) == 2
+        assert await sync(di, [tmp_path], company_id, True) == 3
         assert await sync(di, [tmp_path], company_id, True) == 0
         actual = await FlowConfig.current_for_flow("lara")
         assert actual and actual.branches == canonical.branches and actual.name == archived.name
+        assert actual.nodes == canonical.nodes
+        assert await AgentSkill.require_by_agent_skill_id("warehouse-operations")
         custom = await AgentSkill.require_by_agent_skill_id("code-node")
         restored = custom.references[0].file_id
         assert restored and await di.files_service.get_optional(restored)
@@ -75,3 +99,8 @@ async def test_editor_catalog_tracks_stock_only(di: FlowsDi, unique_id: str, tmp
         with pytest.raises(ValueError, match="Company-specific skill"):
             _ = await sync(di, [tmp_path], company_id, True)
         assert (await AgentSkill.require_by_agent_skill_id("code-node")).body_markdown == custom.body_markdown
+        assert actual.nodes
+        actual.nodes["main"]["agent_skills"] = ["flows-code"]
+        assert await FlowConfig.create_version(actual, base_version=actual.version)
+        with pytest.raises(ValueError, match="Company-specific Lara skill roots"):
+            _ = await sync(di, [tmp_path], company_id, True)

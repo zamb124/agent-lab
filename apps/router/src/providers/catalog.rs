@@ -2,8 +2,15 @@
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
-#[derive(Clone, Copy)]
+mod openai;
+
+pub(crate) enum Page {
+    After(String),
+    Complete(Vec<u8>),
+}
+
 pub(crate) enum Catalog {
+    OpenAi(openai::Pages),
     Balance(super::balance::Account),
     Authenticated,
     Requesty,
@@ -29,6 +36,7 @@ impl Catalog {
                     name if name.starts_with("balance_") => {
                         super::balance::Account::parse(name).map(Self::Balance)
                     }
+                    "openai" => Some(Self::OpenAi(openai::Pages::default())),
                     "requesty" => Some(Self::Requesty),
                     "bothub_pricing" => Some(Self::BothubPricing),
                     _ => None,
@@ -45,34 +53,43 @@ impl Catalog {
         }
     }
 
-    pub(crate) fn normalize(self, body: Vec<u8>) -> Option<Vec<u8>> {
+    pub(crate) fn normalize(&mut self, body: Vec<u8>) -> Option<Page> {
         let rows = match self {
-            Self::Balance(account) => return account.project(&body),
-            Self::Authenticated => return Some(body),
+            Self::Balance(account) => return account.project(&body).map(Page::Complete),
+            Self::OpenAi(pages) => return pages.push(&body),
+            Self::Authenticated => return Some(Page::Complete(body)),
             Self::BothubPricing => bothub_pricing(&serde_json::from_slice(&body).ok()?)?,
             Self::Requesty => requesty(&serde_json::from_slice(&body).ok()?)?,
             Self::CloudRu => cloud_ru(&serde_json::from_slice(&body).ok()?)?,
             Self::AiTunnel => aitunnel(&serde_json::from_slice(&body).ok()?)?,
         };
-        // One ID denotes one route. Never merge capabilities across ambiguous records.
-        let mut seen = HashSet::new();
-        for row in &rows {
-            let id = row["id"].as_str()?;
-            if id.is_empty()
-                || id.chars().count() > 255
-                || id
-                    .chars()
-                    .any(|c| c.is_control() || c.is_whitespace() || c == '*')
-                || !seen.insert(id)
-            {
-                return None;
-            }
-        }
-        if rows.is_empty() && !matches!(self, Self::Requesty) {
+        finish(rows, matches!(self, Self::Requesty))
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.chars().count() <= 255
+        && !id
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '*')
+}
+
+fn finish(rows: Vec<Value>, allow_empty: bool) -> Option<Page> {
+    if rows.is_empty() && !allow_empty {
+        return None;
+    }
+    // One ID denotes one route, including across page boundaries.
+    let mut seen = HashSet::new();
+    for row in &rows {
+        let id = row["id"].as_str()?;
+        if !valid_id(id) || !seen.insert(id) {
             return None;
         }
-        serde_json::to_vec(&json!({"object":"list","data":rows})).ok()
     }
+    let mut list = json!({"object": "list"});
+    list["data"] = Value::Array(rows);
+    serde_json::to_vec(&list).ok().map(Page::Complete)
 }
 
 // A web variant alone says nothing about account API charges. BotHub lists
@@ -339,9 +356,63 @@ mod tests {
     }
 
     #[test]
+    fn openai_requires_a_scoped_bearer_and_a_complete_list() {
+        let grant = json!({"catalog_profile":"openai","headers":{"authorization":"Bearer test"},"query":""});
+        assert!(Catalog::from_grant(&grant).is_some());
+        for raw in [
+            json!({"object":"error","data":[]}),
+            json!({"object":"list","data":[],"error":{"message":"invalid key"}}),
+            json!({"object":"list","data":[{"id":"a","object":"error"}]}),
+            json!({"object":"list","data":[{"id":"b"}],"first_id":"a"}),
+            json!({"object":"list","data":[],"has_more":true}),
+            json!({"object":"list","data":[],"has_more":null}),
+            json!({"object":"list","data":[{"id":"a"}],"last_id":"a"}),
+            json!({"object":"list","data":[{"id":"a"}],"has_more":"false"}),
+            json!({"object":"list","data":[{"id":"a"}],"last_id":"b","has_more":true}),
+            json!({"object":"list","data":[{"id":"a"},{"id":"a"}]}),
+            json!({"object":"list","data":[{"id":"a"},{"id":"wrong id"}]}),
+        ] {
+            assert!(
+                Catalog::from_grant(&grant)
+                    .unwrap()
+                    .normalize(raw.to_string().into_bytes())
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn openai_never_publishes_a_truncated_list() {
+        let start = || Catalog::OpenAi(openai::Pages::default());
+        let next = |id: &str| {
+            json!({"object":"list","data":[{"id":id}],"has_more":true,"last_id":id})
+                .to_string()
+                .into_bytes()
+        };
+        let mut pages = start();
+        assert!(matches!(pages.normalize(next("a")), Some(Page::After(_))));
+        for body in [
+            json!({"object":"list","data":[{"id":"b"}]}),
+            json!({"object":"list","data":[],"has_more":false}),
+        ] {
+            assert!(pages.normalize(body.to_string().into_bytes()).is_none());
+        }
+        let mut pages = start();
+        for n in 1..32 {
+            assert!(matches!(
+                pages.normalize(next(&n.to_string())),
+                Some(Page::After(_))
+            ));
+        }
+        assert!(pages.normalize(next("more")).is_none());
+    }
+
+    #[test]
     fn public_grants_reject_unknown_profiles_headers_and_query() {
         for grant in [
             json!({"headers": {}, "query": ""}),
+            json!({"catalog_profile":"openai","headers":{}, "query":""}),
+            json!({"catalog_profile":"openai","headers":{"authorization":"Bearer test"},"query":"after=private"}),
             json!({"catalog_profile":"bothub_pricing","headers":{}, "query":""}),
             json!({"catalog_profile":"requesty","headers":{}, "query":""}),
             json!({"catalog_profile":"requesty","headers":{"x-title":"test"}, "query":""}),

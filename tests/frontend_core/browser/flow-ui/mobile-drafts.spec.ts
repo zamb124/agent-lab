@@ -1,4 +1,5 @@
 import { elementUpdated, expect, fixture, fixtureCleanup, html } from '../helpers/render.js';
+import theme from '../../../../core/frontend/static/lib/flow-ui/shell/tokens.css?standalone';
 import { qs, shadow } from '../helpers/dom.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import type { FlowUIConversation } from '@platform/lib/flow-ui/components/flow-ui-conversation.js';
@@ -80,6 +81,35 @@ describe('текст мобильного диалога в хранилище �
         };
         return { host, chat, root, field, send, pick };
     }
+
+    it('сохраняет размер файла и кнопку удаления в узком редакторе', async () => {
+        const { root, chat, pick } = await openChat('ru');
+        // Standalone embed on a page with conflicting variables and no Linnex stylesheet.
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(theme);
+        root.adoptedStyleSheets = [sheet, ...root.adoptedStyleSheets];
+        chat.parentElement!.style.cssText = '--radius-full: 1px; --inline-action-size: 4px;';
+        chat.style.width = '280px';
+        const name = 'Соглашение_о_сотрудничестве_с_приложениями_финальная_версия.pdf';
+        await pick(new File(['pdf'], name));
+        const chip = qs(root, '.composer-file-chip');
+        const label = qs(chip, '.file-name');
+        const size = qs(chip, '.file-size');
+        const remove = qs(chip, 'button');
+        const touch = matchMedia('(pointer: coarse), (hover: none)').matches;
+        expect(getComputedStyle(chip).borderRadius).to.equal('9999px');
+        expect(chip.scrollWidth).to.equal(chip.clientWidth);
+        expect(chip.offsetHeight).to.equal(touch ? 50 : 36);
+        expect(label.title).to.equal(name);
+        expect(label.scrollWidth).to.be.greaterThan(label.clientWidth);
+        expect(size.offsetWidth).to.be.greaterThan(0);
+        expect(remove.getBoundingClientRect().left - size.getBoundingClientRect().right).to.be.at.least(4);
+        expect(remove.offsetWidth).to.equal(touch ? 48 : 24);
+        expect(remove.offsetHeight).to.equal(remove.offsetWidth);
+        remove.click();
+        await elementUpdated(chat);
+        expect(root.querySelector('.composer-file-chip')).to.equal(null);
+    });
 
     it('при отправке снимает фокус только с открытой экранной клавиатурой', async () => {
         const { host, root, field, chat, send } = await openChat('ru');

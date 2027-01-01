@@ -3,12 +3,12 @@
 import { platformAbsoluteUrl } from '../../events/effects/embed-request-helpers.js';
 import { html, nothing } from 'lit';
 import { isPlainRecord } from '../../events/payload.js';
+import { flowUIGlyph } from '../utils/glyph.js';
 import { blockText as text, blockUrl } from '../runtime/templating.js';
 import type { FlowUiBlockRenderer, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
 
 function buttonActionName(action: unknown): string | null {
-    if (!isPlainRecord(action)) return null;
-    const name = action.name;
+    const name = isPlainRecord(action) ? action.name : null;
     return typeof name === 'string' ? name : null;
 }
 
@@ -23,14 +23,13 @@ export const ACTION_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Obje
         const label = text(ctx, block.label);
         if (label === null) return nothing;
         const name = buttonActionName(block.action);
-        if (name === 'apply_pending_action' || name === 'reject_pending_action') {
+        const decision = name === 'apply_pending_action' ? 'check' : name === 'reject_pending_action' ? 'close' : null;
+        if (decision) {
             if (!isPlainRecord(block.action) || !isPlainRecord(block.action.payload)) return nothing;
             const id = block.action.payload.pending_action_id;
             if (typeof id !== 'string' || !id) return nothing;
             const status = ctx.store.localState('decision:' + id).status;
-            if (status === 'applied' || status === 'rejected' || status === 'sending') {
-                return nothing;
-            }
+            if (status === 'applied' || status === 'rejected' || status === 'sending') return nothing;
         }
         const pageId = block.page_id;
         const url = (pageId || block.action) ? null : actionUrl(ctx, block.url);
@@ -42,7 +41,7 @@ export const ACTION_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Obje
                 if (pageId) ctx.onNavigate(pageId);
                 else if (url) ctx.onOpenUrl(url);
                 else if (block.action) ctx.onAction(block, block.action);
-            }}>${label}</button>`;
+            }}>${decision ? flowUIGlyph(decision) : nothing}${label}</button>`;
     },
 
     link(block, ctx) {

@@ -66,15 +66,39 @@ func finishSDK(body any) {
     if _, err := fmt.Fprintf(calls, "result %s\n", frame); err != nil { panic(err) }
 }
 
+type userFrame struct {
+    Function string `json:"function"`
+    Line int `json:"line"`
+}
+
+func userFrames() []userFrame {
+    var pcs [72]uintptr
+    count := runtime.Callers(2, pcs[:])
+    frames := runtime.CallersFrames(pcs[:count])
+    stack := []userFrame{}
+    for {
+        frame, more := frames.Next()
+        if frame.File == "user.go" || len(frame.File) >= 8 && frame.File[len(frame.File)-8:] == "/user.go" {
+            name := frame.Function
+            if len(name)>5 && name[:5]=="main." { name=name[5:] }
+            stack = append(stack,userFrame{name,frame.Line})
+        }
+        if !more { break }
+    }
+    return stack
+}
+
+func failSDK(kind string, cause any, frames []userFrame) {
+    failure := map[string]any{"kind":kind,"message":fmt.Sprintf("%.4096v",cause),"exception_type":fmt.Sprintf("%T",cause),"frames":frames}
+    finishSDK(map[string]any{"failure":failure})
+}
+
 func main() {
     if err := json.NewDecoder(os.Stdin).Decode(&request); err != nil { panic(err) }
     os.Stdout = os.Stderr
     defer func() {
         if cause := recover(); cause != nil {
-            stack := make([]byte, 4096)
-            size := runtime.Stack(stack, false)
-            failure := map[string]string{"message": fmt.Sprint(cause), "exception_type": fmt.Sprintf("%T", cause), "traceback": string(stack[:size])}
-            finishSDK(map[string]any{"failure": failure})
+            failSDK("panic", cause, userFrames())
         }
     }()
     variables, _ = request.State["variables"].(map[string]any)
@@ -88,7 +112,8 @@ func main() {
         body["status"] = "interrupted"
         body["interrupt"] = interrupt.envelope
     } else if err != nil {
-        panic(err)
+        failSDK("returned_error", err, []userFrame{})
+        return
     } else {
         body["status"] = "completed"
         value, ok := result.(map[string]any)

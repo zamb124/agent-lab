@@ -2,6 +2,7 @@
  * platform-rag-retrieval-panel — переиспользуемая панель advanced RAG retrieval overrides.
  */
 
+import { responsiveColumns } from '../../styles/shared/grid.styles.js';
 import '../platform-price-chip.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -53,11 +54,11 @@ export class PlatformRagRetrievalPanel extends PlatformElement {
             }
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+                ${responsiveColumns('auto-fill', 200)}
                 gap: var(--space-3);
             }
             .grid.compact {
-                grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+                ${responsiveColumns('auto-fill', 160)}
                 gap: var(--space-2);
             }
         `,

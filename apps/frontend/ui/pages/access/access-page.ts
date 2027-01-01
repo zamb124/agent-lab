@@ -1,6 +1,11 @@
 /**
  * Access Explorer — master-detail админка явных грантов для company admin.
  */
+import { choiceRow, menuStack } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { filterGroupStyles, renderFilterTag } from '@platform/lib/components/filter-tag.js';
+import { renderSkeletonRows } from '@platform/lib/components/loading-skeleton.js';
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
+import { actionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { rowTitle } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -135,6 +140,7 @@ export class FrontendAccessPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        filterGroupStyles,
         css`
             :host { display: block; container-type: inline-size; }
 
@@ -153,52 +159,17 @@ export class FrontendAccessPage extends PlatformPage {
             }
             .pane-master { padding: var(--space-3); }
             .pane-detail { padding: var(--space-4); position: relative; }
-            .mode-row {
-                display: flex;
-                gap: var(--space-2);
-                margin-bottom: var(--space-3);
-            }
-            .mode-btn, .chip {
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full);
+            .search { margin-bottom: var(--space-3); }
+            .picker-list { ${menuStack} }
+            .picker-item { ${choiceRow} }
+            .picker-item > platform-user-chip { min-width: 0; }
+            .picker-meta { font-size: var(--text-xs); color: var(--text-tertiary); }
+            .summary { margin: var(--space-3) 0; }
+            .visibility-label {
+                ${labelBadge}
+                align-self: center;
                 background: var(--glass-solid-subtle);
                 color: var(--text-secondary);
-                font-size: var(--text-sm);
-                font-weight: var(--font-medium);
-                cursor: pointer;
-                padding: var(--space-2) var(--space-3);
-            }
-            .mode-btn[aria-pressed="true"],
-            .chip[aria-pressed="true"] {
-                background: var(--accent-subtle);
-                border-color: var(--accent);
-                color: var(--accent);
-            }
-            .search { margin-bottom: var(--space-3); }
-            .picker-list { display: flex; flex-direction: column; gap: var(--space-2); }
-            .picker-item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                width: 100%;
-                text-align: left;
-                padding: var(--space-3);
-                border: 1px solid transparent;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-primary);
-                cursor: pointer;
-            }
-            .picker-item:hover, .picker-item[aria-current="true"] {
-                background: var(--glass-solid-medium);
-                border-color: var(--glass-border-subtle);
-            }
-            .picker-meta { font-size: var(--text-xs); color: var(--text-tertiary); }
-            .summary {
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-2);
-                margin: var(--space-3) 0;
             }
             .detail-head {
                 display: flex;
@@ -237,32 +208,20 @@ export class FrontendAccessPage extends PlatformPage {
             }
             .grant-title { ${rowTitle} }
             .relation-chip {
-                flex-shrink: 0;
-                padding: 0 var(--space-2);
-                border-radius: var(--radius-full);
+                ${labelBadge}
                 background: var(--accent-subtle);
                 color: var(--accent);
-                font-size: var(--text-xs);
                 font-weight: var(--font-medium);
-                line-height: 1.6;
             }
             .grant-sub { font-size: var(--text-xs); color: var(--text-tertiary); }
             .grant-actions {
-                display: flex;
+                ${actionRow}
                 flex-wrap: wrap;
-                align-items: center;
-                gap: var(--space-1);
                 opacity: 0;
             }
             .grant-row:hover .grant-actions,
             .grant-row:focus-within .grant-actions {
                 opacity: 1;
-            }
-            .skeleton-row {
-                height: 3rem;
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-medium);
-                margin-bottom: var(--space-2);
             }
             .why-drawer {
                 margin-top: var(--space-4);
@@ -648,19 +607,9 @@ export class FrontendAccessPage extends PlatformPage {
     _renderMaster() {
         const ui = readExplorerUi(this._ui.value);
         return html`
-            <div class="mode-row" role="tablist">
-                <button
-                    type="button"
-                    class="mode-btn"
-                    aria-pressed=${ui.mode === 'people' ? 'true' : 'false'}
-                    @click=${() => this._setMode('people')}
-                >${this.t('access_page.mode_people')}</button>
-                <button
-                    type="button"
-                    class="mode-btn"
-                    aria-pressed=${ui.mode === 'objects' ? 'true' : 'false'}
-                    @click=${() => this._setMode('objects')}
-                >${this.t('access_page.mode_objects')}</button>
+            <div class="filter-group spaced" role="group">
+                ${renderFilterTag(this.t('access_page.mode_people'), ui.mode === 'people', () => this._setMode('people'))}
+                ${renderFilterTag(this.t('access_page.mode_objects'), ui.mode === 'objects', () => this._setMode('objects'))}
             </div>
             ${ui.mode === 'people' ? this._renderPeoplePicker() : this._renderObjectPicker()}
         `;
@@ -685,14 +634,14 @@ export class FrontendAccessPage extends PlatformPage {
                 }}
             ></platform-field>
             ${this._members.loading && this._members.items.length === 0
-                ? html`<div class="skeleton-row"></div><div class="skeleton-row"></div>`
+                ? renderSkeletonRows(2)
                 : nothing}
             ${!this._members.loading && members.length === 0
                 ? html`
                     <platform-empty-state icon="search" title=${this.t('access_page.search_empty')}>
-                        <button type="button" class="chip" @click=${() => this._ui.resetPickerSearch(null)}>
+                        <platform-button toolbar density="compact" variant="ghost" @click=${() => this._ui.resetPickerSearch(null)}>
                             ${this.t('access_page.reset_filters')}
-                        </button>
+                        </platform-button>
                     </platform-empty-state>
                 `
                 : html`
@@ -760,13 +709,13 @@ export class FrontendAccessPage extends PlatformPage {
             ${!canSearch
                 ? html`<platform-empty-state icon="search" title=${this.t('access_page.search_hint')}></platform-empty-state>`
                 : this._objects.busy && items.length === 0
-                    ? html`<div class="skeleton-row"></div><div class="skeleton-row"></div>`
+                    ? renderSkeletonRows(2)
                     : !this._objects.busy && items.length === 0
                         ? html`
                             <platform-empty-state icon="search" title=${this.t('access_page.search_empty')}>
-                                <button type="button" class="chip" @click=${() => this._ui.resetPickerSearch(null)}>
+                                <platform-button toolbar density="compact" variant="ghost" @click=${() => this._ui.resetPickerSearch(null)}>
                                     ${this.t('access_page.reset_filters')}
-                                </button>
+                                </platform-button>
                             </platform-empty-state>
                         `
                         : html`
@@ -886,9 +835,9 @@ export class FrontendAccessPage extends PlatformPage {
                             class="id-btn"
                             @click=${() => this._copyObjectId(ui.objectType, ui.objectKey)}
                         >${ui.objectType}:${ui.objectKey}</button>
-                        <button type="button" class="chip" @click=${() => this._retryHydrate()}>
+                        <platform-button toolbar density="compact" variant="ghost" @click=${() => this._retryHydrate()}>
                             ${this.t('access_page.retry_title')}
-                        </button>
+                        </platform-button>
                     ` : nothing}
                 </div>
                 ${href !== '' ? html`
@@ -915,49 +864,31 @@ export class FrontendAccessPage extends PlatformPage {
         }
         const countsByType = summary.counts_by_type;
         return html`
-            <div class="summary">
-                <button
-                    type="button"
-                    class="chip"
-                    aria-pressed=${ui.sourceFilter === '' && ui.grantTypeFilter === '' ? 'true' : 'false'}
-                    @click=${() => this._ui.resetGrantFilters(null)}
-                >${this.t('access_page.summary_explicit', { count: explicitCount })}</button>
+            <div class="filter-group summary">
+                ${renderFilterTag(
+                    this.t('access_page.summary_explicit', { count: explicitCount }),
+                    ui.sourceFilter === '' && ui.grantTypeFilter === '',
+                    () => this._ui.resetGrantFilters(null),
+                )}
                 ${summary.company_visible ? html`
-                    <span class="chip">${this.t('access_page.summary_company_visible')}</span>
+                    <span class="visibility-label">${this.t('access_page.summary_company_visible')}</span>
                 ` : nothing}
-                <button
-                    type="button"
-                    class="chip"
-                    aria-pressed=${ui.sourceFilter === 'group' ? 'true' : 'false'}
-                    @click=${() => this._ui.setSourceFilter({
-                        sourceFilter: ui.sourceFilter === 'group' ? '' : 'group',
-                    })}
-                >${this.t('access_page.summary_groups', { count: groupCount })}</button>
-                ${Object.keys(countsByType).map((typeName) => html`
-                    <button
-                        type="button"
-                        class="chip"
-                        aria-pressed=${ui.grantTypeFilter === typeName ? 'true' : 'false'}
-                        @click=${() => this._ui.setGrantTypeFilter({
-                            grantTypeFilter: ui.grantTypeFilter === typeName ? '' : typeName,
-                        })}
-                    >${this.t(`access_page.type_${typeName}`)} · ${countsByType[typeName]}</button>
-                `)}
+                ${renderFilterTag(
+                    this.t('access_page.summary_groups', { count: groupCount }),
+                    ui.sourceFilter === 'group',
+                    () => this._ui.setSourceFilter({ sourceFilter: ui.sourceFilter === 'group' ? '' : 'group' }),
+                )}
+                ${Object.keys(countsByType).map(typeName => renderFilterTag(
+                    html`${this.t(`access_page.type_${typeName}`)} · ${countsByType[typeName]}`,
+                    ui.grantTypeFilter === typeName,
+                    () => this._ui.setGrantTypeFilter({ grantTypeFilter: ui.grantTypeFilter === typeName ? '' : typeName }),
+                ))}
             </div>
         `;
     }
 
     _renderGrantList() {
-        if (this._busy()) {
-            return html`
-                <div class="skeleton-row"></div>
-                <div class="skeleton-row"></div>
-                <div class="skeleton-row"></div>
-                <div class="skeleton-row"></div>
-                <div class="skeleton-row"></div>
-                <div class="skeleton-row"></div>
-            `;
-        }
+        if (this._busy()) return renderSkeletonRows(6);
         const ui = readExplorerUi(this._ui.value);
         const payload = ui.mode === 'people' ? this._byUser.lastResult : this._byObject.lastResult;
         const error = ui.mode === 'people' ? this._byUser.error : this._byObject.error;
@@ -991,7 +922,7 @@ export class FrontendAccessPage extends PlatformPage {
                     hint=${this.t('access_page.empty_user_description')}>
                     ${payload.company_visible ? html`
                         <div class="summary">
-                            <span class="chip">${this.t('access_page.summary_company_visible')}</span>
+                            <span class="visibility-label">${this.t('access_page.summary_company_visible')}</span>
                         </div>
                     ` : nothing}
                 </platform-empty-state>

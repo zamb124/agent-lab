@@ -1,5 +1,6 @@
 import { MOBILE_MAX_WIDTH_PX } from '../utils/viewport-breakpoints.js';
 import type { ClientToolsHandler } from '../flow-ui/runtime/flow-ui-client.js';
+import { companyNamespaceHeader } from '../utils/platform-namespace-header.js';
 import { prepareChatStorage } from '../utils/platform-storage.js';
 import { mobileShell, reportRenderedRoute } from '../utils/mobile-shell.js';
 /**
@@ -93,7 +94,7 @@ import '../components/platform-work-item-modal.js';
 import '../components/platform-services-modal.js';
 import '../components/platform-file-viewer-modal.js';
 import './platform-services-page.js';
-import '../flow-ui/shell/drawer.js';
+import { FlowUIDrawer } from '../flow-ui/shell/drawer.js';
 
 export interface PlatformAssistantStaticConfig {
     serviceId: string;
@@ -474,7 +475,14 @@ export class PlatformApp extends PlatformElement {
                 throw new Error('PlatformApp Lara context requires route params object');
             }
             const config = this._platformAssistantConfig();
+            const auth = this._authSelect.value;
             const serviceContext = await this.getPlatformAssistantContextVariables(routeKey, params);
+            const current = this._routerSelect.value;
+            const session = this._authSelect.value;
+            if (!this.isConnected || current.routeKey !== routeKey || current.params !== params
+                || auth.activeCompanyId !== session.activeCompanyId || auth.user?.user_id !== session.user?.user_id) {
+                throw new Error(this.t('draft_review.screen_changed', null, 'platform'));
+            }
             if (!serviceContext || typeof serviceContext !== 'object' || Array.isArray(serviceContext)) {
                 throw new Error('PlatformApp Lara context hook must return an object');
             }
@@ -536,9 +544,20 @@ export class PlatformApp extends PlatformElement {
         return html`<slot></slot>`;
     }
 
+    protected get assistantDrawer() {
+        const drawer = this.renderRoot.querySelector('flow-ui-drawer');
+        return drawer instanceof FlowUIDrawer ? drawer : null;
+    }
+
+    /** Keep the conversation and pending tool call alive while revealing the workspace. */
+    protected collapseAssistant() {
+        this.assistantDrawer?.dispatchEvent(new Event('flow-ui-drawer-close'));
+    }
+
     override async connectedCallback(): Promise<void> {
         super.connectedCallback();
         this._ensureRouteMotionSubscription();
+        this.useDomEvent(this, 'draft-review-start', () => this.collapseAssistant());
         this.useDomEvent(this, 'focusin', () => this.positionToasts());
         this.useDomEvent(window.visualViewport ?? window, 'resize', () => this.positionToasts());
         if (this._userLoadDispatched) return;
@@ -761,7 +780,7 @@ export class PlatformApp extends PlatformElement {
                     profile: 'spa',
                     showLauncher: config.showLauncher && this.shouldShowAssistantLauncher(routeKey),
                     launcherPosition,
-                    getRequestHeaders: async () => ({}),
+                    getRequestHeaders: () => companyNamespaceHeader(companyId),
                     serviceId: config.serviceId,
                     companyId: companyId.trim(),
                     voiceEnabled,

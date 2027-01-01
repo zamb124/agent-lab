@@ -90,13 +90,14 @@ final class LaunchPanel extends LinearLayout {
         retry.setTextColor(0xff191934);
         retry.setTextSize(17);
         retry.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        retry.setMinHeight(Math.round(54 * density));
+        retry.setMinHeight(Math.round(config.getInt("retryMinHeight", 0) * density));
         retry.setPaddingRelative(gap * 2, gap / 2, gap * 2, gap / 2);
         retry.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_retry, 0, 0, 0);
-        retry.setCompoundDrawablePadding(Math.round(10 * density));
+        retry.setCompoundDrawablePadding(Math.round(config.getInt("retryIconGap", 0) * density));
         GradientDrawable pill = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
             new int[] { 0xffc8cfff, 0xffaaaaff });
-        pill.setCornerRadius(100 * density);
+        retry.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+            pill.setCornerRadius((bottom - top) / 2f));
         pill.setStroke(Math.max(1, Math.round(density)), 0x60ffffff);
         retry.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33191934), pill, null));
         retry.setOnClickListener(v -> restart());

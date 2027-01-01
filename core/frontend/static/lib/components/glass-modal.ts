@@ -4,7 +4,7 @@
  */
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
-import { surfacePressStyles } from '../styles/shared/button.styles.js';
+import { surfacePressStyles, toolbarIconAction } from '../styles/shared/button.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { nextModalLayerZIndex, ownsModalDismiss, trackModalLayer } from '../utils/modal-z-stack.js';
 import { CoreEvents } from '../events/contract.js';
@@ -236,6 +236,7 @@ export class GlassModal extends PlatformElement {
             }
 
             .header-buttons {
+                --modal-icon-bg: var(--glass-tint-medium);
                 --modal-action-gap: var(--space-2);
                 display: flex;
                 align-items: center;
@@ -244,30 +245,21 @@ export class GlassModal extends PlatformElement {
             }
 
             .header-buttons platform-button[icon-only] {
+                --platform-btn-ghost-bg: var(--modal-icon-bg);
                 --platform-button-icon-size: var(--toolbar-action-height);
             }
 
             .header-btn {
+                ${toolbarIconAction}
                 -webkit-tap-highlight-color: transparent;
-                box-sizing: border-box;
-                padding: 0;
-                width: var(--toolbar-action-height);
-                height: var(--toolbar-action-height);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                background: var(--glass-tint-medium);
+                background: var(--modal-icon-bg);
                 border: none;
-                border-radius: var(--radius-full);
                 color: var(--text-secondary);
                 font-size: var(--text-sm);
-                cursor: pointer;
                 transition: var(--motion-transition-interactive);
-                flex-shrink: 0;
             }
 
             .header-btn platform-icon { display: flex; }
-            .header-btn.fullscreen-btn { background: transparent; }
             .header-btn.fullscreen-btn[aria-pressed="true"] { color: var(--accent); }
             @media (hover: hover) and (pointer: fine) {
                 .header-btn:enabled:hover {

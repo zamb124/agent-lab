@@ -45,6 +45,19 @@ export function catalogChoices<T extends { unavailableReason?: UnavailableReason
         .sort(availableFirst);
 }
 
+export function flowUISkillTitle(locale: string, id: string, fallback = id): string {
+    const key = 'skill_title_' + id.replaceAll('-', '_');
+    const name = Object.hasOwn(FLOW_UI_TEXT.ru, key) ? flowUIText(locale, key) : fallback;
+    return flowUIText(locale, 'assistant_skill', { name });
+}
+
+export function flowUIToolTitle(locale: string, name: string): string {
+    if (name === 'search') return flowUIText(locale, 'assistant_search');
+    const key = 'tool_title_' + name;
+    if (Object.hasOwn(FLOW_UI_TEXT.ru, key)) return flowUIText(locale, key);
+    return flowUIText(locale, 'assistant_tool', { name: name.replaceAll('_', ' ') });
+}
+
 export function flowUIText(locale: string, key: string, vars?: Record<string, string>): string {
     const bundle: Record<string, string> = FLOW_UI_TEXT[locale.toLowerCase().startsWith('ru') ? 'ru' : 'en'];
     const template = bundle[key];

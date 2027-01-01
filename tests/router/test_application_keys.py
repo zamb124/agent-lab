@@ -108,6 +108,7 @@ def test_admission_requires_the_exact_published_binding() -> None:
         _ = RouterApplicationAccess.bind_selection(iter(incompatible), call, [target])
 
 
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_project_models_are_isolated_across_companies(
     frontend_client: AsyncClient, auth_principal: Principal, unique_id: str,
     frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch, control: RouterControl,
@@ -266,6 +267,7 @@ async def test_rotation_cutoff_and_administrator_race(
     assert [require_json_object(row, "event")["revision"] for row in entries] == [1, 0]
 
 
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_offer_confirmation_is_scoped_and_read_only(
     frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
     application_url: str, router_control_url: Router, control: RouterControl,
@@ -507,7 +509,7 @@ async def test_publication_can_pin_model_provider_or_one_company_connection(
     access.catalog_revision, offline_url = offline_catalog
     monkeypatch.setattr(frontend_di.router_http, "access", access)
     entry = AIModelRecord(provider="openai", model_id=primary.provider_model, availability_status="available",
-                          capabilities=(AICapability.LLM_CHAT,))
+                          capabilities=(AICapability.LLM_CHAT,), payload={"endpoints": ["chat/completions"]})
     _ = await AIModelRecord.set(entry)
     try:
         response = await frontend_client.get(f"{KEYS}/project-models", headers=headers)
@@ -659,6 +661,7 @@ async def test_published_chat_contract(
         assert reply.choices[0].message.content == "ok" and sends == ["Bearer portable-key"] * 2
 
 
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_model_publication_requires_approval_and_never_switches_after_dispatch(
     frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
     application_url: str, router_control_url: Router, control: RouterControl,
@@ -773,7 +776,7 @@ async def test_managed_publication_confirms_every_recipient_and_charges_only_the
     await BillingResourcePrice.replace_catalog(tenant, {"llm": {"*": 0.001}})
     entries = [AIModelRecord(
         provider=item.provider, model_id=item.provider_model, availability_status="available",
-        capabilities=(AICapability.LLM_CHAT,), supports_tools=True,
+        capabilities=(AICapability.LLM_CHAT,), supports_tools=True, payload={"endpoints": ["chat/completions"]},
     ) for item in (first, second)]
 
     async def preview() -> RouterProjectCatalog:
@@ -909,7 +912,7 @@ async def test_builtin_byok_catalog_respects_status_and_method_context(
     )
     item = AIModelRecord(
         provider=provider, model_id=uuid4().hex, availability_status="disabled",
-        capabilities=(AICapability.LLM_CHAT,), context_length=131072,
+        capabilities=(AICapability.LLM_CHAT,), context_length=131072, payload={"endpoints": ["chat/completions"]},
     )
     target = RouterTarget(
         company_id=record.company_id, project_id="support", user_id=record.created_by,
@@ -930,8 +933,7 @@ async def test_builtin_byok_catalog_respects_status_and_method_context(
         return require_json_object(require_json_object(rows[0])["byok"])
 
     try:
-        if provider != "openai":
-            assert not await preview()
+        assert not await preview()
         _ = await AIModelRecord.set(item)
         async with sdk(application_url, secret) as client:
             assert not await preview()
@@ -959,6 +961,7 @@ async def test_builtin_byok_catalog_respects_status_and_method_context(
 
 
 @pytest.mark.parametrize("mode", ["byok", "managed"])
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_application_key_lifecycle(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
     application_url: str, router_control_url: Router, control: RouterControl, mode: str, auth_principal: Principal,
@@ -1037,10 +1040,16 @@ async def test_application_key_lifecycle(
             with pytest.raises(PermissionDeniedError):
                 _ = await ask()
         if managed:
-            blocked = AIModelRecord(provider="openai", model_id=key_id, availability_status="disabled")
+            blocked = AIModelRecord(
+                provider="openai", model_id=key_id, capabilities=(AICapability.LLM_CHAT,),
+                payload={"endpoints": ["chat/completions"]},
+            )
             access.deployment.routes = [target.model_copy(update={"provider_model": blocked.model_id})]
-            assert [item.id for item in (await client.models.list()).data] == ["test/chat"]
+            assert not (await client.models.list()).data
             try:
+                _ = await AIModelRecord.set(blocked)
+                assert [item.id for item in (await client.models.list()).data] == ["test/chat"]
+                blocked.availability_status = "disabled"
                 _ = await AIModelRecord.set(blocked)
                 assert not (await client.models.list()).data
                 with pytest.raises(PermissionDeniedError):
@@ -1552,6 +1561,7 @@ async def test_invalid_policy(
 
 
 @pytest.mark.parametrize("change", ["withdraw", "revoke", "pause"])
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_authority_change_during_network_selection(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
     control: RouterControl, change: str, monkeypatch: pytest.MonkeyPatch,
@@ -1571,8 +1581,8 @@ async def test_authority_change_during_network_selection(
     access.proxy = ProxyConfig(enabled=True, proxies=["https://old.test", "https://new.test"])
     fastest = control.egress.preference.fastest
 
-    async def rotate(scope: str, routes: list[str]) -> str | None:
-        selected = await fastest(scope, routes)
+    async def rotate(scope: str, routes: list[str], *, reserve_probe: bool) -> list[str] | None:
+        selected = await fastest(scope, routes, reserve_probe=reserve_probe)
         if change == "withdraw":
             access.proxy.proxies = ["https://new.test"]
         elif change == "pause":
@@ -1601,6 +1611,7 @@ async def test_authority_change_during_network_selection(
 
 
 @pytest.mark.parametrize("reason", ["revoked", "demoted", "expired", "paused"])
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_lost_authority_does_not_strand_a_reservation(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
     control: RouterControl, reason: str, monkeypatch: pytest.MonkeyPatch,
@@ -1717,11 +1728,11 @@ async def test_router_projects_cross_page_and_concurrent_edit(
 
 
 @pytest.mark.parametrize("profile", ["single", "shared-project", "version", "companies"])
-@pytest.mark.parametrize("published", [False, True], ids=["dynamic", "published"])
+@pytest.mark.parametrize("delivery", ["dynamic", "published", "direct"])
 async def test_byok_local_load(
-    router_binary_sha256: str, published: bool, planned_url: str, publication_release: str,
+    router_binary_sha256: str, delivery: str, probe_url: str, publication_release: str,
     frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, profile: str,
-    application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+    router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import asyncio
     import json
@@ -1730,9 +1741,11 @@ async def test_byok_local_load(
     from scripts.testing.paths import RUN_DIR
     from tests.router.probe_traces import ProbeTraces
 
+    published = delivery != "dynamic"
+    direct = delivery == "direct"
     companies = profile == "companies"
     key_count = 4 if profile in ("shared-project", "companies") else 1
-    traces = ProbeTraces(frontend_di.router_http)
+    traces = ProbeTraces(frontend_di.router_http, direct=direct)
     monkeypatch.setattr(frontend_di.router_http, "handle", traces.handle)
     origin, sends, _ = router_control_url
     auth_headers = auth_principal.headers
@@ -1780,7 +1793,7 @@ async def test_byok_local_load(
         async with asyncio.timeout(70 if companies else 40):
             data, _ = await process.communicate(json.dumps({
                 "multi_company": companies,
-                "url": planned_url if published else application_url,
+                "url": probe_url,
                 "provider": target.endpoint, "keys": [secret for _, secret in issued],
             }).encode())
     finally:
@@ -1796,7 +1809,8 @@ async def test_byok_local_load(
     assert all(value not in str(report) for value in [*upstream_keys, "client-key", "unused-key"])
     suffix = "" if profile == "single" else f"-{profile}"
     if published:
-        suffix += "-published"
+        suffix += "-" + delivery
+    report["direct_receipts"] = direct
     report["published"] = published
     report["router_binary_sha256"] = router_binary_sha256
     _ = (RUN_DIR / f"router-local-load{suffix}.json").write_text(json.dumps(report), encoding="utf-8")
@@ -1821,6 +1835,8 @@ async def test_byok_local_load(
             stages = ("identity", "roles", "egress", "key_lock", "company_lock", "resolve", "reserve", "commit")
             means = require_json_object(run["stage_mean_ms"])
             observed = _router_counts(snapshot)
+            assert observed["router_receipts_direct_total"] == (admitted if direct else 0)
+            assert observed["router_receipts_deferred_total"] == observed["router_receipt_storage_errors_total"] == 0
             for metric in ("admission", "upstream_headers", "confirmation", *(f"admission_{stage}" for stage in stages)):
                 duration = means[metric]
                 assert isinstance(duration, float) and duration >= 0
@@ -1839,7 +1855,7 @@ async def test_byok_local_load(
         projects = await frontend_client.get(f"{KEYS}/project-limits", headers=owner.headers)
         rows = parse_json_object(projects.content)["items"]
         assert isinstance(rows, list) and require_json_object(rows[0])["byok_admissions"] == expected[key]
-        if companies:
+        if companies or key_count == 1:
             assert await RouterOperation.objects.filter(
                 company_id=owner.company_id, project_id="support", principal_id=issued[i][0].key_id,
                 state="settled", cost_origin="company", held_rub=0, charged_rub=0,

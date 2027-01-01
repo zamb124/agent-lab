@@ -1,9 +1,10 @@
 /**
  * Console namespaces page — admin list of company_workspace + personal.
  */
+import { cardSurface } from '@platform/lib/styles/shared/glass.styles.js';
 import '@platform/lib/components/platform-button.js';
 import { html, css, nothing } from 'lit';
-import { filterGroupStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { filterGroupStyles, renderFilterTag } from '@platform/lib/components/filter-tag.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -26,10 +27,8 @@ export class FrontendNamespacesPage extends PlatformPage {
                 gap: var(--space-3);
             }
             .card {
+                ${cardSurface}
                 padding: var(--space-4);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                background: var(--glass-solid-subtle);
             }
             .card-title {
                 font-weight: var(--font-semibold);
@@ -106,15 +105,10 @@ export class FrontendNamespacesPage extends PlatformPage {
                 <platform-button slot="actions" icon="plus" aria-label=${t('namespaces_page.create')}
                     @click=${() => this.openModal('frontend.namespace_create')}></platform-button>
             </page-header>
-            <div class="filter-group">
-                ${['all', 'company_workspace', 'personal'].map((kind) => html`
-                    <button
-                        type="button"
-                        class="filter-tag surface-action"
-                        aria-pressed=${this._kindFilter === kind ? 'true' : 'false'}
-                        @click=${() => this._setFilter(kind)}
-                    >${t(`namespaces_page.filter_${kind}`)}</button>
-                `)}
+            <div class="filter-group spaced">
+                ${['all', 'company_workspace', 'personal'].map(kind => renderFilterTag(
+                    t(`namespaces_page.filter_${kind}`), this._kindFilter === kind, () => this._setFilter(kind),
+                ))}
             </div>
 
             ${loading

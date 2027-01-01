@@ -1,3 +1,4 @@
+import { responsiveColumns } from '../styles/shared/grid.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -29,7 +30,7 @@ export class PlatformIconPicker extends PlatformElement {
 
             .trigger {
                 width: 100%;
-                min-height: 44px;
+                min-height: var(--control-height);
                 border: 1px solid var(--networkle-stroke);
                 border-radius: var(--control-radius);
                 background: var(--networkle-surface-elevated);
@@ -77,7 +78,7 @@ export class PlatformIconPicker extends PlatformElement {
                 width: min(560px, 90vw);
                 padding: var(--space-2);
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+                ${responsiveColumns('auto-fill', 132)}
                 gap: var(--space-2);
             }
 

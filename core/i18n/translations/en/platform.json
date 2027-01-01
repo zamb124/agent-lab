@@ -1,4 +1,14 @@
 {
+    "draft_review": {
+        "screen_changed": "The screen changed. Please send your request again from the intended page.",
+        "previous": "Previous change",
+        "next": "Next change",
+        "apply_all": "Apply all",
+        "title": "Changes from Lara",
+        "apply": "Apply",
+        "reject": "Reject",
+        "hint": "Changes stay in your draft. Use Undo in the editor to revert them all at once."
+    },
     "agreement": {
         "topup": "Add RUB {amount} to the balance of {company}. The recipient is {seller}. You will pay on T-Bank’s website. We credit your balance once the bank confirms payment. This is a one-time payment. Your plan and rates will stay the same.",
         "pay": "Pay RUB {amount} at T-Bank",
@@ -1291,6 +1301,7 @@
         "title": "Retrieval options"
     },
     "resizable_split": {
+        "height_aria": "Resize panel height",
         "handle_aria": "Resize panel"
     },
     "routes": {
@@ -1475,7 +1486,6 @@
         "running": "running…",
         "search_no_results": "No spans match the filter",
         "search_placeholder": "Filter spans…",
-        "status_running": "RUNNING",
         "timeline_unavailable": "Timeline needs span start times"
     },
     "tree": {

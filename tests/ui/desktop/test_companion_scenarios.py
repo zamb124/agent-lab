@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import cast
 
 import httpx2
@@ -231,7 +232,7 @@ async def test_desktop_companion_first_run(
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
 async def test_desktop_companion_approval_flow(
-    scenario: ScenarioRecorder, desktop: DesktopBridge
+    scenario: ScenarioRecorder, desktop: DesktopBridge, tmp_path: Path
 ) -> None:
     page = desktop.page
     shell = await open_workspace_chat_window(desktop)
@@ -244,6 +245,11 @@ async def test_desktop_companion_approval_flow(
     card = shell.locator(".approval .card")
     await expect(card).to_be_visible(timeout=20_000)
     await expect(card.locator("pre")).to_contain_text("+Продажи за квартал выросли на 18%.")
+    for kind, change in (("removed", "12%"), ("added", "18%")):
+        line = card.locator(f'pre [data-kind="{kind}"]')
+        await expect(line).to_contain_text(change)
+        await expect(line).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    _ = await card.screenshot(path=tmp_path / "device-edit.png", animations="disabled")
     always = card.get_by_role("button", name="Разрешать в этой папке до перезапуска", exact=True)
     await expect(always).to_be_visible()
     await scenario.step(
@@ -567,7 +573,7 @@ async def test_desktop_companion_live_local_tool_roundtrip(
         timeout=90_000
     )
     local_chip = shell.locator(
-        '.fu-chip[data-kind="local_tool"]', has_text="read · documents/отчёт.txt"
+        '.fu-chip[data-kind="local_tool"]', has_text="Чтение локального файла · documents/отчёт.txt"
     )
     await flows_reveal_activity(local_chip.first, timeout=20_000)
     await scenario.step(
@@ -577,13 +583,13 @@ async def test_desktop_companion_live_local_tool_roundtrip(
         label_en="Live local tool chip",
         details=(
             (
-                "Раскройте историю действий и найдите значок устройства. Рядом указаны `read` и имя файла. Сверьте "
+                "Раскройте историю действий и найдите значок устройства. Рядом указаны действие и имя файла. Сверьте "
                 "путь с тем, который отправили в сообщении."
             )
         ),
         details_en=(
             (
-                "Expand the activity history and find the device icon. The `read` action and filename appear next to it. Check "
+                "Expand the activity history and find the device icon. The action and filename appear next to it. Check "
                 "the path against the one in your message."
             )
         ),

@@ -1,3 +1,4 @@
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import type { CrawlJob } from '@platform/lib/events/wire/search.gen.js';
 import { inlineHeading } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
@@ -58,9 +59,7 @@ export class CrawlReportRunningBanner extends PlatformElement {
                 .stat-item { flex-wrap: wrap; }
             }
             .pulse-dot {
-                width: 8px;
-                height: 8px;
-                border-radius: var(--radius-full);
+                ${statusDot}
                 background: var(--accent);
             }
             @media (prefers-reduced-motion: no-preference) {

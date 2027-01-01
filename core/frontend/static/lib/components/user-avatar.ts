@@ -1,4 +1,5 @@
 /** Одна цепочка загрузки для меню, чипа и профиля. Имя доступно на родительском элементе. */
+import { roundTile } from '../styles/shared/icon-tile.styles.js';
 import { css, html, type ReactiveControllerHost, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { DEFAULT_PLACEHOLDER_AVATAR_COLLECTION, PLACEHOLDER_FLOW_COLLECTION, resolveAvatarImageSrc } from '../utils/placeholder-avatar.js';
@@ -10,28 +11,28 @@ interface AvatarUser {
     is_flow_employee?: boolean | undefined;
 }
 
+export function avatarFrame(size: 24 | 32 | 36 | 96) {
+    return css`
+        ${roundTile(size)}
+        overflow: hidden;
+        & > img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+    `;
+}
+
 export const accountAvatarStyles = css`
     .user-avatar {
-        width: 36px;
-        height: 36px;
-        flex-shrink: 0;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: var(--radius-full);
+        ${avatarFrame(36)}
         background: var(--accent-gradient);
         color: white;
         font-weight: var(--font-bold);
         font-size: var(--text-base);
-        overflow: hidden;
     }
     .user-avatar:has(img) { background: var(--glass-solid-subtle); }
-    .user-avatar img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-    }
 `;
 
 export class UserAvatar {

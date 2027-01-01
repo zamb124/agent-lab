@@ -57,14 +57,20 @@ def main() -> None:
 
 def _plan(args: _Args) -> dict[str, object]:
     bootstrap_test_environment()
+    return latency_plan(args.language, count=args.count, markers=args.markers, transport=args.transport, hot=args.hot)
+
+
+def latency_plan(
+    languages: list[str], *, count: int, markers: bool, transport: bool, hot: bool,
+) -> dict[str, object]:
     requests = [
         request(language, code).model_dump(mode="json")
-        for language, code in programs(markers=args.markers)
-        if not args.language or language in args.language
+        for language, code in programs(markers=markers)
+        if not languages or language in languages
     ]
     return {
-        "mode": "latency", "count": args.count, "requests": requests,
-        "markers": args.markers, "transport": args.transport, "hot": args.hot,
+        "mode": "latency", "count": count, "requests": requests,
+        "markers": markers, "transport": transport, "hot": hot,
     }
 
 

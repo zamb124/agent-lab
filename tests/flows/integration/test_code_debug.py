@@ -1,6 +1,7 @@
 """Сеанс исполнения удерживает одну VM от первой строки до результата."""
 
 import asyncio
+import hashlib
 from contextlib import asynccontextmanager
 from decimal import Decimal
 from time import perf_counter
@@ -10,12 +11,14 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
+from apps.flows.src.models.code_api import ExecuteResponse, ValidateResponse
 from apps.frontend.di import FrontendDi
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityManifest, CodeValidationRequest
 from core.capabilities.debug import (
     DebugAction,
     DebugChannel,
     DebugCommand,
+    DebugException,
     DebugPage,
     DebugPageEntry,
     DebugPause,
@@ -32,6 +35,7 @@ from scripts.testing.sandbox_kata import warm_guest
 from tests.fixtures.auth import set_test_company_member_roles
 from tests.sandbox.debug_samples import (
     DEBUG_SOURCES,
+    EXCEPTION_SOURCES,
     FIRST_START_SECONDS,
     PAGED_SOURCE,
     REPEAT_START_SECONDS,
@@ -59,12 +63,12 @@ async def debug_session(flows_client: AsyncClient, auth_headers_system: dict[str
             assert not run.done(), run.result().text
             await asyncio.sleep(0.055)
 
-    async def resume(pause: DebugPause, action: DebugAction) -> None:
+    async def resume(pause: DebugPause | DebugException, action: DebugAction) -> None:
         command = {**session, "action": action, "pause_id": str(pause.pause_id)}
         resumed = await flows_client.post(url + "debug", headers=auth_headers_system, json=command)
         assert resumed.status_code == 200, resumed.text
         assert not DebugStatus.model_validate_json(resumed.content).stale
-        if action == "over":
+        if action in ("over", "finish"):
             repeated = await flows_client.post(url + "debug", headers=auth_headers_system, json=command)
             assert repeated.status_code == 200, repeated.text
             assert DebugStatus.model_validate_json(repeated.content).stale
@@ -438,3 +442,104 @@ async def test_typed_values_never_invoke_getters(
         await resume(pause, "continue")
         result = await run
         assert result.json()["output_state"]["result"] == 42, result.text
+
+
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.parametrize("node_type", ["code", "map"])
+@pytest.mark.parametrize("debug", [False, True])
+@pytest.mark.timeout(200)
+@pytest.mark.usefixtures("flows_service", "sandbox_services")
+async def test_exception_stack_matches_original_source(
+    language: str, node_type: str, debug: bool, flows_client: AsyncClient, auth_headers_system: dict[str, str],
+) -> None:
+    code, lines = EXCEPTION_SOURCES[language]
+    config: JsonObject = {"language": language, "code": code, "entrypoint": "run"}
+    if node_type == "map":
+        config["input_mapping"] = {"items": [0]}
+    payload: JsonObject = {"node_type": node_type, "state": {}, "node_config": config}
+    url = "/flows/api/v1/code/"
+    held = None
+    if debug:
+        payload["debug"] = {"break_on_exception": True}
+        async with debug_session(flows_client, auth_headers_system, payload) as (run, get_pause, resume):
+            async with asyncio.timeout(165):
+                pause = await get_pause()
+                await resume(pause, "continue")
+                session = {"session_id": require_json_object(payload["debug"])["session_id"]}
+                while True:
+                    status = await flows_client.post(url + "debug", headers=auth_headers_system, json=session)
+                    assert status.status_code == 200
+                    view = DebugStatus.model_validate_json(status.content)
+                    assert view.pause is None and view.page is None
+                    if view.exception:
+                        held = view.exception
+                        break
+                    assert not run.done(), run.result().text
+                    await asyncio.sleep(0.055)
+                assert held.call_id == pause.call_id and held.pause_id != pause.pause_id and held.remaining_ms > 0
+                rejected = await flows_client.post(
+                    url + "debug", headers=auth_headers_system,
+                    json={**session, "pause_id": str(held.pause_id), "action": "into"},
+                )
+                assert DebugStatus.model_validate_json(rejected.content).stale
+                await resume(held, "finish")
+                response = await run
+    else:
+        response = await flows_client.post(url + "execute", headers=auth_headers_system, timeout=165, json=payload)
+    assert response.status_code == 200, response.text
+    result = ExecuteResponse.model_validate_json(response.content)
+    assert not result.success and result.failure_count == len(result.failures) == 1, result
+    assert result.failures[0].item_index == (0 if node_type == "map" else None)
+    error = result.failures[0].error
+    if held:
+        assert held.error == error
+    diag = error.diagnostic
+    assert diag and diag.source.revision == "sha256:" + hashlib.sha256(code.encode()).hexdigest(), diag
+    assert diag.source.language == language and diag.source.entrypoint == "run"
+    frames = [frame for frame in diag.frames if frame.scope == "user"]
+    assert [frame.function for frame in frames] == ["inner", "run"], diag
+    for frame, expected in zip(frames, lines, strict=True):
+        loc = frame.location
+        assert loc.kind != "unavailable", diag
+        assert (loc.line if loc.kind == "line" else loc.start[0]) == expected, diag
+    root = frames[0].location
+    if language == "python":
+        assert root.kind == "range" and root.start == [6, 26] and root.end == [6, 32], diag
+    if language in ("javascript", "typescript"):
+        assert root.kind == "point"
+        prefix = code.splitlines()[5].split("new Error")[0]
+        assert root.start == [6, len(prefix.encode("utf-16-le")) // 2 + 1], diag
+        assert frames[0].role == "creation"
+
+
+@pytest.mark.usefixtures("flows_service", "sandbox_services")
+async def test_map_partial_failures_keep_indices_and_do_not_leak_into_state(
+    flows_client: AsyncClient, auth_headers_system: dict[str, str],
+) -> None:
+    body = await flows_client.post("/flows/api/v1/code/execute", headers=auth_headers_system, timeout=160, json={
+        "node_type": "map", "state": {"items": [1, 0, 3, 0]},
+        "node_config": {"language": "python", "code": "def run(args, state):\n    return 3 / args['item']",
+                        "entrypoint": "run", "input_mapping": {"items": "@state:items"},
+                        "failure_policy": "collect_errors"},
+    })
+    result = ExecuteResponse.model_validate_json(body.content)
+    assert result.success and result.failure_count == 2, result
+    assert [failure.item_index for failure in result.failures] == [1, 3]
+    assert all(f.error.diagnostic and f.error.diagnostic.frames[0].function == "run" for f in result.failures)
+    assert result.output_state and "diagnostic" not in str(result.output_state)
+
+
+@pytest.mark.usefixtures("flows_service", "sandbox_services")
+async def test_source_error_has_a_verified_build_position(
+    flows_client: AsyncClient, auth_headers_system: dict[str, str],
+) -> None:
+    code = "\n\ndef run(args, state):\n    return 5 + )\n"
+    body = await flows_client.post("/flows/api/v1/code/validate", headers=auth_headers_system, json={
+        "code": code, "language": "python", "entrypoint": "run", "kind": "node",
+    })
+    result = ValidateResponse.model_validate_json(body.content)
+    assert not result.valid and result.execution_error, result
+    diag = result.execution_error.diagnostic
+    assert diag and diag.kind == "build" and diag.source.revision == "sha256:" + hashlib.sha256(code.encode()).hexdigest()
+    loc = diag.frames[0].location
+    assert loc.kind == "point" and loc.start[0] == 4

@@ -19,8 +19,8 @@ from core.ai.models.contracts import (
 )
 from core.ai.providers import AICapability
 from core.models.platform_model import PlatformModel, instant_field
-from core.types import JsonObject
-from core.utils.time import Instant, utcnow
+from core.types import JsonObject, require_json_object
+from core.utils.time import Instant, parse_instant, utcnow
 
 _BLOCKED_STATUSES: tuple[AIAvailabilityStatus, ...] = ("disabled", "unavailable")
 
@@ -37,18 +37,22 @@ class CatalogEntry(BaseModel):
     capabilities: tuple[AICapability, ...]
     supports_tools: bool = False
     input_modalities: tuple[str, ...] = ()
+    output_modalities: tuple[str, ...] = ()
     context_length: int | None = None
     storage_dimension: int | None = None
     native_dimension: int | None = None
     mrl_output_dimension: int | None = None
     metadata_status: AIModelMetadataStatus = "discovered"
     is_free: bool | None = None
+    free_reason: str | None = None
     free_policy: str | None = None
     last_seen_at: Instant | None = None
 
     payload: JsonObject = Field(default_factory=dict, exclude=True)
 
-    def supports(self, capability: str) -> bool:
+    def supports(self, capability: str, *, storage_dimension: int | None = None) -> bool:
+        if capability == AICapability.EMBEDDING and storage_dimension is not None and self.storage_dimension != storage_dimension:
+            return False
         return capability in self.capabilities and (
             capability not in WINDOW_REQUIRED or positive_tokens(self.context_length) is not None
         )
@@ -138,8 +142,8 @@ class AIModelRecord(PlatformModel):
         if not ids:
             return {}
         fields = [
-            "provider", "model_id", "capabilities", "availability_status", "is_free", "free_policy",
-            "context_length", "last_seen_at", "supports_tools", "input_modalities",
+            "provider", "model_id", "capabilities", "availability_status", "is_free", "free_policy", "free_reason",
+            "context_length", "last_seen_at", "supports_tools", "input_modalities", "output_modalities",
         ]
         if include_payload:
             fields.append("payload")
@@ -148,12 +152,14 @@ class AIModelRecord(PlatformModel):
 
     @classmethod
     async def catalog_entries_asc(
-        cls, providers: list[str], *, dimensions: bool = False,
+        cls, providers: list[str], *, dimensions: bool = False, include_payload: bool = False,
     ) -> list[CatalogEntry]:
-        """One ordered projection, without provider payloads or pricing."""
+        """Load provider details only for callers that need the wire contract."""
         if not providers:
             return []
         fields = ["provider", "model_id", "capabilities", "availability_status", "context_length"]
+        if include_payload:
+            fields.append("payload")
         if dimensions:
             fields.extend(("storage_dimension", "native_dimension", "mrl_output_dimension", "metadata_status"))
         rows = await (
@@ -166,11 +172,12 @@ class AIModelRecord(PlatformModel):
 
     @classmethod
     async def model_ids_by_providers_asc(
-        cls, providers: list[str], capability: AICapability,
+        cls, providers: list[str], capability: AICapability, *, storage_dimension: int | None = None,
     ) -> dict[str, list[str | JsonObject]]:
         groups: dict[str, list[str | JsonObject]] = {provider: [] for provider in providers}
-        for entry in await cls.catalog_entries_asc(providers):
-            if entry.supports(capability):
+        dimensions = capability == AICapability.EMBEDDING and storage_dimension is not None
+        for entry in await cls.catalog_entries_asc(providers, dimensions=dimensions):
+            if entry.supports(capability, storage_dimension=storage_dimension):
                 groups[entry.provider].append(
                     entry.choice() if model_is_blocked(entry.availability_status) else entry.model_id
                 )
@@ -185,6 +192,35 @@ class AIModelRecord(PlatformModel):
         """Строки одного provider с этой capability. Порядок списка провайдера не меняется. Предела нет."""
         rows = await cls.list_unordered_by_provider(provider)
         return [row for row in rows if capability in row.capabilities]
+
+    @classmethod
+    async def fresh_chat_catalogs(cls, providers: frozenset[str], cutoff: datetime) -> set[str]:
+        rows = await cls.objects.filter(provider__in=list(providers)).values(
+            "provider", "capabilities", "last_seen_at",
+        ).all()
+        fresh: set[str] = set()
+        stale: set[str] = set()
+        now = utcnow()
+        for raw in rows:
+            row = require_json_object(raw, "chat catalog")
+            provider, capabilities = row["provider"], row["capabilities"]
+            if not isinstance(provider, str) or not isinstance(capabilities, list):
+                raise ValueError("Invalid catalog capabilities")
+            if AICapability.LLM_CHAT in capabilities:
+                seen = parse_instant(row["last_seen_at"]) if row["last_seen_at"] is not None else None
+                (fresh if seen and cutoff < seen <= now else stale).add(provider)
+        return fresh - stale
+
+    @classmethod
+    async def lock_free_candidate(cls, provider: str, model_id: str) -> Self | None:
+        return await cls.objects.filter(provider=provider, model_id=model_id).for_share().get_or_none()
+
+    @classmethod
+    async def expire_chat_catalog(cls, provider: str) -> None:
+        rows = await cls.catalog_entries_asc([provider])
+        ids = [row.model_id for row in rows if AICapability.LLM_CHAT in row.capabilities]
+        if ids:
+            _ = await cls.objects.filter(provider=provider, model_id__in=ids).update(last_seen_at=None)
 
     @classmethod
     async def quarantine_charged_model(cls, provider: str, model_id: str) -> None:
@@ -206,7 +242,11 @@ class AIModelRecord(PlatformModel):
         if len(ids) != len(records):
             raise ValueError("Duplicate model ID in provider catalog")
         async with atomic(using="shared"):
-            existing = await cls.catalog_entries_asc([provider]) if authoritative or chat_only else []
+            # Responses-only entries have a wire method but no company chat role.
+            wire_methods = provider == "openai"
+            existing = await cls.catalog_entries_asc(
+                [provider], include_payload=wire_methods,
+            ) if authoritative or chat_only else []
             if chat_only:
                 # A pricing refresh must withdraw previous chat support when it disappears,
                 # while leaving independent embedding probes and other catalog entries alone.
@@ -217,12 +257,14 @@ class AIModelRecord(PlatformModel):
             if authoritative:
                 missing = [
                     row.model_id for row in existing
-                    if row.model_id not in ids and row.capabilities
+                    if row.model_id not in ids and (row.capabilities or row.payload.get("endpoints"))
                 ]
                 if missing:
-                    _ = await cls.objects.filter(provider=provider, model_id__in=missing).update(
-                        capabilities=[], is_free=False, free_reason=None,
-                    )
+                    withdrawn = cls.objects.filter(provider=provider, model_id__in=missing)
+                    if wire_methods:
+                        _ = await withdrawn.update(capabilities=[], is_free=False, free_reason=None, payload={})
+                    else:
+                        _ = await withdrawn.update(capabilities=[], is_free=False, free_reason=None)
             if not records:
                 return 0
             count = await cls.sync_catalog(records)

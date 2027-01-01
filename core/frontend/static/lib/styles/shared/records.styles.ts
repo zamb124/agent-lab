@@ -1,4 +1,5 @@
 import { css } from 'lit';
+import { cardSurface } from './glass.styles.js';
 
 export const sectionCaption = css`
     font-size: var(--text-xs);
@@ -9,6 +10,8 @@ export const sectionCaption = css`
 
 const inlineMessage = css`
     display: flex;
+    box-sizing: border-box;
+    min-width: 0;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-md);
@@ -25,11 +28,57 @@ export const inlineNotice = css`
     color: var(--text-primary);
 `;
 
+/** Non-blocking warnings keep the text readable and tint only the icon. */
+export const inlineWarning = css`
+    ${inlineMessage}
+    align-items: flex-start;
+    border: 1px solid var(--warning-border);
+    background: var(--warning-bg);
+    color: var(--text-primary);
+    & > platform-icon { margin-block-start: 2px; color: var(--warning); }
+`;
+
+export const inlineSuccess = css`
+    ${inlineMessage}
+    align-items: flex-start;
+    background: var(--success-bg);
+    color: var(--success);
+`;
+
 export const inlineAlert = css`
     ${inlineMessage}
     align-items: flex-start;
     background: color-mix(in srgb, var(--error) 14%, transparent);
     color: var(--error);
+`;
+
+/** Standalone authentication and company form failures. */
+export const formAlert = css`
+    ${inlineAlert}
+    justify-content: center;
+    text-align: center;
+    border: 1px solid var(--error-border);
+    background: var(--error-bg);
+`;
+
+/** In a stack or grid, the parent owns the vertical gap. */
+export const infoPanel = css`
+    box-sizing: border-box;
+    min-width: 0;
+    padding: var(--space-3) var(--space-4);
+    background: var(--glass-solid-medium);
+    border: 1px solid var(--glass-border-subtle);
+    border-inline-start: 3px solid var(--info);
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+`;
+
+export const infoBanner = css`
+    ${infoPanel}
+    margin-bottom: var(--space-4);
 `;
 
 export const rowTitle = css`
@@ -101,9 +150,7 @@ const compactTableStyles = css`
     .records-table tr {
         container: record-row / inline-size;
         padding: var(--space-2) var(--space-4);
-        border: 1px solid var(--border-subtle);
-        border-radius: var(--radius-lg);
-        background: var(--glass-solid-subtle);
+        ${cardSurface}
     }
     .records-table td {
         display: grid;
@@ -144,13 +191,9 @@ const compactTableStyles = css`
 /** Label each ordinary cell with data-label for the compact card layout. */
 export const responsiveTableStyles = css`
     .records-table-scroll {
-        overflow-x: auto;
-        overflow-y: auto;
-        min-width: 0;
+        ${cardSurface}
+        overflow: auto;
         max-width: 100%;
-        border: 1px solid var(--border-subtle);
-        border-radius: var(--radius-xl);
-        background: var(--glass-solid-subtle);
         -webkit-overflow-scrolling: touch;
     }
     .records-table {
@@ -228,5 +271,73 @@ export const responsiveTableStyles = css`
     }
     @container (max-width: 767px) {
         ${compactTableStyles}
+    }
+`;
+
+/** Одинаковая геометрия для участников и результатов поиска по людям. */
+const memberRow = css`
+    --user-chip-white-space: normal;
+    flex: none;
+    min-height: var(--control-height);
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-width: 0;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+`;
+
+const candidateRow = css`
+    ${memberRow}
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    &:enabled:hover { background: var(--glass-solid-medium); }
+    &:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
+    &:disabled { cursor: default; opacity: 0.6; }
+`;
+
+/** Member management with a separate list of candidates. */
+export const memberDirectoryStyles = css`
+    .members-list, .candidate-list {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+    .members-list { gap: var(--space-2); }
+    .member-row {
+        ${memberRow}
+        background: var(--glass-solid-subtle);
+        border: 1px solid var(--glass-border-subtle);
+    }
+    .candidate-list {
+        gap: var(--space-1);
+        overflow-y: auto;
+    }
+    .candidate-row { ${candidateRow} }
+    .member-row platform-user-chip, .candidate-row platform-user-chip { min-width: 0; }
+`;
+
+/** One scrollable panel for both read-only and selectable members. */
+export const memberPanelStyles = css`
+    .members-list {
+        display: flex;
+        flex-direction: column;
+        gap: var(--toolbar-action-gap);
+        max-height: 240px;
+        overflow-y: auto;
+        padding: var(--space-2);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+        background: var(--glass-solid-subtle);
+    }
+    .member-row {
+        ${memberRow}
+        padding: var(--space-1) var(--space-2);
     }
 `;

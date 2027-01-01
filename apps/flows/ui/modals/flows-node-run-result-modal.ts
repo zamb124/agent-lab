@@ -2,6 +2,7 @@
  * Полноэкранный инспектор результата ноды: история run_index + master-detail diff.
  */
 
+import { resultChangeStyles } from '../styles/flows-shared.styles.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -134,7 +135,7 @@ export class FlowsNodeRunResultModal extends PlatformModal {
             }
             .field-row {
                 display: grid;
-                grid-template-columns: 16px 1fr;
+                grid-template-columns: auto minmax(0, 1fr);
                 gap: 4px var(--space-2);
                 padding: var(--space-2);
                 border-radius: var(--radius-md);
@@ -147,32 +148,7 @@ export class FlowsNodeRunResultModal extends PlatformModal {
             .field-row[data-active='true'] {
                 background: var(--accent-subtle);
             }
-            .field-badge {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 16px;
-                height: 16px;
-                border-radius: var(--radius-full);
-                font-family: var(--font-mono);
-                font-weight: var(--font-bold);
-                font-size: 11px;
-            }
-            .field-row[data-change-type='added'] .field-badge {
-                color: var(--success);
-                background: var(--success-bg);
-                border: 1px solid var(--success-border);
-            }
-            .field-row[data-change-type='changed'] .field-badge {
-                color: var(--warning);
-                background: var(--warning-bg);
-                border: 1px solid var(--warning-border);
-            }
-            .field-row[data-change-type='removed'] .field-badge {
-                color: var(--error);
-                background: var(--error-bg);
-                border: 1px solid var(--error-border);
-            }
+            ${resultChangeStyles}
             .field-label {
                 font-weight: var(--font-semibold);
                 font-size: var(--text-sm);
@@ -615,7 +591,7 @@ export class FlowsNodeRunResultModal extends PlatformModal {
                                     @click=${() => this._selectPath(row.path)}
                                     @keydown=${(event: KeyboardEvent) => this._onSelectableKeydown(event, () => this._selectPath(row.path))}
                                 >
-                                    <span class="field-badge" title=${row.badgeLabel}>${row.badge}</span>
+                                    <span class="node-run-result-change-badge" title=${row.badgeLabel} aria-label=${row.badgeLabel}>${row.badge}</span>
                                     <div>
                                         <div class="field-label">${row.label}</div>
                                         <div class="field-type">${row.typeLabel}</div>

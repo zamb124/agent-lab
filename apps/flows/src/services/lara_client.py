@@ -55,8 +55,8 @@ class LaraClient:
         _ = show_action_preview(
             state,
             card_id=f"networkle-note-preview-{action.pending_action_id}",
-            title="Создание заметки NETWORKLE",
-            summary="Черновик создания заметки готов. Подтвердите применение.",
+            title="Заметка в Networkle",
+            summary="Проверьте заметку перед сохранением.",
             parameters=action.payload,
             apply_action="apply_pending_action",
             apply_payload={"pending_action_id": action.pending_action_id, "capability": "networkle.note"},

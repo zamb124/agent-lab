@@ -40,6 +40,7 @@
  * i18n namespace: 'platform'.
  */
 
+import { mutedBadge } from '../styles/shared/badge.styles.js';
 import { formatPlatformDate } from '../utils/format-platform-date.js';
 import { isPlainRecord } from '../events/payload.js';
 import './platform-account-deletion.js';
@@ -119,7 +120,7 @@ interface SharedChannelRecord {
 }
 
 import { CoreEvents } from '../events/contract.js';
-import { UserAvatar } from './user-avatar.js';
+import { avatarFrame, UserAvatar } from './user-avatar.js';
 import './platform-button.js';
 import './platform-icon.js';
 import './platform-work-item-badge.js';
@@ -239,25 +240,11 @@ export class PlatformUserInfoModal extends PlatformFormModal {
             }
 
             .avatar-lg {
-                width: 96px;
-                height: 96px;
-                border-radius: 50%;
+                ${avatarFrame(96)}
                 background: var(--accent-subtle);
                 color: var(--accent);
-                display: flex;
-                align-items: center;
-                justify-content: center;
                 font-size: 36px;
                 font-weight: var(--font-semibold);
-                overflow: hidden;
-                flex-shrink: 0;
-            }
-
-            .avatar-lg img {
-                width: 100%;
-                height: 100%;
-                object-fit: cover;
-                border-radius: 50%;
             }
 
             .name {
@@ -301,14 +288,7 @@ export class PlatformUserInfoModal extends PlatformFormModal {
                 gap: var(--space-2);
             }
 
-            .role-chip {
-                padding: 2px 10px;
-                border-radius: var(--radius-full);
-                background: var(--glass-tint-medium);
-                color: var(--text-primary);
-                font-size: var(--text-xs);
-                font-weight: var(--font-medium);
-            }
+            .role-chip { ${mutedBadge} }
 
             .actions {
                 display: flex;

@@ -5,6 +5,7 @@
  * При открытии и сбросе сессии flow-ui-ready сообщает хосту новый contextId для синхронизации URL.
  */
 
+import { renderConversationSkeleton } from '../../components/loading-skeleton.js';
 import { platformAbsoluteUrl } from '../../events/effects/embed-request-helpers.js';
 import { recordField } from '../../events/payload.js';
 import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
@@ -59,6 +60,7 @@ import '../../components/platform-work-item-badge.js';
 export type { FlowUiInteractionPolicy } from './platform-flow-ui-helpers.js';
 
 export class PlatformFlowUI extends LitElement {
+    declare composerDraft?: {text: string};
     conversationDrafts?: ConversationDrafts | undefined;
     declare flowId: string;
     declare branchId: string;
@@ -117,6 +119,7 @@ export class PlatformFlowUI extends LitElement {
         profile: { type: String, reflect: true },
         theme: { type: String, reflect: true },
         locale: { type: String },
+        composerDraft: { attribute: false },
         initialDocument: { attribute: false },
         readonly: { type: Boolean, reflect: true },
         credentials: { type: String },
@@ -224,6 +227,7 @@ export class PlatformFlowUI extends LitElement {
             this.store.setDocument(this.initialDocument);
         }
         if (changed.has('pageId')) this._syncHostPage();
+        if (changed.has('composerDraft') && this.composerDraft) this._conversation()?.requestUpdate();
         const target = this.client.target;
         const hostContextId = typeof this.contextId === 'string' ? this.contextId.trim() : '';
         const drift = (changed.has('userId') && changed.get('userId') !== undefined)
@@ -528,11 +532,12 @@ export class PlatformFlowUI extends LitElement {
         this._emit('flow-ui-navigation', { pageId });
     }
 
-    focusComposer() {
-        if (!this.conversationPage) return;
-        this.renderRoot.querySelector('flow-ui-page')?.shadowRoot
-            ?.querySelector<HTMLElement>('flow-ui-conversation')?.focus({ preventScroll: true });
+    private _conversation() {
+        if (!this.conversationPage) return null;
+        return this.renderRoot.querySelector('flow-ui-page')?.shadowRoot?.querySelector<LitElement>('flow-ui-conversation');
     }
+
+    focusComposer() { this._conversation()?.focus({ preventScroll: true }); }
 
     async startNewContext(reservedId?: string) {
         if (!this.client) throw new Error('platform-flow-ui: client is not ready');
@@ -664,7 +669,7 @@ export class PlatformFlowUI extends LitElement {
         if (this._status !== 'ready' || !this.store.document) {
             const content = this._status === 'error'
                 ? html`<flow-ui-error-boundary .error=${this._error} locale=${locale}></flow-ui-error-boundary>`
-                : html`<div class="skeleton motion-skeleton-group" aria-busy="true" aria-label=${flowUIText(locale, 'loading_interface')}><div class="motion-skeleton"></div><div class="motion-skeleton"></div><div class="motion-skeleton"></div></div>`;
+                : renderConversationSkeleton(flowUIText(locale, 'loading_interface'));
             if (this.display !== 'drawer') return content;
             this.setAttribute('data-chrome', 'minimal');
             return html`<div class="shell"><header class="topbar"><div class="top-actions">${this._drawerControls(locale, nothing, false)}</div></header><main class="viewport">${content}</main></div>`;

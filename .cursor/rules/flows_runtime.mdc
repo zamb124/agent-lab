@@ -78,6 +78,8 @@ Flows исполняются как durable workflow: append-only ledger `workfl
 
 ### Состояние
 
+- Диагностика запуска редактора живёт в контексте вызова. Передавай её через `ExecuteResponse.failures` и `failure_count` с исходным индексом Map. Кадры и причины не включаются в состояние графа, публичный ответ A2A или запрос к помощнику без действия пользователя.
+
 1. Системные поля `FROZEN_STATE_FIELDS` (`apps/flows/src/state/mutation_policy.py`) не меняются пользовательским кодом (CodeNode, inline tool, evaluation) — `FrozenStateFieldError`; остальные поля и extra нода пишет свободно.
 2. `merge_parallel_branch` применяет изменения в порядке запуска. Сообщения дописываются, карты обновляются по изменённым ключам относительно общего снимка. При конфликте одного ключа побеждает последняя ветка. Из параллельных tools переносятся только `USER_TOOL_PARALLEL_STATE_MERGE_FIELDS`; системные поля веток не перезаписывают объединённый state. Durable `map` исполняет item partitions внутри одной runtime-ноды, но каждый item оформляется отдельной `map_item` activity с deterministic identity, не зависящей от повторного `NodeScheduled.sequence`; completed item replay возвращает ledger result и не исполняет runner повторно.
 3. `messages` — единый упорядоченный append-only лог с `metadata.node_id` источника; физически не сокращается — префикс окна закрывается логически курсором `llm_context_memory_cursor`, который продвигает запись памяти context layer (`apply_runtime_memory_write_result`).

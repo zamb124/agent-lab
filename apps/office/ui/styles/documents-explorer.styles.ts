@@ -1,6 +1,8 @@
 /**
  * Shared explorer layout styles for Documents file manager.
  */
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { toolbarIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { css } from 'lit';
 
 export const documentsExplorerStyles = css`
@@ -138,7 +140,7 @@ export const documentsExplorerStyles = css`
     }
     .grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--documents-explorer-grid-min)), 1fr));
+        ${responsiveColumns('auto-fill', css`var(--documents-explorer-grid-min)`)}
         gap: var(--space-3);
     }
     .loading {
@@ -197,12 +199,6 @@ export const documentsExplorerStyles = css`
         display: none;
     }
     @media (max-width: 767px) {
-        .mobile-catalog-btn {
-            display: inline-flex;
-            width: var(--toolbar-action-height);
-            min-height: var(--toolbar-action-height);
-            border-radius: var(--radius-full);
-            padding: 0;
-        }
+        .mobile-catalog-btn { ${toolbarIconAction} }
     }
 `;

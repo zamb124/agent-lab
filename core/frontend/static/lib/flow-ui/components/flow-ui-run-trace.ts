@@ -103,7 +103,7 @@ export class FlowUIRunTrace extends LitElement {
         .title { display: flex; justify-content: space-between; gap: 8px; font-weight: 500; }
         .kind { font-family: var(--font-mono); font-size: 11px; color: var(--flow-ui-muted, var(--text-tertiary)); }
         .meta { font-size: 11.5px; color: var(--flow-ui-muted, var(--text-tertiary)); margin-top: 2px; }
-        pre { margin: 6px 0 0; padding: 8px; border-radius: var(--flow-ui-radius-sm); background: var(--flow-ui-input, rgba(0,0,0,.2)); font: 11.5px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+        pre { margin: 6px 0 0; padding: 8px; border-radius: var(--flow-ui-radius-md); background: var(--flow-ui-input, rgba(0,0,0,.2)); font: 11.5px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
     `;
 
     constructor() {

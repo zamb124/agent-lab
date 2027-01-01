@@ -7,6 +7,7 @@ import { html, nothing, type PropertyValues } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { renderSkeletonRows } from './loading-skeleton.js';
 import './platform-button.js';
 import './fields/platform-field.js';
 import { deepFindFocusable } from './fields/platform-field-shell.js';
@@ -630,7 +631,7 @@ export class FlowUiWorkspace extends PlatformElement {
                 })}`)}
             ${failed !== null ? html`<p role="alert">${labelFor('sessions_error')}</p>
                 <button class="more" @click=${() => this._load(failed)}>${labelFor('sessions_retry')}</button>`
-            : this._waiting || this._request !== null || this._scope === '' ? html`<div class="loading" role="status" aria-label=${labelFor('loading_interface')}><i></i><i></i><i></i></div>`
+            : this._waiting || this._request !== null || this._scope === '' ? renderSkeletonRows(3, labelFor('loading_interface'))
             : html`${groups.size === 0 ? html`<p role="status">${labelFor(query ? 'sessions_no_results' : 'sessions_empty')}</p>` : nothing}
                 ${next !== null ? html`<button class="more" @click=${() => this._load(next)}>${labelFor('sessions_more')}</button>` : nothing}`}
         </div>`;
@@ -807,7 +808,7 @@ export class FlowUiWorkspace extends PlatformElement {
                         ${inlineResume ? resume : nothing}
                         ${inSidebar ? nothing : create}
                         <slot name="actions"></slot>
-                        ${tools ? html`<platform-button class="tools" density="touch" variant="ghost" icon-only
+                        ${tools ? html`<platform-button class="tools" toolbar density="compact" variant="ghost" icon-only
                             aria-label=${labelFor('chat_tools')} title=${labelFor('chat_tools')} aria-expanded=${String(this._toolsOpen)}
                             @click=${() => { this._toolsOpen = !this._toolsOpen; }}>
                             ${flowUIGlyph('more-vert', 20)}

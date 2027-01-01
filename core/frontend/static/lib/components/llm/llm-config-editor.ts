@@ -18,6 +18,7 @@
  *   - 'clear-override'  {} — родитель шлёт DELETE для capability.
  */
 
+import { actionRow } from '../../styles/shared/button.styles.js';
 import '../platform-price-chip.js';
 import { companyQuotes, providerBadge } from '../../utils/company-prices.js';
 import { modelOptionBadge } from './model-registry.js';
@@ -30,7 +31,7 @@ import '@platform/lib/components/platform-button.js';
 import { availableFirst, catalogChoice, catalogChoices, flowUIText } from '../../flow-ui/utils/text.js';
 import {
     catalogOption, completeFallbacks, fallbackDrafts, LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER,
-    matchesFallbackPayer, modelEnumConfig, stepRoute, usesCompanyConnection, type FallbackDraft,
+    matchesFallbackPayer, requiresTaskModel, stepRoute, usesCompanyConnection, type FallbackDraft,
 } from './model-choice.js';
 
 function taskPriceAction(capability: string) {
@@ -159,9 +160,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                 min-width: 0;
             }
             .fallback-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${actionRow}
                 flex-shrink: 0;
                 padding-top: 2px;
             }
@@ -403,7 +402,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         if (this.capability === 'voice_stt' || this.capability === 'voice_tts' || this.capability === 'voice_vad') {
             return this.t('settings_page.ai_providers.voice_model_help');
         }
-        if (!this._isLinnexLlmProvider(provider) && !usesCompanyConnection(provider)) {
+        if (requiresTaskModel(this.capability, provider)) {
             return this.t('settings_page.ai_providers.model_required_help');
         }
         return this.t('settings_page.ai_providers.model_override_help');
@@ -485,7 +484,8 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                     label=${this.t('settings_page.ai_providers.model_override_label')}
                     .hint=${modelOptions.find(item => item.value === modelValue)?.disabledReason ?? this._modelHint(provider, modelValue)}
                     .value=${modelValue}
-                    .config=${{ ...modelEnumConfig(provider, modelOptions), disabledGroup }}
+                    placeholder=${this.t('settings_page.ai_providers.model_placeholder')}
+                    .config=${{ values: modelOptions, allowBlank: !requiresTaskModel(this.capability, provider), disabledGroup }}
                     ?disabled=${this.readOnly || !hasModels}
                     @change=${this._onModelChange}
                 ></platform-field>

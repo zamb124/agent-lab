@@ -100,13 +100,18 @@ fn free_limits(data: &Value) -> Option<Vec<u8>> {
     let daily = &data["free_model_daily_requests"];
     let limit = daily["limit"].as_u64()?;
     let used = daily["used"].as_u64()?;
+    // A lower published remainder takes precedence even if counters lag.
+    let used = match daily.get("remaining") {
+        Some(value) => used.max(limit.saturating_sub(value.as_i64()?.max(0) as u64)),
+        None => used,
+    };
     if limit == 0 || !(data["limit"].is_null() || data["limit"].is_number()) {
         return None;
     }
     let budget = &data["effective_budget"];
     let blocked = data["limit"].as_f64() == Some(0.0)
-        || budget["limit_usd"].as_f64() == Some(0.0)
-            && budget["remaining_usd"].as_f64()? <= 0.0;
+        && (data["limit_remaining"].is_null() || data["limit_remaining"].as_f64()? <= 0.0)
+        || budget["limit_usd"].as_f64() == Some(0.0) && budget["remaining_usd"].as_f64()? <= 0.0;
     serde_json::to_vec(&json!({"blocked":blocked, "limit":limit, "used":used})).ok()
 }
 
@@ -120,9 +125,29 @@ mod tests {
         for (limit, expected) in [(json!(0), true), (json!(15), false), (Value::Null, false)] {
             let raw = json!({"limit":limit, "limit_remaining":0, "label":"private", "free_model_daily_requests":daily});
             let projected: Value = serde_json::from_slice(&free_limits(&raw).unwrap()).unwrap();
-            assert_eq!(projected, json!({"blocked":expected, "limit":1000,"used":999}));
+            assert_eq!(
+                projected,
+                json!({"blocked":expected, "limit":1000,"used":999})
+            );
         }
         assert!(free_limits(&json!({"limit":0})).is_none());
+        for (remaining, expected) in [(0, 1000), (12, 999), (-1, 1000)] {
+            let raw = json!({"limit":0, "free_model_daily_requests":{
+                "limit":1000, "used":999, "remaining":remaining
+            }});
+            let projected: Value = serde_json::from_slice(&free_limits(&raw).unwrap()).unwrap();
+            assert_eq!(projected["used"], expected);
+        }
+        assert!(
+            free_limits(&json!({"limit":0, "free_model_daily_requests":{
+                "limit":1000, "used":999, "remaining":"invalid"
+            }}))
+            .is_none()
+        );
+        let conflicting =
+            json!({"limit":0, "limit_remaining":1, "free_model_daily_requests":daily});
+        let rejected: Value = serde_json::from_slice(&free_limits(&conflicting).unwrap()).unwrap();
+        assert_eq!(rejected["blocked"], false);
         assert!(free_limits(&json!({"limit":false, "free_model_daily_requests":daily})).is_none());
         let raw = json!({"effective_budget":{"limit_usd":0,"remaining_usd":0}, "free_model_daily_requests":daily});
         let projected: Value = serde_json::from_slice(&free_limits(&raw).unwrap()).unwrap();

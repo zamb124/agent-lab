@@ -187,6 +187,9 @@ async def test_flows_code_examples_library_scenario(
     await _wait_editor_converged(page, "# вставка-примеров-метка")
     await _place_caret_stable(page, "# вставка-примеров-метка\n")
 
+    more = workbench.locator(".toolbar-more")
+    if await more.is_visible():
+        await more.click()
     await expect(workbench.locator("platform-button", has_text="Примеры").first).to_be_visible(
         timeout=15_000
     )
@@ -196,21 +199,19 @@ async def test_flows_code_examples_library_scenario(
         label_en="Open the examples library",
         screenshot_name="examples-button-in-toolbar",
         details=(
-            "В редакторе кода ноды найдите в шапке справа кнопку «Примеры» с иконкой "
-            "блёстки — рядом с кнопкой документации. Она открывает библиотеку готовых "
-            "проверенных сценариев для текущего языка ноды."
+            "Нажмите «Примеры» на панели редактора. Если панель узкая, откройте меню «⋯». "
+            "В библиотеке собраны готовые сценарии для текущего языка ноды."
         ),
         details_en=(
-            "In the node code editor, find the «Examples» button with a sparkles icon "
-            "in the right side of the toolbar — next to the docs button. It opens the "
-            "library of ready-made verified scenarios for the node's current language."
+            "Select Examples on the editor toolbar. On narrow screens, open the ⋯ menu first. "
+            "The library shows ready-made examples for the selected language."
         ),
         focus=workbench.locator("platform-button", has_text="Примеры").first,
     )
 
     await _open_examples_modal(page)
     modal = page.locator("flows-code-examples-modal").first
-    await expect(modal.locator(".examples-category").first).to_be_visible(timeout=15_000)
+    await expect(modal.locator(".examples-categories button").first).to_be_visible(timeout=15_000)
     await scenario.step(
         "Выберите категорию или найдите пример поиском",
         page,
@@ -227,10 +228,10 @@ async def test_flows_code_examples_library_scenario(
             "counts for focused navigation, on top — search across names, descriptions, "
             "tags and even the example code itself."
         ),
-        focus=modal.locator(".examples-category").first,
+        focus=modal.locator(".examples-categories button").first,
     )
 
-    data_category = modal.locator(".examples-category", has_text="Данные").first
+    data_category = modal.locator(".examples-categories button", has_text="Данные").first
     await expect(data_category).to_be_visible(timeout=15_000)
     await data_category.click()
     data_card = modal.locator(".examples-card", has_text="Валидация входящих данных").first
@@ -258,7 +259,7 @@ async def test_flows_code_examples_library_scenario(
         ),
         focus=data_card,
     )
-    all_category = modal.locator(".examples-category", has_text="Все примеры").first
+    all_category = modal.locator(".examples-categories button", has_text="Все примеры").first
     await all_category.click()
     await expect(
         modal.locator(".examples-card", has_text="HTTP POST с JSON-телом").first

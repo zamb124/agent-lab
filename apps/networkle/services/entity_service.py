@@ -1592,7 +1592,6 @@ class EntityService:
             source_id,
             survivor_id,
         )
-        await Relationship.delete_loops_and_duplicate_edges(survivor_id)
 
         _ = await NetworkleEntity.update_source_entity_id(company_id, source_id, survivor_id)
 

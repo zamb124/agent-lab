@@ -91,7 +91,7 @@ def _clear_finished_waits(state: ExecutionState) -> None:
         and state.interrupt is not None and isinstance(state.interrupt.body, ClientToolsInterrupt)
         and state.interrupt.system.task_id == state.task_id
     ):
-        for _, reply in client_tool_replies(
+        for _, reply, _ in client_tool_replies(
             state, state.interrupt.body, context_id=state.context_id, task_id=state.task_id,
         ):
             state.messages.append(reply)

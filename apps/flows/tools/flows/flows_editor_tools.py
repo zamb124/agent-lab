@@ -7,6 +7,11 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
+from apps.flows.src.services.flow_editor_session import (
+    editor_target,
+    propose_editor_patch,
+    request_editor,
+)
 from apps.flows.src.services.flows_client import FlowsClient
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.sandbox_tool import SandboxTool
@@ -121,9 +126,13 @@ async def flows_get_node(
     flows_client: FlowsClient,
     sandbox_client: SandboxClient,
 ) -> str:
-    _ = state
-    payload = await flows_client.get_node(flow_id, node_id, branch_id=branch_id)
-    node = require_json_object(payload["node"], "flows_get_node.node")
+    target = editor_target(state, flow_id, branch_id, node_id)
+    if target is not None:
+        payload = target
+        node: JsonObject = {"node_type": state.variables.get("node_type"), "language": state.variables.get("node_language")}
+    else:
+        payload = await flows_client.get_node(flow_id, node_id, branch_id=branch_id)
+        node = require_json_object(payload["node"], "flows_get_node.node")
     if node.get("node_type") in ("code", "map"):
         language = node.get("language", "python")
         known = match_capability_language(language) if isinstance(language, str) else None
@@ -147,6 +156,8 @@ async def flows_get_node(
         payload["sdk"] = sdk
     elif sdk_namespace is not None:
         raise ValueError("sdk_namespace requires a code or map node")
+    if target is not None:
+        request_editor(state, payload)
     return json.dumps(payload, ensure_ascii=False)
 
 
@@ -166,7 +177,9 @@ async def flows_list_nodes(
     state: ExecutionState,
     flows_client: FlowsClient,
 ) -> str:
-    _ = state
+    target = editor_target(state, flow_id, branch_id)
+    if target is not None:
+        request_editor(state, target)
     payload = await flows_client.list_nodes(flow_id, branch_id=branch_id)
     return json.dumps(payload, ensure_ascii=False)
 
@@ -189,7 +202,9 @@ async def flows_read_context(
     state: ExecutionState,
     flows_client: FlowsClient,
 ) -> str:
-    _ = state
+    target = editor_target(state, flow_id, branch_id, node_id)
+    if target is not None:
+        request_editor(state, target)
     payload = await flows_client.read_context(
         flow_id, branch_id=branch_id, node_id=node_id
     )
@@ -199,9 +214,9 @@ async def flows_read_context(
 @SandboxTool.declare(
     name="flows_patch_node",
     description=(
-        "Предлагает изменение шага. В режиме propose показывает карточку, "
-        "возвращает changed_fields и pending_action_id без записи правок. "
-        "Только после подтверждения пользователя можно вызвать apply с тем же pending_action_id."
+        "Предлагает правку ноды после flows_get_node. В редакторе propose ждёт решения пользователя. "
+        "applied_to_draft означает принятие в черновик без публикации. "
+        "Вне редактора propose возвращает pending_action_id для apply после подтверждения."
     ),
     tags=["flows"],
     parameters_model=FlowsPatchNodeArgs,
@@ -218,6 +233,11 @@ async def flows_patch_node(
     state: ExecutionState,
     flows_client: FlowsClient,
 ) -> str:
+    target = editor_target(state, flow_id, branch_id, node_id)
+    if target is not None:
+        if mode != "propose" or not patch_json or pending_action_id is not None:
+            raise ValueError("Only the user can apply a proposal in the editor.")
+        propose_editor_patch(state, target, patch_json)
     client = flows_client
     if mode == "propose":
         if flow_id is None or node_id is None or patch_json is None:
@@ -261,6 +281,10 @@ async def flows_patch_flow(
     state: ExecutionState,
     flows_client: FlowsClient,
 ) -> str:
+    if state.variables.get("lara_request_kind") == "node_ai_helper" or (
+        "flows_get_node" in state.client_tool_names and state.variables.get("editor_dirty") is True
+    ):
+        raise ValueError("Flow-level actions cannot overwrite the open draft.")
     client = flows_client
     if mode == "propose":
         if flow_id is None or patch_json is None:

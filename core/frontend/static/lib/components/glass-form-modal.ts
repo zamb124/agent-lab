@@ -2,6 +2,7 @@
  * Базовый класс для модальных окон с формой
  * Использует shared form стили (DRY)
  */
+import { responsiveColumns } from '../styles/shared/grid.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformModal } from './glass-modal.js';
@@ -28,7 +29,7 @@ export class PlatformFormModal extends PlatformModal {
             }
             .form-grid[compact] { gap: var(--space-3); }
             .form-grid[paired] {
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+                ${responsiveColumns('auto-fit', 10, 'rem')}
             }
             .form-footer {
                 flex-wrap: wrap;

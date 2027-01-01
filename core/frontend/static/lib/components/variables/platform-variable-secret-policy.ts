@@ -3,6 +3,7 @@
  * Триумвират скоупов (scopes.mdc): shared = scope agent, private = scope user.
  */
 
+import { responsiveColumns } from '../../styles/shared/grid.styles.js';
 import { surfaceActionStyles } from '../../styles/shared/button.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
@@ -41,7 +42,7 @@ export class PlatformVariableSecretPolicy extends PlatformElement {
         :host { display: block; }
         .cards {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+            ${responsiveColumns('auto-fit', 180)}
             gap: var(--space-3);
         }
         .card {

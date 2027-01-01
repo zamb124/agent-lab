@@ -2,6 +2,7 @@
  * Pick Agent Skills from company catalog (attach to llm_node).
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -54,15 +55,9 @@ export class FlowsAgentSkillPickerModal extends PlatformModal {
                 margin-top: var(--space-1);
             }
             .badge {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
+                ${labelBadge}
                 background: var(--glass-solid-medium);
                 color: var(--text-tertiary);
-                font-size: 11px;
-                line-height: 1.3;
             }
             .empty {
                 padding: var(--space-6);

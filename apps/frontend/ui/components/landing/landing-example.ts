@@ -1,3 +1,4 @@
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { css, html } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-button.js';
@@ -72,7 +73,7 @@ export class LandingExample extends PlatformElement {
         .try[open] { padding-bottom: var(--space-5); }
         .checks {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+            ${responsiveColumns('auto-fit', 22, 'rem')}
             gap: var(--space-5);
             margin: var(--space-4) 0;
         }

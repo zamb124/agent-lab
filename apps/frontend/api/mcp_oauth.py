@@ -19,6 +19,7 @@ from core.clients.flows_models import ASSISTANT_LIMIT, AssistantBinding
 from core.clients.service_client import ServiceClientError
 from core.context import require_active_company, require_context
 from core.files.http_range import if_none_match_matches
+from core.frontend.standalone import STANDALONE_CONTROLS
 from core.i18n import t
 from core.identity.mcp_access import (
     AUTHORIZATION_METADATA,
@@ -516,6 +517,7 @@ for(const button of document.querySelectorAll('[data-command]')) {{
         f"""<!doctype html><html lang="{require_context().language.value}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_label("title")}</title>
 <style>
+{STANDALONE_CONTROLS}
 :root{{font:16px/1.48 system-ui;color-scheme:light dark;--line:light-dark(#e1e6eb,#393d46);
  --ink:light-dark(#1d2633,#f4f6f9);--muted:light-dark(#526072,#bac2ce);
  --soft:light-dark(#f2f5f8,#272b34);--accent:light-dark(#115a49,#8edcc5);accent-color:var(--accent)}}
@@ -543,15 +545,15 @@ label{{display:flex;align-items:center;gap:.7rem;cursor:pointer;min-width:0;padd
 [data-source] [role=status]:not(:empty){{margin-block:.45rem}}
 [data-audience]{{margin:1rem 0;padding:.85rem;border:1px solid var(--line);border-radius:var(--radius-lg, 16px)}}
 [data-audience] label{{display:grid;grid-template-columns:1fr;gap:.3rem}}
-[data-audience] select{{width:100%;max-width:100%;appearance:base-select}}
+[data-audience] select{{width:100%}}
 [data-version]{{font:.78rem/1.45 ui-monospace,monospace;margin-bottom:.6rem}}
 [data-audience] [role=status]{{margin:.45rem 0;font-weight:600}}
 [data-apply]:enabled{{background:var(--accent);color:Canvas}}
-select,input[type=search],input[type=text]{{flex:1;min-width:0;border:1px solid var(--line);padding:.65rem;border-radius:var(--control-radius, 10px);font:inherit}}
+select,input[type=search],input[type=text]{{flex:1;min-width:0;border:1px solid var(--line);padding:.5rem .65rem;font:inherit}}
 input[type=checkbox]{{width:1.15rem;height:1.15rem;flex:none;margin:0}}
 footer,.copy{{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}}
 footer{{position:sticky;bottom:0;background:Canvas;border-top:1px solid var(--line);margin-top:1rem;padding:.8rem 0}}
-button,.copy a{{background:var(--soft);color:inherit;min-height:44px;padding:.65rem 1rem;border:0;border-radius:var(--control-radius, 10px);font:inherit;cursor:pointer}}
+button,.copy a{{background:var(--soft);color:inherit;padding:.5rem 1rem;border:0;font:inherit;cursor:pointer}}
 button:hover:not(:disabled),.copy a:hover{{box-shadow:inset 0 0 0 1px var(--accent)}}
 button:disabled{{opacity:.5;cursor:default}}
 pre{{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;padding:1rem;border-radius:var(--radius-md, 12px);background:var(--soft);unicode-bidi:plaintext}}
@@ -650,7 +652,7 @@ async def connections(request: Request, di: Di) -> Response:
         )
     resource = issuer + RESOURCE_PATH
     links = "".join(
-        f'<a href="{escape(editor.link(resource))}">{_label("install", client=name)} ↗</a>'
+        f'<a class="btn" href="{escape(editor.link(resource))}">{_label("install", client=name)} ↗</a>'
         for name, editor in EDITORS.items()
     )
 

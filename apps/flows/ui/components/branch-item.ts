@@ -1,6 +1,7 @@
 /**
  * BranchItem — элемент ветки графа в flow-card.
  */
+import { actionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -55,9 +56,7 @@ export class BranchItem extends PlatformElement {
             }
 
             .branch-actions {
-                display: flex;
-                gap: var(--space-1);
-                align-items: center;
+                ${actionRow}
             }
 
             .branch-name { overflow-wrap: anywhere; }

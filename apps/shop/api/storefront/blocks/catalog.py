@@ -54,11 +54,9 @@ CSS: str = """.tabs{position:sticky;top:env(safe-area-inset-top);z-index:5;displ
 .gcard .gph{position:relative;display:block;aspect-ratio:4/3;background:var(--card2);overflow:hidden}
 .gcard .gph img{position:absolute;inset:0;height:100%}
 .item .pimg img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
-.item .fav{top:6px;right:6px;width:30px;height:30px}
-.item .fav svg{width:16px;height:16px}
 .compact .item .pimg{width:52px;height:52px}
-.compact .item .fav{top:4px;right:4px;width:24px;height:24px}
-.compact .item .fav svg{width:13px;height:13px}"""
+.compact .item .fav{inset:0;margin:auto;padding:max(0px,calc((var(--toolbar-action-height) - var(--control-height-dense))/2));
+  background-clip:content-box;backdrop-filter:none}"""
 
 JS: str = """function na(p){return p.is_available===false?' na':'';}
 function pimgWrap(p){return p.photo_file_id||FAV_ON?`<span class="pimg">${photo(p.photo_file_id,'','sm!sq')}${favBtn(p)}</span>`:'';}

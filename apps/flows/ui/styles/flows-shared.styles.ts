@@ -1,4 +1,29 @@
 import { css } from 'lit';
+import { countBadge } from '@platform/lib/styles/shared/badge.styles.js';
+
+export const resultChangeStyles = css`
+    .node-run-result-change-badge {
+        ${countBadge}
+        align-self: start;
+        font-family: var(--font-mono);
+        font-weight: var(--font-bold);
+    }
+    [data-change-type='added'] > .node-run-result-change-badge {
+        color: var(--success);
+        background: var(--success-bg);
+        border: 1px solid var(--success-border);
+    }
+    [data-change-type='changed'] > .node-run-result-change-badge {
+        color: var(--warning);
+        background: var(--warning-bg);
+        border: 1px solid var(--warning-border);
+    }
+    [data-change-type='removed'] > .node-run-result-change-badge {
+        color: var(--error);
+        background: var(--error-bg);
+        border: 1px solid var(--error-border);
+    }
+`;
 
 export const evaluationHeading = css`
     display: inline-flex;

@@ -73,7 +73,7 @@ describe('userMessageOfTask', () => {
 
 describe('taskActivity', () => {
     const toolCall = { tool: 'web_search', tool_call_id: 'call-1', args: { q: 'weather' } };
-    const toolResult = { tool: 'web_search', tool_call_id: 'call-1', result: 'x'.repeat(200) };
+    const toolResult = { tool: 'web_search', tool_call_id: 'call-1', outcome: 'ok', result: 'x'.repeat(200) };
 
     it('shows a single context update without the digest, including after replay', () => {
         const update = (running: boolean) => dataArtifact('context_compaction', {
@@ -107,26 +107,51 @@ describe('taskActivity', () => {
 
     it('tracks a tool call from running to done and hides detail unless detailed', () => {
         const running = task({ status: { state: 'TASK_STATE_WORKING' }, artifacts: [dataArtifact('tool_call', toolCall)] });
-        expect(taskActivity(running, DEFAULT_SETTINGS, 'en')).toEqual([{ id: 'call-1', kind: 'tool', label: 'web_search', detail: '', status: 'running' }]);
+        expect(taskActivity(running, DEFAULT_SETTINGS, 'en')).toEqual([{ id: 'call-1', kind: 'tool', label: 'Searching the web', detail: '', status: 'running' }]);
         const finished = task({ status: { state: 'TASK_STATE_WORKING' }, artifacts: [dataArtifact('tool_call', toolCall), dataArtifact('tool_result', toolResult, 'r')] });
         expect(taskActivity(finished, DEFAULT_SETTINGS, 'en')[0]?.status).toBe('done');
         const detailed = taskActivity(finished, { ...DEFAULT_SETTINGS, tool_calls: 'detailed' }, 'en')[0];
         expect(detailed?.detail).toBe('x'.repeat(160));
         const detailedRunning = taskActivity(running, { ...DEFAULT_SETTINGS, tool_calls: 'detailed' }, 'en')[0];
         expect(detailedRunning?.detail).toBe('{"q":"weather"}');
-        // Task завершился без tool_result — незакрытый вызов считается выполненным
-        expect(taskActivity(task({ artifacts: [dataArtifact('tool_call', toolCall)] }), DEFAULT_SETTINGS, 'en')[0]?.status).toBe('done');
+        expect(taskActivity(task({ artifacts: [dataArtifact('tool_call', toolCall)] }), DEFAULT_SETTINGS, 'en')[0]?.status).toBe('unconfirmed');
+    });
+
+    it('groups repeated recall summaries in one turn, keeping other results, banks and every write', () => {
+        const recall = (id: string, namespace: string, name: string) =>
+            dataArtifact('memory:recall:' + id, { namespace, hit_count: 1, top: [{ name }] }, id);
+        const items = taskActivity(task({ artifacts: [
+            recall('a', 'orders', 'Delivery'), recall('b', 'orders', 'Delivery'),
+            recall('c', 'orders', 'Returns'), recall('d', 'support', 'Delivery'),
+            dataArtifact('memory:retain:one', { written_count: 1 }), dataArtifact('memory:retain:two', { written_count: 1 }),
+        ] }), DEFAULT_SETTINGS, 'en');
+        expect(items.map(item => item.id)).toEqual(['b', 'c', 'd', 'memory:retain:one', 'memory:retain:two']);
+    });
+
+    it('distinguishes an open decision from a missing result', () => {
+        const pending = task({ status: { state: 'TASK_STATE_INPUT_REQUIRED' }, artifacts: [dataArtifact('tool_call', toolCall)] });
+        expect(taskActivity(pending, DEFAULT_SETTINGS, 'en')[0]?.status).toBe('waiting');
+    });
+
+    it('only confirms success when the service says ok', () => {
+        for (const outcome of [undefined, 'unknown', null, false, 1, 'ok', 'rejected', 'cancelled', 'error']) {
+            const result = dataArtifact('tool_result', { ...toolResult, outcome }, 'r');
+            const history = task({ artifacts: [dataArtifact('tool_call', toolCall), result] });
+            const expected = outcome === 'ok' ? 'done' : ['rejected', 'cancelled', 'error'].includes(String(outcome))
+                ? outcome : 'unconfirmed';
+            expect(taskActivity(history, DEFAULT_SETTINGS, 'en')[0]?.status).toBe(expected);
+        }
     });
 
     it('labels skill loads by agent_skill_id and honours show_skill_loads / tool_calls / show_activity', () => {
         const skill = dataArtifact('tool_call', { tool: 'load_agent_skill', tool_call_id: 's1', args: { agent_skill_id: 'networkle-entities' } });
         const artifacts = [skill, dataArtifact('tool_call', toolCall)];
-        expect(taskActivity(task({ artifacts }), DEFAULT_SETTINGS, 'en').map((item) => [item.kind, item.label])).toEqual([['skill', 'networkle-entities'], ['tool', 'web_search']]);
+        expect(taskActivity(task({ artifacts }), DEFAULT_SETTINGS, 'en').map((item) => [item.kind, item.label])).toEqual([['skill', 'Skill “Networkle records”'], ['tool', 'Searching the web']]);
         expect(taskActivity(task({ artifacts }), { ...DEFAULT_SETTINGS, show_skill_loads: false }, 'en').map((item) => item.kind)).toEqual(['tool']);
         expect(taskActivity(task({ artifacts }), { ...DEFAULT_SETTINGS, tool_calls: 'hidden' }, 'en').map((item) => item.kind)).toEqual(['skill']);
         expect(taskActivity(task({ artifacts }), { ...DEFAULT_SETTINGS, show_activity: false }, 'en').map((item) => item.kind)).toEqual(['skill']);
         const unnamedSkill = dataArtifact('tool_call', { tool: 'load_agent_skill', tool_call_id: 's2', args: {} });
-        expect(taskActivity(task({ artifacts: [unnamedSkill] }), DEFAULT_SETTINGS, 'en')[0]?.label).toBe('load_agent_skill');
+        expect(taskActivity(task({ artifacts: [unnamedSkill] }), DEFAULT_SETTINGS, 'en')[0]?.label).toBe('Loading a skill');
     });
 
     it('turns node_error_* artifacts into error chips (detail only when errors=detailed) and skips foreign payloads', () => {
@@ -150,6 +175,21 @@ describe('taskActivity', () => {
 });
 
 describe('cards, text, dialogue and error text', () => {
+    it('shows a skill once, keeps standalone skill cards and respects hidden loads', () => {
+        const card = (id: string) => ({ type: 'skill_activity', block_id: id, agent_skill_id: id, title: id, status: 'loaded' });
+        const blocks = [card('wiki-pages'), card('manual')];
+        const parts = [{ data: { kind: 'render', slot_id: 'conversation', blocks }, mediaType: UI_MEDIA_TYPE }];
+        const call = { tool: 'load_agent_skill', tool_call_id: 'step' };
+        const value = task({ artifactsById: { ui: { artifactId: 'ui', parts } }, artifacts: [
+            dataArtifact('tool_call:step', { ...call, args: { agent_skill_id: 'wiki-pages' } }),
+            dataArtifact('tool_result:step', { ...call, result: 'loaded', outcome: 'ok' }, 'done'),
+        ] });
+        const turn = conversationTurn(value, DEFAULT_SETTINGS, 'ru');
+        expect(turn.activity.map(item => item.skillId)).toEqual(['wiki-pages']);
+        expect(turn.cards).toEqual([blocks[1]]);
+        expect(conversationTurn(value, { ...DEFAULT_SETTINGS, show_skill_loads: false }, 'ru').cards).toEqual([]);
+    });
+
     it('collects conversation cards, replacing re-rendered blocks in place', () => {
         const parts = [
             { data: { kind: 'render', slot_id: 'conversation', blocks: [{ block_id: 'a', type: 'text', text: 'A1' }, { block_id: 'b', type: 'text', text: 'B' }] }, mediaType: UI_MEDIA_TYPE },
@@ -401,7 +441,7 @@ describe('conversationTurn', () => {
             artifacts: [dataArtifact('memory:retain:m', { written_count: 1 }),
                 dataArtifact('tool_call:t', { tool: 'search', tool_call_id: 't' }), textArtifact('response', 'B')],
         }), { show_memory: false }, 'en');
-        expect(result.activity.map(item => item.label)).toEqual(['search']);
+        expect(result.activity.map(item => item.label)).toEqual(['Search']);
         expect([...result.entries.map(e => e.text), result.text]).toEqual(['A', 'B', 'A', 'B']);
     });
 
@@ -462,7 +502,7 @@ describe('deriveTurnToasts', () => {
         const store = storeWith(task({ status: { state: 'TASK_STATE_WORKING' }, artifacts }));
         const toasts = deriveTurnToasts(store, DEFAULT_SETTINGS, 'en', { allowCancel: true });
         expect(Object.isFrozen(toasts)).toBe(true);
-        expect(toasts).toEqual([{ id: 'working:t1', kind: 'working', title: 'Agent is working…', body: 'tool_b · tool_c · tool_d', streaming: true, canCancel: true, dismissible: false }]);
+        expect(toasts).toEqual([{ id: 'working:t1', kind: 'working', title: 'Agent is working…', body: 'Tool “tool b” · Tool “tool c” · Tool “tool d”', streaming: true, canCancel: true, dismissible: false }]);
         expect(deriveTurnToasts(store, DEFAULT_SETTINGS, 'ru')[0]).toMatchObject({ title: 'Агент работает…', canCancel: false });
     });
 

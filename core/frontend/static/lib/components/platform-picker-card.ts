@@ -1,34 +1,36 @@
 /**
  * platform-picker-card — selectable glass card для picker modals (policy, preset, library).
  */
+import { responsiveColumns } from '../styles/shared/grid.styles.js';
+import { iconTile } from '../styles/shared/icon-tile.styles.js';
 import { html, css, nothing } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
-import { glassStyles } from '../styles/shared/glass.styles.js';
+import { cardFrame, glassStyles } from '../styles/shared/glass.styles.js';
 import './platform-icon.js';
 
 /** Layout follows available panel width, including sidebars and narrow dialogs. */
 export const pickerGridStyles = css`
     .picker-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+        ${responsiveColumns('auto-fit', 14, 'rem')}
         gap: var(--space-3);
         align-items: stretch;
         align-content: start;
         min-width: 0;
     }
     .picker-grid--catalog {
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+        ${responsiveColumns('auto-fill', 12, 'rem')}
         --platform-picker-card-padding: var(--space-3);
     }
     .picker-grid--rows {
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+        ${responsiveColumns('auto-fill', 18, 'rem')}
         gap: var(--space-2);
     }
     .picker-grid--compact {
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+        ${responsiveColumns('auto-fit', 9, 'rem')}
         gap: var(--space-2);
         --platform-picker-card-padding: var(--space-3);
     }
@@ -68,22 +70,20 @@ export class PlatformPickerCard extends PlatformElement {
             }
 
             .picker-card {
+                ${cardFrame}
                 display: flex;
                 flex-direction: column;
                 align-items: flex-start;
                 gap: var(--space-2);
                 width: 100%;
                 height: 100%;
-                box-sizing: border-box;
                 padding: var(--platform-picker-card-padding, var(--space-4));
-                border-radius: var(--radius-lg);
                 appearance: none;
                 transition: var(--motion-transition-colors);
                 text-align: start;
                 cursor: pointer;
                 color: inherit;
                 font: inherit;
-                min-width: 0;
                 overflow: hidden;
             }
 
@@ -93,7 +93,7 @@ export class PlatformPickerCard extends PlatformElement {
                 align-items: center;
                 background: var(--glass-solid-strong);
                 border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-lg);
+                ${cardFrame}
             }
             :host([row]) .picker-card {
                 border: 1px solid transparent;
@@ -139,15 +139,9 @@ export class PlatformPickerCard extends PlatformElement {
             }
 
             .picker-icon {
-                width: 44px;
-                height: 44px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-lg);
+                ${iconTile(44)}
                 background: var(--glass-solid-medium);
                 color: var(--accent);
-                flex-shrink: 0;
             }
 
             .picker-icon.accented {

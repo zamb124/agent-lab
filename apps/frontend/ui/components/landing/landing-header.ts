@@ -1,6 +1,9 @@
 /**
  * Шапка лендинга — шапка лендинга с навигацией
  */
+import { regularIconAction } from '@platform/lib/styles/shared/button.styles.js';
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { html, css } from 'lit';
 import { productLogoSrc } from '@platform/lib/utils/platform-services-catalog.js';
 import { publicSupportPath } from '@platform/lib/utils/build-service-entry-url.js';
@@ -239,16 +242,10 @@ export class LandingHeader extends PlatformElement {
             }
             
             .theme-toggle {
-                display: grid;
-                place-items: center;
-                width: var(--control-height);
-                height: var(--control-height);
-                padding: 0;
+                ${regularIconAction}
                 background: transparent;
                 color: var(--text-primary);
                 border: 0;
-                border-radius: var(--radius-full);
-                cursor: pointer;
             }
             .theme-toggle:hover {
                 background: var(--accent-subtle);
@@ -327,18 +324,11 @@ export class LandingHeader extends PlatformElement {
             }
             
             .burger {
-                border-radius: var(--radius-full);
-                display: flex;
+                ${regularIconAction}
                 flex-direction: column;
-                align-items: center;
-                justify-content: center;
-                width: var(--control-height);
-                height: var(--control-height);
                 gap: 4px;
                 background: none;
                 border: none;
-                cursor: pointer;
-                padding: 8px;
             }
             
             .burger-line {
@@ -499,10 +489,9 @@ export class LandingHeader extends PlatformElement {
             }
 
             .mobile-product-card {
-                min-width: 0;
+                ${cardFrame}
                 padding: var(--space-3);
                 gap: var(--space-2);
-                border-radius: var(--radius-lg);
                 background: var(--marketing-cosmic-glass);
             }
 
@@ -609,7 +598,6 @@ export class LandingHeader extends PlatformElement {
                 .mobile-menu-panel {
                     padding: var(--space-2);
                     gap: var(--space-3);
-                    border-radius: var(--radius-xl);
                 }
                 .mobile-menu-primary, .mobile-products-grid, .mobile-products-group {
                     gap: var(--space-2);
@@ -630,7 +618,6 @@ export class LandingHeader extends PlatformElement {
                     align-items: center;
                     gap: var(--space-1);
                     padding: var(--space-1);
-                    border-radius: var(--radius-md);
                     overflow-wrap: anywhere;
                 }
                 .mobile-product-card .product-nav-card-icon {
@@ -715,7 +702,7 @@ export class LandingHeader extends PlatformElement {
                     padding-block: max(var(--space-1), var(--platform-safe-top)) var(--space-1);
                 }
                 .mobile-products-grid, .mobile-secondary-grid {
-                    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+                    ${responsiveColumns('auto-fit', 10, 'rem')}
                 }
             }
 

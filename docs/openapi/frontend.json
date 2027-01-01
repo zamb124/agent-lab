@@ -8047,6 +8047,17 @@
           "spend": {
             "$ref": "#/components/schemas/SpendStatus"
           },
+          "daily_remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Remaining"
+          },
           "route": {
             "$ref": "#/components/schemas/FreeRoute"
           },
@@ -8116,7 +8127,7 @@
           "project_requests_per_minute"
         ],
         "title": "FreeProviderQuota",
-        "description": "One account across all its API keys. Windows slide on Redis time."
+        "description": "One account across all its API keys. Windows slide on the shared PostgreSQL clock."
       },
       "FreeRoute": {
         "anyOf": [
@@ -17069,8 +17080,16 @@
             },
             "type": "array",
             "maxItems": 16,
-            "minItems": 2,
+            "minItems": 1,
             "title": "Providers"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/RouterRecipientChoice"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "title": "Choices"
           }
         },
         "additionalProperties": false,
@@ -17083,6 +17102,37 @@
         ],
         "title": "RouterPublication",
         "description": "Ordered recipients approved as equivalent for one exact model version."
+      },
+      "RouterRecipientChoice": {
+        "properties": {
+          "choice_id": {
+            "$ref": "#/components/schemas/RouterOfferId"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ModelName"
+          },
+          "connection_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Label"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "choice_id",
+          "provider"
+        ],
+        "title": "RouterRecipientChoice",
+        "description": "A narrower grant, scoped to one publication. Never carries a credential reference."
       },
       "RouterTokenPrice": {
         "properties": {
@@ -17570,7 +17620,8 @@
           "expired",
           "changed",
           "quota_missing",
-          "confirmed"
+          "confirmed",
+          "automatic"
         ]
       },
       "StatusOk": {

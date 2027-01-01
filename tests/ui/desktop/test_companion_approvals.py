@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from playwright.async_api import expect
 
@@ -79,7 +81,7 @@ async def test_desktop_sensitive_file_asks_even_in_allow_all(desktop: DesktopBri
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
-async def test_desktop_approval_deny_closes_turn(desktop: DesktopBridge, unique_id: str) -> None:
+async def test_desktop_approval_deny_closes_turn(desktop: DesktopBridge, unique_id: str, tmp_path: Path) -> None:
     """Пользователь отклоняет write — волна завершается rejected-исходом, ответ доезжает."""
     final_answer = f"deny-final-{unique_id}"
     await desktop.mock_llm_redis([
@@ -93,6 +95,8 @@ async def test_desktop_approval_deny_closes_turn(desktop: DesktopBridge, unique_
 
     card = shell.locator(".approval .card")
     await expect(card).to_be_visible(timeout=45_000)
+    await expect(card.locator('[data-kind="added"]')).to_contain_text("+x")
+    _ = await card.screenshot(path=tmp_path / "device-write.png", animations="disabled")
     await card.locator("button.deny").click()
 
     assert not (desktop.workspace / "новый.txt").exists(), "denied write не имеет права создать файл"

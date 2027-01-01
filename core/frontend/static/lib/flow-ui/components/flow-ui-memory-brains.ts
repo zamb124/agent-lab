@@ -1,4 +1,5 @@
 /** Панель подключённых банков строится из интерфейса агента и событий A2A. */
+import { overlayCountBadge, statusDot } from '../../styles/shared/badge.styles.js';
 import { chromeIconButtonStyles } from './chrome-icon-button.styles.js';
 import { css, html, nothing, svg, LitElement, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
@@ -71,13 +72,11 @@ export class FlowUiMemoryBrains extends LitElement {
         }
         @keyframes brain-pulse { from { transform: scale(.75); opacity: .5; } }
         .badge {
-            position: absolute; top: -2px; right: -2px;
-            min-width: 15px; height: 15px;
-            border-radius: var(--flow-ui-radius-full);
+            ${overlayCountBadge}
+            top: -2px;
+            right: -2px;
             background: var(--flow-ui-accent);
-            color: var(--flow-ui-on-accent); font-size: 10px; font-weight: 700;
-            display: inline-flex; align-items: center; justify-content: center;
-            padding: 0 3px;
+            color: var(--flow-ui-on-accent);
             box-shadow: 0 1px 4px rgba(109,40,217,.5);
             z-index: 2;
         }
@@ -139,7 +138,7 @@ export class FlowUiMemoryBrains extends LitElement {
             animation: feed-in .3s ease-out;
         }
         @keyframes feed-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-        .feed-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; box-shadow: 0 0 8px currentColor; }
+        .feed-dot { ${statusDot} margin-top: 5px; box-shadow: 0 0 8px currentColor; }
         .feed-body { flex: 1; min-width: 0; font-size: 12px; line-height: 1.45; }
         .feed-names { color: var(--flow-ui-text-secondary); font-size: var(--flow-ui-font-size-xs); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .feed-names a { color: inherit; }

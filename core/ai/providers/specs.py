@@ -42,11 +42,15 @@ PUBLIC_MODEL_CATALOGS = {
     "cloud_ru": frozenset({"chat/completions", "embeddings", "rerank"}),
     "aitunnel": frozenset({"chat/completions", "responses", "embeddings", "rerank", "images/generations"}),
 }
-# These catalogs expose explicit methods through Router. Requesty is key-scoped.
-ROUTER_CATALOG_METHODS = {
-    **PUBLIC_MODEL_CATALOGS,
+# Only a validated, complete key-scoped list can withdraw missing models.
+KEY_SCOPED_MODEL_CATALOGS = {
+    "openai": frozenset({
+        "chat/completions", "responses", "embeddings", "images/generations", "images/edits",
+        "audio/transcriptions", "audio/speech",
+    }),
     "requesty": frozenset({"chat/completions"}),
 }
+ROUTER_CATALOG_METHODS = {**PUBLIC_MODEL_CATALOGS, **KEY_SCOPED_MODEL_CATALOGS}
 OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER = tuple(LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER)
 OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS = frozenset(OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER)
 ZERO_PRICE_LLM_PROVIDER_SLUGS = frozenset(
@@ -238,6 +242,7 @@ __all__ = [
     "PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS",
     "PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER",
     "PLATFORM_LLM_PROVIDER_ORDER",
+    "KEY_SCOPED_MODEL_CATALOGS",
     "PUBLIC_MODEL_CATALOGS",
     "ROUTER_CATALOG_METHODS",
     "PLATFORM_LLM_PROVIDER_SLUGS",

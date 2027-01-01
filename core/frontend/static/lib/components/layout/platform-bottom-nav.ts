@@ -26,6 +26,7 @@
  * hide-on-routes (атрибут JSON-массива routeKeys) — на этих маршрутах капсула скрыта
  * (полноэкранный редактор, OnlyOffice iframe и т.д.).
  */
+import { overlayCountBadge } from '../../styles/shared/badge.styles.js';
 import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -183,22 +184,11 @@ export class PlatformBottomNav extends PlatformElement {
             }
 
             .nav-tab-badge {
-                position: absolute;
+                ${overlayCountBadge}
                 top: -4px;
                 right: -8px;
-                min-width: 16px;
-                height: 16px;
-                padding: 0 4px;
-                box-sizing: border-box;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
                 background: var(--accent-secondary);
                 color: var(--text-on-accent);
-                font-size: 10px;
-                font-weight: var(--font-semibold);
-                line-height: 1;
-                border-radius: var(--radius-full);
                 box-shadow: 0 0 0 2px var(--glass-solid-strong);
             }
         `,

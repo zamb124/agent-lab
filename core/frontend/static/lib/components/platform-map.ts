@@ -19,7 +19,8 @@
  * pm-draw-change, pm-layer-toggle, pm-locate, pm-address-hover.
  */
 
-import { menuItem, menuSurface } from '../styles/shared/action-menu.styles.js';
+import { statusDot } from '../styles/shared/badge.styles.js';
+import { menuItem, menuList, suggestionItem, suggestionList } from '../styles/shared/action-menu.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { CoreEvents } from '../events/contract.js';
@@ -499,6 +500,7 @@ export class PlatformMapEl extends PlatformElement {
                                   <button
                                       type="button"
                                       class="pm-suggest-item"
+                                      @click=${(e: MouseEvent) => { if (e.detail === 0) this._pickSuggest(hit); }}
                                       @mousedown=${(e: MouseEvent) => {
                                           e.preventDefault();
                                           this._pickSuggest(hit);
@@ -2986,9 +2988,7 @@ export class PlatformMapEl extends PlatformElement {
             background: var(--bg-secondary);
         }
         .pm-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
+            ${statusDot}
             background: var(--swatch, #888);
             opacity: 0.35;
         }
@@ -3032,7 +3032,7 @@ export class PlatformMapEl extends PlatformElement {
             z-index: 6;
             display: flex;
         }
-        .pm-panel.collapsed { width: 44px; height: fit-content; }
+        .pm-panel.collapsed { width: max(var(--control-height), calc(var(--inline-action-target) + 1px)); height: fit-content; }
         .pm-panel:not(.collapsed) { bottom: max(76px, var(--pm-control-inset)); }
         .pm-panel:has(~ .pm-minimap):not(.collapsed) { bottom: 134px; }
         .pm-wrap:has(.pm-panel:not(.collapsed)) .pm-stats { left: 324px; bottom: max(78px, var(--pm-control-inset)); }
@@ -3093,12 +3093,9 @@ export class PlatformMapEl extends PlatformElement {
             margin-bottom: 5px;
         }
         .pm-card-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
+            ${statusDot}
             background: var(--chip, var(--accent));
             box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--chip, #155dfc) 22%, transparent);
-            flex-shrink: 0;
         }
         .pm-card-title {
             font-size: 14px;
@@ -3376,43 +3373,12 @@ export class PlatformMapEl extends PlatformElement {
             animation: pm-spin 0.7s linear infinite;
         }
         .pm-suggest {
-            margin-top: 6px;
-            border: 1px solid var(--border-default);
-            border-radius: var(--radius-lg);
-            background: color-mix(in srgb, var(--bg-surface) 96%, transparent);
-            backdrop-filter: blur(var(--glass-blur-subtle));
-            -webkit-backdrop-filter: blur(var(--glass-blur-subtle));
-            box-shadow: 0 8px 28px rgba(15, 23, 42, 0.18);
-            overflow: hidden;
+            ${suggestionList}
+            margin-top: var(--toolbar-group-gap);
         }
-        .pm-suggest-item {
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-            width: 100%;
-            padding: 9px 14px;
-            border: 0;
-            background: transparent;
-            text-align: left;
-            cursor: pointer;
-            font-size: var(--text-sm);
-            color: var(--text-primary);
-            transition: background 0.12s ease;
-        }
-        .pm-suggest-item:hover,
-        .pm-suggest-item:focus-visible {
-            background: var(--bg-secondary);
-        }
-        .pm-suggest-item + .pm-suggest-item {
-            border-top: 1px solid color-mix(in srgb, var(--border-default) 60%, transparent);
-        }
-        .pm-suggest-name {
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
+        .pm-suggest-item { ${suggestionItem} }
         .pm-suggest-sub {
-            font-size: 11px;
+            font-size: var(--text-xs);
             color: var(--text-secondary);
         }
         .pm-status {
@@ -3459,7 +3425,7 @@ export class PlatformMapEl extends PlatformElement {
         .pm-menu {
             position: absolute;
             min-width: 180px;
-            ${menuSurface}
+            ${menuList}
             overflow: hidden;
             z-index: 20;
         }

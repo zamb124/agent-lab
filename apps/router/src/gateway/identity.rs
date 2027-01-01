@@ -20,6 +20,8 @@ use tokio_postgres::{
 
 const ACCESS: &str = "
     AND has_function_privilege('public.router_identity(text)','EXECUTE')
+    AND NOT has_function_privilege('public.router_pending_byok(text,text)','EXECUTE')
+    AND NOT has_function_privilege('public.router_finish_byok(text,text,text)','EXECUTE')
     AND NOT has_function_privilege('public.router_defer_receipt(text,text,integer)','EXECUTE')
     AND NOT has_function_privilege('public.router_claim_receipts()','EXECUTE')
     AND NOT has_function_privilege('public.router_pause_receipt(text,bigint,integer)','EXECUTE')
@@ -28,6 +30,7 @@ const ACCESS: &str = "
 pub(super) struct Identity {
     database: Database,
     reader: Connection,
+    claims: Connection,
     grants: OpenFga,
     signer: Issuer,
     pub(super) catalog_revision: Option<String>,
@@ -35,11 +38,38 @@ pub(super) struct Identity {
 
 struct CheckedKey {
     row: Row,
-    digest: String,
     snapshot: String,
     previous: bool,
+    authority: Authority,
+}
+
+/// Recheck this exact principal on a connection change. The database fences the original epoch.
+pub(super) struct Authority {
+    digest: String,
     epoch: i64,
-    scope: String,
+    principal: Tuple,
+}
+
+impl Authority {
+    fn scope(&self) -> String {
+        format!("{}#{}", self.principal.object, self.principal.user)
+    }
+
+    async fn check(&self, grants: &OpenFga) -> Result<(), Failure> {
+        match grants
+            .check(
+                &self.principal,
+                &[],
+                None,
+                Some(Consistency::HigherConsistency),
+            )
+            .await
+        {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(DENIED),
+            Err(_) => Err(UNAVAILABLE),
+        }
+    }
 }
 
 impl Identity {
@@ -67,6 +97,7 @@ impl Identity {
         if catalog_revision.is_some() {
             privileges.push_str(" AND has_function_privilege('public.router_admission_context(text,text,text[],text)','EXECUTE')");
             privileges.push_str(" AND has_function_privilege('public.router_catalog(text,text,text,boolean,bigint)','EXECUTE')");
+            privileges.push_str(" AND has_function_privilege('public.router_claim_replacement(text,text,text,text,text,bigint,text,text)','EXECUTE')");
         }
         let database = Database::new(
             &required("ROUTER_IDENTITY_DSN")?,
@@ -108,6 +139,7 @@ impl Identity {
         Ok(Some(Self {
             database,
             reader: Connection::default(),
+            claims: Connection::default(),
             grants,
             signer,
             catalog_revision,
@@ -127,8 +159,17 @@ impl Identity {
         sql: &str,
         params: &[(&(dyn ToSql + Sync), Type)],
     ) -> Result<Option<Row>, Failure> {
+        self.query(&self.reader, sql, params).await
+    }
+
+    async fn query(
+        &self,
+        lane: &Connection,
+        sql: &str,
+        params: &[(&(dyn ToSql + Sync), Type)],
+    ) -> Result<Option<Row>, Failure> {
         let read = async {
-            let session = self.reader.acquire(&self.database).await?;
+            let session = lane.acquire(&self.database).await?;
             session
                 .client
                 .query_typed_opt(sql, params)
@@ -138,7 +179,7 @@ impl Identity {
         match timeout(LIMIT, read).await {
             Ok(Ok(row)) => Ok(row),
             _ => {
-                self.reader.discard();
+                lane.discard();
                 Err(UNAVAILABLE)
             }
         }
@@ -200,24 +241,21 @@ impl Identity {
             return Err(DENIED);
         }
         let check = Instant::now();
-        let allowed = self
-            .grants
-            .check(&key, &[], None, Some(Consistency::HigherConsistency))
-            .await
-            .map_err(|_| UNAVAILABLE)?;
+        let authority = Authority {
+            digest,
+            epoch,
+            principal: key,
+        };
+        let allowed = authority.check(&self.grants).await;
         if let Some(metrics) = telemetry {
             metrics.observe_identity(check.duration_since(start), check.elapsed());
         }
-        if !allowed {
-            return Err(DENIED);
-        }
+        allowed?;
         Ok(CheckedKey {
-            digest,
+            authority,
             snapshot: row.try_get("snapshot").map_err(|_| UNAVAILABLE)?,
             previous: row.try_get("previous").map_err(|_| UNAVAILABLE)?,
-            epoch,
             row,
-            scope: format!("{}#{}", key.object, key.user),
         })
     }
 
@@ -230,11 +268,11 @@ impl Identity {
             .read(
                 "SELECT * FROM public.router_catalog($1,$2,$3,$4,$5)",
                 &[
-                    (&key.digest, Type::TEXT),
+                    (&key.authority.digest, Type::TEXT),
                     (&revision, Type::TEXT),
                     (&key.snapshot, Type::TEXT),
                     (&key.previous, Type::BOOL),
-                    (&key.epoch, Type::INT8),
+                    (&key.authority.epoch, Type::INT8),
                 ],
             )
             .await?
@@ -250,17 +288,58 @@ impl Identity {
         }
     }
 
+    pub(super) async fn claim_replacement(
+        &self,
+        key: &Authority,
+        data: &Value,
+        proof: &str,
+        alternate: &str,
+    ) -> Result<(), Failure> {
+        let release = self.catalog_revision.as_deref().ok_or(UNAVAILABLE)?;
+        key.check(&self.grants).await?;
+        let scope = key.scope();
+        let operation = data["operation_id"].as_str().ok_or(UNAVAILABLE)?;
+        let digest = data["request_digest"].as_str().ok_or(UNAVAILABLE)?;
+        // Keep contended claims off the lane serving catalog and admission reads.
+        let row = self
+            .query(
+                &self.claims,
+                "SELECT public.router_claim_replacement($1,$2,$3,$4,$5,$6,$7,$8)",
+                &[
+                    (&key.digest, Type::TEXT),
+                    (&operation, Type::TEXT),
+                    (&digest, Type::TEXT),
+                    (&release, Type::TEXT),
+                    (&scope, Type::TEXT),
+                    (&key.epoch, Type::INT8),
+                    (&proof, Type::TEXT),
+                    (&alternate, Type::TEXT),
+                ],
+            )
+            .await?
+            .ok_or(UNAVAILABLE)?;
+        match row.try_get::<_, bool>(0) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(DENIED),
+            Err(_) => Err(UNAVAILABLE),
+        }
+    }
+
     pub(super) async fn authorize(
         &self,
         token: &str,
         action: &str,
         data: &Value,
         telemetry: Option<&Metrics>,
+        recovery: Option<&super::recovery::Recovery>,
     ) -> Result<(String, Option<Expected>), Failure> {
+        if action == "reconnect" && self.catalog_revision.is_some() {
+            return Err(DENIED);
+        }
         let request = self
             .catalog_revision
             .as_deref()
-            .filter(|_| matches!(action, "admit" | "reconnect"))
+            .filter(|_| action == "admit")
             .map(|release| Request::parse(release, data))
             .transpose()?;
         let key = self
@@ -268,7 +347,7 @@ impl Identity {
             .await?;
         let mut payload = json!({
             "audience":"router-admission-v1", "action":action,
-            "snapshot":key.snapshot, "previous":key.previous, "epoch":key.epoch, "scope":key.scope,
+            "snapshot":key.snapshot, "previous":key.previous, "epoch":key.authority.epoch, "scope":key.authority.scope(),
             "request":data.to_string(),
         });
         let mut expected = None;
@@ -276,11 +355,16 @@ impl Identity {
             let generation: &str = key.row.try_get("publication_id").map_err(|_| UNAVAILABLE)?;
             let raw: &str = key.row.try_get("choices").map_err(|_| UNAVAILABLE)?;
             let choices = serde_json::from_str(raw).map_err(|_| UNAVAILABLE)?;
-            let plan = Plan::select(&request, generation, &choices, &key.snapshot)?;
-            payload["plan"] = serde_json::to_value(&plan).map_err(|_| UNAVAILABLE)?;
-            if action == "admit" {
-                expected = Some(plan.expected());
+            let mut plan = Plan::select(&request, generation, &choices, &key.snapshot)?;
+            if let Some(store) = recovery {
+                plan.authorize_receipt(
+                    store,
+                    data["operation_id"].as_str().ok_or(UNAVAILABLE)?,
+                    request.method,
+                );
             }
+            payload["plan"] = serde_json::to_value(&plan).map_err(|_| UNAVAILABLE)?;
+            expected = Some(plan.expected(key.authority));
         }
         payload["exp"] = json!(permit::now()? + 5);
         let wire = serde_json::to_vec(&payload).map_err(|_| UNAVAILABLE)?;

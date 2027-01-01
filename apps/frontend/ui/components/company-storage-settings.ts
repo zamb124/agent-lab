@@ -1,6 +1,7 @@
 /**
  * Настройка объектных хранилищ компании: подключения, проверка и маршрут по типу файла.
  */
+import { cardStack } from '@platform/lib/styles/shared/glass.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
@@ -80,13 +81,9 @@ export class CompanyStorageSettings extends PlatformElement {
             .layout { grid-template-columns: minmax(0, 1fr); }
         }
         .card {
+            ${cardStack}
             background: var(--bg-elevated);
-            border: 1px solid var(--glass-border-subtle);
-            border-radius: var(--radius-lg);
             padding: var(--space-5);
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-3);
         }
         h3 {
             margin: 0;

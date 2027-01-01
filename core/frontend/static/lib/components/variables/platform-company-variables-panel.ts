@@ -2,6 +2,7 @@
  * Company variables list panel — shared between Console and Flows embed.
  */
 
+import { labelBadge } from '../../styles/shared/badge.styles.js';
 import { html, css } from 'lit';
 import { CoreEvents } from '../../events/contract.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -232,9 +233,7 @@ export class PlatformCompanyVariablesPanel extends PlatformElement {
             gap: var(--space-1);
         }
         .badge {
-            font-size: var(--text-xs);
-            padding: 2px 6px;
-            border-radius: var(--radius-full);
+            ${labelBadge}
             border: 1px solid var(--glass-border-subtle);
             color: var(--text-tertiary);
         }

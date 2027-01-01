@@ -4,6 +4,10 @@
  * L1/L2 wysiwyg compose (mail), L3 variables, L4 mentions, L5 file-drop.
  * Канон: value = markdown; change detail = { value, htmlValue, textValue }.
  */
+import { selectedSegment, segmentGroup, segmentButton } from '../styles/shared/control.styles.js';
+import { chipLabel, chipRemove, removableChip } from '../styles/shared/chip.styles.js';
+import { actionRow, inlineActionRow } from '../styles/shared/button.styles.js';
+import { codeBlock, inlineCode } from '../styles/shared/code.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
@@ -275,9 +279,7 @@ export class PlatformMarkdownEditor extends PlatformElement {
             }
             
             .editor-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${actionRow}
             }
             
             /*
@@ -370,27 +372,19 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 margin-bottom: 0;
             }
             
-            .preview-container code {
-                font-family: var(--font-mono);
-                font-size: 0.875em;
-                padding: 2px 6px;
+            .preview-container code:not(pre code) {
+                ${inlineCode}
                 background: var(--glass-tint-medium);
-                border-radius: var(--radius-inset);
             }
             
             .preview-container pre {
+                ${codeBlock}
                 margin: var(--space-3) 0;
                 padding: var(--space-3);
                 background: var(--bg-primary);
-                border-radius: var(--radius-md);
                 border: 1px solid var(--border-subtle);
-                overflow-x: auto;
             }
             
-            .preview-container pre code {
-                padding: 0;
-                background: none;
-            }
             
             .hint {
                 padding: var(--space-2) var(--space-3);
@@ -490,29 +484,18 @@ export class PlatformMarkdownEditor extends PlatformElement {
             }
 
             .mode-switch {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--toolbar-action-gap);
-                padding: 3px;
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-full);
-                background: var(--glass-tint-subtle);
+                ${segmentGroup}
+                --segment-height: var(--control-height-dense);
             }
 
             .mode-tab {
+                ${segmentButton}
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
                 gap: var(--space-1);
-                min-height: var(--control-height-dense);
-                padding: 0 var(--space-2);
-                border: 0;
-                border-radius: var(--radius-full);
-                background: transparent;
-                color: var(--text-tertiary);
+                padding-inline: var(--space-2);
                 font-size: var(--text-xs);
-                font-weight: var(--font-medium);
-                cursor: pointer;
                 transition: var(--motion-transition-interactive);
             }
 
@@ -521,18 +504,13 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 background: var(--glass-tint-medium);
             }
 
-            .mode-tab.active {
-                color: var(--text-primary);
-                background: var(--glass-solid-strong);
-                box-shadow: var(--glass-shadow-subtle);
-            }
+            .mode-tab.active { ${selectedSegment} }
 
             .format-toolbar {
                 --format-action-size: var(--dense-action-size);
                 --dictation-size: var(--format-action-size);
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${actionRow}
+                gap: var(--toolbar-group-gap);
                 flex-shrink: 0;
                 min-height: 38px;
                 padding: var(--space-1) var(--space-3);
@@ -541,11 +519,25 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 overflow-x: auto;
             }
 
+            .format-commands {
+                ${actionRow}
+                min-width: 0;
+                overflow-x: auto;
+                overscroll-behavior-inline: contain;
+                scrollbar-width: none;
+            }
+
+            @media (pointer: coarse) {
+                .format-toolbar:not(.compose-fmt) {
+                    padding-block: 0;
+                    border-bottom: 0;
+                    background: transparent;
+                }
+            }
+
             .tool-group {
-                display: inline-flex;
+                ${inlineActionRow}
                 flex: none;
-                align-items: center;
-                gap: var(--toolbar-action-gap);
                 padding-right: var(--space-2);
                 margin-right: var(--space-1);
                 border-right: 1px solid var(--border-subtle);
@@ -792,31 +784,13 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 flex-shrink: 0;
             }
             .att-chip {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                max-width: 100%;
-                padding: var(--space-1) var(--space-2);
+                ${removableChip}
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-full);
                 background: var(--bg-elevated);
-                font-size: 0.75rem;
             }
-            .att-chip-name {
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                max-width: 180px;
-            }
-            .att-chip-remove {
-                border-radius: var(--radius-full);
-                border: none;
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                padding: 0;
-                display: inline-flex;
-            }
+            .att-chip-name { ${chipLabel} max-width: 180px; }
+            .att-chip-size { flex: none; }
+            .att-chip-remove { ${chipRemove} }
             .action-bar {
                 display: flex;
                 align-items: center;
@@ -1731,12 +1705,12 @@ export class PlatformMarkdownEditor extends PlatformElement {
                             return html`
                             <div class="att-chip">
                                 <platform-icon name="attach" size="12"></platform-icon>
-                                <span class="att-chip-name">${chip.filename}</span>
-                                <span>${formatFileSize(typeof chip.size === 'number' && Number.isFinite(chip.size) ? chip.size : 0)}</span>
+                                <span class="att-chip-name" title=${chip.filename}>${chip.filename}</span>
+                                <span class="att-chip-size">${formatFileSize(typeof chip.size === 'number' && Number.isFinite(chip.size) ? chip.size : 0)}</span>
                                 <button type="button" class="att-chip-remove"
-                                    .ariaLabel=${this.t('markdown_editor.attach_remove')}
+                                    aria-label=${`${this.t('markdown_editor.attach_remove')} ${chip.filename}`}
                                     @click=${() => this._removeAttachment(index)}>
-                                    <platform-icon name="close" size="12"></platform-icon>
+                                    <platform-icon name="close" size="14"></platform-icon>
                                 </button>
                             </div>
                         `;
@@ -1872,29 +1846,31 @@ export class PlatformMarkdownEditor extends PlatformElement {
                 ${!this.previewMode && (this.showFormatToolbar || this.enableVoiceDictation) ? html`
                     <div class="format-toolbar" role="toolbar" aria-label=${this.t('markdown_editor.format_toolbar')}>
                         ${this.showFormatToolbar ? html`
-                        <div class="tool-group">
-                            <button type="button" class="tool-btn" ?disabled=${this.readonly}
-                                @click=${() => this._prefixSelectedLines('## ')} title=${this.t('markdown_editor.format_heading')}>H2</button>
-                            <button type="button" class="tool-btn" ?disabled=${this.readonly}
-                                @click=${() => this._wrapSelection('**', '**', this.t('markdown_editor.placeholder_text'))}
-                                title=${this.t('markdown_editor.format_bold')}><strong>B</strong></button>
-                            <button type="button" class="tool-btn" ?disabled=${this.readonly}
-                                @click=${() => this._prefixSelectedLines('- ')} title=${this.t('markdown_editor.format_list')}><platform-icon name="list" size="16"></platform-icon></button>
-                            <button type="button" class="tool-btn" ?disabled=${this.readonly}
-                                @click=${() => this._wrapSelection('`', '`', 'code')} title=${this.t('markdown_editor.format_code')}>&lt;/&gt;</button>
+                        <div class="format-commands">
+                            <div class="tool-group">
+                                <button type="button" class="tool-btn" ?disabled=${this.readonly}
+                                    @click=${() => this._prefixSelectedLines('## ')} title=${this.t('markdown_editor.format_heading')}>H2</button>
+                                <button type="button" class="tool-btn" ?disabled=${this.readonly}
+                                    @click=${() => this._wrapSelection('**', '**', this.t('markdown_editor.placeholder_text'))}
+                                    title=${this.t('markdown_editor.format_bold')}><strong>B</strong></button>
+                                <button type="button" class="tool-btn" ?disabled=${this.readonly}
+                                    @click=${() => this._prefixSelectedLines('- ')} title=${this.t('markdown_editor.format_list')}><platform-icon name="list" size="16"></platform-icon></button>
+                                <button type="button" class="tool-btn" ?disabled=${this.readonly}
+                                    @click=${() => this._wrapSelection('`', '`', 'code')} title=${this.t('markdown_editor.format_code')}><platform-icon name="code" size="16"></platform-icon></button>
+                            </div>
+                            ${this.enableVariables ? html`
+                            <div class="tool-group">
+                                ${this.variableSyntax === 'at-ref' ? html`
+                                    ${this._variableButton('@state:path', '@s', this.t('markdown_editor.insert_state_ref'))}
+                                    ${this._variableButton('@var:name', '@v', this.t('markdown_editor.insert_var_ref'))}
+                                ` : html`
+                                    ${this._variableButton('{variable}', '{x}')}
+                                    ${this._variableButton('{?optional}', '{?}')}
+                                    ${this._variableButton(this.t('markdown_editor.insert_loop'), 'for', this.t('markdown_editor.insert_loop'), '{for item in list}\n{item}\n{endfor}')}
+                                `}
+                            </div>
+                            ` : nothing}
                         </div>
-                        ${this.enableVariables ? html`
-                        <div class="tool-group">
-                            ${this.variableSyntax === 'at-ref' ? html`
-                                ${this._variableButton('@state:path', '@s', this.t('markdown_editor.insert_state_ref'))}
-                                ${this._variableButton('@var:name', '@v', this.t('markdown_editor.insert_var_ref'))}
-                            ` : html`
-                                ${this._variableButton('{variable}', '{x}')}
-                                ${this._variableButton('{?optional}', '{?}')}
-                                ${this._variableButton(this.t('markdown_editor.insert_loop'), 'for', this.t('markdown_editor.insert_loop'), '{for item in list}\n{item}\n{endfor}')}
-                            `}
-                        </div>
-                        ` : nothing}
                         ` : nothing}
                         ${this.enableVoiceDictation && !this.readonly ? html`
                         <div class="tool-group voice-dictation-group">

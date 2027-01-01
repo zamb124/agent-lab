@@ -285,6 +285,29 @@
         }
       }
     },
+    "stock": {
+      "name": "Stock",
+      "description": "Lara entry: warehouse operations and the selected transfer",
+      "tags": [
+        "stock",
+        "lara"
+      ],
+      "permission": [],
+      "nodes_mode": "merge",
+      "nodes": {
+        "main": {
+          "name": "Stock Assistant",
+          "prompt": "prompts/stock.md",
+          "llm": {
+            "temperature": 0.2
+          },
+          "output_key": "response",
+          "tools": [
+            "ask_user"
+          ]
+        }
+      }
+    },
     "shop": {
       "name": "Shop",
       "description": "Lara entry: company storefront focus; full platform skills attached",

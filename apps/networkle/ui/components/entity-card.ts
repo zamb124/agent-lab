@@ -15,6 +15,10 @@
  *   - prefillEntityType / prefillNamespace — для create
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { renderSemanticIndex } from './semantic-index-indicator.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { labelBadge, statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import { deepFindFocusable } from '@platform/lib/components/fields/platform-field-shell.js';
@@ -188,11 +192,7 @@ export class NetworkleEntityCard extends PlatformElement {
                 position: relative;
             }
             .type-mark {
-                display: grid;
-                place-items: center;
-                width: 36px;
-                height: 36px;
-                border-radius: var(--radius-md);
+                ${iconTile(36)}
                 background: color-mix(in srgb, var(--edit-type-color, var(--accent)) 16%, transparent);
                 color: color-mix(in srgb, var(--edit-type-color, var(--accent)) 60%, var(--text-primary));
             }
@@ -378,15 +378,9 @@ export class NetworkleEntityCard extends PlatformElement {
                 border-bottom: 1px solid var(--networkle-stroke);
             }
             .type-icon {
-                width: 52px;
-                height: 52px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-lg);
+                ${iconTile(48)}
                 background: color-mix(in srgb, var(--accent) 12%, transparent);
                 color: var(--accent);
-                flex-shrink: 0;
             }
             .hero-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 
@@ -451,12 +445,7 @@ export class NetworkleEntityCard extends PlatformElement {
             }
 
             .status-badge {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
+                ${labelBadge}
                 font-weight: 500;
                 background: var(--networkle-surface-tint);
                 color: var(--text-secondary);
@@ -476,14 +465,9 @@ export class NetworkleEntityCard extends PlatformElement {
                 align-items: center;
             }
             .badge {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-                padding: 4px var(--space-2);
-                border-radius: var(--radius-full);
+                ${labelBadge}
                 background: var(--networkle-surface-muted);
                 border: 1px solid var(--networkle-stroke);
-                font-size: var(--text-xs);
                 color: var(--text-secondary);
             }
             .badge.type {
@@ -492,9 +476,7 @@ export class NetworkleEntityCard extends PlatformElement {
                 font-weight: 600;
             }
             .badge .swatch {
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
+                ${statusDot}
                 background: var(--accent);
             }
             .empty-hint { ${emptyHint} }
@@ -562,7 +544,7 @@ export class NetworkleEntityCard extends PlatformElement {
             }
             .rel-add .row {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+                ${responsiveColumns('auto-fit', 160)}
                 gap: var(--space-2);
             }
             @media (max-width: 640px) {
@@ -1524,19 +1506,6 @@ export class NetworkleEntityCard extends PlatformElement {
         return `entities.status.${v}`;
     }
 
-    private _renderSemanticIndexBadge(entity: Record<string, unknown> | null): TemplateResult | typeof nothing {
-        const st = entity?.semantic_text_index_status;
-        if (st !== 'pending_embedding' && st !== 'absent') return nothing;
-        const tip = st === 'pending_embedding'
-            ? this.t('entity_card.semantic_text_index_pending_tooltip')
-            : this.t('entity_card.semantic_text_index_absent_tooltip');
-        return html`
-            <span class="semantic-index-badge semantic-index-badge--${st}" role="status" title=${tip} aria-label=${tip}>
-                <platform-icon name="zap" size="14" filled></platform-icon>
-            </span>
-        `;
-    }
-
     _renderHero(entity: Record<string, unknown> | null, nameValue: unknown, descriptionValue: unknown): unknown {
         const readonly = this._isReadOnlyShell();
         const pct = searchScorePercent(entity);
@@ -1551,7 +1520,7 @@ export class NetworkleEntityCard extends PlatformElement {
             <div class="hero">
                 <div class="type-icon">
                     <platform-icon name=${this._heroIconName(entity)} size="22"></platform-icon>
-                    ${this._renderSemanticIndexBadge(entity)}
+                    ${renderSemanticIndex(entity?.semantic_text_index_status, key => this.t(key), 'badge')}
                 </div>
                 <div class="hero-main">
                     <input
@@ -2128,7 +2097,7 @@ export class NetworkleEntityCard extends PlatformElement {
                             <div class="edit-fields-heading-row">
                                 <span class="type-mark">
                                     <platform-icon name=${typeIcon} size="21"></platform-icon>
-                                    ${this._renderSemanticIndexBadge(entity)}
+                                    ${renderSemanticIndex(entity?.semantic_text_index_status, key => this.t(key), 'badge')}
                                 </span>
                                 <h2 class="edit-fields-heading">${entity ? this.t('entity_card.object_data_section') : type?.name}</h2>
                                 ${entity ? nothing : this._renderChangeType()}

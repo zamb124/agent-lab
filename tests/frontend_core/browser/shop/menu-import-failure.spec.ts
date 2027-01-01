@@ -237,6 +237,13 @@ describe('shop menu import failure', () => {
         expect(readButton().loading).to.equal(false);
         expect(shadow(pageRoot()).textContent).to.include('Супы');
         await shootStart(SHOT_START_FAILED);
+        const choices = [...shadow(pageRoot()).querySelectorAll<HTMLButtonElement>('.import-card .allergens button')];
+        expect(choices).to.have.length(14);
+        expect(new Set(choices.map(button => button.offsetHeight)).size).to.equal(1);
+        for (const button of choices) {
+            expect(button.getAttribute('aria-pressed')).to.equal('false');
+            expect(getComputedStyle(button).borderRadius).to.equal('9999px');
+        }
 
         nameField().dispatchEvent(new CustomEvent('change', {
             detail: { value: PENDING_NAME },
@@ -251,5 +258,10 @@ describe('shop menu import failure', () => {
         expect(nameField().value).to.equal(CONFIRMED_NAME);
         expect(qs(shadow(pageRoot()), '.import-card .import-error').textContent).to.include(ITEM_FAILURE);
         await shoot('.import-card', SHOT_ITEM_FAILED);
+
+        const allergen = () => qs(shadow(pageRoot()), '.import-card .allergens button');
+        allergen().click();
+        await waitUntil(() => allergen().getAttribute('aria-pressed') === 'true', 'pending allergen');
+        await waitUntil(() => allergen().getAttribute('aria-pressed') === 'false', 'rollback allergen');
     });
 });

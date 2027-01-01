@@ -16,8 +16,11 @@
  *   - flows/branch_remove — удаление ветки.
  */
 
+import { labelBadge, updateIndicator } from '@platform/lib/styles/shared/badge.styles.js';
+import { actionRow, pageHeaderActionFrame } from '@platform/lib/styles/shared/button.styles.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
-import { html, css, nothing, unsafeCSS } from 'lit';
+import { menuStack } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import '@platform/lib/components/platform-icon.js';
@@ -107,14 +110,11 @@ function issueText(value: unknown): string {
     throw new Error('flows-editor-header: issue text must be a scalar');
 }
 
-const HEADER_MENU_CSS = `
+const headerMenuStyles = css`
         .flows-editor-header-menu-portal {
-            width: min(320px, calc(100vw - 2 * var(--space-4);
-            max-width: calc(100vw - 2 * var(--space-4));
+            ${menuStack}
+            width: min(320px, calc(100vw - 2 * var(--space-4)));
             box-sizing: border-box;
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-1);
             padding: var(--space-1);
         }
         .flows-editor-header-menu-portal.problems-flyout {
@@ -129,22 +129,6 @@ const HEADER_MENU_CSS = `
             color: var(--text-secondary);
             text-transform: uppercase;
             letter-spacing: 0.04em;
-        }
-        .flows-editor-header-menu-portal .problem-item {
-            display: flex;
-            align-items: flex-start;
-            gap: var(--space-2);
-            width: 100%;
-            text-align: left;
-            padding: var(--space-2);
-            border: none;
-            border-radius: var(--radius-sm);
-            background: transparent;
-            color: var(--text-primary);
-            cursor: pointer;
-        }
-        .flows-editor-header-menu-portal .problem-item:hover {
-            background: var(--glass-solid-subtle);
         }
         .flows-editor-header-menu-portal .problem-item[data-severity="error"] platform-icon {
             color: var(--error);
@@ -191,7 +175,7 @@ export class FlowsEditorHeader extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
-        unsafeCSS(HEADER_MENU_CSS),
+        headerMenuStyles,
         css`
             :host {
                 display: flex;
@@ -265,12 +249,8 @@ export class FlowsEditorHeader extends PlatformElement {
             }
 
             .status-badge {
-                display: inline-flex;
-                align-items: center;
+                ${labelBadge}
                 flex-shrink: 0;
-                padding: 2px var(--space-2);
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
                 font-weight: var(--font-medium);
                 color: var(--text-secondary);
                 background: var(--glass-solid-subtle);
@@ -344,9 +324,7 @@ export class FlowsEditorHeader extends PlatformElement {
             }
 
             .desktop-only-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${actionRow}
             }
 
             .workspace-tools {
@@ -373,11 +351,9 @@ export class FlowsEditorHeader extends PlatformElement {
             .problems-btn {
                 display: inline-flex;
                 align-items: center;
-                gap: 4px;
-                height: var(--page-header-action-size);
-                box-sizing: border-box;
+                gap: var(--space-1);
+                ${pageHeaderActionFrame}
                 padding-inline: var(--space-2);
-                border-radius: var(--radius-full);
                 border: 1px solid var(--warning-border);
                 background: var(--warning-bg);
                 color: var(--warning);
@@ -392,26 +368,14 @@ export class FlowsEditorHeader extends PlatformElement {
                 color: var(--error);
             }
 
-            .reload-dot {
-                position: absolute;
-                top: 2px;
-                right: 2px;
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
-                background: var(--warning);
-                box-shadow: 0 0 6px var(--warning);
-                pointer-events: none;
-            }
+            .reload-dot { ${updateIndicator} }
 
             .employee-chip {
                 display: inline-flex;
                 align-items: center;
-                gap: 6px;
-                height: var(--page-header-action-size);
-                box-sizing: border-box;
+                gap: var(--space-2);
+                ${pageHeaderActionFrame}
                 padding: 0 var(--space-2) 0 var(--space-1);
-                border-radius: var(--radius-full);
                 border: 1px solid var(--border-subtle);
                 background: var(--glass-solid-subtle);
                 color: var(--text-secondary);
@@ -453,14 +417,14 @@ export class FlowsEditorHeader extends PlatformElement {
 
             :host([compact-header]) :is(.row-left, .title-group) { gap: var(--space-1); }
             :host([compact-header]) .status-badge {
-                display: block;
                 max-width: 48%;
-                box-sizing: border-box;
+                padding-inline: var(--space-1);
+                letter-spacing: normal;
+            }
+            :host([compact-header]) .status-badge > span {
                 overflow: hidden;
                 white-space: nowrap;
                 text-overflow: ellipsis;
-                padding-inline: var(--space-1);
-                letter-spacing: normal;
             }
             :host([compact-header]) .flow-name-field {
                 min-width: 0;
@@ -673,26 +637,16 @@ export class FlowsEditorHeader extends PlatformElement {
         return html`
             <div class="problems-header">${this.t('canvas.dataflow.problems_title')}</div>
             ${issues.map((item) => html`
-                <article
-                    class="problem-item"
-                    role="button"
-                    tabindex="0"
+                <platform-button class="problem-item" menu-item block variant="ghost"
                     data-severity=${item.severity}
                     @click=${() => this._goToProblem(item)}
-                    @keydown=${(e: Event) => {
-                        if (!(e instanceof KeyboardEvent)) return;
-                        if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            this._goToProblem(item);
-                        }
-                    }}
                 >
                     <platform-icon name=${item.severity === 'error' ? 'notification-error' : 'alert-triangle'} size="12"></platform-icon>
                     <span class="problem-body">
                         <span class="problem-node">${item.nodeName}</span>
                         <span class="problem-msg">${item.message}</span>
                     </span>
-                </article>
+                </platform-button>
             `)}
         `;
     }
@@ -944,7 +898,7 @@ export class FlowsEditorHeader extends PlatformElement {
         return html`
             <platform-button
                 variant="ghost"
-                density="compact"
+                menu-item
                 block
                 @click=${(e: Event) => {
                     e.stopPropagation();
@@ -1154,7 +1108,7 @@ export class FlowsEditorHeader extends PlatformElement {
         employeeActive: boolean,
     ) {
         const showBranches = typeof this.flowId === 'string' && this.flowId.length > 0;
-        const statusBadge = html`<span class="status-badge" data-status=${status.key} title=${this.t(status.textKey)}>${this.t(status.textKey)}</span>`;
+        const statusBadge = html`<span class="status-badge" data-status=${status.key} title=${this.t(status.textKey)}><span>${this.t(status.textKey)}</span></span>`;
         const tools = html`
             <div class="row-center" slot=${this._compactHeader ? 'tools' : nothing}>
                 <platform-segmented-control toolbar

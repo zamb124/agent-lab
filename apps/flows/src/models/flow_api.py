@@ -156,6 +156,16 @@ class FlowValidateResponse(StrictBaseModel):
     var_keys_used: list[str] = Field(default_factory=list)
 
 
+class FlowProgramRefresh(StrictBaseModel):
+    """Only version and binding counts leave the service, never a copy of the saved graph."""
+
+    flow_id: str
+    previous_version: str
+    version: str
+    checked: int = Field(ge=0)
+    changed: int = Field(ge=0)
+
+
 class FlowVersionRollbackResponse(StrictBaseModel):
     status: Literal["success"]
     message: str

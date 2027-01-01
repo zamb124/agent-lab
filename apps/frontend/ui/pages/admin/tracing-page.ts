@@ -4,6 +4,8 @@
  *
  * Доступно только при активной компании system. 503 → unavailable state.
  */
+import { suggestionItem, suggestionList } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { codeBlock } from '@platform/lib/styles/shared/code.styles.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { pageMessage } from '../../styles/frontend-shared.styles.js';
@@ -77,29 +79,13 @@ export class FrontendTracingPage extends PlatformPage {
             .field { position: relative; display: block; min-width: 0; }
 
             .suggest {
+                ${suggestionList}
                 position: absolute;
-                top: calc(100% + 4px);
+                top: calc(100% + var(--toolbar-action-gap));
                 left: 0; right: 0;
-                background: var(--bg-primary);
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-md);
-                box-shadow: var(--glass-shadow-strong);
-                max-height: 240px;
-                overflow-y: auto;
                 z-index: 20;
             }
-            .suggest-item {
-                padding: var(--space-2) var(--space-3);
-                font-size: var(--text-sm);
-                color: var(--text-primary);
-                cursor: pointer;
-            }
-            .suggest-item:hover { background: var(--glass-solid-medium); }
-            .suggest-empty {
-                padding: var(--space-2) var(--space-3);
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
+            .suggest-item { ${suggestionItem} }
 
             .actions {
                 display: flex; gap: var(--space-2); justify-content: flex-end;
@@ -183,10 +169,10 @@ export class FrontendTracingPage extends PlatformPage {
             }
             .drawer-detail dt { color: var(--text-tertiary); }
             .drawer-detail pre {
+                ${codeBlock}
                 margin: 0;
                 padding: var(--space-3);
                 background: var(--glass-solid-subtle);
-                border-radius: var(--radius-md);
                 font-size: var(--text-xs);
                 overflow: auto;
                 max-height: 36vh;
@@ -287,7 +273,11 @@ export class FrontendTracingPage extends PlatformPage {
                     }}
                 ></platform-field>
                 ${isOpen ? html`
-                    <div class="suggest">
+                    <div class="suggest" @focusout=${(event: FocusEvent) => {
+                        const fieldWrap = event.currentTarget instanceof Element ? event.currentTarget.parentElement : null;
+                        if (event.relatedTarget instanceof Node && fieldWrap?.contains(event.relatedTarget)) return;
+                        if (this._activeFacet === key) this._activeFacet = null;
+                    }}>
                         ${this._facets.loading(key)
                             ? html`<platform-empty-state loading></platform-empty-state>`
                             : (items.length === 0
@@ -303,10 +293,11 @@ export class FrontendTracingPage extends PlatformPage {
                                         ? it
                                         : (isPlainRecord(it) && typeof it.label === 'string' && it.label.length > 0 ? it.label : suggestValue);
                                     return html`
-                                    <div class="suggest-item"
-                                        @mousedown=${(event: Event) => { event.preventDefault(); this._selectSuggest(field, suggestValue); }}>
+                                    <button type="button" class="suggest-item"
+                                        @mousedown=${(event: Event) => event.preventDefault()}
+                                        @click=${() => this._selectSuggest(field, suggestValue)}>
                                         ${label}
-                                    </div>
+                                    </button>
                                 `;
                                 }))}
                     </div>

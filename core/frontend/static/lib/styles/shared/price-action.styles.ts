@@ -1,4 +1,5 @@
 import { css } from 'lit';
+import { pageHeaderCommand, pageHeaderIconCommand } from './button.styles.js';
 
 /** One surface, two independent controls. Keep the command first in reading and tab order. */
 export const priceActionStyles = css`
@@ -13,6 +14,18 @@ export const priceActionStyles = css`
         background: linear-gradient(110deg, var(--accent-subtle), color-mix(in srgb, currentColor 5%, transparent));
         box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
     }
+    /* The wrapper receives the slot, so page-header cannot size its button directly. */
+    page-header > .price-action[slot="actions"] {
+        --price-target: var(--page-header-action-size);
+    }
+    page-header > .price-action[slot="actions"] > platform-button {
+        ${pageHeaderCommand}
+    }
+    @container page-header (max-width: 767px) {
+        page-header > .price-action[slot="actions"] > platform-button[icon]:not([icon-only]) {
+            ${pageHeaderIconCommand}
+        }
+    }
     .price-action > :is(button, platform-button):first-child {
         grid-area: 1 / 1;
         border-radius: inherit;
@@ -25,7 +38,8 @@ export const priceActionStyles = css`
         display: grid;
         position: relative;
         margin: 0;
-        min-inline-size: var(--price-target, var(--control-height-dense));
+        --price-chip-target: var(--price-target, var(--control-height-dense));
+        min-inline-size: var(--price-chip-target);
         border-start-end-radius: inherit;
         border-end-end-radius: inherit;
     }
@@ -42,6 +56,7 @@ export const priceActionStyles = css`
         outline-offset: -3px;
     }
     .price-action > platform-price-chip::part(badge) {
+        min-height: 0;
         border: 0;
         background: transparent;
     }
@@ -50,6 +65,9 @@ export const priceActionStyles = css`
         background: color-mix(in srgb, currentColor 9%, transparent);
     }
     @media (pointer: coarse), (hover: none) {
+        .price-action:has(> platform-button[toolbar][density="compact"]) {
+            --control-min-tap-target: var(--toolbar-action-height);
+        }
         .price-action > :is(button, platform-button) {
             min-inline-size: var(--control-min-tap-target);
             min-block-size: var(--control-min-tap-target);

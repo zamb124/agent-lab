@@ -53,6 +53,28 @@ describe('platform-resizable-split', () => {
         expect(handleOf(el).getAttribute('role')).to.equal('separator');
     });
 
+    it('resizes a bottom pane along the vertical axis even in a narrow container', async () => {
+        await ensureTokensLoaded();
+        const el = await mountSplit({side: 'bottom', minSize: 90, maxSize: 320});
+        el.style.width = '360px';
+        el.style.height = '440px';
+        el.size = 180;
+        await elementUpdated(el);
+        const handle = handleOf(el);
+        const side = qs(shadow(el), '.side');
+        expect(handle.getAttribute('aria-orientation')).to.equal('horizontal');
+        expect(handle.offsetWidth).to.equal(360);
+        expect(side.offsetHeight).to.equal(180);
+        expect(side.offsetTop).to.be.greaterThan(qs(shadow(el), '.main').offsetTop);
+        for (const [key, height] of [['ArrowLeft', 180], ['ArrowUp', 196], ['ArrowDown', 180],
+            ['Home', 90], ['End', 320], ['ArrowUp', 320]] as const) {
+            handle.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}));
+            await elementUpdated(el);
+            expect(side.offsetHeight, key).to.equal(height);
+            expect(handle.getAttribute('aria-valuenow')).to.equal(String(height));
+        }
+    });
+
     it('в узком контейнере панели идут друг за другом и сохраняют ширину после разворота', async () => {
         await ensureTokensLoaded();
         const el = await mountSplit({ side: 'right' });

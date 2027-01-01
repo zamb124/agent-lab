@@ -1,3 +1,4 @@
+import { checkedSwitchTrack, smallSwitchTrack, switchTarget, switchTrack } from '../styles/shared/control.styles.js';
 import { fieldFeedback, type FieldFeedback } from '../platform-element/field-feedback.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
@@ -26,6 +27,7 @@ export class PlatformSwitch extends PlatformElement {
             :host { display: inline-flex; }
 
             .switch {
+                ${switchTarget}
                 -webkit-tap-highlight-color: transparent;
                 display: inline-flex;
                 align-items: center;
@@ -43,37 +45,9 @@ export class PlatformSwitch extends PlatformElement {
                 user-select: none;
             }
 
-            .track {
-                position: relative;
-                flex: none;
-                width: 44px;
-                height: 26px;
-                border-radius: var(--radius-full);
-                background: var(--control-border);
-                transition: var(--motion-transition-colors);
-            }
-
-            .track::after {
-                content: '';
-                position: absolute;
-                inset: 3px auto 3px 3px;
-                aspect-ratio: 1;
-                border-radius: 50%;
-                background: var(--switch-thumb);
-                box-shadow: var(--glass-shadow-subtle);
-                transition: transform var(--motion-duration-micro) ease;
-            }
-
-            .switch[aria-checked="true"] .track { background: var(--accent); }
-            .switch[aria-checked="true"] .track::after {
-                background: var(--text-on-accent);
-                transform: translateX(18px);
-            }
-
-            :host([size="sm"]) .track { width: 36px; height: 20px; }
-            :host([size="sm"]) .switch[aria-checked="true"] .track::after {
-                transform: translateX(16px);
-            }
+            .track { ${switchTrack} }
+            :host([size="sm"]) .track { ${smallSwitchTrack} }
+            .switch[aria-checked="true"] .track { ${checkedSwitchTrack} }
 
             @media (hover: hover) and (pointer: fine) {
                 .switch:enabled:hover .track { box-shadow: var(--platform-btn-edge); }
@@ -90,14 +64,7 @@ export class PlatformSwitch extends PlatformElement {
                 outline: var(--focus-outline);
                 outline-offset: var(--space-1);
             }
-            @media (pointer: coarse), (hover: none) {
-                .switch {
-                    min-width: var(--control-min-tap-target);
-                    min-height: var(--control-min-tap-target);
-                }
-            }
             @media (forced-colors: active) {
-                .track, .track::after { outline: 1px solid ButtonText; }
                 .switch:disabled .track, .switch:disabled .track::after { outline-color: GrayText; }
             }
         `,

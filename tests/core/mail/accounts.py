@@ -147,6 +147,11 @@ async def greenmail_owner(di: FlowsDi, unique_id: str, *, prefix: str) -> GreenM
         di, company_id=f"{prefix}_{unique_id}", user_id=f"{prefix}_user_{unique_id}",
         unique_id=unique_id,
     )
+    return await connect_greenmail(di, company, user, local_part=f"{prefix}{unique_id}")
+
+
+async def connect_greenmail(di: FlowsDi, company: Company, user: User, *, local_part: str) -> GreenMailbox:
+    """Bind the test MTA to an existing actor, including the browser company owner."""
     service = MailService(
         authz=di.authz_service,
         namespace_service=di.namespace_service,
@@ -168,4 +173,4 @@ async def greenmail_owner(di: FlowsDi, unique_id: str, *, prefix: str) -> GreenM
         ),
         company_id=company.company_id,
     )
-    return await bind_greenmail_user(di, service, company, user, local_part=f"{prefix}{unique_id}")
+    return await bind_greenmail_user(di, service, company, user, local_part=local_part)

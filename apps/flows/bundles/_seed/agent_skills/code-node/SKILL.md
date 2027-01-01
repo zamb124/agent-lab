@@ -26,11 +26,11 @@ The selected entrypoint takes (args, state). Without an explicit entrypoint decl
 
 ## Tool
 
-`flows_patch_node`: `mode=propose` then confirm then `mode=apply`. Do not patch other nodes/flow-level fields here.
+`flows_patch_node` in propose mode opens a review. For `source=editor`, wait for `applied_to_draft` or rejection. Do not call apply. Only a separate saved action uses mode=apply after confirmation with pending_action_id.
 
 ## Rules
 
-1. If `editor_dirty=true`, ask to save before get/patch.
+1. Read the live node on this turn even when `editor_dirty=true`. No save is needed.
 2. Explain the selected code node after `flows_get_node` first.
 3. Prefer narrow patches: async/await, explicit return, mappings, capabilities, join/dataflow issues.
 4. Ask short clarifying questions in chat when needed.

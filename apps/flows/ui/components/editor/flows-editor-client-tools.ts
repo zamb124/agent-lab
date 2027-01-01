@@ -1,36 +1,29 @@
 /**
  * Client tools браузерного редактора flow — исполнитель поверх канонического ClientToolsInterrupt.
  *
- * Серверные tools flows_editor_* никогда не исполняются на сервере: волна паркуется,
- * эта вкладка (у неё открыт редактор) выполняет чтение выделения, фокус ноды и подсветку
- * dataflow против живого состояния op-контроллера flows/editor и возвращает батч результатов.
+ * Вкладка читает текущую ветку через flows/editor, показывает подтверждение правки
+ * и управляет выделением. При закрытии редактора его инструменты исчезают.
  * deviceName=null: волны редактора в desktop-индекс устройств не попадают, а local_* этого
  * хода остаются доступны настоящему устройству.
  */
 
-import { instantMilliseconds } from '@platform/lib/utils/instant.js';
+import { browserEditorTools } from './browser-editor-tools.js';
 import type { ClientToolsHandler } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
-import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
+import type { ControllerFor } from '@platform/lib/base/use-resource.js';
+import { nodeDraftTools, type GraphScope } from './flows-node-draft.js';
 import type { ClientToolResultItem } from '@platform/lib/a2a/contract.gen.js';
-import { FLOW_NODE_W, FLOW_NODE_H } from '../../_helpers/flows-viewbox.js';
-import { asObject, isPlainObject } from '../../_helpers/flows-resolvers.js';
+import { computeFitViewBox, FLOW_NODE_W, FLOW_NODE_H } from '../../_helpers/flows-viewbox.js';
+import { asObject, asString, isPlainObject } from '../../_helpers/flows-resolvers.js';
 
 export const FLOWS_EDITOR_CLIENT_TOOL_NAMES: readonly string[] = [
     'flows_editor_get_selection',
     'flows_editor_focus_node',
     'flows_editor_highlight_dataflow',
+    'flows_get_node',
+    'flows_list_nodes',
+    'flows_read_context',
+    'flows_patch_node',
 ];
-
-interface EditorControllerLike {
-    state: unknown;
-    selectNode(args: { nodeId: string }): unknown;
-    setMultiSelection(args: { nodeIds: string[] }): unknown;
-    setViewBox(args: { viewBox: { x: number; y: number; w: number; h: number } }): unknown;
-}
-
-function asString(value: unknown): string {
-    return typeof value === 'string' ? value : '';
-}
 
 function asStringList(value: unknown): string[] {
     if (!Array.isArray(value)) return [];
@@ -65,10 +58,6 @@ function editorEdges(state: unknown): Array<{ from_node: string; to_node: string
     return edges;
 }
 
-function errorResult(toolCallId: string, message: string): ClientToolResultItem {
-    return { tool_call_id: toolCallId, outcome: 'error', output: message };
-}
-
 function okResult(toolCallId: string, output: string): ClientToolResultItem {
     return { tool_call_id: toolCallId, outcome: 'ok', output };
 }
@@ -78,9 +67,12 @@ function okResult(toolCallId: string, output: string): ClientToolResultItem {
  * ``editor`` — op-контроллер flows/editor; контекст — открытые flow/branch.
  */
 export function createFlowsEditorClientTools(
-    editor: EditorControllerLike,
-    context: { flowId: string; branchId: string },
+    editor: ControllerFor<'flows/editor'>,
+    current: () => GraphScope | null,
+    t: (key: string) => string,
+    selectionFrame?: () => Parameters<typeof computeFitViewBox>[1],
 ): ClientToolsHandler {
+    const draft = nodeDraftTools(editor, current, t);
     const requireNode = (nodeId: string): Record<string, unknown> => {
         const nodes = editorNodes(editor.state);
         const node = nodes[nodeId];
@@ -90,7 +82,7 @@ export function createFlowsEditorClientTools(
         return node;
     };
 
-    const getSelection = (toolCallId: string): ClientToolResultItem => {
+    const getSelection = (toolCallId: string, context: GraphScope): ClientToolResultItem => {
         const state = asObject(editor.state);
         const multiSelection = asStringList(state.multiSelection);
         const selectedNodeId = asString(state.selectedNodeId);
@@ -133,56 +125,24 @@ export function createFlowsEditorClientTools(
             if (edge.to_node === nodeId && !upstream.includes(edge.from_node)) upstream.push(edge.from_node);
             if (edge.from_node === nodeId && !downstream.includes(edge.to_node)) downstream.push(edge.to_node);
         }
-        editor.setMultiSelection({ nodeIds: [nodeId, ...upstream, ...downstream] });
+        const nodeIds = [...new Set([nodeId, ...upstream, ...downstream])];
+        const viewBox = computeFitViewBox(nodeIds.map(requireNode), selectionFrame?.());
+        // Release the inspector before multi-selection clears its owner, or it obscures the graph.
+        if (editor.state.selectedNodeId) editor.selectNode({ nodeId: null });
+        editor.setMultiSelection({ nodeIds });
+        if (viewBox) editor.setViewBox({ viewBox });
         return okResult(toolCallId, JSON.stringify({ node_id: nodeId, upstream, downstream }));
     };
 
-    return browserEditorTools(() => FLOWS_EDITOR_CLIENT_TOOL_NAMES, call => {
-        if (call.name === 'flows_editor_get_selection') return getSelection(call.tool_call_id);
+    return browserEditorTools(() => current() ? FLOWS_EDITOR_CLIENT_TOOL_NAMES : [], (call, taskId, signal) => {
+        const context = current();
+        if (!context) throw new Error('The graph editor is no longer open.');
+        if (!call.name.startsWith('flows_editor_')) return draft(call, taskId, signal);
+        if (call.name === 'flows_editor_get_selection') return getSelection(call.tool_call_id, context);
         const nodeId = asString(call.arguments?.node_id);
         if (!nodeId) throw new Error(`${call.name}: node_id argument is required`);
         return call.name === 'flows_editor_focus_node'
             ? focusNode(call.tool_call_id, nodeId)
             : highlightDataflow(call.tool_call_id, nodeId);
     });
-}
-
-type EditorCall = ClientToolsInterruptWire['calls'][number];
-
-export function browserEditorTools(
-    names: () => readonly string[],
-    run: (call: EditorCall, taskId: string | null, signal: AbortSignal) => ClientToolResultItem | Promise<ClientToolResultItem>,
-): ClientToolsHandler {
-    return {
-        deviceName: null,
-        get clientToolNames() { return names(); },
-        async execute(interrupt, _projectId, taskId, _leaseId, signal) {
-            const results: ClientToolResultItem[] = [];
-            const deadline = interrupt.deadlineAt ? instantMilliseconds(interrupt.deadlineAt) : Infinity;
-            const controller = new AbortController();
-            const stop = () => controller.abort();
-            if (signal?.aborted || deadline <= Date.now() || interrupt.phase === 'closing') stop();
-            signal?.addEventListener('abort', stop, { once: true });
-            const timer = Number.isFinite(deadline) ? setTimeout(stop, deadline - Date.now()) : undefined;
-            try {
-                for (const call of interrupt.calls) {
-                    try {
-                        if (controller.signal.aborted) {
-                            results.push({ tool_call_id: call.tool_call_id, outcome: 'cancelled', output: '' });
-                        } else if (!names().includes(call.name)) {
-                            results.push(errorResult(call.tool_call_id, `${call.name}: not an editor tool — this browser tab cannot execute it`));
-                        } else {
-                            results.push(await run(call, taskId ?? null, controller.signal));
-                        }
-                    } catch (error) {
-                        results.push(errorResult(call.tool_call_id, error instanceof Error ? error.message : String(error)));
-                    }
-                }
-                return results;
-            } finally {
-                clearTimeout(timer);
-                signal?.removeEventListener('abort', stop);
-            }
-        },
-    };
 }

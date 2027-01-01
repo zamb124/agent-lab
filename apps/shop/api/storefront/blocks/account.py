@@ -36,12 +36,10 @@ body.acct #acct{display:block}
 .ahead nav button{background:none;border:0;color:var(--muted);font:600 13px/1 inherit;
   padding:8px 14px;border-radius:var(--radius-full);cursor:pointer}
 .ahead nav button.on{color:var(--afg,var(--accent));background:color-mix(in srgb,var(--accent) 14%,transparent)}
-.pbtn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);flex-shrink:0;
-  background:var(--card);color:var(--muted);display:grid;place-items:center;
-  cursor:pointer;font:700 15px/1 inherit}
-.pbtn svg{width:19px;height:19px;fill:currentColor}
+.pbtn{border:1px solid var(--line);background:var(--card);color:var(--muted);
+  font-family:inherit;font-weight:700;font-size:15px;line-height:1}
 .pbtn.on{color:var(--afg,var(--accent));border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
-.pbtn-float{position:fixed;top:10px;right:12px;z-index:70;
+.pbtn-float{position:fixed;top:10px;right:12px;z-index:60;
   background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(14px);
   box-shadow:0 2px 10px rgba(0,0,0,.18)}
 @media(min-width:1024px){.ahead{display:flex}.acctnav{display:none}body.has-nav .wrap{padding-bottom:0}.pbtn-float{display:none}}
@@ -191,10 +189,10 @@ for(const t of TABS){
 }
 /* «Профиль» — не таб: круглая иконка-аватар. На десктопе — в хидере,
    на мобиле — плавающая кнопка сверху справа. */
-const pbtn=el('button','pbtn',ic('person'));
+const pbtn=el('button','store-action pbtn',ic('person'));
 pbtn.dataset.tab='profile';pbtn.onclick=()=>go('profile');
 pbtn.setAttribute('aria-label','Профиль');ahead.appendChild(pbtn);
-const pbtnM=el('button','pbtn pbtn-float',ic('person'));
+const pbtnM=el('button','store-action pbtn pbtn-float',ic('person'));
 pbtnM.dataset.tab='profile';pbtnM.onclick=()=>go('profile');
 pbtnM.setAttribute('aria-label','Профиль');document.body.appendChild(pbtnM);
 document.body.appendChild(nav);
@@ -524,8 +522,7 @@ async function loadPersonal(){
    const fh=document.getElementById('sh-'+fav.id);
    if(fh)fh.outerHTML=shelfHtml(fav);
   }
-  if(FAVS.size)document.querySelectorAll('[data-fav]').forEach(el=>{
-   el.classList.toggle('on',FAVS.has(el.dataset.fav));});
+  syncFavoriteButtons();
  }catch(e){}
 }
 

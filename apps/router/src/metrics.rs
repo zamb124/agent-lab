@@ -44,6 +44,7 @@ pub struct Metrics {
     pub interrupted: IntCounter,
     pub uncertain: IntCounter,
     pub unacknowledged: IntCounter,
+    pub direct_receipts: IntCounter,
     pub deferred: IntCounter,
     pub not_deferred: IntCounter,
     pub confirmed_by_store: IntCounter,
@@ -121,11 +122,15 @@ impl Metrics {
             )?,
             reconnects: latency(
                 "router_reconnect_seconds",
-                "Control decision on replacing a network path, including failures.",
+                "Authorization of a network path change through PostgreSQL or control, including failures.",
             )?,
             confirmations: latency(
                 "router_confirmation_seconds",
                 "Receipt submission through control acknowledgement, including failed attempts.",
+            )?,
+            direct_receipts: counter(
+                "router_receipts_direct_total",
+                "Direct BYOK confirmations acknowledged by PostgreSQL.",
             )?,
             confirmed_by_store: counter(
                 "router_receipts_confirmed_by_store_total",

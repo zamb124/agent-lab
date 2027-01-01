@@ -1,7 +1,7 @@
 import { fixture, fixtureCleanup, html, expect, aTimeout, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { collectFactories, registerFactory, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
-import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import {
     mcpServersResource,
     mcpServersListOp,
@@ -19,7 +19,7 @@ import {
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import '../../../../apps/flows/ui/modals/flows-mcp-servers-modal.js';
 import type { FlowsMcpServersModal } from '../../../../apps/flows/ui/modals/flows-mcp-servers-modal.js';
-import {q, qs, qsa, shadow} from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, qsa, shadow } from '../helpers/dom.js';
 
 const FACTORIES = [
     mcpServersResource,
@@ -184,6 +184,35 @@ describe('flows mcp servers modal', () => {
         wsStub?.uninstall();
         wsStub = null;
         fixtureCleanup();
+    });
+
+    it('shows connection feedback only on the tested server and replaces stale results', async () => {
+        await ensureTokensLoaded();
+        wsStub = createMcpWsStub({
+            'flows/mcp_servers/list_requested': offsetPage([installedServerStub('a'), installedServerStub('b')], 2, 50, 0),
+            'flows/mcp_servers/test_requested': (payload: RequestPayload) => {
+                if (payload.server_id === 'b') throw new WsTransportError('Connection refused', 'ws_command_failed');
+                return { tools_count: 0 };
+            },
+        });
+        const modal = await fixture<FlowsMcpServersModal>(html`
+            <flows-mcp-servers-modal ?open=${true}></flows-mcp-servers-modal>
+        `);
+        const root = modalRoot(modal);
+        await waitUntil(() => qsa(root, '.mcp-card').length === 2);
+        const test = (id: string) => {
+            const card = qsa(root, '.mcp-card').find(el => qs(el, 'code').textContent === id);
+            if (!card) throw new Error('Missing MCP card');
+            clickPlatformButton(qs(card, '.mcp-card-actions platform-button:has(platform-icon[name="check"])'));
+            return card;
+        };
+        const first = test('a');
+        await waitUntil(() => !!first.querySelector('.mcp-test-feedback[role="status"]'));
+        expect(getComputedStyle(qs(first, '.mcp-test-feedback')).borderRadius).to.equal('12px');
+        const second = test('b');
+        await waitUntil(() => !!second.querySelector('.mcp-test-feedback[role="alert"]'));
+        expect(first.querySelector('.mcp-test-feedback')).to.equal(null);
+        expect(getComputedStyle(qs(second, '.mcp-test-feedback')).borderRadius).to.equal('12px');
     });
 
     it('switches to catalog via segmented control and loads catalog', async () => {

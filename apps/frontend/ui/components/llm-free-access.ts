@@ -1,5 +1,6 @@
+import { cardSurface } from '@platform/lib/styles/shared/glass.styles.js';
 import { css, html, nothing } from 'lit';
-import type { CSSResultGroup, PropertyDeclarations } from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { InstantFields } from '@platform/lib/components/fields/platform-field-date.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -37,9 +38,9 @@ export class LlmFreeAccess extends PlatformElement {
     static override styles: CSSResultGroup = [PlatformElement.styles, css`
         :host { display: block; min-width: 0; container-type: inline-size; }
         section {
+            ${cardSurface}
             display: grid; gap: var(--space-3); padding: var(--space-4);
-            border-radius: var(--radius-lg); border: 1px solid var(--glass-border-subtle);
-            background: var(--glass-solid-subtle); color: var(--text-primary); font-size: var(--text-sm);
+            color: var(--text-primary); font-size: var(--text-sm);
         }
         h3, p { margin: 0; }
         p { line-height: 1.5; color: var(--text-secondary); max-width: 78ch; }
@@ -68,6 +69,13 @@ export class LlmFreeAccess extends PlatformElement {
     `];
 
     private label(key: string) { return this.t('settings_page.model_scoring.' + key); }
+
+    override willUpdate(changed: PropertyValues<this>) {
+        super.willUpdate(changed);
+        if (changed.has('policy') && !changed.get('policy') && this.policy.quota) {
+            this.quota = { ...this.policy.quota };
+        }
+    }
 
     private get needsQuota() { return this.policy.quota_required && !this.policy.quota_managed; }
 
@@ -106,6 +114,7 @@ export class LlmFreeAccess extends PlatformElement {
     override render() {
         const d = this.policy;
         const busy = this.decision.busy;
+        const automatic = d.spend === 'automatic';
         const invalidLimit = this.needsQuota && !this.enteredLimits;
         const fields = this.needsQuota ? limits.map(key => html`
             <platform-field type="number" mode="edit" .label=${this.label(key)} data-limit=${key}
@@ -117,7 +126,8 @@ export class LlmFreeAccess extends PlatformElement {
             <header><h3>${this.provider} · ${this.label('spend_' + d.spend)}</h3>
                 <span>${this.label('connections_checked')} · ${d.key_count}</span>
             </header>
-            ${d.valid_until ? html`<p>${this.label('valid_to')} · ${formatPlatformDateTime(d.valid_until, this.platformLocale)}</p>` : nothing}
+            ${d.daily_remaining == null ? nothing : html`<p role="status">${this.label('daily_remaining')} · <strong>${d.daily_remaining}</strong></p>`}
+            ${d.valid_until ? html`<p>${this.label(automatic ? 'observation_valid_to' : 'valid_to')} · ${formatPlatformDateTime(d.valid_until, this.platformLocale)}</p>` : nothing}
             ${d.quota ? html`<div class="badges">${limits.map(k => html`<span class="quota-badge">${this.label(k)} · ${d.quota?.[k]}</span>`)}</div>` : nothing}
             ${d.managed ? html`<p>${this.label('managed_approval')}</p>`
                 : this.revoking ? html`<p>${this.label('revoke_hint')}</p>
@@ -126,7 +136,7 @@ export class LlmFreeAccess extends PlatformElement {
                         <platform-button data-action="confirm-revoke" .loading=${busy} @click=${() => this.submit()}>${this.label('revoke_confirm')}</platform-button>
                     </footer>`
                 : html`
-                    ${d.key_count ? html`
+                    ${automatic ? html`<p>${this.label('automatic_hint')}</p>` : d.key_count ? html`
                         <p>${this.label('verification_hint')}</p>
                         ${this.needsQuota ? html`<p>${this.label('quota_hint')}</p>` : nothing}
                         <div class="form">
@@ -142,7 +152,7 @@ export class LlmFreeAccess extends PlatformElement {
                             @change=${(e: CustomEvent<{value: boolean}>) => { this.checked = e.detail.value === true; }}></platform-field>
                     ` : html`<p>${this.label('meta_no_key')}</p>`}
                     <footer>
-                        ${d.key_count ? html`<platform-button data-action="confirm-spend" .loading=${busy}
+                        ${d.key_count && !automatic ? html`<platform-button data-action="confirm-spend" .loading=${busy}
                             ?disabled=${!this.checked || !this.validExpiry || invalidLimit}
                             @click=${() => this.submit()}>${this.label('confirm_spend')}</platform-button>` : nothing}
                         ${d.valid_until ? html`<platform-button variant="secondary" data-action="revoke" ?disabled=${busy}

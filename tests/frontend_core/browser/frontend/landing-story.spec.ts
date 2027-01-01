@@ -82,6 +82,14 @@ describe('Главная страница', function () {
                 const height = width === 320 ? 640 : width === 390 ? 844 : 1024;
                 await setViewport({ width, height });
                 await nextFrame();
+                const form = qs(hero, '.search-shell');
+                const attach = qs(form, '.icon-tool');
+                const send = qs(form, '.send-button');
+                expect(send.getBoundingClientRect().left - attach.getBoundingClientRect().right).to.be.at.least(4);
+                expect(attach.getBoundingClientRect().top).to.equal(send.getBoundingClientRect().top);
+                expect(attach.offsetHeight).to.equal(send.offsetHeight);
+                expect(attach.offsetWidth).to.equal(send.offsetWidth);
+                expect(form.scrollWidth).to.be.at.most(form.clientWidth + 1);
                 for (const item of hero.querySelectorAll('.hero-cta')) {
                     const rect = item.getBoundingClientRect();
                     expect(rect.left).to.be.at.least(0);

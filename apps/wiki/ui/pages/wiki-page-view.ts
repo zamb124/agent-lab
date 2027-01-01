@@ -13,6 +13,7 @@
  * состояние и выбранная вкладка запоминаются, как ширина дерева.
  */
 
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { MOBILE_SHELL_MQ } from '@platform/lib/utils/viewport-breakpoints.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { pageTitleTypography } from '@platform/lib/styles/shared/page-title.styles.js';
@@ -254,16 +255,8 @@ export class WikiPageView extends PlatformPage {
             }
 
             .properties-error {
+                ${inlineAlert}
                 flex-basis: 100%;
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--error) 14%, transparent);
-                color: var(--error);
-                font-size: var(--text-sm);
-                line-height: 1.35;
             }
 
             platform-breadcrumbs {

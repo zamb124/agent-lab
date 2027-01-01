@@ -84,17 +84,8 @@ func linnexDebugLine(line int, values map[string]any, pending ...string) {
     debugLock.Lock()
     defer debugLock.Unlock()
     if debugDepth == 0 && !debugPoints[line] { return }
-    var pcs [64]uintptr
-    count := runtime.Callers(2, pcs[:])
-    frames := runtime.CallersFrames(pcs[:count])
     stack := []string{}
-    for {
-        frame, more := frames.Next()
-        if len(frame.File) >= 7 && frame.File[len(frame.File)-7:] == "user.go" {
-            stack = append(stack, frame.Function)
-        }
-        if !more { break }
-    }
+    for _, frame := range userFrames() {stack = append(stack,frame.Function)}
     if len(stack) > debugDepth && !debugPoints[line] { return }
     remaining := FLOW_DEBUG_NODES
     for name, value := range values { values[name] = debugValue(reflect.ValueOf(value), 0, &remaining) }

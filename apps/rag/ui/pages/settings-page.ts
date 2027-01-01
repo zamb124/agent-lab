@@ -5,6 +5,8 @@
  * `rag.default_provider`. Бэкенд для usage/quotas пока не предоставлен.
  */
 
+import { infoPanel } from '@platform/lib/styles/shared/records.styles.js';
+import { cardSurface } from '@platform/lib/styles/shared/glass.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -19,23 +21,13 @@ export class SettingsPage extends PlatformPage {
             :host { display: flex; flex-direction: column; height: 100%; }
             .settings-grid { display: grid; gap: var(--space-4); }
             .setting-card {
+                ${cardSurface}
                 padding: var(--space-5);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
             }
             .setting-header { display: flex; justify-content: space-between; align-items: start; margin-bottom: var(--space-3); }
             .setting-title { font-size: var(--text-lg); font-weight: var(--font-semibold); color: var(--text-primary); margin-bottom: var(--space-1); }
             .setting-description { font-size: var(--text-sm); color: var(--text-tertiary); }
-            .info-box {
-                padding: var(--space-4);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                line-height: 1.6;
-            }
+            .info-box { ${infoPanel} }
         `,
     ];
 

@@ -1,3 +1,4 @@
+import { labelBadge, statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { css, html, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { rowMeta, rowTitle } from '@platform/lib/styles/shared/records.styles.js';
@@ -106,24 +107,17 @@ export const crawlTableStyles = css`
     .identity:is(:hover, :focus-visible) .name { color: var(--accent); text-decoration: underline; }
     .identity:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .status {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--space-2);
-        font-size: var(--text-xs);
+        ${labelBadge}
         font-weight: var(--font-medium);
         white-space: nowrap;
         color: var(--text-secondary);
         background: var(--glass-tint-subtle);
-        padding: var(--space-1) var(--space-2);
-        border-radius: var(--radius-full);
-        transition: background var(--motion-duration-layout), color var(--motion-duration-layout);
+        transition: var(--motion-transition-colors);
     }
     .status::before {
+        ${statusDot}
         content: '';
-        width: calc(var(--space-1) * 1.5);
-        height: calc(var(--space-1) * 1.5);
         background: currentColor;
-        border-radius: var(--radius-full);
     }
     .status:is(.active, .indexed, .completed) { color: var(--success); background: var(--success-bg); }
     .status:is(.failed, .error, .blocked) { color: var(--error); background: var(--error-bg); }

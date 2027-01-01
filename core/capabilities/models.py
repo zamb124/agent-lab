@@ -7,18 +7,13 @@ from typing import Annotated, ClassVar, Literal, Self, TypeAlias
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from core.capabilities.debug import DebugSession
+from core.capabilities.diagnostic import CapabilityLanguage as CapabilityLanguage
+from core.capabilities.diagnostic import CodeExecutionErrorEnvelope as CodeExecutionErrorEnvelope
 from core.types import JsonObject, JsonValue
 from core.ui_document.protocol import FlowUIEvent
 from core.utils.time import Instant
 
 ProgramSource: TypeAlias = Annotated[str, StringConstraints(strip_whitespace=False)]
-CapabilityLanguage: TypeAlias = Literal[
-    "python",
-    "javascript",
-    "typescript",
-    "go",
-    "csharp",
-]
 CAPABILITY_LANGUAGES: tuple[CapabilityLanguage, ...] = (
     "python",
     "javascript",
@@ -460,22 +455,6 @@ class CodeExecutionLogRecord(BaseModel):
     fields: JsonObject = Field(default_factory=dict)
 
 
-class CodeExecutionErrorEnvelope(BaseModel):
-    """Диагностика подготовки или исполнения программы."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    service: str = Field(..., min_length=1)
-    stage: str = Field(..., min_length=1)
-    message: str = Field(..., min_length=1)
-    exception_type: str = Field(..., min_length=1)
-    traceback: str | None = None
-    stdout: str | None = None
-    stderr: str | None = None
-    request_id: str | None = None
-    trace_id: str | None = None
-
-
 class CodeExecutionResponse(BaseModel):
     """Ответ language runner после завершения пользовательского кода."""
 
@@ -489,6 +468,14 @@ class CodeExecutionResponse(BaseModel):
     error: CodeExecutionErrorEnvelope | None = None
     logs: list[CodeExecutionLogRecord] = Field(default_factory=list)
     platform_effects: list[PlatformEffectEnvelope] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_result(self) -> Self:
+        if (self.status == "failed") != (self.error is not None):
+            raise ValueError("Expected an error only on failure")
+        if (self.status == "interrupted") != (self.interrupt is not None):
+            raise ValueError("Expected an interrupt only on suspension")
+        return self
 
 
 class CodeValidationResponse(BaseModel):

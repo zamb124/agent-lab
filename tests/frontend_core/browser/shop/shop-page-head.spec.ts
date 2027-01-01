@@ -5,7 +5,7 @@
  */
 
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
-import { expectToolbarGeometry } from '../helpers/control-geometry.js';
+import { expectControlSpacing, expectToolbarGeometry } from '../helpers/control-geometry.js';
 import { ensureTokensLoaded } from '../helpers/dom.js';
 import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
@@ -24,11 +24,14 @@ import {
     shopProductsListOp,
     shopAiAutofillOp,
     shopDemosSeedOp,
+    shopShelvesListOp, shopBannersListOp, shopShelfRemoveOp, shopShelvesReorderOp,
+    shopBannerRemoveOp, shopBannersReorderOp, shopLoyaltyProgramGetOp, shopLoyaltyProgramSetOp,
 } from '../../../../apps/shop/ui/events/resources/shop.resource.js';
 import '../../../../apps/shop/ui/components/shop-page-head.js';
 import '../../../../apps/shop/ui/pages/shop-orders-page.js';
 import '../../../../apps/shop/ui/pages/shop-promos-page.js';
 import '../../../../apps/shop/ui/pages/shop-home-page.js';
+import '../../../../apps/shop/ui/pages/shop-builder-page.js';
 
 const FACTORIES = [
     shopShopsResource,
@@ -45,6 +48,8 @@ const FACTORIES = [
     shopProductsListOp,
     shopAiAutofillOp,
     shopDemosSeedOp,
+    shopShelvesListOp, shopBannersListOp, shopShelfRemoveOp, shopShelvesReorderOp,
+    shopBannerRemoveOp, shopBannersReorderOp, shopLoyaltyProgramGetOp, shopLoyaltyProgramSetOp,
 ];
 
 const SHOP_ROUTES = [
@@ -152,6 +157,58 @@ describe('shop-page-head: компонент', () => {
 describe('shop-page-head: интеграция на страницах', () => {
     beforeEach(async () => {
         await bootstrapLocalizedTestBus('shop', { factories: FACTORIES });
+    });
+
+    it('builder: у баннера и подборки одинаковые действия и остаётся место для названия', async () => {
+        await ensureTokensLoaded();
+        seedRouter('shop_builder');
+        const page = await fixture<TestEl>(html`<shop-builder-page shop-id="shop_test"></shop-builder-page>`);
+        const title = 'Новая коллекция '.repeat(5);
+        const moves: number[] = [];
+        Object.assign(page, {
+            _shelves: () => [{ title, is_active: true, kind: 'manual', layout: 'grid' }],
+            _banners: () => [{ title, is_active: true, subtitle: 'Описание', image_file_id: null }],
+            _moveShelf: (_: unknown, step: number) => moves.push(step),
+            _moveBanner: (_: unknown, step: number) => moves.push(step),
+        });
+        seedShop(DRAFT);
+        await elementUpdated(page);
+        await elementUpdated(page);
+        const rows = shadow(page).querySelectorAll<HTMLElement>('.feed-row');
+        expect(rows.length).to.equal(2);
+        for (const row of rows) {
+            row.style.cssText = 'box-sizing: border-box; width: 260px';
+            const buttons = [...row.querySelectorAll('button')];
+            expect(buttons.length).to.equal(4);
+            expectToolbarGeometry(buttons);
+            expectControlSpacing(buttons, 4);
+            expect(row.scrollWidth).to.equal(row.clientWidth);
+            expect(row.querySelector<HTMLElement>('.finfo')!.offsetWidth).to.be.at.least(128);
+            buttons[0]!.click();
+            buttons[1]!.click();
+        }
+        expect(moves).to.deep.equal([-1, 1, -1, 1]);
+    });
+
+    it('builder: повторный выбор единицы награды сохраняет введённое число', async () => {
+        await ensureTokensLoaded();
+        seedRouter('shop_builder');
+        const page = await fixture<TestEl>(html`<shop-builder-page shop-id="shop_test"></shop-builder-page>`);
+        seedShop({ ...DRAFT, features: { loyalty: true } });
+        await elementUpdated(page);
+        await elementUpdated(page);
+        const unit = shadow(page).querySelector<TestEl>('.rpair platform-segmented-control')!;
+        const amount = shadow(page).querySelector<TestEl>('.rpair platform-field')!;
+        amount.dispatchEvent(new CustomEvent('change', { detail: { value: '750' } }));
+        await elementUpdated(page);
+        const [rubles, percent] = shadow(unit).querySelectorAll('button');
+        rubles!.click();
+        await elementUpdated(page);
+        expect(amount.value).to.equal('750');
+        percent!.click();
+        await elementUpdated(page);
+        expect(amount.value).to.equal('10');
+        expect(percent!.getAttribute('aria-pressed')).to.equal('true');
     });
 
     it('orders: шапка показывает имя текущего магазина из коллекции', async () => {

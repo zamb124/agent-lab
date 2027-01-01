@@ -1,3 +1,7 @@
+import { cardFrame } from '../styles/shared/glass.styles.js';
+import { roundTile } from '../styles/shared/icon-tile.styles.js';
+import { statusDot } from '../styles/shared/badge.styles.js';
+import { compactControl } from '../styles/shared/control.styles.js';
 import { readInstantDate, readInstantMilliseconds, utcFromMilliseconds } from '../utils/instant.js';
 import { deepActiveElement } from '../utils/focus.js';
 
@@ -12,7 +16,7 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResu
 import { ownsModalDismiss } from '../utils/modal-z-stack.js';
 import { PlatformModal } from './glass-modal.js';
 import { repeat } from 'lit/directives/repeat.js';
-import { surfaceActionStyles } from '../styles/shared/button.styles.js';
+import { actionRow, inlineActionRow, surfaceActionStyles, toolbarIconAction } from '../styles/shared/button.styles.js';
 import './platform-icon.js';
 import './platform-button.js';
 import './platform-spinner.js';
@@ -570,10 +574,9 @@ export class PlatformMailModal extends PlatformModal {
                 gap: var(--space-3);
             }
             .list-search {
+                ${compactControl}
                 width: 100%;
-                height: 36px;
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--control-radius-compact);
                 padding: 0 var(--space-3);
                 background: var(--bg-elevated);
                 color: var(--text-primary);
@@ -606,9 +609,7 @@ export class PlatformMailModal extends PlatformModal {
                 display: none;
             }
             .thread-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${actionRow}
                 flex-wrap: wrap;
             }
             .list-header-copy {
@@ -696,9 +697,7 @@ export class PlatformMailModal extends PlatformModal {
             /* grid-column только внутри .msg-row — иначе в .thread-sender аватар уезжает
                во 2-ю колонку, а имя/email сжимаются в 40px (Vic… / zam…). */
             .msg-unread-dot {
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
+                ${statusDot}
                 margin-top: 14px;
                 justify-self: center;
                 background: var(--mail-unread-dot);
@@ -712,12 +711,7 @@ export class PlatformMailModal extends PlatformModal {
                 visibility: hidden;
             }
             .msg-avatar {
-                width: 36px;
-                height: 36px;
-                border-radius: 50%;
-                display: grid;
-                place-items: center;
-                flex-shrink: 0;
+                ${roundTile(36)}
                 color: var(--text-inverse);
                 font-size: 0.75rem;
                 font-weight: 700;
@@ -829,11 +823,10 @@ export class PlatformMailModal extends PlatformModal {
                 grid-column: 2;
             }
             .msg-avatars .msg-avatar {
+                ${roundTile(32)}
                 position: absolute;
                 top: 0;
                 left: 0;
-                width: 32px;
-                height: 32px;
                 font-size: 0.6875rem;
                 border: 2px solid var(--bg-primary);
             }
@@ -903,11 +896,9 @@ export class PlatformMailModal extends PlatformModal {
                 align-self: flex-start;
             }
             .thread-preview-item .msg-avatar {
-                width: 28px;
-                height: 28px;
+                ${roundTile(28)}
                 font-size: 0.625rem;
                 margin-top: 0;
-                flex-shrink: 0;
             }
             .thread-preview-bubble {
                 min-width: 0;
@@ -1327,9 +1318,7 @@ export class PlatformMailModal extends PlatformModal {
                 --markdown-editor-body-min-height: 0;
             }
             .compose-header-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--toolbar-action-gap);
+                ${inlineActionRow}
                 flex-shrink: 0;
             }
             .compose-title {
@@ -1459,10 +1448,6 @@ export class PlatformMailModal extends PlatformModal {
             .empty-nav {
                 padding: var(--space-3);
                 text-align: left;
-            }
-            .shortcuts-hint {
-                font-size: 0.75rem;
-                color: var(--text-tertiary);
             }
             .settings-overlay {
                 position: absolute;
@@ -1668,25 +1653,19 @@ export class PlatformMailModal extends PlatformModal {
                 }
             }
             .settings-create-card {
+                ${cardFrame}
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-3);
                 padding: var(--space-4);
                 border: 1px dashed var(--border-subtle);
-                border-radius: var(--radius-lg);
                 background: color-mix(in srgb, var(--bg-elevated) 70%, transparent);
             }
             .btn-icon {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: var(--toolbar-action-height);
-                height: var(--toolbar-action-height);
+                ${toolbarIconAction}
                 border: none;
-                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-secondary);
-                cursor: pointer;
             }
             .header-actions {
                 display: flex;
@@ -4296,7 +4275,7 @@ export class PlatformMailModal extends PlatformModal {
                         ` : nothing}
                     </div>
                     <div class="header-actions">
-                        <span class="shortcuts-hint">${this.t('shortcuts_hint')}</span>
+                        <kbd class="shortcuts-hint">${this.t('shortcuts_hint')}</kbd>
                         <platform-button toolbar
                             variant="ghost"
                             icon-only

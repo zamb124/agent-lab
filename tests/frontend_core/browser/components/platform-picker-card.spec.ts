@@ -5,6 +5,7 @@
 import { sendKeys } from '@web/test-runner-commands';
 import { fixture, html, expect, oneEvent } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { renderNamespaceTemplates } from '@platform/lib/components/namespace-template-picker.js';
 import { pickerGridStyles } from '@platform/lib/components/platform-picker-card.js';
 import '@platform/lib/components/platform-button.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
@@ -50,6 +51,35 @@ describe('platform-picker-card', () => {
         card.blur();
         card.focus();
         expect(shadow(el).activeElement).not.to.equal(card);
+    });
+
+    it('fits namespace templates into a narrow dialog with and without identifiers', async () => {
+        await ensureTokensLoaded();
+        const id = 'workspace_'.repeat(5);
+        for (const showId of [false, true]) {
+            const selections: string[] = [];
+            const stage = await fixture<TestEl>(html`<div style="width:160px">
+                ${renderNamespaceTemplates({
+                    items: [{ template_id: id, name: 'Research', icon: ' ' }],
+                    loading: false, selected: id, showId,
+                    emptyTitle: 'No templates', noDescription: 'Description unavailable',
+                    onSelect: value => selections.push(value),
+                })}
+            </div>`);
+            const style = document.createElement('style');
+            style.textContent = pickerGridStyles.cssText;
+            stage.append(style);
+            const picker = qs(stage, 'platform-picker-card');
+            const button = qs(shadow(picker), 'button');
+            expect(getComputedStyle(button).borderRadius).to.equal('16px');
+            expect(button.getAttribute('aria-pressed')).to.equal('true');
+            expect(button.textContent).to.include('Description unavailable');
+            expect(picker.textContent?.includes(id)).to.equal(showId);
+            expect(stage.scrollWidth).to.equal(stage.clientWidth);
+            expect(button.scrollWidth).to.equal(button.clientWidth);
+            button.click();
+            expect(selections).to.deep.equal([id]);
+        }
     });
 
     it('keeps long names inside a narrow panel for all grid densities', async () => {

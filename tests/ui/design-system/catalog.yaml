@@ -181,6 +181,12 @@ components:
   status: backlog
   tier: T0
   deadline: 2026-Q3
+- component: platform-draft-review
+  contracts:
+  - tests/ui/design-system/components/platform-draft-review/contract.spec.ts
+  doc_slug: platform-draft-review
+  status: production
+  tier: T0
 - component: platform-echarts-host
   contracts:
   - tests/frontend_core/browser/components/platform-media-surfaces.spec.ts

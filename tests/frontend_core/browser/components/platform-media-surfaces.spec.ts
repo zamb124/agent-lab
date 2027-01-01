@@ -31,6 +31,16 @@ describe('platform media-surfaces', function () {
             expect(rect.height).to.equal(size);
             expect(rect.width).to.equal(size);
         }
+        let requests = 0;
+        el.addEventListener('request-transcription', () => { requests++; });
+        const button = qs<HTMLButtonElement>(action, '.transcribe-btn');
+        button.click();
+        expect(requests).to.equal(1);
+        el.setAttribute('transcription-status', 'processing');
+        await elementUpdated(el);
+        expect(button.disabled).to.equal(true);
+        button.click();
+        expect(requests).to.equal(1);
     });
 
     it('pauses the previous source and rejects its late completion and detached errors', async () => {

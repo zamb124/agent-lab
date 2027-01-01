@@ -484,19 +484,13 @@
     "default_strategy": "platform_free_pool",
     "platform_free_pool": {
       "zero_spend": {},
-      "quotas": {
-        "requesty": {
-          "requests_per_minute": 20,
-          "requests_per_day": 200,
-          "project_requests_per_minute": 20
-        }
-      },
+      "quotas": {},
       "enabled": true,
-      "cache_ttl_seconds": 3540,
-      "refresh_interval_seconds": 3300,
+      "cache_ttl_seconds": 300,
+      "refresh_interval_seconds": 240,
       "first_token_timeout_seconds": 20,
       "candidate_cooldown_seconds": 60,
-      "max_candidates_per_provider": 35,
+      "max_candidates_per_provider": 0,
       "max_candidates_total": 50,
       "include_provider_router_as_last_free_fallback": true
     },

@@ -398,6 +398,9 @@ export class FlowUIDrawer extends LitElement {
         return Math.ceil(vp.width - cluster.launcherLeft);
     }
 
+    get panelBounds() {
+        return this.open ? this.renderRoot.querySelector('.panel')?.getBoundingClientRect() : undefined;
+    }
     private _clusterStyle(kind: 'launcher' | 'panel'): string {
         const cluster = this._cluster;
         if (cluster === null) return '';
@@ -564,10 +567,7 @@ export class FlowUIDrawer extends LitElement {
             onUnavailable: () => { this._unavailable = true; this.open = false; },
         });
         const c = this.config;
-        const logoSrc = resolveAgentIdentityImageSrc({
-            imageUrl: this._identityImageUrl,
-            platformUiOrigin,
-        });
+        const logoSrc = resolveAgentIdentityImageSrc({ imageUrl: this._identityImageUrl, platformUiOrigin });
         const locale = resolveFlowUILocale(typeof c.locale === 'string' ? c.locale : 'ru');
         const cluster = this._cluster;
         const gesturesOn = this._gesturesEnabled() === true;

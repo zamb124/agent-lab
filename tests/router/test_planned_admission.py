@@ -16,9 +16,11 @@ from core.ai.router_control import RouterCall, RouterControl
 from core.ai.router_identity import ApplicationIdentity
 from core.config.router_egress import ProviderEgress
 from core.db.postgres_service_databases import open_postgres_connection
-from core.http.router_egress import NetworkPath
+from core.http.router_egress import ConnectionPlan, NetworkPath
 from core.models.api_key import ApiKeyRecord
+from core.models.billing_models import UsageRecord
 from core.models.billing_resource_price import BillingResourcePrice
+from core.models.identity_models import Company
 from core.models.router_operation import RouterOperation
 from core.types import JsonObject, parse_json_object, require_json_object
 from scripts.testing.router_console import project_pair
@@ -34,6 +36,8 @@ from tests.router.application import (
     seed_application_key,
 )
 from tests.router.client import Router, sdk
+
+pytestmark = pytest.mark.usefixtures("openai_chat_deployment")
 
 
 async def _publish(
@@ -75,10 +79,13 @@ async def test_two_gateways_share_one_admission(
         assert "_bindings" not in model.to_dict()
         assert model.to_dict() == (await second.models.retrieve(model.id)).to_dict()
 
-        async def submit(client: AsyncOpenAI) -> str | None:
+        before = await Company.get(auth_principal.company_id)
+        assert before is not None
+
+        async def submit(client: AsyncOpenAI, retry_key: str = "parallel") -> str | None:
             try:
                 reply = await client.chat.completions.with_raw_response.create(
-                    extra_headers={"Idempotency-Key": "parallel"}, model=model.id,
+                    extra_headers={"Idempotency-Key": retry_key}, model=model.id,
                     messages=[{"role": "user", "content": "token-price"}],
                 )
                 return reply.headers["x-request-id"]
@@ -104,6 +111,36 @@ async def test_two_gateways_share_one_admission(
         chunks = [chunk async for chunk in stream]
         assert chunks[-1].usage and chunks[-1].usage.total_tokens == 105
         assert sends == [credential, credential]
+
+        # Distinct reservations race each other and their twin on the other process.
+        # Alternate which gateway starts first. Replays arrive after both have committed.
+        winners = {operation_id}
+        for batch in range(4):
+            keys = [f"overlap-{batch}-{i}" for i in range(8)]
+            clients = (second, first) if batch % 2 else (first, second)
+            results = await gather(*(submit(client, retry_key) for retry_key in keys for client in clients))
+            for i in range(0, len(results), 2):
+                winner, = [value for value in results[i:i + 2] if value is not None]
+                assert winner not in winners
+                winners.add(winner)
+            assert all(value is None for value in await gather(*(
+                submit(clients[i % 2], retry_key) for i, retry_key in enumerate(keys)
+            )))
+
+        # The stream has its own admission. Check the ledger independently of the HTTP results.
+        count = len(winners) + 1
+        assert count == 34 and sends == [credential] * count
+        rows = await RouterOperation.objects.filter(principal_id=key.key_id).all()
+        assert len(rows) == count and winners < {row.operation_id for row in rows}
+        assert len({row.scope_digest for row in rows}) == len({row.usage_id for row in rows}) == count
+        price = Decimal(0) if mode == "byok" else Decimal("0.105")
+        for row in rows:
+            assert row.state == "settled" and row.held_rub == 0 and row.charged_rub == price
+            usage = await UsageRecord.by_span_and_rule(row.operation_id, "router:inference")
+            assert usage and usage.usage_id == row.usage_id and usage.cost == price
+        after = await Company.get(auth_principal.company_id)
+        assert after and after.balance == before.balance - count * price
+        assert after.current_month_spent == before.current_month_spent + count * price
 
 
 async def test_identity_read_returns_only_requested_bindings(
@@ -141,7 +178,8 @@ async def test_identity_read_returns_only_requested_bindings(
         assert set(choices) == set(names)
         for name in names:
             assert set(require_json_object(choices[name])) == {
-                "target_id", "connection_revision", "destination", "maximum_usd", "maximum_token_rub", "network_mode",
+                "target_id", "connection_revision", "destination", "maximum_usd", "maximum_token_rub",
+                "network_mode", "effective_mode",
             }
         denied, = await db.fetch(query, digest, publication_release, names, "responses")
         missing = denied["choices"]
@@ -227,8 +265,9 @@ async def test_deployment_change_between_planning_and_reserve(
 
     async def replace(
         endpoint: str, mode: ProviderEgress, pool: Sequence[str], *, previous: NetworkPath | None = None,
-    ) -> tuple[NetworkPath, JsonObject]:
-        route = await plan(endpoint, mode, pool, previous=previous)
+        prebind: bool = False,
+    ) -> ConnectionPlan:
+        route = await plan(endpoint, mode, pool, previous=previous, prebind=prebind)
         current, = access.deployment.routes
         if change == "network":
             response = await frontend_client.put(

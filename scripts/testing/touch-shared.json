@@ -8,6 +8,7 @@
   "tests/ui/design-system/components/platform-field-array/contract.spec.ts",
   "tests/frontend_core/browser/office/document-editor-stage.spec.ts",
   "tests/frontend_core/browser/components/control-radii.spec.ts",
+  "tests/frontend_core/browser/shop/shop-category-tree.spec.ts",
   "tests/frontend_core/browser/components/platform-price-chip.spec.ts",
   "tests/frontend_core/browser/components/platform-service-shell.spec.ts",
   "tests/frontend_core/browser/components/search-passage.spec.ts",

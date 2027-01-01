@@ -9,8 +9,7 @@ import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js'
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { resolveDisplayName } from '../_helpers/sync-id-resolvers.js';
 import '@platform/lib/components/platform-button.js';
-import '@platform/lib/components/platform-user-chip.js';
-import '@platform/lib/components/platform-icon.js';
+import { memberChoice, memberChoiceStyles } from '@platform/lib/components/member-choice.js';
 import '@platform/lib/components/fields/platform-field.js';
 
 export class SyncChannelMembersAddModal extends PlatformFormModal {
@@ -29,15 +28,9 @@ export class SyncChannelMembersAddModal extends PlatformFormModal {
 
     static override styles: CSSResultGroup = [
         ...(PlatformFormModal.styles ? [PlatformFormModal.styles] : []),
+        memberChoiceStyles,
         css`
-            .members {
-                max-height: 320px;
-                overflow-y: auto;
-                margin-top: var(--space-3);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-            }
+            .members-list { max-height: 320px; margin-top: var(--space-3); }
         `,
     ];
     private _members: ResourceController;
@@ -84,23 +77,10 @@ export class SyncChannelMembersAddModal extends PlatformFormModal {
                     this._query = e.detail.value;
                 }}
             ></platform-field>
-            <div class="members">
-                ${filtered.map((m: Record<string, unknown>) => {
-                    const userId = typeof m.user_id === 'string' ? m.user_id : '';
-                    return html`
-                    <div
-                        class=${this._selected.has(userId) ? 'form-item selected' : 'form-item'}
-                        @click=${() => this._toggleMember(userId)}
-                    >
-                        <div class="form-checkbox">
-                            ${this._selected.has(userId) ? html`<platform-icon name="check" size="12"></platform-icon>` : ''}
-                        </div>
-                        <div class="form-item-content">
-                            <platform-user-chip user-id=${userId} size="sm" ?interactive=${false}></platform-user-chip>
-                        </div>
-                    </div>
-                `;
-                })}
+            <div class="members-list">
+                ${filtered.map(member => memberChoice(
+                    member, id => this._selected.has(id), id => this._toggleMember(id),
+                ))}
             </div>
         `;
     }

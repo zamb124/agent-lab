@@ -1,3 +1,5 @@
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { actionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -120,9 +122,7 @@ export class FlowsReflectionNodeEditor extends PlatformElement {
                 gap: var(--space-2);
             }
             .exit-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${actionRow}
             }
             .exits-preview {
                 display: flex;
@@ -155,7 +155,7 @@ export class FlowsReflectionNodeEditor extends PlatformElement {
             }
             .severity-toggles {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+                ${responsiveColumns('auto-fit', 9, 'rem')}
                 gap: var(--space-2) var(--space-3);
                 min-width: 0;
             }

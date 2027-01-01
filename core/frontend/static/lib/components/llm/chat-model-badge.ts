@@ -1,3 +1,4 @@
+import { statusDot } from '../../styles/shared/badge.styles.js';
 import { css, html, nothing } from 'lit';
 import { REASONING_ARTIFACT_NAME, RESPONSE_ARTIFACT_NAME } from '../../a2a/constants.js';
 import type { A2aAccumulatedTask } from '../../a2a/a2a-task-accumulator.js';
@@ -117,7 +118,9 @@ export const chatModelStyles = css`
         border-inline-start: 1px solid color-mix(in srgb, var(--flow-ui-accent) 25%, transparent);
     }
     .model-pulse {
-        position: relative; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+        ${statusDot}
+        position: relative;
+        background: currentColor;
     }
     .model-pulse::before {
         content: ''; position: absolute; inset: -3px; border-radius: inherit; background: currentColor; opacity: .18;

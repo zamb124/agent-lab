@@ -43,7 +43,7 @@ body{{font-family:var(--font-sans);background:var(--bg);color:var(--text);min-he
 .chip{{font:inherit;font-size:13.5px;font-weight:600;padding:8px 16px;border-radius:var(--radius-full);border:1px solid var(--line);background:var(--card);color:var(--muted);cursor:pointer;transition:all .15s ease}}
 .chip:hover{{border-color:color-mix(in srgb,var(--accent) 50%,var(--line));color:var(--text)}}
 .chip.on{{background:var(--accent);border-color:var(--accent);color:#fff}}
-.shops{{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}}
+.shops{{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:14px}}
 .shop{{display:block;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;text-decoration:none;color:var(--text);transition:transform .15s ease,border-color .15s ease}}
 .shop:hover{{transform:translateY(-2px);border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}}
 .shop .cover{{height:110px;background:linear-gradient(150deg,color-mix(in srgb,var(--accent) 30%,var(--card2)),var(--card2));position:relative}}
@@ -52,7 +52,7 @@ body{{font-family:var(--font-sans);background:var(--bg);color:var(--text);min-he
 .shop .logo{{width:40px;height:40px;border-radius:var(--radius-md);object-fit:cover;background:var(--card2);flex-shrink:0}}
 .shop h3{{font-size:15px;font-weight:650}}
 .shop .meta{{font-size:12.5px;color:var(--muted);margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.45}}
-.results{{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}}
+.results{{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:14px}}
 .pcard{{display:block;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;text-decoration:none;color:var(--text);animation:fade .25s ease}}
 @keyframes fade{{from{{opacity:0;transform:translateY(6px)}}to{{opacity:1}}}}
 .pcard img{{width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--card2)}}

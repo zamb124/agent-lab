@@ -2,6 +2,7 @@
  * Scoped overrides builder for PlatformVariable payload.scopes.
  */
 
+import { responsiveColumns } from '../../styles/shared/grid.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -79,7 +80,7 @@ export class PlatformVariableScopesEditor extends PlatformElement {
         }
         .scope-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            ${responsiveColumns('auto-fit', 140)}
             gap: var(--space-2);
         }
         .actions { margin-top: var(--space-2); }

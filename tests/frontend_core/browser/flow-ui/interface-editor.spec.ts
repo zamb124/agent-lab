@@ -23,7 +23,7 @@ import { secretsVariablesResource } from '@platform/lib/events/resources/secrets
 import { flowUiSchemaOp } from '../../../../apps/flows/ui/events/resources/flow-ui.resource.js';
 import '../../../../apps/flows/ui/components/interface-editor/flows-interface-editor.js';
 import '../../../../apps/flows/ui/components/interface-editor/flows-interface-toolbar.js';
-import { ensureTokensLoaded, q, qs, qsa, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 const INTERFACE = {
     start_page_id: 'main',
@@ -143,7 +143,6 @@ describe('flows-interface-editor', () => {
     });
 
     afterEach(() => {
-        document.querySelector('platform-confirm-modal')?.remove();
         platformWs.request = originalWsRequest;
         fetchMock.uninstall();
         fixtureCleanup();
@@ -178,11 +177,10 @@ describe('flows-interface-editor', () => {
         return { handler, editor, read, propose, call };
     }
 
-    async function reviewDialog() {
-        await waitUntil(() => q(document, 'platform-confirm-modal')?.open === true, 'expected draft review');
-        const modal = qs(document, 'platform-confirm-modal');
-        await elementUpdated(modal);
-        return modal.renderRoot;
+    async function inlineReview(editor: Awaited<ReturnType<typeof mountEditor>>) {
+        await waitUntil(() => !!q(editor.renderRoot, 'platform-draft-review[active]'), 'expected draft review');
+        expect(q(document, 'platform-confirm-modal[open]')).to.equal(null);
+        return qs(editor.renderRoot, 'platform-draft-review[active]').renderRoot;
     }
 
     const rename = { op: 'edit_page', page_id: 'main', page: { page_id: 'main', title: 'Orders' } };
@@ -200,14 +198,22 @@ describe('flows-interface-editor', () => {
             { op: 'insert_block', page_id: 'help', container: 'faq', index: null, block: { type: 'heading', block_id: 'intro', text: 'Questions' } },
             { op: 'replace_block', page_id: 'help', block_id: 'intro', block: { type: 'heading', block_id: 'intro', text: 'Answers' } },
         ]);
-        const modal = await reviewDialog();
-        expect(qs(modal, '.review').textContent).to.include('Answers');
-        expect(qs(modal, '.review').textContent).to.include('Orders');
+        const panel = await inlineReview(editor);
+        expect(qs(panel, '.review').textContent).to.include('Answers');
+        expect(qs(panel, '.review').textContent).to.include('Orders');
         expect(editorState().history.present).to.deep.equal(INTERFACE);
         expect(readDraft(key)).to.equal(null);
-        qs(modal, '.btn-primary').click();
+        qs(panel, '[data-action="apply"]').click();
         const applied = await result;
         expect(applied.outcome, applied.output).to.equal('ok');
+        await waitUntil(() => !!q(editor.renderRoot, '.frame[data-lara-change]'));
+        expect(qs(editor.renderRoot, '.draft-feedback').textContent).to.contain('Help');
+        const canvas = qs(editor.renderRoot, 'platform-flow-ui');
+        await elementUpdated(canvas);
+        const actualPage = qs(shadow(canvas), 'flow-ui-page');
+        await elementUpdated(actualPage);
+        expect(q(actualPage.renderRoot, '[data-render-error]')).to.equal(null);
+        expect(blockElement(canvas, 'intro')?.textContent).to.include('Answers');
         expect(editorState().history.past).to.have.length(1);
         expect(editorState().pageId).to.equal('help');
         expect(editorState().selectedBlockId).to.equal('intro');
@@ -227,22 +233,21 @@ describe('flows-interface-editor', () => {
         const key = editorState().documentKey;
         const snapshot = await read();
         const rejected = propose(snapshot.revision, [rename]);
-        const modal = await reviewDialog();
-        qs(modal, '.btn-secondary').click();
+        const panel = await inlineReview(editor);
+        qs(panel, '[data-action="reject"]').click();
         expect((await rejected).outcome).to.equal('rejected');
         expect(readDraft(key)).to.equal(null);
         expect((await propose(snapshot.revision, [rename])).outcome).to.equal('error');
         const abort = new AbortController();
         const cancelled = propose((await read()).revision, [rename], abort.signal);
-        await reviewDialog();
+        await inlineReview(editor);
         abort.abort();
         expect((await cancelled).outcome).to.equal('cancelled');
         expect(editorState().history.past).to.have.length(0);
         const stale = propose((await read()).revision, [rename]);
-        const pending = await reviewDialog();
+        await inlineReview(editor);
         paletteItem(editor, 'heading')!.click();
         const manual = editorState().history.present;
-        qs(pending, '.btn-primary').click();
         expect((await stale).outcome).to.equal('error');
         expect(readDraft(key)).to.deep.equal(manual);
         expect((await read()).page).to.deep.equal(manual.pages[0]);

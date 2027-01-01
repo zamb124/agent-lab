@@ -62,6 +62,20 @@ describe('flows viewbox helpers', () => {
         expect(ry).toBeCloseTo(0.25, 10);
     });
 
+    it('fits a selected path beside the assistant on either side of the canvas', () => {
+        const nodes = [0, 1500].map(pos_x => ({ pos_x, pos_y: 120, node_type: 'code' }));
+        for (const offset of [0, 420]) {
+            const frame = { width: 1200, height: 760, space: 780, offset };
+            const box = computeFitViewBox(nodes, frame);
+            if (!box) throw new Error('Expected the selected path to fit');
+            const screenX = (x: number) => (x - box.x) * frame.width / box.w;
+            expect(screenX(-FLOW_TERMINAL_EXTENT)).toBeGreaterThan(offset);
+            expect(screenX(1500 + FLOW_NODE_W + FLOW_TERMINAL_EXTENT)).toBeLessThan(offset + frame.space);
+            expect(screenX((1500 + FLOW_NODE_W) / 2)).toBeCloseTo(offset + frame.space / 2);
+            expect(box.w / box.h).toBeCloseTo(frame.width / frame.height);
+        }
+    });
+
     it('computeFitViewBox expands bbox for virtual START/END extent', () => {
         const nodes = [{ pos_x: 100, pos_y: 50, node_type: 'llm_node', tools: [] }];
         const vb = computeFitViewBox(nodes);

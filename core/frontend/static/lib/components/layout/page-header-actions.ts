@@ -73,7 +73,10 @@ export class PageHeaderActions {
         }
         const style = getComputedStyle(group);
         const share = parseFloat(style.getPropertyValue('--action-share'));
-        const budget = row.clientWidth * share;
+        // Поиск занимает часть первой строки только на широких экранах.
+        const tools = this.host.querySelector<HTMLElement>(':scope > [slot="tools"]');
+        const inlineWidth = tools && getComputedStyle(tools).gridRowStart === '1' ? tools.offsetWidth : 0;
+        const budget = Math.max(0, row.clientWidth - inlineWidth) * share;
         if (!budget) return;
         const gap = parseFloat(style.columnGap);
         // При переходе между компактным и полным видом меняется ширина подписей.

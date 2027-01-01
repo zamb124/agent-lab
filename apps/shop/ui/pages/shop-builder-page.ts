@@ -7,11 +7,14 @@
  * справа — телефон / планшет / десктоп через theme-preview query.
  */
 
+import { thumbnailFrame } from '@platform/lib/styles/shared/thumbnail.styles.js';
+import { actionRow, compactIconAction, toolbarIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import '@platform/lib/components/fields/platform-field.js';
+import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-icon.js';
@@ -43,7 +46,9 @@ const DEVICE_ICONS: Record<Device, string> = { phone: 'smartphone', tablet: 'tab
 const FEATURES = ['nutrition', 'back_in_stock', 'favorites', 'reviews', 'loyalty'] as const;
 type FeatureKey = (typeof FEATURES)[number];
 
-type LoyaltyRewardKind = 'discount_minor' | 'discount_percent';
+const DEFAULT_REWARDS = { discount_minor: 500, discount_percent: 10 };
+type LoyaltyRewardKind = keyof typeof DEFAULT_REWARDS;
+const DEFAULT_LOYALTY_GOAL = 5;
 
 interface ShelfRow {
     shop_shelf_id: string;
@@ -110,7 +115,11 @@ export class ShopBuilderPage extends PlatformPage {
     private _savedReviews = true;
     private _savedLoyalty = false;
     // Отображаемое значение награды: рубли или процент — в минорные при сохранении.
-    private _savedLoyProgram = { orders_goal: 5, reward_kind: 'discount_minor' as LoyaltyRewardKind, reward_value: 500 };
+    private _savedLoyProgram = {
+        orders_goal: DEFAULT_LOYALTY_GOAL,
+        reward_kind: 'discount_minor' as LoyaltyRewardKind,
+        reward_value: DEFAULT_REWARDS.discount_minor,
+    };
     declare _loadAttempted: boolean;
     private _hydrated = false;
     private _feedShopId = '';
@@ -225,6 +234,7 @@ export class ShopBuilderPage extends PlatformPage {
             .feature .fdesc { font-size: var(--text-xs); color: var(--text-tertiary); margin-top: 2px; line-height: 1.4; }
             .feed-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); }
             .feed-row {
+                flex-wrap: wrap;
                 display: flex; align-items: center; gap: var(--space-2);
                 padding: var(--space-2) var(--space-3);
                 border: 1px solid var(--glass-border-subtle);
@@ -233,21 +243,19 @@ export class ShopBuilderPage extends PlatformPage {
                 margin-bottom: var(--space-1);
             }
             .feed-row .fthumb {
-                width: 44px; height: 32px; border-radius: var(--radius-sm);
-                object-fit: cover; flex-shrink: 0;
+                ${thumbnailFrame}
+                width: 44px; height: 32px;
                 background: color-mix(in srgb, var(--text-primary) 6%, transparent);
             }
-            .feed-row .finfo { flex: 1; min-width: 0; }
+            .feed-row .finfo { flex: 1 1 min(8rem, 65%); min-width: 0; }
             .feed-row .finfo .fname { font-size: var(--text-xs); font-weight: var(--font-semibold); color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
             .feed-row .finfo .fsub { font-size: var(--text-xs); color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-            .feed-row .fbtns { display: flex; gap: var(--toolbar-action-gap); flex-shrink: 0; }
-            .feed-row .fbtns button {
-                border: 0; background: transparent; color: var(--text-tertiary);
-                width: var(--inline-action-size); height: var(--inline-action-size); border-radius: var(--radius-full);
-                cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+            .feed-row .fbtns {
+                ${actionRow}
+                flex-wrap: wrap;
+                margin-inline-start: auto;
             }
-            .feed-row .fbtns button:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
-            .feed-row .fbtns button.danger:hover { color: var(--error); }
+            .feed-row .fbtns button { ${compactIconAction} }
             .feed-empty { font-size: var(--text-xs); color: var(--text-tertiary); padding: var(--space-2) 0; }
             .loyprog {
                 margin-top: var(--space-2);
@@ -258,13 +266,6 @@ export class ShopBuilderPage extends PlatformPage {
             }
             .loyprog .lprow { display: flex; flex-direction: column; gap: var(--space-2); }
             .loyprog .lprow .rpair { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: end; }
-            .loyprog .lseg { display: flex; gap: 4px; padding: 3px; border-radius: var(--radius-full); background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
-            .loyprog .lseg button {
-                border: 0; background: transparent; color: var(--text-tertiary);
-                min-width: 34px; height: 30px; border-radius: inherit;
-                font-size: var(--text-sm); font-weight: var(--font-semibold); cursor: pointer;
-            }
-            .loyprog .lseg button.on { background: var(--accent); color: var(--text-on-accent); }
             .actions { display: flex; gap: var(--space-2); }
             .preview {
                 position: relative;
@@ -333,19 +334,10 @@ export class ShopBuilderPage extends PlatformPage {
             }
             .devices { display: flex; gap: var(--space-1); }
             .devices button {
+                ${toolbarIconAction}
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--bg-surface);
                 color: var(--text-tertiary);
-                border-radius: var(--radius-full);
-                box-sizing: border-box;
-                width: var(--toolbar-action-height);
-                aspect-ratio: 1;
-                flex: none;
-                padding: 0;
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
             }
             .devices button.active { color: var(--accent); border-color: var(--accent); }
             @media (max-width: 900px) {
@@ -367,9 +359,9 @@ export class ShopBuilderPage extends PlatformPage {
         this._favorites = true;
         this._reviews = true;
         this._loyalty = false;
-        this._loyGoal = 5;
-        this._loyKind = 'discount_minor';
-        this._loyValue = 500;
+        this._loyGoal = this._savedLoyProgram.orders_goal;
+        this._loyKind = this._savedLoyProgram.reward_kind;
+        this._loyValue = this._savedLoyProgram.reward_value;
         this._device = 'phone';
         this._loadAttempted = false;
         this._shops = this.useResource('shop/shops', { autoload: true });
@@ -420,8 +412,8 @@ export class ShopBuilderPage extends PlatformPage {
         const kind: LoyaltyRewardKind = program.reward_kind === 'discount_percent' ? 'discount_percent' : 'discount_minor';
         const value = typeof program.reward_value === 'number'
             ? (kind === 'discount_percent' ? program.reward_value : Math.round(program.reward_value / 100))
-            : (kind === 'discount_percent' ? 10 : 500);
-        this._loyGoal = typeof program.orders_goal === 'number' ? program.orders_goal : 5;
+            : DEFAULT_REWARDS[kind];
+        this._loyGoal = typeof program.orders_goal === 'number' ? program.orders_goal : DEFAULT_LOYALTY_GOAL;
         this._loyKind = kind;
         this._loyValue = value;
         this._savedLoyProgram = { orders_goal: this._loyGoal, reward_kind: kind, reward_value: value };
@@ -668,6 +660,15 @@ export class ShopBuilderPage extends PlatformPage {
         return parts.join(' · ');
     }
 
+    private _feedActions(move: (step: -1 | 1) => void, edit: () => void, remove: () => void) {
+        return html`<div class="fbtns">
+            <button type="button" title=${this.t('feed.move_up')} @click=${() => move(-1)}><platform-icon name="chevron-up" size="14"></platform-icon></button>
+            <button type="button" title=${this.t('feed.move_down')} @click=${() => move(1)}><platform-icon name="chevron-down" size="14"></platform-icon></button>
+            <button type="button" title=${this.t('feed.edit')} @click=${edit}><platform-icon name="edit" size="14"></platform-icon></button>
+            <button type="button" class="danger" title=${this.t('feed.remove')} @click=${remove}><platform-icon name="trash" size="14"></platform-icon></button>
+        </div>`;
+    }
+
     private _renderFeed() {
         const shelves = this._shelves();
         const banners = this._banners();
@@ -687,12 +688,11 @@ export class ShopBuilderPage extends PlatformPage {
                                 <div class="fname">${this._shelfTitle(s)}</div>
                                 <div class="fsub">${this._shelfMeta(s)}</div>
                             </div>
-                            <div class="fbtns">
-                                <button title=${this.t('feed.move_up')} @click=${() => this._moveShelf(s, -1)}><platform-icon name="chevron-up" size="14"></platform-icon></button>
-                                <button title=${this.t('feed.move_down')} @click=${() => this._moveShelf(s, 1)}><platform-icon name="chevron-down" size="14"></platform-icon></button>
-                                <button title=${this.t('feed.edit')} @click=${() => this._openShelfModal(s)}><platform-icon name="edit" size="14"></platform-icon></button>
-                                <button class="danger" title=${this.t('feed.remove')} @click=${() => this._removeShelf(s)}><platform-icon name="trash" size="14"></platform-icon></button>
-                            </div>
+                            ${this._feedActions(
+                                step => this._moveShelf(s, step),
+                                () => this._openShelfModal(s),
+                                () => this._removeShelf(s),
+                            )}
                         </div>
                     `)}
             </div>
@@ -714,12 +714,11 @@ export class ShopBuilderPage extends PlatformPage {
                                 <div class="fname">${b.title !== '' ? b.title : this.t('feed.banner_untitled')}</div>
                                 <div class="fsub">${b.subtitle}${b.is_active ? '' : ` · ${this.t('feed.off')}`}</div>
                             </div>
-                            <div class="fbtns">
-                                <button title=${this.t('feed.move_up')} @click=${() => this._moveBanner(b, -1)}><platform-icon name="chevron-up" size="14"></platform-icon></button>
-                                <button title=${this.t('feed.move_down')} @click=${() => this._moveBanner(b, 1)}><platform-icon name="chevron-down" size="14"></platform-icon></button>
-                                <button title=${this.t('feed.edit')} @click=${() => this._openBannerModal(b)}><platform-icon name="edit" size="14"></platform-icon></button>
-                                <button class="danger" title=${this.t('feed.remove')} @click=${() => this._removeBanner(b)}><platform-icon name="trash" size="14"></platform-icon></button>
-                            </div>
+                            ${this._feedActions(
+                                step => this._moveBanner(b, step),
+                                () => this._openBannerModal(b),
+                                () => this._removeBanner(b),
+                            )}
                         </div>
                     `)}
             </div>`;
@@ -852,16 +851,18 @@ export class ShopBuilderPage extends PlatformPage {
                                             if (Number.isFinite(n) && n >= 1) this._loyValue = Math.round(n);
                                         }}
                                     ></platform-field>
-                                    <div class="lseg">
-                                        <button
-                                            class=${this._loyKind === 'discount_minor' ? 'on' : ''}
-                                            @click=${() => { this._loyKind = 'discount_minor'; this._loyValue = 500; }}
-                                        >₽</button>
-                                        <button
-                                            class=${this._loyKind === 'discount_percent' ? 'on' : ''}
-                                            @click=${() => { this._loyKind = 'discount_percent'; this._loyValue = 10; }}
-                                        >%</button>
-                                    </div>
+                                    <platform-segmented-control toolbar density="compact"
+                                        aria-label=${this.t('builder.feature_loyalty')}
+                                        .value=${this._loyKind}
+                                        .items=${[
+                                            { value: 'discount_minor', label: '₽', title: this.t('builder.loyalty_reward_sum') },
+                                            { value: 'discount_percent', label: '%', title: this.t('builder.loyalty_reward_pct') },
+                                        ]}
+                                        @change=${(event: CustomEvent<{ value: LoyaltyRewardKind }>) => {
+                                            this._loyKind = event.detail.value;
+                                            this._loyValue = DEFAULT_REWARDS[this._loyKind];
+                                        }}
+                                    ></platform-segmented-control>
                                     </div>
                                 </div>
                                 <div class="fdesc">${this.t('builder.loyalty_hint')}</div>

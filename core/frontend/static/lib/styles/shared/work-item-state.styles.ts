@@ -1,4 +1,5 @@
 import { css } from 'lit';
+import { labelBadge } from './badge.styles.js';
 
 /** Shared by task links, lists, previews and the editable state selector. */
 export const workItemStateStyles = css`
@@ -26,7 +27,15 @@ export const workItemStateStyles = css`
         --_state-color: var(--work-item-state-failed);
         --_state-bg: var(--work-item-state-failed-subtle);
     }
-    .pill[data-state], .platform-work-item-preview-portal__pill[data-state] {
+    .pill {
+        ${labelBadge}
+        font-weight: var(--font-medium);
+    }
+    .pill.kind {
+        color: var(--text-secondary);
+        background: var(--glass-tint-medium);
+    }
+    .pill[data-state] {
         color: var(--_state-color);
         background: var(--_state-bg);
     }

@@ -22,6 +22,11 @@ from core.types import JsonObject, SqlParameterValue, require_json_object
 from core.utils.time import parse_instant, utcnow
 
 _ADMISSION_LOCK_MS = 1_500
+# Both projections go through the JSON decoder. Preserve NUMERIC as text
+# so the ledger, replay lookup and public price breakdown agree exactly.
+_OPERATION_JSON = """(to_jsonb(r) || jsonb_build_object(
+    'held_rub', r.held_rub::text, 'charged_rub', r.charged_rub::text
+))::text"""
 
 
 class RouterOperation(PlatformModel):
@@ -91,6 +96,62 @@ class RouterOperation(PlatformModel):
             if not is_lock_contention(exc):
                 raise
             raise PlatformUnavailableError("Admission is busy", error_code="router_busy") from exc
+
+    @classmethod
+    async def free_pauses(cls, providers: list[str]) -> dict[str, int]:
+        """A rate limit applies to this Free account, never to BYOK or another provider."""
+        if not providers:
+            return {}
+        rows = await execute_raw(
+            """
+            SELECT tariff->>'provider' AS provider,
+                   ceil(extract(epoch FROM max(updated_at + (receipt->>'provider_retry_after')::int
+                       * interval '1 second') - statement_timestamp()))::integer AS retry_after
+              FROM router_operations
+             WHERE tariff->>'source' = 'platform_free'
+               AND tariff->>'provider' IN (SELECT jsonb_array_elements_text($1::jsonb))
+               AND state = 'rejected' AND receipt ? 'provider_retry_after'
+               AND updated_at > statement_timestamp() - interval '24 hours'
+             GROUP BY tariff->>'provider'
+            """,
+            [json.dumps(providers)], using="shared",
+        )
+        waits: dict[str, int] = {}
+        for raw in rows:
+            row = require_json_object(raw, "Free provider rejection")
+            provider, delay = row["provider"], row["retry_after"]
+            if not isinstance(provider, str) or type(delay) is not int:
+                raise ValueError("Invalid provider delay")
+            if delay > 0:
+                waits[provider] = delay
+        return waits
+
+    @classmethod
+    async def free_observation_time(cls) -> datetime:
+        rows = await execute_raw(
+            """SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed_at""",
+            [], using="shared",
+        )
+        return parse_instant(require_json_object(rows[0], "Free observation")["observed_at"])
+
+    @classmethod
+    async def count_free_since(cls, provider: str, since: datetime, *, exclude: str | None) -> int:
+        """Charge in-flight admissions to a newly observed upstream allowance too."""
+        rows = await execute_raw(
+            """
+            SELECT count(*) AS requests FROM router_operations
+             WHERE tariff->>'source' = 'platform_free' AND tariff->>'provider' = $1
+               AND created_at > $2::text::timestamptz - interval '24 hours'
+               AND (state = 'admitted' OR created_at >= $2::text::timestamptz
+                    OR updated_at >= $2::text::timestamptz)
+               AND operation_id IS DISTINCT FROM $3::text
+            """,
+            [provider, since.isoformat(), exclude], using="shared",
+        )
+        requests = require_json_object(rows[0], "Free usage")["requests"]
+        if type(requests) is not int or requests < 0:
+            raise ValueError("Invalid Free usage")
+        return requests
 
     @classmethod
     async def free_waits(cls, quotas: Mapping[str, FreeProviderQuota]) -> dict[str, int]:
@@ -166,8 +227,30 @@ class RouterOperation(PlatformModel):
         self.updated_at = utcnow()
         _ = await self.save(update_fields=["network_path", "updated_at"])
 
+    async def insert_usage(self, cost: Decimal, session_id: str | None, decision: JsonObject | None) -> str:
+        """Use the same usage projection as the direct receipt writer, inside the settlement transaction."""
+        if get_active_transaction("shared") is None:
+            raise RuntimeError("Router usage requires the settlement transaction")
+        rows = await execute_raw(
+            """
+            SELECT public.router_add_usage(r, $3, $4, $5::text::jsonb, $6::text::jsonb) AS usage_id
+              FROM public.router_operations r WHERE r.company_id = $1 AND r.operation_id = $2
+            """,
+            [self.company_id, self.operation_id, str(cost), session_id,
+             json.dumps(self.receipt) if self.receipt is not None else None,
+             json.dumps(decision) if decision is not None else None],
+            using="shared",
+        )
+        usage_id = require_json_object(rows[0], "Router usage")["usage_id"] if rows else None
+        if not isinstance(usage_id, str) or not usage_id:
+            raise ValueError("Router billing principal not found")
+        return usage_id
+
     async def save_outcome(self) -> None:
-        self.updated_at = utcnow()
+        # free_pauses subtracts the database clock. A replica's skew must neither
+        # extend a provider pause nor let another replica retry prematurely.
+        pause = self.receipt is not None and "provider_retry_after" in self.receipt
+        self.updated_at = await self.free_observation_time() if pause else utcnow()
         fields = ["receipt", "receipt_wire_digest", "state", "usage_id", "held_rub", "charged_rub", "updated_at"]
         if self.pending_receipt is not None:
             # Stop the lease in the same commit as the outcome. An independent
@@ -206,6 +289,9 @@ class RouterOperation(PlatformModel):
                AND has_function_privilege(to_regprocedure('public.company_grant_snapshot(text,text)'), 'EXECUTE')
                AND to_regprocedure('public.router_identity(text)') IS NOT NULL
                AND has_function_privilege(to_regprocedure(
+                   'public.router_add_usage(public.router_operations,text,text,jsonb,jsonb)'
+               ), 'EXECUTE')
+               AND has_function_privilege(to_regprocedure(
                    'public.router_free_window(text,bigint,bigint,bigint,text,text)'
                ), 'EXECUTE') AS ready
             """,
@@ -219,16 +305,15 @@ class RouterOperation(PlatformModel):
         return await cls.objects.filter(company_id=company_id, scope_digest=digest).get_or_none()
 
     @classmethod
-    async def receipt_binding(cls, operation_id: str) -> tuple[str, JsonObject]:
-        """Preflight only. Settlement must compare the path again under the operation lock."""
-        rows = await cls.objects.filter(operation_id=operation_id).values("company_id", "network_path").all()
+    async def receipt_company_id(cls, operation_id: str) -> str:
+        """Resolve the lock owner. Only the locked operation can supply the network path."""
+        rows = await cls.objects.filter(operation_id=operation_id).values("company_id").all()
         if not rows:
             raise ValueError("Missing Router network binding")
-        row = require_json_object(rows[0], "router receipt binding")
-        company_id, path = row["company_id"], row["network_path"]
-        if not isinstance(company_id, str) or not company_id or path is None:
+        company_id = require_json_object(rows[0], "router receipt binding")["company_id"]
+        if not isinstance(company_id, str) or not company_id:
             raise ValueError("Missing Router network binding")
-        return company_id, require_json_object(path, "router network path")
+        return company_id
 
     @classmethod
     async def for_settlement(cls, company_id: str, operation_id: str) -> Self | None:
@@ -245,11 +330,11 @@ class RouterOperation(PlatformModel):
     ) -> tuple[Decimal, Self | None, RouterProjectLimit | None]:
         """One indexed read after the company lock. BYOK never scans financial holds."""
         rows = await execute_raw(
-            """
+            f"""
             SELECT CASE WHEN $4::boolean THEN
                 (SELECT COALESCE(SUM(held_rub), 0)::text FROM router_operations
                  WHERE company_id=$1 AND held_rub > 0) ELSE '0' END AS held,
-                (SELECT row_to_json(r)::text FROM router_operations r
+                (SELECT {_OPERATION_JSON} FROM router_operations r
                  WHERE r.company_id=$1 AND r.scope_digest=$2::text) AS prior,
                 (SELECT (to_jsonb(p) || jsonb_build_object(
                     'managed_daily_limit_rub', p.managed_daily_limit_rub::text))::text
@@ -318,7 +403,7 @@ class RouterOperation(PlatformModel):
             params.append(str(operation_id))
             where += f" AND (operation_id = ${len(params)} OR parent_id = ${len(params)})"
         rows = await execute_raw(
-            f"SELECT row_to_json(r)::text AS item FROM router_operations r WHERE {where} "
+            f"SELECT {_OPERATION_JSON} AS item FROM router_operations r WHERE {where} "
             + "ORDER BY created_at DESC, operation_id DESC LIMIT $3",
             params,
             using="shared",

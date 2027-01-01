@@ -3,6 +3,8 @@
  * `rag.default_provider` из slice `rag/providers`.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { inlineHeading } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -29,7 +31,7 @@ export class ProviderSelector extends PlatformElement {
             .grid {
                 display: grid;
                 gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+                ${responsiveColumns('auto-fit', 200)}
             }
             .card {
                 padding: var(--space-3) var(--space-4);
@@ -50,9 +52,7 @@ export class ProviderSelector extends PlatformElement {
             .card.active .card-name { color: var(--accent); }
             .badges { display: inline-flex; gap: var(--space-1); align-items: center; }
             .badge {
-                font-size: var(--text-xs);
-                padding: 2px 6px;
-                border-radius: var(--radius-full);
+                ${labelBadge}
                 background: var(--glass-solid-strong);
                 color: var(--text-tertiary);
             }

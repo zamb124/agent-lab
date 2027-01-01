@@ -43,5 +43,10 @@ export function platformNamespaceHeader(ctx: { getState: () => unknown }, explic
     if (!ctx || typeof ctx.getState !== 'function') {
         throw new Error('platformNamespaceHeader: требуется ctx с getState()');
     }
-    return { 'X-Platform-Namespace': getActivePlatformNamespaceName(companyIdFromState(ctx.getState())) };
+    return companyNamespaceHeader(companyIdFromState(ctx.getState()));
+}
+
+/** Resolve at request time so an open assistant follows the selected workspace. */
+export function companyNamespaceHeader(companyId: string | null | undefined): { 'X-Platform-Namespace': string } {
+    return { 'X-Platform-Namespace': getActivePlatformNamespaceName(companyId) };
 }

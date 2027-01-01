@@ -19,7 +19,7 @@
  */
 
 import { accessRow, entityIcon, entityTitle } from '../styles/networkle-shared.styles.js';
-import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
+import { infoPanel, sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -77,16 +77,7 @@ export class NetworkleAccessRequestModal extends PlatformModal {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
             }
-            .info-box {
-                padding: var(--space-3);
-                background: var(--selection-bg);
-                border: 1px solid var(--accent);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-                color: var(--text-secondary);
-                display: grid;
-                gap: var(--space-1);
-            }
+            .info-box { ${infoPanel} display: grid; gap: var(--space-1); }
             .info-box .info-title {
                 font-weight: 600;
                 color: var(--accent);

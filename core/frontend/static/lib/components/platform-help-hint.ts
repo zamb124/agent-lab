@@ -310,8 +310,9 @@ export class PlatformHelpHint extends PlatformElement {
         this._open = true;
     }
 
-    _onRootEnter(): void {
-        this._cancelClose();
+    _onRootEnter(event: MouseEvent): void {
+        // A toolbar can be replaced under a stationary cursor. Wait for deliberate movement.
+        if (this.hasAttribute('hover-on-move') && !event.movementX && !event.movementY) return;
         this._openBubble();
     }
 
@@ -360,7 +361,8 @@ export class PlatformHelpHint extends PlatformElement {
                 class="hint-root"
                 aria-expanded=${this._open ? 'true' : 'false'}
                 aria-describedby=${this._open ? this._bubbleId : ''}
-                @mouseenter=${this._onRootEnter}
+                @mouseenter=${this.hasAttribute('hover-on-move') ? nothing : this._onRootEnter}
+                @mousemove=${this.hasAttribute('hover-on-move') ? this._onRootEnter : nothing}
                 @mouseleave=${this._onRootLeave}
                 @focusin=${this._onRootFocusIn}
                 @focusout=${this._onRootFocusOut}

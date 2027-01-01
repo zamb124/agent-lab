@@ -1,3 +1,4 @@
+import { inlineAlert, inlineNotice } from '@platform/lib/styles/shared/records.styles.js';
 import { css, html, nothing, type CSSResultGroup } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -94,7 +95,7 @@ export class ProviderNetwork extends PlatformElement {
             font-weight: var(--font-medium); padding: var(--space-2) var(--space-3);
             min-height: var(--control-min-tap-target); border-radius: var(--radius-md);
         }
-        .entry span, h4, .status, [role=alert] { overflow-wrap: anywhere; }
+        .entry span, h4, .status { overflow-wrap: anywhere; }
         .entry small { display: block; color: var(--text-secondary); font-size: var(--text-xs); font-weight: var(--font-normal); }
         .entry[aria-current=true] { color: var(--accent); background: var(--accent-subtle); }
         .entry:focus-visible { outline-offset: -3px; }
@@ -134,11 +135,13 @@ export class ProviderNetwork extends PlatformElement {
         .status .success { color: var(--success); }
         .actions { margin-inline-start: auto; gap: var(--space-1); }
         .actions .btn, [role=alert] .btn { white-space: normal; height: auto; min-height: var(--control-min-tap-target); padding-inline: var(--space-2); font-size: var(--text-sm); }
-        .notice, [role=alert] {
-            display: flex; align-items: center; gap: var(--space-2); border-radius: var(--radius-md);
-            background: var(--glass-tint-medium); padding: var(--space-2) var(--space-3); font-size: var(--text-sm);
+        .notice:not([role=alert]) { ${inlineNotice} }
+        [role=alert] {
+            ${inlineAlert}
+            align-items: center;
+            flex-wrap: wrap;
+            border: 1px solid var(--error-border);
         }
-        [role=alert] { flex-wrap: wrap; color: var(--error); background: var(--error-bg); border: 1px solid var(--error-border); }
         [role=alert] span { flex: 1 1 12rem; }
         [role=alert] .btn { margin-inline-start: auto; }
         @container (max-width: 52rem) {

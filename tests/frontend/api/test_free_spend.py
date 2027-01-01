@@ -9,7 +9,7 @@ from httpx2 import AsyncClient
 
 from apps.frontend.di import FrontendDi
 from core.ai.free_pool import PlatformFreeModelRecord
-from core.ai.free_spend import free_connection_revision, free_spend_policies
+from core.ai.free_spend import free_connection_revision
 from core.ai.models import FreeProviderApproval
 from core.billing.router import FreeQuotaExceeded
 from core.config.models import GroqProviderConfig, ZeroSpendApproval
@@ -105,7 +105,7 @@ async def test_system_free_spend_lifecycle(
             assert current["version"] != version
             replica = llm.model_copy(deep=True)
             assert unique_id in {row.id for row in await cache.available_records(replica)}
-            quota = (await free_spend_policies(replica))[_PROVIDER].quota
+            quota = (await cache.policies(replica))[_PROVIDER].quota
             assert quota and quota.model_dump() == limits
             owner = await admission(system_user_id)
             _ = await admit(service(), free_turn(owner, _PROVIDER, quota, project=unique_id), max_age=AGE)

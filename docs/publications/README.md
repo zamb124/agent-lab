@@ -1,10 +1,41 @@
 # Публикации и регистрации Linnex
 
-**Сверка 1 января 2027 года, UTC.** [199 направлений продвижения](market-ru.md) · [Приложения](#приложения) · [MCP и навыки](mcp/README.md#опубликовано) · [Пакеты и интеграции](#пакеты-и-интеграции) · [Каталоги и статьи](#заявки) · [Регистрации](#регистрации-и-совместимость) · [Ближайшие проверки](#ближайшие-проверки)
+**Сверка 1 января 2027 года, UTC.** [436 направлений продвижения](market-ru.md) · [Приложения](#приложения) · [MCP и навыки](mcp/README.md#опубликовано) · [Пакеты и интеграции](#пакеты-и-интеграции) · [Каталоги и статьи](#заявки) · [Регистрации](#регистрации-и-совместимость) · [Ближайшие проверки](#ближайшие-проверки)
+
+**1 января, 14:43 UTC.** [MCPRush](https://mcprush.com/linnex/linnex-mcp) опубликовал Linnex MCP. В каталоге видны адрес сервера и 33 инструмента. [Шестая серия](kit/outreach-2027-01-01.md#шестая-серия) охватила шесть писем и три анкеты. У Data Insight одна форма для Shop и Склада ждёт личного подтверждения. Для каждой рубрики в журнале есть отдельная строка.
+
+**1 января, 14:15 UTC.** Открыт [PR №2 в KodaSkills](https://github.com/XCode-NLP/KodaSkills/pull/2). На GitHub проверено 61 обращение. Открыты 45 PR и девять Issues, приняты четыре PR, ещё три обращения закрыты. В реестр добавлены подтверждённые [карточки Skills.sh и The World of AI](mcp/README.md#опубликовано). У The World of AI есть региональное ограничение. На [pickTech](https://picktech.ru/product/octojinn/alternatives/) Linnex есть и среди альтернатив OctoJinn. Это ещё одна точка входа в ту же карточку. [NaidiAI](market-ru.md#россия) принял AI Studio на модерацию. В [редакции России, Казахстана и Беларуси](kit/outreach-2027-01-01.md#пятая-серия) ушли четыре предложения. Квитанции от MCP.Directory нет.
+**1 января, 13:44 UTC.** [GPU](market-ru.md#россия) сохранил предложение о Wiki и памяти. Открыты [двуязычный PR по AI Router](https://github.com/kasaraexp/awesome-ai-russia-kazakhstan/pull/4) и [обращение по навыку для Яндекс AI Studio](https://github.com/yandex-ai-studio/ai-academy-skills/issues/6). Проверены семь [писем](kit/outreach-2027-01-01.md#четвёртая-серия) и [обе мобильные версии](#приложения). На GitHub 60 обращений, из них 44 PR и девять Issues открыты. В [журнале](market-ru.md#все-продукты) добавлены 18 направлений по России и СНГ. Обращение в Яндекс AI Studio и прямой контакт с «Агентом Атом» учитываем в [разделе MCP](mcp/README.md#модерация-в-россии).
+
+**1 января, 13:22 UTC.** [SaaSdom](https://saasdom.ru/service/linnex) прислал уведомление по уже опубликованной карточке. На сайте подтверждён вендор, но в поле «Бесплатный старт» пока стоит «Нет». В поддержку отправлено [одно уточнение по двум полям](kit/outreach-2027-01-01.md#saasdom). Следующая сверка 11 января.
+
+**1 января, 13:14 UTC.** [mcpub](mcp/README.md#опубликовано) находит Linnex в общем каталоге. В выдаче проверенных серверов совпадений пока нет. [Алиса AI](mcp/README.md#алиса-ai) подтвердила отправку формы, [ICT-Online](market-ru.md#россия) подтвердил модерацию компании по почте. В [PR №11146](https://github.com/punkpeye/awesome-remote-mcp-servers/pull/11146) проверка бота получила HTTP 400 со старым заголовком версии. На GitHub сверены 58 обращений, открыты 43 PR и 8 Issues. С info отправлено [пять писем](kit/outreach-2027-01-01.md#третья-серия) по России, Беларуси и Узбекистану. В [Вебмастере](#поиск-в-яндексе) обработано 13 из 19 заявок на переобход.
+
+**1 января, 12:49 UTC.** [Downlink опубликовал Linnex Desktop](https://downlink.ru/software/id/326/). Проверены отдельная страница, [рубрика «Офис»](https://downlink.ru/software/business/office/1/), ссылка на продукт и ответ сервера установщика Windows x64 версии 0.6.4. Для следующего релиза обновить ту же карточку.
+
+**1 января, 12:43 UTC.** [FindWMS](https://findwms.com/ru/list-your-wms) подтвердил сохранение карточки Склада для России. [AIMarketCap](https://aimarketcap.ru/o-nas/) получил пример для редакционного теста AI Studio. С info отправлены предложения в Be1, «Интернет-технологии», NORRA, MakeItEarn и три письма в LiveBusiness по России, Беларуси и Казахстану. В [журнале](market-ru.md#все-продукты) отражены проверки по каждому сервису. Подтверждения публикации по этим девяти обращениям пока нет.
+
+**1 января, 12:15 UTC.** [IT-World](market-ru.md#россия) подтвердил отправку шести отдельных предложений. Для карты коммуникаций подали Sync, Документы и Задачи. Для карты знаний подали Wiki, AI Studio и NetWorkle. ЛИИГА приняла одну заявку. Редакции Вайбкодинг.ру отправили предложение, в IT Caravan и АВТИ Беларуси уточнили условия. [Тексты](kit/outreach-2027-01-01.md) и сроки сохранены. Публикации по этим обращениям пока не подтверждены.
+
+**1 января, 11:07 UTC.** [Склад на Audit-it](https://www.audit-it.ru/software/trade/1147853.html) опубликован. В [журнале](market-ru.md#россия) разделены заявка Shop и запрос по Складу в ezdelo. Письмо Targetarius отправлено. В [брендбуке](kit/brandbook.md) собраны все продукты, отраслевые сценарии и кадры.
+
+**1 января, 10:48 UTC.** Проверены [три ящика](#почта). В [журнале](market-ru.md#россия-и-снг) обновлены «Повезло», GastroConnect, «Бизнес-Информ», Marketing Tech, «Консалт Маркетинг» и конференция «Управление клиентской базой». Открыт [Skillport №1](https://github.com/StreetCatRu/skillport/pull/1), оставлен [комментарий в ACP Registry](https://github.com/agentclientprotocol/registry/pull/823#issuecomment-8279238351). В GitHub сверены 57 заявок, из них 42 PR и восемь обращений открыты. В 16 PR есть проверки со статусом action_required. Ссылки на запуски указаны в строках соответствующих площадок.
+
+**1 января, 10:33 UTC.** [Почта](#почта) проверена. [ToolFox и HTLPro](market-ru.md#россия) получили статус «Письмо отправлено». [MCPStat](mcp/README.md#подтверждения-форм) выдал квитанцию №9. ON REPORT остаётся без отправки. Проверены все 56 обращений и PR GitHub по Linnex. Открыты 41 PR и 8 обращений, приняты 4 PR, закрыты 3 обращения. Новые записи — [Claude Code Handbook №95](https://github.com/sfrangulov/claude-code-handbook-ru/pull/95), [VerunaAI №9](https://github.com/VerunaAI/awesome-neuroseti-ru/pull/9) и [вопрос Kosareva Cloud №3](https://github.com/Kosareva-Cloud/awesome-ai-api-russia/issues/3). Условия CC0 согласованы только для кратких записей.
+
+**1 января, после обновления сайта.** [Яндекс Вебмастер](#поиск-в-яндексе) подтвердил права и принял карту сайта. У [PWAstat](https://pwastat.ru/edit_pwa.php?id=457) подтверждён домен. В [Bizator.kz](https://bizator.kz/kabinet/?tab=company) карточка компании на модерации. [ru-mcp.ru](mcp/README.md#подтверждения-форм) выдал квитанцию. Открыт [PR №1 в Awesome Research Skills](https://github.com/miilv/awesome-research-skills/pull/1). Поиск по GitHub совпал с 53 записями, из них открыты 39 PR и семь обращений. Дальнейшие результаты указаны выше.
+
+**Повторная проверка 1 января.** Подтверждены карточки [Soware](https://soware.ru/products/linnex) и [TensorBlock](https://tensorblock.co/mcp/servers/linnex-io-documentation-en-mcp-74d07a24). Две заметки [HackerHub](https://hackerhub.ru/t/memory) доступны, обе исходные статьи Хабра сняты модератором. Обновлены публичные описания [плагинов](https://github.com/zamb124/linnex-plugins) и [навыка сравнения договоров](https://github.com/zamb124/linnex-skills). В «Хабр Продуктах» сохраняются две заявки. Входящие info@linnex.io, Gmail и Яндекса проверены по продвижению. Новых решений по проверенным заявкам не найдено.
+
+**[Shop и Склад](market-ru.md#shop-и-склад), 1 января.** Хабр Продукты подтвердил приём двух отдельных заявок. В Selardo отправлено письмо. В Analogues.ru восемь новых отправок без квитанций, включая Shop в разделах Wix и Shopify и предложение по складу через общую форму. Открыты [PR сервера](https://github.com/awesome-mcp-ru/awesome-mcp-ru/pull/5) и [PR плагинов](https://github.com/the3rose/awesome-agent-skills-ru/pull/3). Публикации по этим заявкам пока не подтверждены.
+
+**Новые заявки 1 января.** Открыты [PR для Linnex MCP](https://github.com/mativusgf/awesome-ai-tools-ru/pull/8) и [PR для навыка сравнения договоров](https://github.com/setmpp/awesome-claude-code-ru/pull/2). В [Казахстане](market-ru.md#снг) отправили предложение NeoBridge Insight. Для [Linnex Sync](https://analogues.ru/slack) отправлена форма без квитанции. После повторной проверки [GPU](market-ru.md#россия) подтвердил сохранение заявки.
+
+**[Модерация российских MCP-каталогов](mcp/README.md#модерация-в-россии).** 1 января в обеих заявках GitVerse автор ответил о проверках и запросил замечания. Одобрений пока нет. В NeuralDeep открыто обращение о двух заявках, в ProMCP получена квитанция. В отправленных info подтверждены уточнения для RusMcp, SkillFoxx, mcpcli и Агентономики. [Карточка Linnex на Dsrupt](https://dsrupt.ru/proekty/p/linnex) уже открывается без входа.
 
 **Новая публикация 1 января.** [Ever Works](https://mcpserver.ever.works/ru/items/linnex-mcp) опубликовал Linnex MCP. В [Казахстане](market-ru.md#снг) Techinfo принял заявку на модерацию. Запуск 12 января зависит от одобрения. В России предложили Linnex Wiki для списка аналогов Confluence, отправили письма в TAdviser, SoftAdvisor и Soframe.
 
-**[Россия и СНГ, 1 января](market-ru.md#россия-и-снг).** [Botobo опубликовал Linnex](https://botobo.ru/automation-agents/linnex). Indielab, Downlink и WMS.kz подтвердили приём. В HeadBuh и «Софтполку» отправлены письма. Открыта [заявка в Нейро.PRO](https://github.com/BorisMeatloaf/awesome-ai-agent-skills-ru/issues/4). Решения по этим шести заявкам пока не подтверждены.
+**[Россия и СНГ, 1 января](market-ru.md#россия-и-снг).** [Botobo опубликовал Linnex](https://botobo.ru/automation-agents/linnex). Indielab и WMS.kz подтвердили приём. Downlink опубликовал [Desktop](https://downlink.ru/software/id/326/). В HeadBuh и «Софтполку» отправлены письма. Открыта [заявка в Нейро.PRO](https://github.com/BorisMeatloaf/awesome-ai-agent-skills-ru/issues/4). По остальным пяти обращениям решения пока не подтверждены.
 
 **Доступность MCP.** [Проверка 1 января](mcp/README.md#проверка-1-января-2027-года). На linnex.io и проверенном действующем поддомене доступны описания 33 инструментов. В шаблоне `https://<поддомен>.linnex.io/mcp` указывают поддомен активной компании. Пример `company` проверяем отдельно как неизвестное имя.
 
@@ -28,23 +59,47 @@
 
 Открытую карточку подтверждаем по содержимому страницы или записи реестра. Получение заявки, установку пакета, вход и первое чтение учитываем отдельно. Если результат скрыт за входом или поиск пуст, решение модератора остаётся неизвестным. 31 декабря проверили входящие, спам и корзину info@linnex.io, почту пользователя в Gmail, Яндексе и Linnex, а также входящие пресс-службы и поддержки. [Подробности проверки MCP](mcp/README.md#повторная-проверка-31-декабря).
 
+## Почта
+
+[Проверять первой в каждой итерации](market-ru.md#проверка-почты). Последняя успешная проверка через Chrome 1 января 2027 года. Время указано по UTC.
+
+- **info@linnex.io, 14:42.** В 14:18 и после отправок проверены входящие и спам. Шесть тем [шестой серии](kit/outreach-2027-01-01.md#шестая-серия) найдены по одному разу, включая CNews после восстановления связи. Возвратов и новых решений нет. Ждём уточнения SaaSdom, ICT-Online и запросов модераторов Алисы.
+- **Gmail, 14:43.** Поиск по всем папкам с 30 декабря. В 14:18 было 40 цепочек, стало 41. Новое письмо от MCPRush о включении сервера в каталог пришло в 14:32. [Публичная карточка](https://mcprush.com/linnex/linnex-mcp) проверена, подтверждение прав издателя добровольное. В [PR №11146](mcp/README.md#github) сохраняется endpoint-unreachable. Для JustMCP остаются сбой Validation comment и запрос на запуск CI. По Сбер ID нужно подтверждение статуса оператора.
+- **Яндекс, 14:42.** Входящие, рассылки и спам сверены. От Product Radar подтверждена модерация с 31 декабря, решения о старте пока нет. Писем с новыми требованиями к плагину Алисы не обнаружено.
+
 ## Поиск в Яндексе
 
-31 декабря добавили [https://linnex.io/ в Вебмастер](https://webmaster.yandex.ru/site/https:linnex.io:443/settings/access/). Права пока не подтверждены. Метатег подготовлен в коде. В 20:02 UTC в публичном HTML главной yandex-verification отсутствовал. После релиза проверить его в исходном HTML главной без авторизации, подтвердить права и проверить список карт. Добавить [индекс карт сайта](https://linnex.io/sitemap.xml), если его ещё нет. Затем сверить число принятых URL, исключения и поисковые показы по группам страниц.
+1 января [Вебмастер подтвердил права владельца](https://webmaster.yandex.ru/site/https:linnex.io:443/settings/access/) через метатег. [Индекс карт](https://linnex.io/sitemap.xml) успешно добавлен в [очередь обработки](https://webmaster.yandex.ru/site/https:linnex.io:443/indexing/sitemap/). В четырёх файлах 806 уникальных страниц. Маркетинговые страницы — 54, блог — 6, русская и английская документация — по 373. Изображения в число страниц не входят.
 
-Четыре карты содержат 806 адресов. На 71 проверенной странице получены HTTP 200 и совпадающий canonical. В поисковой выдаче сохранился старый путь MCP в описании [инструкции для Memory](https://linnex.io/documentation/memory/mcp/). На самой странице указан актуальный адрес. После подтверждения прав отправить на переобход [русскую](https://linnex.io/documentation/memory/mcp/) и [английскую](https://linnex.io/documentation/en/memory/mcp/) инструкции. Проверить обновление сниппета отдельно от статуса обхода.
+В 09:36 UTC в [очереди переобхода](https://webmaster.yandex.ru/site/https:linnex.io:443/indexing/reindex/) появились семь адресов. У всех подтверждены HTTP 200, совпадающий canonical, отсутствие метатега noindex и наличие в Sitemap.
+
+- [Инструкция MCP](https://linnex.io/documentation/mcp/), [память на русском](https://linnex.io/documentation/memory/mcp/) и [на английском](https://linnex.io/documentation/en/memory/mcp/). После обхода проверить, обновился ли устаревший адрес MCP в сниппете.
+- [Shop](https://linnex.io/products/shop), [Склад](https://linnex.io/products/stock), [ресторан](https://linnex.io/solutions/restaurant) и [магазин цветов](https://linnex.io/solutions/flowers). Сверить показы по запросам о приёме заказов, электронном меню и складском учёте.
+
+В 12:57 UTC добавлены ещё 12 адресов. Для всех 17 страниц [брендбука](kit/brandbook.md) проверены HTTP 200, canonical, присутствие в картах сайта, доступ YandexBot, отсутствие запрета индексации и один H1. Пять из этих адресов уже стояли в первой группе.
+
+- [AI Studio](https://linnex.io/products/agents), [AI Router](https://linnex.io/products/ai-router), [память](https://linnex.io/products/memory), [Desktop](https://linnex.io/products/linnex-agent) и [NetWorkle](https://linnex.io/products/networkle).
+- [Задачи](https://linnex.io/products/worktracker), [Документы](https://linnex.io/products/documents), [Wiki](https://linnex.io/products/wiki), [Sync](https://linnex.io/products/sync), [Geo](https://linnex.io/products/geo), [кофейня](https://linnex.io/solutions/coffee-shop) и [нейроюрист](https://linnex.io/solutions/lawyer).
+
+На 14:32 UTC Вебмастер обработал 13 из 19 заявок. Это Склад и все 12 новых адресов. В очереди три инструкции, Shop, ресторан и цветы. В 14:32 UTC файл виден в очереди. Вебмастер предупреждает, что запись может оставаться там и после обработки. Проверить включение страниц в поиск и показы, повторно не отправлять.
+
+На 12:47 UTC [отчёт о поиске](https://webmaster.yandex.ru/site/https:linnex.io:443/indexing/searchable/) пока не показал проиндексированных или исключённых страниц. Вебмастер предупредил о задержке обновления сводки. Для [видимости в Алисе AI](https://webmaster.yandex.ru/site/https:linnex.io:443/ai-analytics/summary/) недостаточно данных. Выводы об отсутствии сайта в поиске делать рано.
+
+С 09:31 до 09:32 UTC главная, Shop, Склад и инструкция MCP при проверке отдавали 503. В 09:32:38 ответы восстановились. В 10:02 UTC страницы снова вернули 200. Во время сбоя сам /mcp возвращал 200 и 33 описания инструментов. Причина сбоя не установлена.
 
 ## Приложения
 
-[Веб-приложение](market-ru.md#четырнадцатая-очередь) · PWAstat №457 ждёт подтверждения домена. Awesome PWA №883 открыт. PWAs.app, Webapps.directory и AppPouch пока без отправки.
+[Веб-приложение](market-ru.md#четырнадцатая-очередь) · Домен PWAstat №457 подтверждён, карточка ждёт модерации. Awesome PWA №883 открыт. PWAs.app, Webapps.directory и AppPouch пока без отправки.
+
+1 января в 13:42 UTC сверены главные публичные карточки RuStore и по два идентификатора для России, Казахстана, Беларуси, Узбекистана, Кыргызстана и США. Все 12 запросов Apple Lookup вернули resultCount=0. По 12 ссылкам Google Play получили 404, включая повторную проверку в браузере после тайм-аутов. Доступность до входа и решения в кабинетах отслеживаем отдельно.
 
 31 декабря в 17:43 UTC проверены оба [профиля](../../mobile/config/products.json) в российских и американских витринах Apple и Google, карточки RuStore для Android и ссылки на сайте. [Кабинеты по приложениям](../../.cursor/skills/mobile-engineer/SKILL.md) · [Как повторить проверку](../../mobile/docs/DISCOVERY.md).
 
 | Магазин | Linnex | Linnex Agents | Следующий шаг |
 |---|---|---|---|
 | RuStore · Android | [Опубликовано 1.1.2](https://www.rustore.ru/catalog/app/io.linnex.app) | [Опубликовано 1.1.2](https://www.rustore.ru/catalog/app/io.linnex.agents.app) | Обе страницы открываются, версия есть в разметке. При следующем выпуске сверить номера с обеими карточками |
-| App Store · iOS | [ID 6847119056](https://itunes.apple.com/lookup?id=6847119056&country=ru) · 0 результатов в RU и US | [ID 6849604780](https://itunes.apple.com/lookup?id=6849604780&country=ru) · 0 результатов в RU и US | Проверить замечания для каждой версии в [App Store Connect](https://appstoreconnect.apple.com/apps). Требуется вход |
-| Google Play · Android | [io.linnex.app](https://play.google.com/store/apps/details?id=io.linnex.app&gl=ru) · 404 в RU, тайм-аут в US | [io.linnex.agents.app](https://play.google.com/store/apps/details?id=io.linnex.agents.app&gl=ru) · 404 в RU, тайм-аут в US | 31 декабря при повторной проверке RU обе карточки вернули 404. Статус в Play Console неизвестен. Проверить внутреннее тестирование и производственный выпуск по отдельности |
+| App Store · iOS | [ID 6847119056](https://itunes.apple.com/lookup?id=6847119056&country=ru) · 0 результатов в шести странах | [ID 6849604780](https://itunes.apple.com/lookup?id=6849604780&country=ru) · 0 результатов в шести странах | Проверить замечания для каждой версии в [App Store Connect](https://appstoreconnect.apple.com/apps). Требуется вход |
+| Google Play · Android | [io.linnex.app](https://play.google.com/store/apps/details?id=io.linnex.app&gl=ru) · 404 в шести странах | [io.linnex.agents.app](https://play.google.com/store/apps/details?id=io.linnex.agents.app&gl=ru) · 404 в шести странах | Статус в Play Console неизвестен. Проверить внутреннее тестирование и производственный выпуск по отдельности |
 | RuStore · Аврора | Публичный выпуск не подтверждён | Публичный выпуск не подтверждён | [Консоль Авроры](https://console.rustore.ru/aurora-apps) требует входа. Проверить оба UUID и версии RPM по [инструкции](../../mobile/docs/AURORA.md) |
 
 20 декабря для обоих приложений пришли уведомления TestFlight о 1.1.2 (12), 21 декабря — сообщения Apple о проблемах с подачей 1.1.2. Итоговое решение по каждому приложению неизвестно. На сайте для [Linnex](https://linnex.io/) и [Linnex Agents](https://linnex.io/products/agents) на русском и английском указан RuStore. 31 декабря в метаданных русских страниц проверены оба идентификатора Android и канал RuStore. Решения по iOS и Авроре в кабинетах в этот день не проверялись.
@@ -56,7 +111,7 @@
 | [Linnex MCP и навыки](mcp/README.md) | [Registry 1.0.3](https://registry.modelcontextprotocol.io/v0.1/servers/io.linnex%2Flinnex/versions/latest), [плагины 1.0.6](https://github.com/zamb124/linnex-plugins/releases/tag/v1.0.6), 28 навыков, [отдельный выпуск сравнения договора](https://gitverse.ru/zambas/linnex-skills), [собственный выпуск Docker 1.0.3](https://github.com/zamb124/linnex-plugins/releases/tag/docker-mcp-v1.0.3) | [Формы](mcp/README.md#подтверждения-форм), [8 открытых PR и 4 открытых обращения GitHub](mcp/README.md#github), [GitVerse №36 и №25, две заявки NeuralDeep и Docker Hub](mcp/README.md#gitverse-neuraldeep-и-docker), [9 переписок](mcp/README.md#письма) |
 | [Linnex Desktop](https://github.com/zamb124/linnex-plugins/releases/tag/desktop-v0.6.4) | 0.6.4 от 31 декабря, macOS Universal, Linux DEB и AppImage для двух архитектур, Windows x64 и ARM64. В [Homebrew](https://github.com/zamb124/homebrew-linnex/blob/main/Casks/linnex-desktop.rb) [обновлён пакет](https://github.com/zamb124/homebrew-linnex/commit/03a30db). Все девять файлов сверены после анонимной загрузки. Установка в отдельный каталог macOS и проверка подписи прошли | 1 января [AM добавил обе архитектуры Linux](https://github.com/ivan-hc/AM/commit/194d5197f4522582a909dfd8eca20759f4fdba61). Проверить установку через AM и обновление при следующем выпуске |
 | [SDK и CLI](https://github.com/zamb124/linnex-plugins/releases/tag/sdk-v0.1.0) | 0.1.0, Python wheel, архив TypeScript и SHA256SUMS на GitHub | [PyPI](https://pypi.org/pypi/linnex-platform-sdk/json) и [npm](https://registry.npmjs.org/@linnex%2fplatform-sdk) по именам пакетов вернули 404. Использовать ссылку на выпуск |
-| [ACP Registry](acp-registry/README.md) | [Архивы агента 0.6.4](https://github.com/zamb124/linnex-plugins/releases/tag/acp-v0.6.4) опубликованы. [PR №823](https://github.com/agentclientprotocol/registry/pull/823) открыт с 30 ноября, слияние заблокировано | Дождаться ревью и проверить запись в ACP Registry |
+| [ACP Registry](acp-registry/README.md) | [PR №823](https://github.com/agentclientprotocol/registry/pull/823) для агента 0.6.4 открыт. В 10:47 UTC в [комментарии](https://github.com/agentclientprotocol/registry/pull/823#issuecomment-8279238351) запросили запуск проверки и замечания | 11 января проверить ответ и четыре индекса. Повторный PR не создавать |
 | [Awesome Copilot](awesome-copilot/README.md) | [Заявка №7388](https://github.com/github/awesome-copilot/issues/7388) отклонена 21 декабря и закрыта | Для новой заявки нужен самостоятельный сценарий Copilot |
 | [GitVerse, репозиторий](gitverse/README.md) | 31 декабря в 17:44 у двух удалённых веток main один коммит `660494cc4`. [Репозиторий платформы](https://gitverse.ru/zambas/agent-lab) закрытый | Для реестра ПО ещё нужны сборка в CI и справка провайдера. Заявка в MCP Marketplace ведётся отдельно |
 
@@ -69,15 +124,16 @@
 | Площадка | Статус и подтверждение | Следующий шаг |
 |---|---|---|
 | [Запустились](zapustilis/README.md) | [Опубликовано](https://zapustilis.ru/p/linnex) 30 ноября, есть в карте сайта | В описании 10 продуктов. Актуализировать до 12 в существующей карточке |
-| [pickTech](picktech/README.md) | [Опубликовано](https://picktech.ru/product/linnex/), №188406, есть в [категории ИИ-агентов](https://picktech.ru/catalog/ai-agents/) | Добавить пример доступа через MCP и подтверждения изменений |
+| [pickTech](picktech/README.md) | [Опубликовано](https://picktech.ru/product/linnex/), №188406, есть в [категории ИИ-агентов](https://picktech.ru/catalog/ai-agents/) и среди [альтернатив OctoJinn](https://picktech.ru/product/octojinn/alternatives/) | Добавить пример доступа через MCP и подтверждения изменений |
 | [Startpack](startpack/README.md) | [Опубликовано](https://startpack.ru/application/linnex), №3088 | Уточнить сценарий поиска решений в Linnex Memory |
 | [Spark](spark/README.md) | [Проект](https://spark.ru/startup/linnex) и [первый пост](https://spark.ru/startup/linnex/blog/431452/agent-kotorogo-kompaniya-sobiraet-sama) опубликованы 30 ноября. Пост есть в поиске. Прямое открытие обеих страниц не удалось | Повторить открытие обеих страниц из другой сети |
+| Хабр · статья об устройстве памяти | [№1118834](https://habr.com/ru/articles/1118834/) снята модератором. 1 января Хабр вернул 403 и пояснение о снятии. В [HackerHub](https://hackerhub.ru/p/DUMaixH1dn) осталась заметка со ссылкой | Уточнить причину у автора. Повторно не размещать без решения модератора |
 | Хабр · статья о памяти | [№1118084](https://habr.com/ru/articles/1118084/) снята модератором. Обычная и AMP-страницы вернули 403, в поиске сохранилась копия | Сверить уведомление в кабинете автора перед доработкой |
 | [NeyroForge](neyroforge/README.md) | Заявка от 30 ноября, черновик №1516. 31 декабря кабинет потребовал вход, письма о решении не нашли | Проверить [кабинет](https://neyroforge.store/account/listings/) и ответ редакции |
 | [platforms.su](platforms-su/README.md) | [Приглашение](https://platforms.su/registration/vendor) запрошено 30 ноября. Срок в один-два рабочих дня прошёл | 31 декабря приглашения в info@linnex.io не нашли. Уточнить статус первой заявки |
 | [AIList](ailist/README.md) | [Форма](https://ailist.ru/add/) принята 30 ноября. 4 декабря редакция подтвердила бесплатную очередь до 60 дней | 29 января сверить письмо и публичную карточку |
 | [AIDive](aidive/README.md) | [Два черновика](https://aidive.org/ru/dashboard), отправленных заявок нет | Пауза по решению владельца до отмены обязательной обратной ссылки |
-| [Soware](soware/README.md) | Закрыто 30 ноября. Редакция предложила только платное размещение | Не оплачивать по решению владельца |
+| [Soware](soware/README.md) | [Карточка Linnex](https://soware.ru/products/linnex) открыта на 1 января. Раздел платформ создания и управления ИИ-агентами | 8 января сверить тарифы и языки. Платный профиль не заказывать |
 | [Хабр Карьера](habr-career/README.md) | Страница компании пропущена по решению владельца. Есть упоминание в [личном профиле](https://career.habr.com/zambas) | Заявка компании не подавалась |
 
 ## Регистрации и совместимость
@@ -106,18 +162,40 @@
 
 | Когда | Направление | Что проверить |
 |---|---|---|
+| 2 января | [Data Insight](market-ru.md#россия) | Проверить одну квитанцию после личной отправки. Отдельно искать Shop в конструкторах сайтов и Склад в WMS |
+| 4 января | AITopIndex и MCPRush | Проверить приём письма о базе знаний и доступность вкладки Tools у опубликованного сервера |
+| 11 января | [Шестая серия](kit/outreach-2027-01-01.md#шестая-серия) | Проверить ответы MWS, Нейролаба, «Сигнал-Вектора», CNews, «Кругов Громова», Solyanka, ICTNEWS и BotBot. Не повторять подачу без причины |
+| 7 января | MCP.Directory | Проверить наличие навыка и результат первой попытки, без автоматического повтора |
+| 8 января | [Пятая серия](kit/outreach-2027-01-01.md#пятая-серия) | Ответы четырёх редакций, карточка NaidiAI, решение [KodaSkills](https://github.com/XCode-NLP/KodaSkills/pull/2) и поиск в AllSkills |
 | При доступе к кабинетам | Приложения и материалы | Решения по обеим версиям iOS, Google Play и Авроре. Причина снятия статьи Хабра, доступность Spark, кабинет NeyroForge и приглашение platforms.su |
-| После релиза | Каталоги и интеграции | [Очередь MCP](mcp/README.md#контроль-публикации), [ACP №823](acp-registry/README.md), устаревшие описания и [подтверждение PWAstat №457](market-ru.md#четырнадцатая-очередь) |
+| После релиза | Каталоги и интеграции | [Очередь MCP](mcp/README.md#контроль-публикации), [ACP №823](acp-registry/README.md), устаревшие описания |
+| Ежедневно с 2 января | Алиса AI | Следить за запросами модерации. [Сценарии и доступ](kit/alice-review.md). Ответить в течение трёх рабочих дней с запроса |
+| 4 января 2027 | GPU | Найти Linnex в ленте и разделе проектов после модерации |
+| 8 января 2027 | [Четвёртая серия](kit/outreach-2027-01-01.md#четвёртая-серия) | Проверить VCS, Adesk, TuSoft, Digital Business, Spot, dev.by, «Агент Атом», PR №4 и обращение №6 |
+| 2 января 2027 | mcpub | Сравнить search и search_live без повторной регистрации |
+| 4 января 2027 | punkpeye №11146 | Проверить версию протокола у бота и ответ редактора |
+| 8 января 2027 | Россия и СНГ | Проверить ICT-Online, ИТ-Текст, Далото, PC.uz, Tehnik.by и Jivo по письмам и открытым страницам |
+| 2 января 2027 | Яндекс и Bizator.kz | Проверить обработку карты и шести оставшихся из 19 URL, затем статус компании в Казахстане |
+| 7 января 2027 | LiveBusiness РФ | Найти общую карточку. Проверить ответ на запрос о семи продуктах перед раздельной подачей |
+| 8 января 2027 | [Две формы и семь писем](kit/outreach-2027-01-01.md#вторая-серия) | Проверить FindWMS, AIMarketCap, Be1, «Интернет-технологии», NORRA, MakeItEarn и ответы LiveBusiness по каждому рынку |
+| 7 января 2027 | [PWAstat №457](market-ru.md#четырнадцатая-очередь) | Проверить решение модератора и публичный URL |
+| 8 января 2027 | ru-mcp.ru и Awesome Research Skills | Проверить приём карточки и решение по PR №1 |
+| 2 января 2027 | NeuralDeep | Проверить ответ в чате поддержки по серверу и пакету из 28 навыков |
+| 4 января 2027 | Хабр Продукты | Проверить ответы на info отдельно по Складу и Shop. При наличии карточек сверить адрес и категории |
+| 4 января 2027 | GPU | Проверить доступность сайта и отправить через форму, если Linnex ещё нет в каталоге |
 | 4 января 2027 | APIs.io | Сверить обе страницы с выгрузкой после обещанного обновления 2–3 января |
 | 4 января 2027 | ru-services | Проверить отзывы и слияние [PR №18](https://github.com/muz-toxa/ru-services/pull/18) |
-| 3 января 2027 | Downlink | Проверить публикацию Windows x64 и версию ссылки |
+| 3 января 2027 | [Downlink №326](https://downlink.ru/software/id/326/) | Проверить наличие страницы в карте сайта и актуальность версии Windows x64 |
 | 4 января 2027 | RuTut и Aienter | Проверить ответ RuTut по №425 и наличие отдельной карточки в портфолио Aienter |
 | 5 января 2027 | WMS.kz | Проверить ответ на info и каталог. Заявка относится к складу |
+| 7 января 2027 | Каталоги MCP | Проверить SkillFoxx, TopMCP, MCPHive, MCPishka, mcpcli и Каталог MCP |
 | 7 января 2027 | Первая сверка заявок | По датам [журнала](market-ru.md) проверить площадки, включая Product Radar, «Свои в ИТ», IRI Lab, АйтиПодиум, GalleryAi и SoftFinder |
-| 8 января 2027 | Indielab, Analogues и Нейро.PRO | Сверить ответ редакции, список аналогов Confluence и GitHub Issue №4 |
+| 8 января 2027 | Русскоязычные подборки GitHub | Проверить Awesome MCP RU №5, Awesome Agent Skills RU №3, Awesome AI Tools RU №8 и Awesome Claude Code RU №2 |
+| 8 января 2027 | RusMcp, ProMCP, Агентономика и Dsrupt | Сверить ответы, JSON и ссылки |
+| 8 января 2027 | Indielab, Analogues и Нейро.PRO | Сверить решение Indielab и GitHub Issue №4. В Analogues.ru проверить девять списков и общий запрос по Складу. Проверить письмо Selardo |
 | 10 января 2027 | Product Radar | Проверить решение по заявке №23677 и замечания модератора. В письме указано 5–10 дней |
-| 11 января 2027 | Модерация MCP | Проверить SkillFoxx, NeuralDeep, RusMcp и оставшиеся открытые обращения |
-| 11 января 2027 | Письма в редакции | Проверить info по TAdviser, SoftAdvisor и Soframe. Сверить условия B2B Savdo и Astana Hub |
+| 11 января 2027 | GitVerse и модерация MCP | Проверить ревью №36 и №25 и нерешённые обращения |
+| 11 января 2027 | Письма в редакции | Проверить info по NeoBridge Insight, TAdviser, SoftAdvisor и Soframe. Сверить условия B2B Savdo и Astana Hub |
 | 12 января 2027 | Techinfo.kz | После 00:01 по времени площадки проверить решение модератора, ссылку и карточку в трёх языковых версиях |
 | 15 января 2027 | Новые каталоги | Сверить [журнал продвижения](market-ru.md#первая-очередь), публикации, заявки и готовность пилотов |
 | 29 января 2027 | AIList | Сверить результат по истечении 60 дней с подачи |

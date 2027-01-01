@@ -1,3 +1,4 @@
+import { outlinedBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { rowMeta } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
@@ -289,17 +290,8 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
             }
 
             .status-pill {
-                white-space: nowrap;
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-                height: 30px;
-                padding: 0 var(--space-2);
-                border-radius: var(--radius-full);
-                border: 1px solid var(--border-subtle);
+                ${outlinedBadge}
                 color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                background: var(--glass-solid-subtle);
             }
 
             .status-pill[data-state="passed"] {

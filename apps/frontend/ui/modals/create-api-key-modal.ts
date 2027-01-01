@@ -6,6 +6,7 @@
  * (state.frontend.apiKeys.lastSecret) — это инвариант: поток данных идёт
  * через стейт, а не через локальные переменные модалки.
  */
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -52,7 +53,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             }
             .payment { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
             .payment .form-hint { flex: 1 1 12rem; margin: 0; line-height: 1.45; }
-            .key-terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
+            .key-terms { display: grid; ${responsiveColumns('auto-fit', 12, 'rem')} gap: var(--space-3); }
             .key-terms > * { min-width: 0; margin-block: 0; }
             .access { display: grid; gap: var(--space-2); min-width: 0; }
             .access header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);

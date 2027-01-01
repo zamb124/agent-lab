@@ -10,6 +10,8 @@ import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr
 
+from core.ai.models import AIModelRecord
+from core.ai.providers import AICapability
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
 from core.ai.router_routes import RouterDeployment
@@ -32,6 +34,20 @@ from tests.fixtures.test_database_env import (
     router_identity_env,
 )
 from tests.router.client import running_router
+
+
+@pytest.fixture
+async def openai_chat_deployment() -> AsyncIterator[None]:
+    """The test origin publishes the same model for both wire methods."""
+    record = AIModelRecord(
+        provider="openai", model_id="upstream", capabilities=(AICapability.LLM_CHAT,),
+        payload={"endpoints": ["chat/completions", "responses"]},
+    )
+    _ = await AIModelRecord.set(record)
+    try:
+        yield
+    finally:
+        _ = await AIModelRecord.delete_by_id(record.ai_model_id)
 
 
 @pytest.fixture(scope="session")

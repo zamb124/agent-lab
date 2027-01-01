@@ -6,7 +6,9 @@
  * сгенерированного плейсхолдера (alohe).
  */
 
+import { regularIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
+import { memberPanelStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
@@ -102,34 +104,15 @@ export class SyncChannelEditModal extends PlatformFormModal {
 
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
+        memberPanelStyles,
         css`
-            .members-list {
-                max-height: 200px;
-                overflow-y: auto;
-                border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
-                padding: var(--space-2);
-                background: var(--glass-tint-subtle);
-            }
-            .member-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-1) 0;
-            }
+            .members-list { max-height: 200px; }
             .add-members-icon-btn {
+                ${regularIconAction}
                 margin-top: var(--space-2);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: var(--control-height);
-                height: var(--control-height);
-                padding: 0;
-                border-radius: var(--radius-full);
                 border: 1px solid var(--border-subtle);
                 background: var(--glass-tint-subtle);
                 color: var(--text-secondary);
-                cursor: pointer;
                 transition: background var(--motion-duration-micro), color var(--motion-duration-micro), border-color var(--motion-duration-micro);
             }
             .add-members-icon-btn:hover {

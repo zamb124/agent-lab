@@ -1,5 +1,6 @@
 /** The namespace page and Flows share one listing per open knowledge base. */
-import '@platform/lib/components/platform-price-chip.js';
+import { renderIndexingUpload } from '@platform/lib/components/layout/indexing-upload.js';
+import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { RagDocuments, ragDocumentStyles } from '@platform/lib/components/rag/rag-documents.js';
@@ -23,6 +24,7 @@ export class NamespacePage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         ragDocumentStyles,
+        priceActionStyles,
         css`
             :host { display: flex; flex-direction: column; height: 100%; }
             platform-empty-state { flex: 1; margin-top: var(--space-6); }
@@ -45,12 +47,13 @@ export class NamespacePage extends PlatformPage {
                 .subtitle=${count === null ? '' : this.t('namespace_detail.documents_count', { count })}>
                 <platform-button slot="leading" variant="ghost" density="compact" icon-only icon="arrow-left"
                     aria-label=${this.t('namespace_detail.back')} @click=${() => this.navigate('namespaces')}></platform-button>
-                <platform-price-chip action="indexing" slot="actions"></platform-price-chip>
-                <platform-button slot="actions" icon="upload"
-                    aria-label=${uploading ? this.t('namespace_detail.uploading_short') : this.t('namespace_detail.upload_button')}
-                    variant="primary" @click=${files.open} ?loading=${uploading}></platform-button>
+                ${renderIndexingUpload(
+                    uploading ? this.t('namespace_detail.uploading_short') : this.t('namespace_detail.upload_button'),
+                    files.open,
+                    { loading: uploading },
+                )}
             </page-header>
-            ${files.renderInput(uploading, ACCEPT_TYPES)}
+            ${files.renderInput(uploading, { accept: ACCEPT_TYPES })}
             ${this.documents.render({
                 label: uploading ? this.t('namespace_detail.uploading_document') : this.t('namespace_detail.drop_here'),
                 hint: uploading ? undefined : this.t('namespace_detail.drop_or_choose'),

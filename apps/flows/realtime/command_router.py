@@ -231,6 +231,7 @@ from apps.flows.realtime.operations import (
     op_flows_node_types,
     op_flows_nodes_bulk_delete,
     op_flows_preview_share,
+    op_flows_refresh_programs,
     op_flows_reload_from_bundle,
     op_flows_remove,
     op_flows_resource_types,
@@ -525,6 +526,9 @@ FLOWS_OPERATIONS: dict[str, RegisteredOperation[FlowsDi]] = {
     ),
     "flows/flows/version_item_requested": Operation(
         payload_model=FlowsFlowVersionPayload, fn=op_flows_version_item
+    ),
+    "flows/flows/refresh_programs_requested": Operation(
+        payload_model=FlowsFlowVersionPayload, fn=op_flows_refresh_programs
     ),
     "flows/flows/version_rollback_requested": Operation(
         payload_model=FlowsFlowVersionPayload, fn=op_flows_version_rollback

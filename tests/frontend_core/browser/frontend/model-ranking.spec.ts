@@ -88,7 +88,8 @@ describe('System model ranking', () => {
                         version: (index === 3 && confirmed ? 'c' : 'b').repeat(64), managed: index === 2, key_count: 1,
                         valid_until: index === 3 && !confirmed ? null : '2031-02-13T10:00:00Z',
                         quota: index === 3 && confirmed ? quota : null, quota_required: index === 3, quota_managed: false,
-                        spend: index === 3 && !confirmed ? 'unconfirmed' : 'confirmed',
+                        daily_remaining: index === 0 ? 783 : null,
+                        spend: index === 0 ? 'automatic' : index === 3 && !confirmed ? 'unconfirmed' : 'confirmed',
                         route: index === 2 ? 'proxy' : 'direct', eligible: index === 3 ? 0 : 4, charge_review: 0,
                         expired: 0, privacy_blocked: 0, quota_wait_seconds: index === 2 ? 45 : 0,
                     },
@@ -145,7 +146,8 @@ describe('System model ranking', () => {
                 expect(card.getBoundingClientRect().height).to.be.at.least(44);
             }
             const labels = (locale === 'ru' ? ru : en).settings_page.model_scoring;
-            expect(qs(status, '[data-tone=success]').textContent).to.include(labels.probe_ok);
+            expect(qs(status, '[data-tone=success]').textContent).to.include(labels.daily_remaining);
+            expect(qs(status, '[data-tone=success]').textContent).to.include('783');
             expect(qs(status, '[data-tone=error]').textContent).to.include(labels.error_probe_denied);
             expect(status.textContent).not.to.include(labels.error_auth_rejected);
             expect(status.textContent).to.include(labels.quota_wait);
@@ -300,6 +302,11 @@ describe('System model ranking', () => {
             qs<HTMLElement>(editor, '[data-action=provider-access]').click();
             await waitUntil(() => section.open && !!status.querySelector('llm-free-access'));
             expect(qs(status, '[aria-expanded=true]').getAttribute('data-provider')).to.equal('openrouter');
+            const automatic = shadow(qs(status, 'llm-free-access'));
+            expect(automatic.textContent).to.include(labels.automatic_hint);
+            expect(automatic.textContent).to.include('783');
+            expect(automatic.querySelector('[data-action=confirm-spend]')).not.to.exist;
+            expect(automatic.querySelector('[data-action=revoke]')).to.exist;
             qs<HTMLElement>(status, '[data-provider=requesty]').click();
             await waitUntil(() => !!qs(status, 'llm-free-access').shadowRoot?.textContent?.includes(labels.managed_approval));
             expect(shadow(qs(status, 'llm-free-access')).querySelector('[data-action=confirm-spend]')).not.to.exist;

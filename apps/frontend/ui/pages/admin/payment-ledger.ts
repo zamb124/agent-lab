@@ -1,3 +1,4 @@
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import '@platform/lib/components/fields/platform-field.js';
 import { css, html, nothing } from 'lit';
 import type { CSSResultGroup, PropertyValues } from 'lit';
@@ -44,7 +45,7 @@ export class FrontendPaymentLedger extends PlatformElement {
         strong {font-variant-numeric:tabular-nums}
         .amount {font-size:var(--text-base)}
         .state {display:inline-flex;align-items:center;gap:.4rem;font-size:var(--text-sm)}
-        .state:before {content:'';width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+        .state:before { ${statusDot} content: ''; background: currentColor; }
         .success:before {background:var(--success)}
         .pending:before,.review:before {background:var(--warning)}
         .failed:before {background:var(--error)}

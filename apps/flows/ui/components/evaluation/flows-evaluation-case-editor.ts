@@ -1,3 +1,5 @@
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { panelActionStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import { evaluationHeading } from '../../styles/flows-shared.styles.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -304,9 +306,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
             }
 
             .enum-suffix-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${inlineActionRow}
                 flex: 0 0 auto;
             }
 
@@ -336,12 +336,7 @@ export class FlowsEvaluationCaseEditor extends PlatformElement {
             }
 
             .empty-mark {
-                width: 46px;
-                height: 46px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-lg);
+                ${iconTile(48)}
                 border: 1px solid color-mix(in srgb, var(--accent), transparent 66%);
                 color: var(--text-primary);
                 background: color-mix(in srgb, var(--accent), transparent 86%);

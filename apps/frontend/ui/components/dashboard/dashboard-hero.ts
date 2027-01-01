@@ -5,6 +5,7 @@
  * Рисует градиентный заголовок, лид-подзаголовок и чип активной компании.
  */
 
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
@@ -60,9 +61,7 @@ export class DashboardHero extends PlatformElement {
                 align-self: flex-start;
             }
             .badge .dot {
-                width: 8px;
-                height: 8px;
-                border-radius: 50%;
+                ${statusDot}
                 background: var(--success);
                 box-shadow: 0 0 12px var(--success);
             }

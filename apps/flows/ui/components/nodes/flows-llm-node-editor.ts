@@ -26,6 +26,7 @@
  * Все поля — top-level свойства NodeConfig. Никаких parameters_schema.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { resourcesBundleResource } from '../../events/resources/resources-bundle.resource.js';
 import type { ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -263,7 +264,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             .add-tools { display: flex; gap: var(--space-2); flex-wrap: wrap; }
             .filter-list {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+                ${responsiveColumns('auto-fill', 180)}
                 gap: var(--space-2);
                 max-height: 180px;
                 overflow-y: auto;
@@ -343,7 +344,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             [data-memory-catalog] { justify-self: start; }
             .memory-options {
                 display: grid; gap: var(--space-2);
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+                ${responsiveColumns('auto-fit', 17, 'rem')}
             }
             .memory-options [data-memory-catalog] { justify-self: stretch; }
             .memory-empty-card[data-memory-catalog] {

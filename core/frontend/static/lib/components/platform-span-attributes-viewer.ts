@@ -2,6 +2,9 @@
  * Человекочитаемый просмотр span.attributes с raw JSON внизу.
  */
 
+import { responsiveColumns } from '../styles/shared/grid.styles.js';
+import { metricSurface } from '../styles/shared/metric.styles.js';
+import { labelBadge } from '../styles/shared/badge.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -135,17 +138,11 @@ export class PlatformSpanAttributesViewer extends PlatformElement {
             }
             .summary-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+                ${responsiveColumns('auto-fit', 160)}
                 gap: var(--space-2);
             }
             .fact,
-            .metric {
-                min-width: 0;
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-subtle);
-                padding: var(--space-2);
-            }
+            .metric { ${metricSurface} padding: var(--space-2); }
             .label {
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
@@ -164,7 +161,7 @@ export class PlatformSpanAttributesViewer extends PlatformElement {
             }
             .metrics {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+                ${responsiveColumns('auto-fit', 120)}
                 gap: var(--space-2);
             }
             .section {
@@ -197,7 +194,7 @@ export class PlatformSpanAttributesViewer extends PlatformElement {
             }
             .field-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+                ${responsiveColumns('auto-fit', 180)}
                 gap: var(--space-2);
             }
             .message-list {
@@ -221,15 +218,9 @@ export class PlatformSpanAttributesViewer extends PlatformElement {
                 font-size: var(--text-xs);
             }
             .badge {
-                display: inline-flex;
-                align-items: center;
-                min-height: 18px;
-                padding: 1px 6px;
-                border-radius: var(--radius-full);
+                ${labelBadge}
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
-                font-size: var(--text-xs);
-                line-height: 1.2;
             }
             .badge.accent {
                 background: color-mix(in srgb, var(--accent) 14%, transparent);

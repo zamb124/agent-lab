@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from apps.flows.src.runtime.state_diff import DiffItem as StateDiffItem
 from core.capabilities.debug import DebugSession
+from core.capabilities.diagnostic import CodeExecutionErrorEnvelope, ExecutionFailure
 from core.docs.models import CodeTemplate
 from core.types import JsonObject, JsonValue
 
@@ -83,6 +84,7 @@ class ValidateRequest(BaseModel):
 
 
 class ValidateResponse(BaseModel):
+    execution_error: CodeExecutionErrorEnvelope | None = None
     valid: bool
     program_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     error: str | None = None
@@ -125,6 +127,8 @@ class ExecuteRequest(BaseModel):
 
 
 class ExecuteResponse(BaseModel):
+    failures: list[ExecutionFailure] = Field(default_factory=list)
+    failure_count: int = 0
     success: bool
     input_state: JsonObject | None = None
     output_state: JsonObject | None = None

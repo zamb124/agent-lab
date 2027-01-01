@@ -422,15 +422,11 @@ def replay_scored_pool_from_fixtures(
     records_by_provider = load_all_catalog_records(providers)
     if settings is None:
         # Offline scoring cannot depend on a developer's connected accounts.
-        llm = LLMConfig.model_validate({
-            provider: {"api_key": "catalog-fixture", "smoke_model": "catalog-fixture"}
-            for provider in records_by_provider
-        })
         limits = parse_json_object(load_pool_ranking_snapshot().settings_hash, "pool_ranking.settings_hash")
-        for key in ("max_candidates_per_provider", "max_candidates_total"):
-            value = limits[key]
-            assert isinstance(value, int) and value > 0
-            setattr(llm.platform_free_pool, key, value)
+        llm = LLMConfig.model_validate({
+            **{provider: {"api_key": "catalog-fixture", "smoke_model": "catalog-fixture"} for provider in records_by_provider},
+            "platform_free_pool": {key: limits[key] for key in ("max_candidates_per_provider", "max_candidates_total")},
+        })
         settings = get_settings().model_copy(update={"llm": llm})
     pool_records = build_scored_free_pool(records_by_provider, settings)
     catalog_index = catalog_by_key(records_by_provider)

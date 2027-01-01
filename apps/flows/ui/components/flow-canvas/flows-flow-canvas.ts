@@ -29,6 +29,8 @@
  *     рендерится оверлеем и эмитит `action`/`close`.
  */
 
+import { resultChangeStyles } from '../../styles/flows-shared.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
 import { hasOpenModalLayer } from '@platform/lib/utils/modal-z-stack.js';
 import { flowCodeLanguageIconName } from '../../_helpers/flows-code-languages.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -599,20 +601,13 @@ export class FlowsFlowCanvas extends PlatformElement {
             }
 
             .node-icon-wrap {
-                width: 38px;
-                height: 38px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--control-radius);
+                ${iconTile(36)}
                 border: 1px solid color-mix(in oklab, var(--node-accent) 24%, var(--glass-border-subtle));
                 background: color-mix(in oklab, var(--node-accent) 13%, var(--glass-solid-medium));
                 color: var(--node-accent);
-                box-sizing: border-box;
                 box-shadow:
                     var(--glass-inner-glow-strong),
                     0 4px 12px color-mix(in srgb, var(--node-accent) 16%, transparent);
-                flex: 0 0 auto;
                 overflow: hidden;
                 position: relative;
             }
@@ -754,39 +749,13 @@ export class FlowsFlowCanvas extends PlatformElement {
             }
             .node-run-result-change {
                 display: grid;
-                grid-template-columns: 16px 1fr;
+                grid-template-columns: auto minmax(0, 1fr);
                 gap: 4px 6px;
                 align-items: start;
                 font-size: 10px;
                 line-height: 1.35;
             }
-            .node-run-result-change-badge {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 16px;
-                height: 16px;
-                border-radius: var(--radius-full);
-                font-size: 11px;
-                font-weight: var(--font-bold);
-                font-family: var(--font-mono);
-                flex-shrink: 0;
-            }
-            .node-run-result-change[data-change-type='added'] .node-run-result-change-badge {
-                color: var(--success);
-                background: var(--success-bg);
-                border: 1px solid var(--success-border);
-            }
-            .node-run-result-change[data-change-type='changed'] .node-run-result-change-badge {
-                color: var(--warning);
-                background: var(--warning-bg);
-                border: 1px solid var(--warning-border);
-            }
-            .node-run-result-change[data-change-type='removed'] .node-run-result-change-badge {
-                color: var(--error);
-                background: var(--error-bg);
-                border: 1px solid var(--error-border);
-            }
+            ${resultChangeStyles}
             .node-run-result-change-body {
                 min-width: 0;
             }
@@ -3727,6 +3696,7 @@ export class FlowsFlowCanvas extends PlatformElement {
         const edgeKey = `${fromId}->${toId}`;
         const isInherited = inheritedKeys.includes(edgeKey);
         const edgeClass = isInherited ? 'edge inherited' : 'edge';
+        const selected = asArray(editorState.multiSelection);
         const failE = asArray((editorState).failedEdgeIndices);
         const runE = asArray((editorState).runningEdgeIndices);
         const compE = asArray((editorState).completedEdgeIndices);
@@ -3751,6 +3721,7 @@ export class FlowsFlowCanvas extends PlatformElement {
                 ></path>
                 <path
                     class=${edgeClass}
+                    ?data-selected=${selected.includes(fromId) && selected.includes(toId)}
                     d=${d}
                     data-run-state=${runState != null ? runState : ''}
                 ></path>

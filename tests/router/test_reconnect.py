@@ -1,9 +1,9 @@
 """Real proxy sockets and shared storage, with no external provider or paid request."""
 
 import asyncio
+import hashlib
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -20,89 +20,32 @@ from apps.frontend.di import FrontendDi
 from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS
 from core.ai.router_access import AdmissionTiming, RouterApplicationAccess
 from core.ai.router_control import RouterCall, RouterControl
-from core.ai.router_routes import RouterTarget
+from core.ai.router_identity import ApplicationIdentity
 from core.billing.router import RouterDelivery, RouterReceipt
-from core.config.models import ProxyConfig
 from core.config.router_egress import ProviderEgress
+from core.db.postgres_service_databases import open_postgres_connection
 from core.http.proxy_pool import ProxyPool
 from core.http.router_egress import NoRouterProxy, RouterEgress
 from core.models.billing_resource_price import BillingResourcePrice
+from core.models.company_grant_epoch import CompanyGrantEpoch
 from core.models.router_operation import RouterOperation
 from core.types import JsonObject, parse_json_object, require_json_object
 from core.utils.time import utcnow
 from tests.fixtures.emulators import EmulatorServer
-from tests.fixtures.financial import post_test_movement
 from tests.fixtures.router_identity import active_router_key
 from tests.fixtures.test_database_env import router_identity_env
 from tests.router.application import (
     CONTROL,
     CUSTOM,
     KEYS,
-    application_access,
     application_identity,
-    attach_chat_provider,
-    policy,
-    seed_application_key,
 )
 from tests.router.client import running_router
+from tests.router.egress import ProxyPeer, setup_proxy
 from tests.router.load_probe import router_metrics
 from tests.router.media import WAV
 
-
-async def setup_proxy(
-    client: AsyncClient, auth: dict[str, str], di: FrontendDi, control: RouterControl, mode: str, proxies: list[str],
-    *, endpoint: str = "http://127.0.0.1:1/v1", daily_limit: str = "1", provider_policy: ProviderEgress | None = None,
-) -> tuple[RouterApplicationAccess, str]:
-    managed = mode == "managed"
-    grant = policy("byok" if mode == "audio" else mode)
-    if managed:
-        grant["daily_limit_rub"] = daily_limit
-    if mode == "audio":
-        grant["grants"] = {"test/chat": ["audio/transcriptions"]}
-    record, secret = await seed_application_key(auth, grant)
-    target = RouterTarget(
-        company_id=record.company_id, project_id="support", user_id=record.created_by, model_id="test/chat",
-        methods=["audio/transcriptions"] if mode == "audio" else ["chat/completions"],
-        revision="rev-1", provider="openai" if managed else "custom:lab", provider_model="upstream",
-        endpoint=endpoint, egress="direct" if provider_policy else "proxy",
-        maximum_token_rub=Decimal(1) if managed else None,
-    )
-    if managed:
-        _ = await post_test_movement(record.company_id, 10)
-        await BillingResourcePrice.replace_catalog(record.company_id, {"llm": {"*": 0.001}})
-    else:
-        await attach_chat_provider(client, auth, target, capability="voice_stt" if mode == "audio" else "llm_chat")
-    access = application_access(target, di, control)
-    control.egress.policy.providers[target.provider] = provider_policy or "proxy"
-    access.proxy = ProxyConfig(enabled=True, proxies=proxies)
-    return access, secret
-
-
-@dataclass
-class ProxyPeer:
-    status: int = 200
-    audio: bool = False
-    usage: JsonObject = field(default_factory=lambda: {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})
-    requests: list[tuple[bytes, bytes]] = field(default_factory=list)
-
-    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        try:
-            headers = await reader.readuntil(b"\r\n\r\n")
-            length = next(int(line.split(b":")[1]) for line in headers.lower().splitlines()
-                          if line.startswith(b"content-length:"))
-            self.requests.append((headers, await reader.readexactly(length)))
-            if self.status == 502:
-                return  # Peer disappears after accepting the entire POST.
-            answer = json.dumps({"text": "hello", "usage": self.usage} if self.audio else {
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
-                "usage": self.usage,
-            }).encode()
-            writer.write(f"HTTP/1.1 {self.status} Reply\r\nContent-Type: application/json\r\nContent-Length: {len(answer)}\r\n\r\n".encode())
-            writer.write(answer)
-            await writer.drain()
-        finally:
-            writer.close()
-            await writer.wait_closed()
+pytestmark = pytest.mark.usefixtures("openai_chat_deployment")
 
 
 @pytest.mark.parametrize("mode", ["managed", "byok"])
@@ -239,6 +182,16 @@ async def test_pre_delivery_only(
         assert key
         access.catalog_revision = publication_release
         await access.publish_catalog(key.key_id)
+        calls: list[bool] = []
+        admit = access.admit
+
+        async def record(
+            token: str | ApplicationIdentity, call: RouterCall, timing: AdmissionTiming, *, reconnect: bool = False,
+        ) -> tuple[RouterOperation, JsonObject]:
+            calls.append(reconnect)
+            return await admit(token, call, timing, reconnect=reconnect)
+
+        monkeypatch.setattr(access, "admit", record)
         monkeypatch.setattr(frontend_di.router_http, "access", access)
         async with AsyncClient(base_url=planned_url, trust_env=False, timeout=20) as client:
             headers = {"authorization": f"Bearer {secret}", "idempotency-key": "unique"}
@@ -250,6 +203,7 @@ async def test_pre_delivery_only(
                     "model": "test/chat", "messages": [{"role": "user", "content": "ok"}],
                 })
         assert response.status_code == status, response.text
+        assert calls == [False]
         operation = await RouterOperation.get(response.headers["x-request-id"])
         assert operation and operation.receipt and operation.network_path
         assert len(requests) == 1 and requests[0][0].startswith(b"POST http://127.0.0.1:1/v1/")
@@ -258,6 +212,9 @@ async def test_pre_delivery_only(
             body = requests[0][1]
             assert body.count(WAV) == 1 and b"voice.wav" not in body
             assert b'filename="audio.wav"' in body and b"audio/wav" in body
+        assert operation.network_path["replacement_grant"]
+        assert operation.network_path["can_replace"] is (status != 200)
+        assert working not in json.dumps(operation.network_path)
         assert bool(operation.network_path.get("failed_proxy")) == (status == 200 and not direct_first)
         assert bool(operation.network_path.get("failed_direct")) == direct_first
         assert operation.receipt.get("proxy_attempt") == ("replacement" if status == 200 else None)
@@ -270,8 +227,169 @@ async def test_pre_delivery_only(
             assert operation.charged_rub is None and operation.usage_id is None
 
 
+async def test_withdrawing_spare_before_commit_rolls_back_admission(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, control: RouterControl,
+    planned_url: str, publication_release: str, refused_proxy: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    access, secret = await setup_proxy(
+        frontend_client, auth_headers, frontend_di, control, "managed", [refused_proxy, "https://spare.test"],
+    )
+    key = await active_router_key(secret)
+    assert key
+    access.catalog_revision = publication_release
+    await access.publish_catalog(key.key_id)
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    insert = RouterOperation.insert_admission
+    reserved: list[str] = []
+
+    async def withdraw(op: RouterOperation) -> None:
+        await insert(op)
+        assert op.network_path and op.network_path["alternate_proxy"] and op.held_rub == 1
+        reserved.append(op.operation_id)
+        access.proxy.proxies = [refused_proxy]
+
+    monkeypatch.setattr(RouterOperation, "insert_admission", withdraw)
+    async with AsyncClient(base_url=planned_url, trust_env=False, timeout=20) as client:
+        response = await client.post("chat/completions", headers={"authorization": f"Bearer {secret}"}, json={
+            "model": "test/chat", "messages": [{"role": "user", "content": "ok"}],
+        })
+    assert response.status_code == 403
+    operation_id, = reserved
+    assert await RouterOperation.get(operation_id) is None
+    assert await RouterOperation.held_for_company(key.company_id) == 0
+    current = await active_router_key(secret)
+    assert current and current.last_used == key.last_used
+
+
+@pytest.mark.parametrize(("change", "status"), [
+    ("direct", 200), ("revoke", 403), ("rotate", 403), ("epoch", 403), ("republish", 403), ("network", 403),
+    ("deadline", 403), ("other_proxy", 403), ("invalid_proof", 403), ("missing", 503),
+    ("unauthorized_direct", 503), ("same_proxy", 503), ("claim_race", 403), ("settled", 403), ("direct_revoke", 403),
+])
+async def test_published_replacement_fences(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, control: RouterControl,
+    planned_url: str, publication_release: str, refused_proxy: str, monkeypatch: pytest.MonkeyPatch,
+    change: str, status: int,
+) -> None:
+    peer = ProxyPeer()
+    async with await asyncio.start_server(peer.serve, "127.0.0.1", 0) as server:
+        working = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        direct = change == "direct"
+        direct_first = change == "direct_revoke"
+        network: ProviderEgress | None = "proxy_then_direct" if direct else "direct_then_proxy" if direct_first else None
+        access, secret = await setup_proxy(
+            frontend_client, auth_headers, frontend_di, control, "managed",
+            [refused_proxy] if direct else [working] if direct_first else [refused_proxy, working],
+            provider_policy=network,
+            endpoint=working + "/v1" if direct else "http://127.0.0.1:1/v1",
+        )
+        key = await active_router_key(secret)
+        assert key
+        access.catalog_revision = publication_release
+        await access.publish_catalog(key.key_id)
+        monkeypatch.setattr(frontend_di.router_http, "access", access)
+        issued: list[str] = []
+        admit = access.admit
+
+        async def change_after_commit(
+            token: str | ApplicationIdentity, call: RouterCall, timing: AdmissionTiming, *, reconnect: bool = False,
+        ) -> tuple[RouterOperation, JsonObject]:
+            assert isinstance(token, ApplicationIdentity) and token.plan and not reconnect
+            op, grant = await admit(token, call, timing)
+            issued.append(op.operation_id)
+            scope, _, epoch = token.grants.versions[0]
+            assert op.network_path and op.held_rub == 1
+            proof = grant["replacement_proof"]
+            assert isinstance(proof, str) and proof not in json.dumps(op.network_path)
+            assert bool(op.network_path.get("proxy")) == (not direct_first)
+            assert grant["can_replace_proxy"] is True
+            if change == "settled":
+                # A cancellation already settled the operation before a delayed claim arrived.
+                closed = await control.finish(RouterDelivery(RouterReceipt(
+                    operation_id=call.operation_id, outcome="rejected", usage=None,
+                    proxy_attempt="not_sent", proxy_connect_failed=True,
+                )))
+                assert closed.state == "rejected" and closed.held_rub == 0
+            elif change in {"revoke", "direct_revoke"}:
+                revoked = await frontend_client.delete(f"{KEYS}/{key.key_id}", headers=auth_headers)
+                assert revoked.status_code == 200
+            elif change == "rotate":
+                rotated = await frontend_client.post(
+                    f"{KEYS}/{key.key_id}/rotation", headers=auth_headers, json={"mode": "day", "revision": key.revision},
+                )
+                assert rotated.status_code == 200
+            elif change == "epoch":
+                await CompanyGrantEpoch.begin_changes({scope})
+                await CompanyGrantEpoch.end_changes({scope}, confirmed=True)
+            elif change == "republish":
+                await access.publish_catalog(key.key_id)
+            elif change == "network":
+                blocked = await frontend_client.put(
+                    "/frontend/api/settings/ai-providers/network", headers=auth_headers,
+                    json={"provider": "openai", "mode": "blocked", "expected": None},
+                )
+                assert blocked.status_code == 200
+            elif change == "deadline":
+                _ = await RouterOperation.objects.filter(operation_id=op.operation_id).update(
+                    created_at=utcnow() - timedelta(minutes=4),
+                )
+            elif change == "other_proxy":
+                grant["alternate"] = {"kind": "proxy", "url": "http://127.0.0.1:1"}
+            elif change == "invalid_proof":
+                grant["replacement_proof"] = "0" * 64
+            elif change == "missing":
+                del grant["alternate"]
+            elif change == "unauthorized_direct":
+                grant["alternate"] = {"kind": "direct"}
+                grant["direct_backup"] = True
+            elif change == "same_proxy":
+                grant["alternate"] = grant["egress"]
+            elif change == "claim_race":
+                # Two real sessions try the same change. Simulate losing the winning reply.
+                alternate = op.network_path["alternate_proxy"]
+
+                async def claim(request: str) -> bool:
+                    db = await open_postgres_connection(router_identity_env()["ROUTER_IDENTITY_DSN"], command_timeout=5)
+                    try:
+                        result = await db.fetchval(
+                            "SELECT public.router_claim_replacement($1,$2,$3,$4,$5,$6,$7,$8)",
+                            hashlib.sha256(secret.encode()).hexdigest(), op.operation_id, request,
+                            publication_release, scope, epoch, proof, alternate,
+                        )
+                        assert isinstance(result, bool)
+                        return result
+                    finally:
+                        await db.close()
+
+                assert not await claim("0" * 64)
+                contenders = await asyncio.gather(claim(call.request_digest), claim(call.request_digest))
+                assert sorted(contenders) == [False, True]
+            return op, grant
+
+        monkeypatch.setattr(access, "admit", change_after_commit)
+        async with AsyncClient(base_url=planned_url, trust_env=False, timeout=20) as client:
+            response = await client.post("chat/completions", headers={"authorization": f"Bearer {secret}"}, json={
+                "model": "test/chat", "messages": [{"role": "user", "content": "ok"}],
+            })
+        assert response.status_code == status, response.text
+        operation_id, = issued
+        op = await RouterOperation.get(operation_id)
+        assert op and op.receipt and op.network_path and op.held_rub == 0
+        assert op.network_path["can_replace"] is (change not in {"direct", "claim_race"})
+        if direct:
+            assert len(peer.requests) == 1 and peer.requests[0][0].startswith(b"POST /v1/chat/completions ")
+            assert op.receipt["proxy_attempt"] == "replacement" and op.state == "settled"
+            assert op.charged_rub == Decimal("0.002") and op.usage_id
+        else:
+            assert not peer.requests
+            unbound = change in {"missing", "same_proxy", "unauthorized_direct"}
+            assert op.receipt.get("proxy_attempt") == (None if unbound else "not_sent")
+            assert bool(op.receipt.get("proxy_connect_failed")) == (not unbound and not direct_first)
+            assert op.state == "rejected" and op.usage_id is None and op.charged_rub is None
+
+
 @pytest.mark.parametrize("reason", [
-    "race", "withdraw", "expired", "revoke", "digest", "rotate", "settled", "removed", "deadline",
+    "race", "late_commit", "withdraw", "expired", "revoke", "digest", "rotate", "settled", "removed", "deadline",
 ])
 async def test_replacement_authority(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, control: RouterControl,
@@ -301,7 +419,27 @@ async def test_replacement_authority(
     original, grant = await first.admit(await application_identity(first, secret), call, AdmissionTiming())
     assert original.held_rub == 1 and grant["can_replace_proxy"] is True
     stale = RouterReceipt(operation_id=call.operation_id, outcome="rejected", usage=None, proxy_connect_failed=True)
-    if reason == "race":
+    if reason == "late_commit":
+        lookup = RouterOperation.receipt_company_id
+
+        async def change_after_lookup(operation_id: str) -> str:
+            company_id = await lookup(operation_id)
+            _ = await second.admit(await application_identity(second, secret), call, AdmissionTiming(), reconnect=True)
+            return company_id
+
+        with monkeypatch.context() as between:
+            between.setattr(RouterOperation, "receipt_company_id", staticmethod(change_after_lookup))
+            stale = stale.model_copy(update={"proxy_attempt": "not_sent"})
+            result = await first.control.finish(RouterDelivery(stale))
+        assert result.network_path and result.network_path.get("failed_proxy")
+        assert result.state == "rejected" and result.held_rub == 0 and result.usage_id is None
+    elif reason == "race":
+        for invalid in (
+            stale.model_copy(update={"proxy_attempt": "not_sent", "proxy_connect_failed": None}),
+            stale.model_copy(update={"proxy_attempt": "replacement"}),
+        ):
+            with pytest.raises(RouterConflictError):
+                _ = await first.control.finish(RouterDelivery(invalid))
         identity = await application_identity(first, secret)
         results = await asyncio.gather(*(worker.admit(identity, call, AdmissionTiming(), reconnect=True)
                                          for worker in (first, second)), return_exceptions=True)
@@ -337,8 +475,8 @@ async def test_replacement_authority(
             preference = second.control.egress.preference
             fastest = preference.fastest
 
-            async def change_during_selection(scope: str, routes: list[str]) -> str | None:
-                selected = await fastest(scope, routes)
+            async def change_during_selection(scope: str, routes: list[str], *, reserve_probe: bool) -> list[str] | None:
+                selected = await fastest(scope, routes, reserve_probe=reserve_probe)
                 if reason == "settled":
                     _ = await first.control.finish(RouterDelivery(stale))
                 elif reason == "removed":
@@ -352,7 +490,7 @@ async def test_replacement_authority(
             monkeypatch.setattr(preference, "fastest", change_during_selection)
         with pytest.raises(failure):
             _ = await second.admit(await application_identity(second, secret), call, AdmissionTiming(), reconnect=True)
-    assert await RouterOperation.held_for_company(original.company_id) == (0 if reason == "settled" else 1)
+    assert await RouterOperation.held_for_company(original.company_id) == (0 if reason in {"settled", "late_commit"} else 1)
     for worker in (second, first):
         closed = await worker.control.finish(RouterDelivery(stale))
         assert closed.state == "rejected" and closed.held_rub == 0
@@ -381,7 +519,7 @@ async def test_no_third_connection(
     assert "127.0.0.1" not in str(row.network_path)
 
 
-@pytest.mark.parametrize("fault", ["lost", "withdraw"])
+@pytest.mark.parametrize("fault", ["lost", "withdraw", "cancel"])
 async def test_reconnect_control_fault(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
     router_executable: Path, frontend_app: FastAPI, emulator_server: EmulatorServer,
@@ -392,6 +530,8 @@ async def test_reconnect_control_fault(
     access, secret = await setup_proxy(frontend_client, auth_headers, frontend_di, control, "managed", proxies)
     monkeypatch.setattr(frontend_di.router_http, "access", access)
     actions: list[str] = []
+    committed: list[str] = []
+    finalized = asyncio.Event()
 
     async def disrupted(scope: Scope, receive: Receive, send: Send) -> None:
         action = URL(scope=scope).path.rsplit("/", 1)[-1]
@@ -403,33 +543,56 @@ async def test_reconnect_control_fault(
                 async def discard(message: Message) -> None:
                     if message["type"] == "http.response.start":
                         assert message["status"] == 200
+                    elif message["type"] == "http.response.body" and message.get("body"):
+                        assert isinstance(message["body"], bytes)
+                        committed.append(str(parse_json_object(message["body"])["operation_id"]))
 
                 await frontend_app(scope, receive, discard)
+                if fault == "cancel":
+                    async with asyncio.timeout(4):
+                        _ = await finalized.wait()
+                    return
                 await Response("Lost grant", status_code=502)(scope, receive, send)
                 return
         await frontend_app(scope, receive, send)
+        if action == "finish":
+            finalized.set()
 
     with emulator_server.serve(disrupted, strip_prefix=True) as origin:
         async with (
             running_router(router_executable, origin + CONTROL, identity=router_identity_env()) as (url, _),
             AsyncClient(base_url=url, trust_env=False, timeout=20) as client,
         ):
-            response = await client.post("chat/completions", headers={"authorization": f"Bearer {secret}"}, json={
+            request = asyncio.create_task(client.post("chat/completions", headers={"authorization": f"Bearer {secret}"}, json={
                 "model": "test/chat", "messages": [{"role": "user", "content": "ok"}],
-            })
-            metrics = router_metrics((await client.get(url.removesuffix("/v1") + "/metrics")).text)
-            for stage in ("admission", "reconnect", "confirmation"):
-                assert metrics[f"router_{stage}_seconds_count"] == "1"
-    assert response.status_code == 503 and actions == ["admit", "reconnect", "finish"]
-    row = await RouterOperation.get(response.headers["x-request-id"])
+            }))
+            if fault == "cancel":
+                # Close the client socket after the grant commits, before Router sees it.
+                async with asyncio.timeout(3):
+                    while not committed:
+                        await asyncio.sleep(0.01)
+                    assert request.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        _ = await request
+                    _ = await finalized.wait()
+                operation_id, = committed
+            else:
+                response = await request
+                assert response.status_code == 503
+                operation_id = response.headers["x-request-id"]
+                if fault == "lost":
+                    assert "control_unavailable" in response.text and "Lost grant" not in response.text
+                else:
+                    assert "egress_unavailable" in response.text
+                metrics = router_metrics((await client.get(url.removesuffix("/v1") + "/metrics")).text)
+                for stage in ("admission", "reconnect", "confirmation"):
+                    assert metrics[f"router_{stage}_seconds_count"] == "1"
+    assert actions == ["admit", "reconnect", "finish"]
+    row = await RouterOperation.get(operation_id)
     assert row and row.network_path and row.usage_id is None and row.charged_rub is None
-    if fault == "lost":
-        assert "control_unavailable" in response.text and "Lost grant" not in response.text
-        assert row.network_path.get("failed_proxy") and row.receipt is None
-        assert row.state == "admitted" and row.held_rub == 1
-    else:
-        assert "egress_unavailable" in response.text and row.network_path.get("failed_proxy") is None
-        assert row.state == "rejected" and row.held_rub == 0
+    assert row.state == "rejected" and row.held_rub == 0
+    assert row.receipt and row.receipt["proxy_attempt"] == "not_sent"
+    assert bool(row.network_path.get("failed_proxy")) == (fault != "withdraw")
 
 
 @pytest.mark.parametrize("mode", ["byok", "managed"])
@@ -456,7 +619,7 @@ async def test_prefix_cache_survives_proxy_reranking(
             await BillingResourcePrice.replace_catalog(target.company_id, {
                 "llm": {"*": 0.001, "cache_read": 0.0001, "cache_write": 0.002},
             })
-        paths = [(await control.egress.select(target.endpoint, [url]))[0] for url in proxies]
+        paths = [(await control.egress.plan(target.endpoint, "proxy", [url])).path for url in proxies]
         for path, micros in zip(paths, (1_000, 50_000), strict=True):
             await control.egress.observe(path, micros, failed=False)
         prefix = {"role": "system", "content": "shared prefix"}

@@ -4,6 +4,7 @@
  * Play ноды — flows/code_execute. Здесь Test connection и схема таблиц.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { createCard } from '../../styles/flows-shared.styles.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -197,7 +198,7 @@ export class FlowsDatasourceNodeEditor extends PlatformElement {
             .create-grid {
                 display: grid;
                 gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+                ${responsiveColumns('auto-fit', 160)}
             }
             .create-actions,
             .connection-actions {

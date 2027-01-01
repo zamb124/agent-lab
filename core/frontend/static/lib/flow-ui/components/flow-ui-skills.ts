@@ -42,7 +42,7 @@ export class FlowUISkills extends LitElement {
         summary span { flex: 1; }
         code[data-match] { background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent); }
         code { display: inline-block; max-width: 100%; margin: 0 var(--space-1) var(--space-1) 0;
-            padding: var(--space-1); border-radius: var(--radius-sm); background: var(--flow-ui-surface-hover); }
+            padding: var(--space-1); border-radius: var(--flow-ui-radius-inset); overflow-wrap: anywhere; box-sizing: border-box; background: var(--flow-ui-surface-hover); }
     `];
 
     private get _dialog() { return this.renderRoot?.querySelector('dialog'); }

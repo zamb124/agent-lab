@@ -110,6 +110,7 @@ from core.a2a import (
     messages_to_json_list,
     part_has_text,
 )
+from core.a2a.client_tools import ClientToolOutcome
 from core.a2a.continuation import report_document_progress
 from core.ai.llm_config import LLMCallConfig
 from core.ai.llm_models_service import LLMModelsService
@@ -288,7 +289,14 @@ class ToolResultPayload(TypedDict):
     tool_call_id: str
     content: str
     parts: NotRequired[list[Part]]
-    is_error: NotRequired[bool]
+    outcome: ClientToolOutcome
+    raised: NotRequired[bool]
+
+
+def _tool_outcome(result: JsonValue, raised: bool) -> ClientToolOutcome:
+    if raised or (isinstance(result, dict) and (result.get("success") is False or result.get("ok") is False)):
+        return ClientToolOutcome.ERROR
+    return ClientToolOutcome.OK
 
 
 def _format_tool_result_content(result: JsonValue) -> str:
@@ -851,10 +859,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             received=len(state.client_tool_results or []),
             user_takeover=bool(user_content),
         )
-        for spec, reply in client_tool_replies(state, body, context_id=context_id, task_id=task_id):
+        for spec, reply, outcome in client_tool_replies(state, body, context_id=context_id, task_id=task_id):
             await self._append_session_message(state, reply)
             if emitter is not None:
-                await emitter.emit_tool_result(spec.name, get_message_text(reply), spec.tool_call_id)
+                await emitter.emit_tool_result(spec.name, get_message_text(reply), spec.tool_call_id, outcome=outcome)
 
         if user_content:
             _ = await self._append_user_turn(state, user_content, sid)
@@ -1301,7 +1309,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 await self._write_wave_tool_results(
                                     state, tool_results, tool_calls, emitter
                                 )
-                                if exit_call is not None and not tool_results[0].get("is_error"):
+                                if exit_call is not None and not tool_results[0].get("raised"):
                                     final_response = tool_results[0]["content"]
                                     state.response = final_response
                                     InterruptManager.clear_interrupt_path(state)
@@ -2022,7 +2030,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 merge_parallel_branch(base, state_copy, state, from_tool=True)
                 # The generic tool merge deliberately excludes protected fields. Only
                 # publish the error recorded by the runner for this call.
-                if result.get("is_error"):
+                if result.get("raised"):
                     state.execution_exceptions.append(state_copy.execution_exceptions[-1])
             tool_results.append(result)
 
@@ -2040,6 +2048,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         {
                             "tool_call_id": spec.tool_call_id,
                             "content": CLIENT_TOOL_SUPERSEDED_CONTENT,
+                            "outcome": ClientToolOutcome.CANCELLED,
                         }
                     )
             pending_interrupt = deferred_interrupt
@@ -2065,6 +2074,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 for spec in merged_calls:
                     tool_results.append({
                         "tool_call_id": spec.tool_call_id,
+                        "outcome": ClientToolOutcome.ERROR,
                         "content": "[error] Этот вызов не выполнен. Разделите действия редактора и Desktop на отдельные шаги.",
                     })
             elif merged_calls[0].requires_device and not await self._client_tool_device_available(state):
@@ -2081,6 +2091,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         {
                             "tool_call_id": spec.tool_call_id,
                             "content": CLIENT_TOOL_UNAVAILABLE_CONTENT,
+                            "outcome": ClientToolOutcome.ERROR,
                         }
                     )
             else:
@@ -2129,7 +2140,10 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     (tc.name for tc in tool_calls if tc.id == tr["tool_call_id"]),
                     "unknown",
                 )
-                await emitter.emit_tool_result(result_tool_name, tr["content"], tr["tool_call_id"])
+                await emitter.emit_tool_result(
+                    result_tool_name, tr["content"], tr["tool_call_id"],
+                    outcome=tr["outcome"],
+                )
 
     async def _execute_single_tool(
         self,
@@ -2157,7 +2171,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             return {
                 "tool_call_id": tool_call_id,
                 "content": self._record_tool_exception(state, tool_name, tool_call_id, not_found),
-                "is_error": True,
+                "raised": True,
+                "outcome": ClientToolOutcome.ERROR,
             }
         tool_name = tool.name
 
@@ -2198,7 +2213,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 "tool_call_id": tool_call_id,
                 "content": _format_tool_result_content(message_result),
                 "parts": tool_parts,
-                "is_error": scheduled_result.get("tool_error") is True,
+                "raised": scheduled_result.get("tool_error") is True,
+                "outcome": _tool_outcome(message_result, scheduled_result.get("tool_error") is True),
             }
         attempt_id = await runtime.record_activity_started(activity_id=activity_id)
 
@@ -2277,7 +2293,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                     "tool_call_id": tool_call_id,
                     "content": _format_tool_result_content(message_result),
                     "parts": tool_parts,
-                    "is_error": tool_error is not None,
+                    "raised": tool_error is not None,
+                    "outcome": _tool_outcome(message_result, tool_error is not None),
                 }
             except RemoteTaskParked:
                 raise

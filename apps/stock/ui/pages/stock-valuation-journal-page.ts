@@ -6,6 +6,7 @@
  * Корректировка записи — через модалку сторно (новый слой, история не правится).
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { dayLimitUTC } from '@platform/lib/utils/instant.js';
 import { browserTimeZone, normalizeIsoDateForField } from '@platform/lib/utils/format-platform-date.js';
 import { documentLink } from '../styles/stock-shared.styles.js';
@@ -115,12 +116,7 @@ export class StockValuationJournalPage extends PlatformPage {
             .cell-main { display: flex; flex-direction: column; }
             .cell-sub { font-size: var(--text-xs); color: var(--text-tertiary); }
             .kind-badge {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-                padding: 2px var(--space-2);
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
+                ${labelBadge}
                 font-weight: var(--font-medium);
                 white-space: nowrap;
             }

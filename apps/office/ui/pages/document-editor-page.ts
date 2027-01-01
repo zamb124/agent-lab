@@ -6,6 +6,7 @@
  * `<platform-document-viewer-host>`. Sidebar shell скрыт на этом маршруте.
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css, nothing } from 'lit';
 import { DocumentViewMode } from '@platform/lib/components/document-view-mode.js';
 import { platformNamespaceHeader } from '@platform/lib/utils/platform-namespace-header.js';
@@ -88,10 +89,7 @@ export class OfficeDocumentEditorPage extends PlatformPage {
                 text-overflow: ellipsis;
             }
             .stage-chip {
-                flex-shrink: 0;
-                padding: var(--space-1) var(--space-3);
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
+                ${labelBadge}
                 font-weight: var(--font-medium);
                 background: var(--documents-stage-chip-dirty);
                 color: var(--documents-stage-chip-dirty-text);

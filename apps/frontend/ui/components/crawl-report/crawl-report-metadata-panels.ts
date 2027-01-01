@@ -1,3 +1,4 @@
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { crawlContentTypeLabel, textOrDash } from './crawl-report-labels.js';
 import '@platform/lib/components/fields/platform-field.js';
 import { html, css, nothing } from 'lit';
@@ -23,7 +24,7 @@ const FRESHNESS_LABELS = {
 export const crawlMetadataStyles = css`
     .meta-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+        ${responsiveColumns('auto-fit', 14, 'rem')}
         gap: var(--space-3);
     }
     .meta-item {

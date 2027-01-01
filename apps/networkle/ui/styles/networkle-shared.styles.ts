@@ -1,3 +1,5 @@
+import { suggestionItem, suggestionList } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { css, type CSSResult } from 'lit';
 
 // При меньшей ширине фильтры, шкала времени и легенда перекрывают друг друга.
@@ -94,40 +96,40 @@ export const metaRow = css`
     color: var(--text-secondary);
 `;
 
-export const clearSelection = css`
-    background: transparent;
-    border: none;
-    color: var(--text-tertiary);
-    cursor: pointer;
-    padding: 0;
-    display: inline-flex;
-    align-items: center;
-`;
-
-export const networklePageHeaderStyles = css`
-    .mobile-header-icon-btn {
-        width: var(--control-height);
-        height: var(--control-height);
-        flex-shrink: 0;
+export const userTypeahead = css`
+    .typeahead {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--toolbar-group-gap);
+    }
+    .typeahead .selected {
         display: inline-flex;
         align-items: center;
-        justify-content: center;
+        gap: var(--toolbar-action-gap);
+        width: fit-content;
+        max-width: 100%;
+        box-sizing: border-box;
+        padding-inline-start: var(--space-3);
+        overflow-wrap: anywhere;
+        background: var(--selection-bg);
+        border: 1px solid var(--accent);
         border-radius: var(--radius-full);
-        border: 1px solid var(--glass-border-medium);
-        background: var(--glass-solid-strong);
         color: var(--text-primary);
-        cursor: pointer;
-        box-shadow: var(--glass-shadow-subtle);
-        padding: 0;
+        font-size: var(--text-sm);
     }
-    .mobile-header-icon-btn:hover { background: var(--glass-solid-medium); }
-    .header-search {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        min-width: 0;
+    .typeahead .clear-btn { ${compactIconAction} }
+    .typeahead .results { ${suggestionList} }
+    .typeahead .result-row {
+        ${suggestionItem}
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: var(--space-2);
     }
-    .header-search .search-box { flex: 1; min-width: 0; }
+    .typeahead .result-row platform-icon { grid-row: 1 / span 2; }
+    .typeahead .result-row .email {
+        grid-column: 2;
+        font-size: var(--text-xs);
+        color: var(--text-secondary);
+    }
 `;
 
 export const scoreBadge = css`

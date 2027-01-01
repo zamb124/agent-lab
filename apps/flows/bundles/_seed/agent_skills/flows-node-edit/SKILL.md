@@ -1,6 +1,6 @@
 ---
 name: flows-node-edit
-description: Review and apply a focused change to one Flows node using its node_type and saved settings.
+description: Review and apply a focused change to one Flows node using its node_type and current settings.
 allowed-tools: flows_get_node flows_patch_node
 ---
 
@@ -17,8 +17,8 @@ Fetch the node body with `flows_get_node` before editing. For code and map nodes
 
 ## Tools
 
-1. `flows_get_node` — load the selected node from saved flow state.
-2. `flows_patch_node` — `mode=propose` then `mode=apply` after explicit confirmation with the same `pending_action_id`.
+1. `flows_get_node` — load the selected node from the current editor or saved flow.
+2. `flows_patch_node` in propose mode opens a review. For `source=editor`, wait for `applied_to_draft` or rejection. Do not call apply. Only a separate saved action uses mode=apply after confirmation with pending_action_id.
 
 Do not patch flow-level fields, other nodes, resources, edges, or triggers here.
 
@@ -39,7 +39,7 @@ Do not patch flow-level fields, other nodes, resources, edges, or triggers here.
 
 ## Rules
 
-1. If `editor_dirty=true`, ask to save before get/patch.
+1. Read the live node on this turn even when `editor_dirty=true`. No save is needed.
 2. Briefly explain what you see after `flows_get_node` and how it relates to the branch.
 3. Propose narrow edits only.
 4. If data is missing, ask a short chat question (standing `ask_user` may be available on Lara).

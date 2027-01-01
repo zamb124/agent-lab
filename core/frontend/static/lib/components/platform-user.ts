@@ -32,6 +32,7 @@ import { buildCompanySubdomainUrl } from '../utils/company-url.js';
 import { COMPANY_SWITCH_STORAGE_KEY } from '../events/effects/auth-company-navigation.effect.js';
 import { buildServiceEntryUrl } from '../utils/build-service-entry-url.js';
 import { accountAvatarStyles, UserAvatar } from './user-avatar.js';
+import { menuItem, menuStack } from '../styles/shared/action-menu.styles.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import './platform-popover.js';
 import type { SelectController } from '../events/select-controller.js';
@@ -420,7 +421,8 @@ export class PlatformUser extends PlatformElement {
             .chevron.open { transform: rotate(180deg); }
 
             .user-menu {
-                padding: var(--space-1) 0;
+                ${menuStack}
+                padding: var(--space-1);
                 width: min(280px, calc(100vw - var(--space-4)));
                 box-sizing: border-box;
                 max-height: calc(100dvh - var(--space-4));
@@ -428,19 +430,7 @@ export class PlatformUser extends PlatformElement {
                 overscroll-behavior: contain;
             }
 
-            .menu-item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-3);
-                width: 100%;
-                padding: var(--space-2) var(--space-3);
-                background: transparent;
-                border: none;
-                cursor: pointer;
-                font-size: var(--text-base);
-                color: var(--text-primary);
-                text-align: start;
-            }
+            .menu-item { ${menuItem} }
             .menu-item.danger { color: var(--error); --_surface-hover: var(--error-bg); }
             .menu-item.company-selector { justify-content: space-between; }
 

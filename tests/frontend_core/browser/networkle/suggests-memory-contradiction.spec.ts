@@ -689,7 +689,7 @@ describe('networkle suggests memory contradiction card', function () {
         }, 'pending card rendered', { timeout: 6000 });
 
         // Пользователь открывает журнал применённых решений — вкладка Applied
-        const chips = [...page.shadowRoot!.querySelectorAll('.filter-chip')]
+        const chips = [...page.shadowRoot!.querySelectorAll('.filter-tag')]
             .filter((b): b is HTMLButtonElement => b instanceof HTMLButtonElement);
         const appliedChip = chips.find((b) => (b.textContent ?? '').trim() === 'Applied');
         if (!(appliedChip instanceof HTMLButtonElement)) throw new Error('Applied tab required');
@@ -710,7 +710,7 @@ describe('networkle suggests memory contradiction card', function () {
         expect(auditText).to.not.include('Quarterly target moved to 420 units');
 
         // Вкладка подсвечена активной — человек понимает, где находится
-        expect(appliedChip.classList.contains('active')).to.equal(true);
+        expect(appliedChip.getAttribute('aria-pressed')).to.equal('true');
 
         // Кадр аудит-следа памяти
         await executeServerCommand('review-screenshot', {
@@ -758,7 +758,7 @@ describe('networkle suggests memory contradiction card', function () {
         }, 'queue emptied after dismiss', { timeout: 6000 });
 
         // Пользователь открывает Hidden — скрытое лежит в журнале честно
-        const chips = [...page.shadowRoot!.querySelectorAll('.filter-chip')]
+        const chips = [...page.shadowRoot!.querySelectorAll('.filter-tag')]
             .filter((b): b is HTMLButtonElement => b instanceof HTMLButtonElement);
         const hiddenChip = chips.find((b) => (b.textContent ?? '').trim() === 'Hidden');
         if (!(hiddenChip instanceof HTMLButtonElement)) throw new Error('Hidden tab required');

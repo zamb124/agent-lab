@@ -1,3 +1,5 @@
+import { progressStyles, renderMeter } from '@platform/lib/components/progress.js';
+import { renderSemanticIndex } from './semantic-index-indicator.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -22,7 +24,22 @@ export class NetworkleRelatedNeighborRows extends PlatformElement {
     declare showRemove: boolean;
 
     static override styles: CSSResultGroup = [
+        progressStyles,
         css`
+            .neighbor-metric {
+                display: grid;
+                min-width: 0;
+                gap: var(--space-1);
+                margin-top: 2px;
+                font-size: var(--text-xs);
+                font-weight: 600;
+                color: var(--text-secondary);
+                --progress-fill: linear-gradient(90deg, var(--accent), var(--accent-tertiary));
+            }
+            .metric-label {
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
             :host {
                 display: block;
                 width: 100%;
@@ -78,22 +95,13 @@ export class NetworkleRelatedNeighborRows extends PlatformElement {
         this.emit('relationship-remove', { relationshipId });
     }
 
-    _semanticIndexNeighborIndicator(thumb: Record<string, unknown> | null) {
-        const st = thumb?.semantic_text_index_status;
-        if (st !== 'pending_embedding' && st !== 'absent') return nothing;
-        const shortKey = st === 'pending_embedding'
-            ? 'entity_card.semantic_text_index_pending_short'
-            : 'entity_card.semantic_text_index_absent_short';
-        const tipKey = `${shortKey}_tooltip`;
+    private _metric(key: 'neighbor_row.semantic_match' | 'neighbor_row.link_confidence', value: unknown) {
+        if (typeof value !== 'number' || !Number.isFinite(value)) return nothing;
+        const percent = Math.round(Math.max(0, Math.min(100, value)));
         return html`
-            <span
-                class="neighbor-semantic-index neighbor-semantic-index--${st}"
-                role="img"
-                title=${this.t(tipKey)}
-                aria-label=${this.t(tipKey)}
-                @click=${(e: Event) => e.stopPropagation()}
-            >
-                <platform-icon name="zap" size="18" ?filled=${true}></platform-icon>
+            <span class="neighbor-metric">
+                <span class="metric-label">${this.t(key, { percent: String(percent) })}</span>
+                ${renderMeter(null, percent, key === 'neighbor_row.link_confidence' ? 'success' : undefined)}
             </span>
         `;
     }
@@ -131,41 +139,11 @@ export class NetworkleRelatedNeighborRows extends PlatformElement {
                         ? thumb.name
                         : row.otherId;
                     const sub = relatedSubtitle(thumb, this.entityTypeRows);
-                    const scorePct = typeof row.scorePercent === 'number' && Number.isFinite(row.scorePercent)
-                        ? Math.min(100, Math.max(0, row.scorePercent))
-                        : null;
-                    const scoreBlock = scorePct !== null
-                        ? html`
-                            <div class="neighbor-strength">
-                                <div class="neighbor-strength-label">
-                                    ${this.t('neighbor_row.semantic_match', { percent: String(Math.round(scorePct)) })}
-                                </div>
-                                <div class="neighbor-strength-track">
-                                    <div class="neighbor-strength-fill" style="width: ${Math.round(scorePct)}%"></div>
-                                </div>
-                            </div>
-                        `
-                        : nothing;
-                    const confPct = typeof row.confidencePercent === 'number' && Number.isFinite(row.confidencePercent)
-                        ? Math.min(100, Math.max(0, row.confidencePercent))
-                        : null;
-                    const confidenceBlock = confPct !== null
-                        ? html`
-                            <div class="neighbor-confidence">
-                                <div class="neighbor-confidence-label">
-                                    ${this.t('neighbor_row.link_confidence', { percent: String(Math.round(confPct)) })}
-                                </div>
-                                <div class="neighbor-confidence-track">
-                                    <div class="neighbor-confidence-fill" style="width: ${Math.round(confPct)}%"></div>
-                                </div>
-                            </div>
-                        `
-                        : nothing;
                     return html`
                         <div class="neighbor-line">
                             <button
                                 type="button"
-                                class="related-card tone-${tone} ${this.showRemove ? 'related-card--with-remove' : ''}"
+                                class="related-card tone-${tone}"
                                 @click=${() => this._onOpen(row)}
                             >
                                 <span class="related-icon">
@@ -178,11 +156,11 @@ export class NetworkleRelatedNeighborRows extends PlatformElement {
                                         <span class="relationship-type">${row.relationshipTypeLabel}</span>
                                         <span>${row.directionText}</span>
                                     </p>
-                                    ${confidenceBlock}
-                                    ${scoreBlock}
+                                    ${this._metric('neighbor_row.link_confidence', row.confidencePercent)}
+                                    ${this._metric('neighbor_row.semantic_match', row.scorePercent)}
                                 </span>
                             </button>
-                            ${this._semanticIndexNeighborIndicator(thumb)}
+                            ${renderSemanticIndex(thumb?.semantic_text_index_status, key => this.t(key), 'neighbor')}
                             ${this.showRemove
                                 ? html`
                                     <button

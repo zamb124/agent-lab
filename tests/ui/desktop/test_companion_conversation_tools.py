@@ -1,0 +1,113 @@
+"""Lara conversations through the real companion core in a disposable workspace."""
+
+from pathlib import Path
+
+import pytest
+from playwright.async_api import expect
+
+from core.i18n import t
+from core.models.i18n_models import Language
+from core.types import JsonObject
+from tests.flows.agent_skills_harness import text_response, tool_call, tool_receipts
+from tests.sandbox.evidence import observe
+from tests.ui.desktop.assertions import assert_turn_completes
+from tests.ui.desktop.harness import WORKSPACE_SKILL, DesktopBridge, open_signed_in_chat
+from tests.ui.e2e.flows_e2e_helpers import flows_reveal_activity
+from tests.ui.e2e_worker import ui_e2e_company_id
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(340)]
+
+
+async def test_lara_local_files(desktop: DesktopBridge, tmp_path: Path, request: pytest.FixtureRequest) -> None:
+    shell, chat, composer = await open_signed_in_chat(desktop)
+    await expect(chat).to_have_attribute("flow-id", "lara")
+    root = desktop.workspace
+    article = chat.locator("article.task").last
+    card = shell.locator(".approval .card")
+
+    async def turn(
+        prompt: str, answer: str, *, decisions: tuple[tuple[str, bool], ...] = (), **commands: JsonObject,
+    ) -> dict[str, str]:
+        desktop.permission_mode = "ask" if decisions else "allow_all"
+        await desktop.mock_llm_redis([
+            WORKSPACE_SKILL, *(tool_call(name, **args) for name, args in commands.items()), text_response(answer),
+        ])
+        await composer.fill(prompt)
+        await composer.press("Enter")
+        denied = {name for name, allow in decisions if not allow}
+        for name, allow in decisions:
+            await expect(card).to_contain_text(name, timeout=40_000)
+            if name in {"local_delete", "local_upload_file"}:
+                await expect(card.locator(".always")).to_have_count(0)
+            choice = "allow" if allow else "deny"
+            _ = await card.screenshot(path=tmp_path / f"device-{name}-{choice}.png", animations="disabled")
+            await card.locator(f"button.{choice}").click()
+        await assert_turn_completes(desktop.page, chat, answer, timeout_seconds=60)
+        chips = article.locator('.fu-chip[data-kind="local_tool"]')
+        await flows_reveal_activity(chips.first, timeout=15_000)
+        await expect(chips).to_have_count(len(commands))
+        task_id = await article.get_attribute("data-task-id")
+        assert task_id
+        values: dict[str, str] = {}
+        receipts = await tool_receipts(ui_e2e_company_id(), task_id)
+        for receipt in receipts.values():
+            tool = receipt.name
+            if tool == "load_agent_skill":
+                assert receipt.status == "ok"
+                continue
+            assert receipt.status == ("rejected" if tool in denied else "ok"), tool
+            values[tool] = str(receipt.result)
+        assert list(values) == list(commands)
+        stem = f"device-chat-{next(iter(commands))}" + ("-denied" if denied else "")
+        for index, name in enumerate(commands):
+            chip = chips.nth(index)
+            await expect(chip).to_contain_text(t(f"flow_ui.tool_title_{name}", Language.RU))
+            await expect(chip).to_have_attribute("data-status", "rejected" if name in denied else "done")
+            await expect(chip).to_be_in_viewport()
+            observe(request, "companion", name, stem)
+        _ = await chat.screenshot(path=tmp_path / f"{stem}.png", animations="disabled")
+        return values
+
+    original = "documents/отчёт.txt"
+    data = await turn(
+        "Найди отчёт и заметки, проверь продажи и остатки.", "В отчёте рост на 12%. Нашла заметку и остатки.",
+        local_list_dir={"path": "."}, local_glob={"pattern": "**/*"},
+        local_grep={"pattern": "поставщику", "path": "documents"}, local_read={"path": original},
+        local_shell={"command": "cat data.csv", "timeout_seconds": 10},
+    )
+    assert "documents" in data["local_list_dir"] and original in data["local_glob"]
+    assert "notes.md" in data["local_grep"] and "12%" in data["local_read"] and "A-1;10" in data["local_shell"]
+    source, target = "сводка.txt", "Архив/итог.txt"
+    _ = await turn(
+        "Создай сводку и папку архива.", "Сводка и папка готовы.",
+        decisions=(("local_write", True), ("local_mkdir", True)),
+        local_write={"path": source, "content": "Рост 10%"}, local_mkdir={"path": "Архив"},
+    )
+    assert (root / source).read_text() == "Рост 10%" and (root / "Архив").is_dir()
+    _ = await turn(
+        "Исправь рост на 12% и перенеси сводку в архив.", "Исправила процент и перенесла сводку.",
+        decisions=(("local_edit", True), ("local_move", True)),
+        local_edit={"path": source, "search_text": "10%", "replacement_text": "12%"},
+        local_move={"from": source, "to": target},
+    )
+    assert not (root / source).exists() and (root / target).read_text() == "Рост 12%"
+    upload = await turn(
+        "Прикрепи сводку к диалогу.", "Сводка загружена в этот диалог.",
+        decisions=(("local_upload_file", True),), local_upload_file={"path": target},
+    )
+    key = upload["local_upload_file"].partition("file_id ")[2]
+    assert key
+    copy = "резерв.txt"
+    _ = await turn(
+        "Скачай резервную копию.", "Резервная копия сохранена.", decisions=(("local_download_file", True),),
+        local_download_file={"file_id": key, "path": copy},
+    )
+    assert (root / copy).read_bytes() == (root / target).read_bytes()
+    for allow in (False, True):
+        _ = await turn(
+            "Удали резервную копию." if not allow else "Запроси удаление копии ещё раз.",
+            "Копия удалена." if allow else "Удаление отменено.",
+            decisions=(("local_delete", allow),), local_delete={"path": copy},
+        )
+        assert (root / copy).exists() is not allow
+        assert (root / target).read_text() == "Рост 12%"

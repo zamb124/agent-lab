@@ -14,8 +14,7 @@ CSS: str = """.amapbox{position:relative;height:52vh;height:52dvh;min-height:320
 .ampin{position:absolute;left:50%;top:50%;transform:translate(-50%,-96%);pointer-events:none;z-index:5;color:var(--accent);transition:color .15s ease}
 .ampin svg{width:42px;height:42px;fill:currentColor;filter:drop-shadow(0 5px 10px rgba(0,0,0,.45))}
 .ampin.bad{color:#d24545}
-.amloc{position:absolute;right:12px;bottom:12px;width:44px;height:44px;border-radius:50%;border:0;background:var(--card);color:var(--text);display:grid;place-items:center;cursor:pointer;box-shadow:var(--shadow-sm);z-index:6;transition:color .15s}
-.amloc svg{width:20px;height:20px;fill:currentColor}
+.amloc{position:absolute;right:12px;bottom:12px;background:var(--card);color:var(--text);box-shadow:var(--shadow-sm);z-index:6;transition:color .15s}
 .amloc:active{color:var(--afg)}
 .amname{display:flex;align-items:center;gap:8px;min-height:22px;font-size:14.5px;font-weight:600;margin:0 2px 10px;line-height:1.35}
 .amname svg{width:17px;height:17px;fill:var(--afg);flex-shrink:0}
@@ -33,7 +32,7 @@ const addrSheet=()=>{
   s.innerHTML=`<div class="panel"><div class="grab"></div><h2>Куда привезти?</h2>
     <div class="amapbox" id="amapBox">
       <div class="ampin" id="amapPin">${ic('pin')}</div>
-      <button class="amloc" id="amapLoc" title="Моё местоположение" aria-label="Моё местоположение">${ic('locate')}</button>
+      <button class="store-action amloc" id="amapLoc" title="Моё местоположение" aria-label="Моё местоположение">${ic('locate')}</button>
     </div>
     <div class="amname" id="amapName"><span class="mut">Двигайте карту — пин в центре</span></div>
     <button class="big" id="amapBtn" onclick="confirmAddrMap()">Доставить сюда</button></div>`;

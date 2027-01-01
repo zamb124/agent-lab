@@ -154,7 +154,7 @@
     },
     "networkle.memory_read": {
       "owner": "frontend",
-      "fingerprint": "0a7cd489b947c4060ad46001a07f690f2038670d1192f71156d3170956d3d580",
+      "fingerprint": "a55050249ad3189f9aa992f5cf7bf913bd2fb1392c09e97545169088f5e4576e",
       "target": "namespace"
     },
     "networkle.memory_recall": {
@@ -2485,7 +2485,7 @@
     {
       "name": "tools.flows_patch_node",
       "title": "flows_patch_node",
-      "description": "Предлагает изменение шага. В режиме propose показывает карточку, возвращает changed_fields и pending_action_id без записи правок. Только после подтверждения пользователя можно вызвать apply с тем же pending_action_id.",
+      "description": "Предлагает правку ноды после flows_get_node. В редакторе propose ждёт решения пользователя. applied_to_draft означает принятие в черновик без публикации. Вне редактора propose возвращает pending_action_id для apply после подтверждения.",
       "execution_mode": "async",
       "input_schema": {
         "additionalProperties": false,
@@ -2771,7 +2771,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Publication ID from the selected assistant binding, when present."
           },
           "message": {
             "description": "One message for the assistant.",

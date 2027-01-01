@@ -13,6 +13,7 @@ from pydantic import SecretStr, ValidationError
 
 from apps.frontend.di import FrontendDi
 from core.ai.models.model_record import AIModelRecord
+from core.ai.providers import AICapability
 from core.ai.router_control import RouterControl
 from core.ai.router_routes import RouterDeployment, RouterTarget
 from core.models.billing_resource_price import BillingResourcePrice
@@ -46,6 +47,7 @@ def test_matching_alias_and_version_do_not_establish_equivalence() -> None:
             _ = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", routes=routes)
 
 
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_new_project_methods_do_not_expand_grants(
     frontend_di: FrontendDi, auth_headers: dict[str, str], application_url: str,
     monkeypatch: pytest.MonkeyPatch, router_control_url: Router, control: RouterControl,
@@ -78,6 +80,7 @@ async def test_new_project_methods_do_not_expand_grants(
         assert not sends
 
 
+@pytest.mark.usefixtures("openai_chat_deployment")
 async def test_same_alias_checks_the_whole_selection_before_first_send(
     frontend_client: AsyncClient, frontend_di: FrontendDi, frontend_app: FastAPI, monkeypatch: pytest.MonkeyPatch,
     auth_headers: dict[str, str], auth_headers_company2: dict[str, str], application_url: str,
@@ -89,7 +92,10 @@ async def test_same_alias_checks_the_whole_selection_before_first_send(
     owner, secret = await seed_application_key(auth_headers, grant)
     _ = await post_test_movement(owner.company_id, 10)
     await BillingResourcePrice.replace_catalog(owner.company_id, {"llm": {"*": 0.001}})
-    blocked = AIModelRecord(provider="openai", model_id=uuid4().hex, availability_status="disabled")
+    blocked = AIModelRecord(
+        provider="openai", model_id=uuid4().hex, capabilities=(AICapability.LLM_CHAT,),
+        payload={"endpoints": ["chat/completions"]},
+    )
     primary = RouterTarget(
         company_id=owner.company_id, project_id="support", user_id=owner.created_by,
         model_id=models[0], methods=["chat/completions"], revision="v1",
@@ -111,8 +117,10 @@ async def test_same_alias_checks_the_whole_selection_before_first_send(
             primary, backup,
         ]
         access.deployment.routes = routes
+        _ = await AIModelRecord.set(blocked)
         async with sdk(application_url, secret) as initial:
             assert {m.id for m in (await initial.models.list()).data} == set(models)
+        blocked.availability_status = "disabled"
         _ = await AIModelRecord.set(blocked)
         with emulator_server.serve(frontend_app, strip_prefix=True) as server:
             async with running_router(router_executable, server + CONTROL, identity=router_identity_env()) as (replica, _proc):

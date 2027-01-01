@@ -1,4 +1,5 @@
 /** Общий для автономного Flow UI и приложения выбор местного времени. */
+import { responsiveColumns } from '../styles/shared/grid.styles.js';
 import { css, html, nothing } from 'lit';
 import en from '../../../../i18n/translations/en/time_input.json' with { type: 'json' };
 import ru from '../../../../i18n/translations/ru/time_input.json' with { type: 'json' };
@@ -68,7 +69,7 @@ export const timeChoiceStyles = css`
     .clock-choice legend { padding: 0; }
     .clock-choice > div {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+        ${responsiveColumns('auto-fit', 7.5, 'rem')}
         gap: 6px;
         margin-top: 6px;
     }

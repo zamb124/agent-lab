@@ -12,7 +12,7 @@ cd "$(dirname "$0")/../.."
   for rev in "$@"; do
     git archive --format=tar --prefix="$index/" "$(git rev-parse --verify "$rev^{commit}")" -- \
       apps/flows/bundles/lara/{flow.json,prompts} \
-      apps/flows/bundles/_seed/agent_skills/{code-node,flows-node-edit}
+      apps/flows/bundles/_seed/agent_skills
     index=$((index + 1))
   done
 } | gzip | $KUBECTL -n "$PLATFORM_NS" exec -i deployment/flows -- python -c "$(cat deploy/scripts/editor_catalog.py)" "$mode" "$#"

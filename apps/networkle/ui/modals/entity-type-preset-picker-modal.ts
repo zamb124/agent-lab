@@ -3,6 +3,9 @@
  * для копирования определения в новый тип (при выборе подставляется type_id из шаблона, его можно изменить).
  */
 
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { categoryStrip, filterGroupStyles, renderFilterTag } from '@platform/lib/components/filter-tag.js';
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -152,6 +155,7 @@ export class NetworkleEntityTypePresetPickerModal extends PlatformModal {
 
     static override styles: CSSResultGroup = [
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
+        filterGroupStyles,
         css`
             :host {
                 --modal-width: min(960px, calc(100vw - 24px));
@@ -181,39 +185,8 @@ export class NetworkleEntityTypePresetPickerModal extends PlatformModal {
             }
             .sidebar {
                 flex: 0 0 200px;
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-                border-right: 1px solid var(--glass-border-subtle);
-                padding-right: var(--space-3);
-                min-width: 0;
-                min-height: 0;
-                overflow-y: auto;
-            }
-            .cat-btn {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                border: 1px solid transparent;
-                background: transparent;
-                color: var(--text-secondary);
-                font: inherit;
-                font-size: var(--text-sm);
-                text-align: left;
-                cursor: pointer;
-                width: 100%;
-                box-sizing: border-box;
-            }
-            .cat-btn:hover {
-                color: var(--text-primary);
-                background: var(--glass-solid-subtle);
-            }
-            .cat-btn.active {
-                color: var(--text-primary);
-                border-color: var(--accent);
-                background: color-mix(in srgb, var(--accent) 10%, transparent);
+                border-inline-end: 1px solid var(--glass-border-subtle);
+                padding-inline-end: var(--space-3);
             }
             .main {
                 flex: 1;
@@ -225,35 +198,8 @@ export class NetworkleEntityTypePresetPickerModal extends PlatformModal {
             }
             .kind-bar {
                 flex-shrink: 0;
-                display: flex;
-                flex-wrap: wrap;
-                gap: var(--space-2);
-                margin-bottom: var(--space-3);
                 padding-bottom: var(--space-3);
                 border-bottom: 1px solid var(--glass-border-subtle);
-            }
-            .kind-btn {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-full);
-                border: 1px solid transparent;
-                background: transparent;
-                color: var(--text-secondary);
-                font: inherit;
-                font-size: var(--text-sm);
-                cursor: pointer;
-                box-sizing: border-box;
-            }
-            .kind-btn:hover {
-                color: var(--text-primary);
-                background: var(--glass-solid-subtle);
-            }
-            .kind-btn.active {
-                color: var(--text-primary);
-                border-color: var(--accent);
-                background: color-mix(in srgb, var(--accent) 10%, transparent);
             }
             .main-scroll {
                 flex: 1;
@@ -265,41 +211,31 @@ export class NetworkleEntityTypePresetPickerModal extends PlatformModal {
             }
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+                ${responsiveColumns('auto-fill', 240)}
                 gap: var(--space-3);
                 align-content: start;
             }
             @container presets (max-width: 36rem) {
                 .shell { flex-direction: column; gap: var(--space-2); }
                 .sidebar {
+                    ${categoryStrip}
                     flex: none;
-                    flex-direction: row;
-                    overflow: auto hidden;
-                    overscroll-behavior-inline: contain;
                     padding: 0;
                     border: 0;
                 }
-                .cat-btn {
-                    border-radius: var(--radius-full);
-                    flex: none;
-                    width: auto;
-                    min-height: var(--platform-bottom-nav-tap-target);
-                    white-space: nowrap;
-                }
             }
             .card {
+                ${cardFrame}
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
                 padding: var(--space-3);
-                border-radius: var(--radius-lg);
                 border: 2px solid var(--glass-border-subtle);
                 background: var(--glass-solid-subtle);
                 text-align: left;
                 cursor: pointer;
                 font: inherit;
                 color: inherit;
-                box-sizing: border-box;
             }
             .card:hover {
                 border-color: var(--accent);
@@ -573,82 +509,30 @@ export class NetworkleEntityTypePresetPickerModal extends PlatformModal {
             <p class="intro">${this.t('entity_type_preset_picker_modal.intro')}</p>
             <div class="content-area">
                 <div class="shell">
-                    <nav class="sidebar" aria-label=${this.t('entity_type_preset_picker_modal.sidebar_aria')}>
-                        <button
-                            type="button"
-                            class="cat-btn ${this._filterTemplateId === FILTER_ALL ? 'active' : ''}"
-                            @click=${() => {
-                                this._filterTemplateId = FILTER_ALL;
+                    <nav class="sidebar category-list" aria-label=${this.t('entity_type_preset_picker_modal.sidebar_aria')}>
+                        ${[FILTER_ALL, ...tplIds].map(tid => renderFilterTag(
+                            tid === FILTER_ALL ? this.t('entity_type_preset_picker_modal.filter_all') : this._templateLabel(tid),
+                            this._filterTemplateId === tid,
+                            () => {
+                                this._filterTemplateId = tid;
                                 this._syncSelectionWithVisibleRows(this._filteredRows());
-                            }}
-                        >
-                            ${this.t('entity_type_preset_picker_modal.filter_all')}
-                        </button>
-                        ${tplIds.map(
-                            (tid) => html`
-                                <button
-                                    type="button"
-                                    class="cat-btn ${this._filterTemplateId === tid ? 'active' : ''}"
-                                    @click=${() => {
-                                        this._filterTemplateId = tid;
-                                        this._syncSelectionWithVisibleRows(this._filteredRows());
-                                    }}
-                                >
-                                    ${this._templateLabel(tid)}
-                                </button>
-                            `,
-                        )}
+                            },
+                        ))}
                     </nav>
                     <div class="main">
                         <div
-                            class="kind-bar"
-                            role="tablist"
+                            class="filter-group spaced kind-bar"
+                            role="group"
                             aria-label=${this.t('entity_type_preset_picker_modal.kind_bar_aria')}
                         >
-                            <button
-                                type="button"
-                                role="tab"
-                                class="kind-btn ${this._kindFilter === KIND_FILTER_ALL ? 'active' : ''}"
-                                @click=${() => {
-                                    this._kindFilter = KIND_FILTER_ALL;
+                            ${[KIND_FILTER_ALL, KIND_NOTE, KIND_TASK, KIND_ENTITY].map(kind => renderFilterTag(
+                                this.t(`entity_type_preset_picker_modal.filter_kind_${kind === KIND_FILTER_ALL ? 'all' : kind}`),
+                                this._kindFilter === kind,
+                                () => {
+                                    this._kindFilter = kind;
                                     this._syncSelectionWithVisibleRows(this._filteredRows());
-                                }}
-                            >
-                                ${this.t('entity_type_preset_picker_modal.filter_kind_all')}
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                class="kind-btn ${this._kindFilter === KIND_NOTE ? 'active' : ''}"
-                                @click=${() => {
-                                    this._kindFilter = KIND_NOTE;
-                                    this._syncSelectionWithVisibleRows(this._filteredRows());
-                                }}
-                            >
-                                ${this.t('entity_type_preset_picker_modal.filter_kind_note')}
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                class="kind-btn ${this._kindFilter === KIND_TASK ? 'active' : ''}"
-                                @click=${() => {
-                                    this._kindFilter = KIND_TASK;
-                                    this._syncSelectionWithVisibleRows(this._filteredRows());
-                                }}
-                            >
-                                ${this.t('entity_type_preset_picker_modal.filter_kind_task')}
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                class="kind-btn ${this._kindFilter === KIND_ENTITY ? 'active' : ''}"
-                                @click=${() => {
-                                    this._kindFilter = KIND_ENTITY;
-                                    this._syncSelectionWithVisibleRows(this._filteredRows());
-                                }}
-                            >
-                                ${this.t('entity_type_preset_picker_modal.filter_kind_entity')}
-                            </button>
+                                },
+                            ))}
                         </div>
                         <div class="main-scroll">
                             ${filtered.length === 0

@@ -1,3 +1,7 @@
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { thumbnailFrame } from '@platform/lib/styles/shared/thumbnail.styles.js';
+import { countBadge, statusDot } from '@platform/lib/styles/shared/badge.styles.js';
+import { codeBlock, inlineCode } from '@platform/lib/styles/shared/code.styles.js';
 import { css } from 'lit';
 
 export const publicSearchPageStyles = css`
@@ -67,9 +71,6 @@ export const publicSearchPageStyles = css`
         animation: platformMotionFadeIn var(--motion-duration-enter) var(--motion-ease-standard);
     }
     .search-line {
-        display: grid;
-        grid-template-columns: var(--control-height) minmax(0, 1fr) auto var(--control-height);
-        align-items: center;
         box-sizing: border-box;
         width: 100%;
         padding: var(--space-1);
@@ -104,13 +105,6 @@ export const publicSearchPageStyles = css`
         outline: var(--focus-outline);
     }
     :is(button, a, summary) { scroll-margin-top: 10rem; }
-    .send-button, .icon-tool, .file-remove {
-        display: grid;
-        place-items: center;
-        width: var(--control-height);
-        height: var(--control-height);
-        border-radius: var(--radius-full);
-    }
     .send-button, .answer-error-action {
         background: var(--accent);
         color: var(--text-on-accent);
@@ -132,7 +126,6 @@ export const publicSearchPageStyles = css`
     .search-shell .mode-chip {
         flex: auto;
         justify-content: center;
-        min-height: var(--control-height);
         border-radius: var(--radius-full);
         font-size: var(--text-sm);
         font-weight: 500;
@@ -140,36 +133,19 @@ export const publicSearchPageStyles = css`
         color: var(--text-secondary);
         line-height: var(--leading-tight);
     }
-    .mode-chip:hover, .icon-tool:hover, .file-remove:hover { background: var(--glass-tint-strong); }
+    .mode-chip:hover, .icon-tool:hover { background: var(--glass-tint-strong); }
     .search-shell .mode-chip[aria-pressed='true'] {
         background: var(--accent-subtle);
         color: var(--accent);
     }
-    .icon-tool, .file-remove { color: var(--text-secondary); }
-    .search-shell .side-tools { margin-right: var(--space-1); }
+    .icon-tool { color: var(--text-secondary); }
     .file-list {
-        display: flex;
         flex-wrap: wrap;
-        gap: var(--space-2);
         max-height: 20svh;
-        overflow: auto;
         grid-column: 1 / -1;
         margin-top: var(--space-2);
     }
-    .file-chip, .file-label {
-        display: flex;
-        min-width: 0;
-        align-items: center;
-        gap: var(--space-2);
-        font-size: var(--text-sm);
-    }
-    .file-chip {
-        padding-left: var(--space-3);
-        border-radius: var(--radius-full);
-        background: var(--bg-surface);
-    }
-    .file-name { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .file-size { color: var(--text-tertiary); flex: none; }
+    .file-chip { background: var(--bg-surface); }
     .results-wrap {
         align-items: start;
         margin-block: var(--space-4) var(--space-16);
@@ -213,14 +189,9 @@ export const publicSearchPageStyles = css`
     }
     .conversation summary:hover, .conversation[open] summary { color: var(--accent); }
     .turn-count {
-        display: grid;
-        place-items: center;
-        min-width: 1.5rem;
-        min-height: 1.5rem;
-        border-radius: var(--radius-full);
+        ${countBadge}
         background: var(--accent-subtle);
         color: var(--accent);
-        font-size: var(--text-sm);
     }
     .conversation ol {
         margin: 0 0 var(--space-2);
@@ -339,12 +310,7 @@ export const publicSearchPageStyles = css`
         border-color: color-mix(in srgb, var(--error) 36%, transparent);
     }
     .answer-mark {
-        flex: none;
-        display: grid;
-        place-items: center;
-        width: var(--space-8);
-        height: var(--space-8);
-        border-radius: var(--radius-md);
+        ${iconTile(32)}
         background: var(--accent-gradient);
     }
     .answer-mark platform-icon { color: var(--bg-primary); }
@@ -425,7 +391,7 @@ export const publicSearchPageStyles = css`
         line-height: 1.65;
         overflow-wrap: anywhere;
     }
-    .answer-text pre, .source-ai-markdown pre { white-space: pre-wrap; }
+    .answer-text pre, .source-ai-markdown pre { ${codeBlock} white-space: pre-wrap; overflow-wrap: anywhere; }
     .answer-error-action {
         min-height: var(--control-height);
         border-radius: var(--control-radius);
@@ -434,10 +400,7 @@ export const publicSearchPageStyles = css`
     }
     .answer-placeholder { font-size: var(--text-base); color: var(--text-secondary); }
     .stream-dot {
-        display: inline-block;
-        width: var(--space-2);
-        height: var(--space-2);
-        border-radius: var(--radius-full);
+        ${statusDot}
         background: var(--accent);
         animation: platformSkeletonPulse var(--motion-duration-loading) infinite;
     }
@@ -470,13 +433,8 @@ export const publicSearchPageStyles = css`
         margin-bottom: var(--space-2);
     }
     .site-icon {
+        ${iconTile(24)}
         position: relative;
-        display: grid;
-        place-items: center;
-        width: var(--space-6);
-        height: var(--space-6);
-        border-radius: var(--radius-sm);
-        flex: none;
         color: var(--text-tertiary);
         background: var(--bg-elevated);
     }
@@ -544,10 +502,9 @@ export const publicSearchPageStyles = css`
     }
     .source-thumb[hidden], .source-favicon[hidden] { display: none; }
     .source-thumb {
+        ${thumbnailFrame}
         width: 100%;
         height: 5rem;
-        border-radius: var(--radius-sm);
-        object-fit: cover;
     }
     .source-scroll-sentinel {
         min-height: var(--space-16);
@@ -563,7 +520,7 @@ export const publicSearchPageStyles = css`
         gap: var(--space-3);
         padding-block: var(--space-6);
     }
-    .skeleton span { height: var(--space-4); }
+    .skeleton .motion-skeleton { height: var(--space-4); }
     .skeleton span:first-child { width: 28%; }
     .skeleton span:nth-child(2) { width: 74%; height: var(--space-6); }
     .skeleton span:last-child { width: 84%; }
@@ -592,9 +549,7 @@ export const publicSearchPageStyles = css`
         gap: var(--space-2);
     }
     .provider-state {
-        width: var(--space-2);
-        height: var(--space-2);
-        border-radius: 50%;
+        ${statusDot}
         background: var(--error);
     }
     .provider-chip[data-ok='true'] .provider-state { background: var(--success); }
@@ -634,7 +589,6 @@ export const publicSearchPageStyles = css`
         .source-site-name { max-width: 40%; }
         .source-ai-button { padding-inline: var(--space-1); }
         .source-display-url { flex: 1; }
-        .search-line { grid-template-columns: var(--space-8) minmax(0, 1fr) auto var(--control-height); }
         .search-line input[type='search'] { font-size: 1rem; }
     }
     @media (max-width: 960px) and (max-height: 480px) {
@@ -745,12 +699,9 @@ export const publicSearchPageStyles = css`
     }
 
     .answer-text code,
-    .source-ai-markdown code {
-        border-radius: var(--radius-inset);
-        padding: 2px 6px;
+    .source-ai-markdown code:not(pre code) {
+        ${inlineCode}
         background: var(--glass-tint-strong);
-        font-family: var(--font-mono);
-        font-size: 0.88em;
     }
 
     .answer-error {

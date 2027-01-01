@@ -2,6 +2,8 @@
  * OfficeAccessModal — единая модалка доступа для каталога и файла.
  */
 
+import { memberDirectoryStyles } from '@platform/lib/styles/shared/records.styles.js';
+import { denseControl } from '@platform/lib/styles/shared/control.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -71,6 +73,7 @@ export class OfficeAccessModal extends PlatformFormModal {
 
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
+        memberDirectoryStyles,
         css`
             .access-grid { display: grid; gap: var(--space-4); }
             .section-title {
@@ -136,27 +139,15 @@ export class OfficeAccessModal extends PlatformFormModal {
                 gap: var(--space-2);
             }
             .members-list {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
                 max-height: 180px;
                 overflow-y: auto;
                 margin-bottom: var(--space-3);
             }
-            .member-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-            }
             .member-row .remove-btn {
+                ${denseControl}
                 margin-left: auto;
                 background: transparent;
                 border: 1px solid var(--glass-border-medium);
-                border-radius: var(--control-radius-dense);
                 padding: 4px var(--space-2);
                 font-size: var(--text-xs);
                 color: var(--text-secondary);
@@ -166,27 +157,7 @@ export class OfficeAccessModal extends PlatformFormModal {
                 color: var(--error);
                 border-color: var(--error);
             }
-            .candidate-list {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-                max-height: 160px;
-                overflow-y: auto;
-                margin-top: var(--space-2);
-            }
-            .candidate-row {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border: none;
-                border-radius: var(--radius-md);
-                background: transparent;
-                cursor: pointer;
-                text-align: left;
-                width: 100%;
-            }
-            .candidate-row:hover { background: var(--glass-solid-medium); }
+            .candidate-list { max-height: 160px; margin-top: var(--space-2); }
             .footer-actions {
                 display: flex;
                 gap: var(--space-3);
@@ -475,7 +446,7 @@ export class OfficeAccessModal extends PlatformFormModal {
                         <div class="candidate-list">
                             ${this._filteredCandidates().map((item: Record<string, unknown>) => html`
                                 <button class="candidate-row" type="button" @click=${() => this._addMember(item.user_id as string)}>
-                                    <platform-user-chip user-id=${item.user_id}></platform-user-chip>
+                                    <platform-user-chip user-id=${item.user_id} .interactive=${false}></platform-user-chip>
                                 </button>
                             `)}
                         </div>

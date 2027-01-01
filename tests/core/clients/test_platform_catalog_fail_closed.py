@@ -26,6 +26,7 @@ from core.config.models import (
     OpenRouterProviderConfig,
 )
 from core.types import JsonObject, JsonValue
+from core.utils.time import utcnow
 from tests.fixtures.emulators import EmulatorServer
 
 
@@ -138,7 +139,10 @@ async def test_catalog_preserves_empty_results_and_http_errors(status: int, groq
 async def test_failed_catalog_sync_preserves_existing_records(
     di: FlowsDi, unique_id: str, status: int, groq_catalog: BaseSettings,
 ) -> None:
-    existing = AIModelRecord(provider="groq", model_id=f"keep-{unique_id}", capabilities=(AICapability.LLM_CHAT,))
+    existing = AIModelRecord(
+        provider="groq", model_id=f"keep-{unique_id}", capabilities=(AICapability.LLM_CHAT,),
+        last_seen_at=utcnow(), context_length=8192, free_policy="charge_review",
+    )
     try:
         _ = await AIModelRecord.set(existing)
         service = _catalog_service(di, groq_catalog)
@@ -147,7 +151,9 @@ async def test_failed_catalog_sync_preserves_existing_records(
             match="did not return models" if status == 200 else "HTTP 500",
         ):
             _ = await service.sync_models_by_provider("groq")
-        assert await AIModelRecord.get(existing.ai_model_id) is not None
+        retained = await AIModelRecord.get(existing.ai_model_id)
+        assert retained is not None and retained.last_seen_at is None
+        assert retained.context_length == 8192 and retained.free_policy == "charge_review"
     finally:
         _ = await AIModelRecord.delete_by_id(existing.ai_model_id)
 

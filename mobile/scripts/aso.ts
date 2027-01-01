@@ -100,9 +100,10 @@ export function exportCatalog(root: string, product?: string, platform?: 'ios' |
         }
     }
     const template = readFileSync(new URL('aso.html', import.meta.url), 'utf8');
+    const controls = readFileSync(new URL('../../core/frontend/static/assets/css/standalone-controls.css', import.meta.url), 'utf8');
     const cards = rows.map(({ shots, ...row }) => ({ ...row, count: shots.length }));
     const json = JSON.stringify({ rows: cards, limits, platform }).replaceAll('<', '\\u003c');
-    writeFileSync(join(out, 'index.html'), template.replace('__CATALOG__', () => json));
+    writeFileSync(join(out, 'index.html'), template.replace('__CONTROLS__', () => controls).replace('__CATALOG__', () => json));
     return { out, rows };
 }
 

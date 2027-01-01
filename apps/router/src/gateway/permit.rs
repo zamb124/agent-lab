@@ -128,14 +128,15 @@ pub(super) async fn admit(
     let fields = grant.as_object().ok_or(NO_ROUTE)?.len();
     let purpose = intent["purpose"].as_str().ok_or(NO_ROUTE)?;
     match purpose {
-        "discovery" | "balance" => {
-            let balance = purpose == "balance";
+        "discovery" | "balance" | "free_limits" => {
+            let balance = purpose != "discovery";
             let profile = grant["catalog"]["catalog_profile"].as_str();
             if local
                 || fields != 2
                 || !grant["catalog"].is_object()
                 || method != if balance { "balance" } else { "models" }
                 || profile.is_some_and(|p| p.starts_with("balance_")) != balance
+                || (profile == Some("balance_openrouter_free")) != (purpose == "free_limits")
             {
                 return Err(NO_ROUTE);
             }

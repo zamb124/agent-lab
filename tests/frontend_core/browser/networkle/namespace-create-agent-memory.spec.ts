@@ -141,7 +141,7 @@ describe('namespace create wizard — agent memory bank birth', () => {
         seedNetworkle();
         const wizard = modalRoot().shadowRoot!;
         await waitUntil(() => deepText(wizard).includes(networkleEn.namespace_modal.bank_hint), 'bank template selected');
-        expect(wizard.querySelectorAll('.template-card')).to.have.length(0);
+        expect(wizard.querySelectorAll('.picker-grid platform-picker-card')).to.have.length(0);
         expect(deepText(wizard)).to.include('Create memory bank');
         await submitBank();
         await waitUntil(() => wizard.querySelector('networkle-memory-connect') !== null, 'bank connection instructions');
@@ -176,12 +176,19 @@ describe('namespace create wizard — agent memory bank birth', () => {
         expect(text()).to.include('Sales');
 
         // Пользователь кликает карточку Agent memory — как в любом мастере
-        const cards = [...modalRoot().shadowRoot!.querySelectorAll('.template-card')];
-        const memoryCard = cards.find((el) => el.textContent?.includes('Agent memory'));
+        const cards = [...modalRoot().shadowRoot!.querySelectorAll('.picker-grid platform-picker-card')];
+        const grid = modalRoot().shadowRoot!.querySelector('.picker-grid')!;
+        const bounds = grid.getBoundingClientRect();
+        const rects = cards.map(card => card.getBoundingClientRect());
+        expect(Math.max(...rects.map(rect => rect.right))).to.be.closeTo(bounds.right, 1);
+        expect(Math.min(...rects.map(rect => rect.left))).to.be.closeTo(bounds.left, 1);
+        const memoryCard = cards.find((el) => el.shadowRoot?.textContent?.includes('Agent memory'));
         if (!(memoryCard instanceof HTMLElement)) throw new Error('agent memory template card required');
-        memoryCard.click();
+        const button = memoryCard.shadowRoot?.querySelector('button');
+        if (!button) throw new Error('template selection button required');
+        button.click();
         await elementUpdated(modalRoot());
-        await waitUntil(() => memoryCard.classList.contains('active'), 'template card selected', { timeout: 4000 });
+        await waitUntil(() => button.getAttribute('aria-pressed') === 'true', 'template card selected', { timeout: 4000 });
 
         await submitBank(SHOT);
         await expectClosed();

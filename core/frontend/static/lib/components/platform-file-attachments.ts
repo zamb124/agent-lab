@@ -3,6 +3,7 @@
  * layout: stack (колонка) | tiles (горизонтальный ряд равных карточек).
  */
 
+import { inlineActionRow } from '../styles/shared/button.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -180,9 +181,7 @@ export class PlatformFileAttachments extends PlatformElement {
             color: var(--text-tertiary);
         }
         .actions {
-            display: inline-flex;
-            align-items: center;
-            gap: var(--space-1);
+            ${inlineActionRow}
             flex-shrink: 0;
         }
         .failure {

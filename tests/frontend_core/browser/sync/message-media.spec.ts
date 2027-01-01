@@ -129,6 +129,18 @@ describe('Sync media bubbles', () => {
         expect(qs(root, 'a[download]').getAttribute('href')).to.equal(broken.data.url);
     });
 
+    it('matches the dimensions of recording transcription and its price', async () => {
+        const host = await bubble([{type: 'call/boundary', data: {
+            call_id: 'call', phase: 'ended', has_recording: true,
+        }}]);
+        const root = shadow(host);
+        const button = qs(root, '.call-boundary .transcribe-btn');
+        const price = qs(root, '.call-boundary platform-price-chip');
+        expect(button.offsetWidth).to.equal(button.offsetHeight);
+        expect(price.offsetWidth).to.equal(button.offsetWidth);
+        expect(price.offsetHeight).to.equal(button.offsetHeight);
+    });
+
     it('starts in one tap, preserves the download target and restores the preview after playback', async () => {
         const clip = video('tour');
         const host = await bubble([clip, video('second')]);
@@ -141,6 +153,11 @@ describe('Sync media bubbles', () => {
         expect(media.controls).to.equal(false);
         expect(media.playsInline).to.equal(true);
         const transcribe = qs(player, '.tools button');
+        const price = qs(player, '.tools platform-price-chip');
+        for (const control of [transcribe, price]) {
+            expect(control.offsetWidth).to.equal(download.offsetWidth);
+            expect(control.offsetHeight).to.equal(download.offsetHeight);
+        }
         expect(transcribe.getAttribute('aria-label')).to.equal('Расшифровать');
         expect(getComputedStyle(transcribe).borderStartEndRadius).to.equal('0px');
         expect(getComputedStyle(transcribe).borderStartStartRadius).to.equal(getComputedStyle(download).borderStartStartRadius);

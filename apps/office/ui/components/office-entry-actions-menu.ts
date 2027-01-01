@@ -1,8 +1,7 @@
 /** One trigger for a file or a catalog, with the shared keyboard menu in the top layer. */
 import { css, html, nothing, type PropertyValues } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
-import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { PlatformMenu, type PlatformMenuItem } from '@platform/lib/components/platform-menu.js';
 import { PlatformPopover } from '@platform/lib/components/platform-popover.js';
 import '@platform/lib/components/platform-icon.js';
@@ -62,10 +61,9 @@ export class OfficeEntryActionsMenu extends PlatformElement {
 
     static override styles = [
         PlatformElement.styles,
-        surfaceActionStyles,
         css`
             :host { display: inline-flex; }
-            .trigger { ${menuTrigger} }
+            .trigger { ${compactIconAction} }
             .trigger[aria-expanded=true] {
                 background: var(--glass-solid-medium);
                 color: var(--text-primary);
@@ -134,7 +132,7 @@ export class OfficeEntryActionsMenu extends PlatformElement {
             : this.surface === 'details' ? this.t('toolbar.moreActions') : this.t('list.colActions');
         const label = this.entryLabel ? `${title} · ${this.entryLabel}` : title;
         return html`
-            <button class="trigger surface-action" type="button" title=${title} aria-label=${label}
+            <button class="trigger" type="button" title=${title} aria-label=${label}
                 aria-haspopup="menu" aria-expanded=${String(this.menuOpen)}
                 @click=${() => { if (this.menuOpen) this.close(false); else this.menuOpen = true; }}
                 @keydown=${(event: KeyboardEvent) => {

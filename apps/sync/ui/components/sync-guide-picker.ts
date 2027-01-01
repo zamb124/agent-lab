@@ -1,4 +1,5 @@
 import {css, html, nothing} from 'lit';
+import {choiceRow, menuStack} from '@platform/lib/styles/shared/action-menu.styles.js';
 import {PlatformElement} from '@platform/lib/platform-element/index.js';
 import {listPublicGuides, publicGuideUrl, type PublicGuide} from '@platform/lib/utils/public-guides.js';
 import '@platform/lib/components/platform-button.js';
@@ -16,15 +17,17 @@ export class SyncGuidePicker extends PlatformElement {
             padding:var(--space-2); display:grid; gap:var(--space-2); min-width:0; }
         header { display:flex; align-items:center; gap:var(--space-2); }
         platform-modal-search-field { min-width:0; flex:1; }
-        .results { overflow:auto; max-height:min(28dvh, 15rem); overscroll-behavior:contain; }
-        button { display:block; text-align:start; border:none; width:100%; min-height:44px;
-            padding:var(--space-2); border-radius:var(--radius-md); cursor:pointer;
-            font:inherit; font-size:var(--text-sm); color:inherit; background:transparent; overflow-wrap:anywhere; }
-        button:hover, button:focus-visible { background:var(--accent-subtle); }
-        button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+        .results {
+            ${menuStack}
+            overflow:auto;
+            max-height:min(28dvh, 15rem);
+            overscroll-behavior:contain;
+        }
+        button { ${choiceRow} }
+        button:disabled { cursor:wait; }
         .actions { display:flex; flex-wrap:wrap; gap:var(--space-2); }
         a { color:var(--accent); overflow-wrap:anywhere; }
-        small { color:var(--accent); margin-inline-end:var(--space-2); }
+        small { color:var(--accent); max-width:35%; flex:none; }
         p { margin:0; color:var(--text-secondary); font-size:var(--text-xs); }
     `;
 

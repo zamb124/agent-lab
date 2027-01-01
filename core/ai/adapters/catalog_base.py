@@ -274,14 +274,15 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
         elif provider in ROUTER_CATALOG_METHODS:
             # Never guess from names or missing modalities for a typed Router catalog.
             endpoints = self._json_string_tuple(item.get("endpoints"))
-            if "chat/completions" in endpoints:
-                roles = self._chat_capabilities(vision="image" in input_modalities)
-                capabilities = tuple(cap for cap in AICapability if cap in roles)
-            else:
-                capabilities = tuple(
-                    AICapability(ROUTER_METHOD_CAPABILITIES[method])
-                    for method in endpoints if method in ROUTER_CATALOG_METHODS[provider]
-                )
+            # Responses-only models can be published to SDK clients, but they
+            # cannot run tasks that use a Chat Completions request.
+            roles = {
+                AICapability(ROUTER_METHOD_CAPABILITIES[method])
+                for method in endpoints if method in ROUTER_CATALOG_METHODS[provider] and method != "responses"
+            }
+            if AICapability.LLM_CHAT in roles:
+                roles.update(self._chat_capabilities(vision="image" in input_modalities))
+            capabilities = tuple(cap for cap in AICapability if cap in roles)
         elif explicit_capabilities:
             capabilities = tuple(explicit_capabilities)
         else:
@@ -294,8 +295,13 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
         native_dimension = self._dimension_from_item(item) if AICapability.EMBEDDING in capabilities else None
         storage_dimension = self._storage_dimension_for_embedding(native_dimension)
         mrl_output_dimension = self._json_int(item.get("mrl_output_dimension"))
+        storage = self._settings.rag.embedding.api.dimension
+        if (provider in ROUTER_CATALOG_METHODS and item.get("supports_mrl") is True
+                and native_dimension is not None and 0 < storage < native_dimension):
+            # The existing embedding client normalizes the prefix before storing it.
+            mrl_output_dimension = storage
         if mrl_output_dimension is not None and storage_dimension is None:
-            storage_dimension = self._settings.rag.embedding.api.dimension
+            storage_dimension = storage
 
         supports_tools = "tools" in supported_parameters or "tool_choice" in supported_parameters
         supports_structured_output = (

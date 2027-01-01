@@ -2,101 +2,16 @@ import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { workItemStateStyles } from '../styles/shared/work-item-state.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
-import './platform-icon.js';
 import './platform-spinner.js';
 import './platform-hover-card.js';
+import { hoverPreviewStyles, renderPreviewFooter } from './hover-preview.js';
 import './platform-user-chip.js';
 import { formatPlatformDate } from '../utils/format-platform-date.js';
 import { isIsoDateLike, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
 import { WorkItemLookup } from '../base/work-item-lookup.js';
-import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import type { SelectController } from '../events/select-controller.js';
 
 const PREVIEW_WIDTH = 360;
-
-const WORK_ITEM_PREVIEW_CSS = css`
-        .platform-work-item-preview-portal {
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-2);
-            border-left: 3px solid var(--_state-color, var(--border-subtle));
-            padding-left: var(--space-3);
-        }
-        .platform-work-item-preview-portal__header {
-            display: flex;
-            align-items: flex-start;
-            gap: var(--space-2);
-        }
-        .platform-work-item-preview-portal__meta {
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-        .platform-work-item-preview-portal__title {
-            margin: 0;
-            color: var(--text-primary);
-            font-size: var(--text-sm);
-            font-weight: 700;
-            line-height: 1.3;
-            word-break: break-word;
-        }
-        .platform-work-item-preview-portal__sub {
-            display: flex;
-            align-items: center;
-            gap: var(--space-2);
-            flex-wrap: wrap;
-            color: var(--text-secondary);
-            font-size: var(--text-xs);
-        }
-        .platform-work-item-preview-portal__pill {
-            display: inline-flex;
-            align-items: center;
-            padding: 2px 6px;
-            border-radius: var(--radius-full);
-            font-size: var(--text-xs);
-        }
-        .platform-work-item-preview-portal__pill.kind {
-            color: var(--text-secondary);
-            background: var(--glass-tint-medium);
-        }
-        .platform-work-item-preview-portal[data-state="cancelled"] .platform-work-item-preview-portal__title {
-            text-decoration: line-through;
-            color: var(--text-secondary);
-        }
-        .platform-work-item-preview-portal__description {
-            margin: 0;
-            color: var(--text-secondary);
-            font-size: var(--text-xs);
-            line-height: 1.35;
-            white-space: pre-wrap;
-            word-break: break-word;
-        }
-        .platform-work-item-preview-portal__footer {
-            display: flex;
-            justify-content: flex-end;
-        }
-        .platform-work-item-preview-portal__open-btn {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            border: 1px solid var(--glass-border-subtle);
-            background: var(--glass-bg-subtle);
-            color: var(--text-primary);
-            border-radius: var(--control-radius-compact);
-            padding: 6px 10px;
-            font-size: var(--text-xs);
-            cursor: pointer;
-        }
-        .platform-work-item-preview-portal__center {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 76px;
-            color: var(--text-secondary);
-            font-size: var(--text-xs);
-        }
-    `;
 
 export class PlatformWorkItemPreview extends PlatformElement {
     static i18nNamespace = 'platform';
@@ -143,24 +58,25 @@ export class PlatformWorkItemPreview extends PlatformElement {
     }
 
     _renderCardBody(item: WorkItemLite | null): TemplateResult {
+        const description = item ? this._description(item) : '';
         const loading = item === null && this.lookup.busy;
         return item
             ? html`
-                <div class="platform-work-item-preview-portal__header">
+                <div class="preview__header">
                     ${isWorkItemState(item.state)
                         ? html`<span class="state-dot" data-state=${item.state} aria-hidden="true"></span>` : nothing}
-                    <div class="platform-work-item-preview-portal__meta">
-                        <p class="platform-work-item-preview-portal__title">${item.title}</p>
-                        <div class="platform-work-item-preview-portal__sub">
+                    <div class="preview__meta">
+                        <p class="preview__title">${item.title}</p>
+                        <div class="preview__sub">
                             ${isWorkItemState(item.state) ? html`
-                                <span class="platform-work-item-preview-portal__pill" data-state=${item.state}>
+                                <span class="pill" data-state=${item.state}>
                                     ${this.t(`work_item_badge.state.${item.state}`)}
                                 </span>` : nothing}
-                            <span class="platform-work-item-preview-portal__pill kind">
+                            <span class="pill kind">
                                 ${this.t(`work_item_badge.kind.${item.kind}`)}
                             </span>
                             ${item.priority === 'high' || item.priority === 'urgent'
-                                ? html`<span class="platform-work-item-preview-portal__pill kind">
+                                ? html`<span class="pill kind">
                                     ${this.t(`work_item_badge.priority.${item.priority}`)}
                                 </span>`
                                 : null}
@@ -171,18 +87,13 @@ export class PlatformWorkItemPreview extends PlatformElement {
                 ${workItemAssigneeUserId(item)
                     ? html`<platform-user-chip user-id=${workItemAssigneeUserId(item)} size="sm" .interactive=${false}></platform-user-chip>`
                     : null}
-                ${this._description(item).length > 0
-                    ? html`<p class="platform-work-item-preview-portal__description">${this._description(item)}</p>`
+                ${description.length > 0
+                    ? html`<p class="preview__description">${description}</p>`
                     : null}
-                <div class="platform-work-item-preview-portal__footer">
-                    <button type="button" class="platform-work-item-preview-portal__open-btn surface-action" @click=${() => this._emitOpen()}>
-                        <platform-icon name="arrow-right" size="14"></platform-icon>
-                        ${this.t('work_item_preview.open')}
-                    </button>
-                </div>
+                ${renderPreviewFooter(this.t('work_item_preview.open'), () => this._emitOpen())}
             `
             : html`
-                <div class="platform-work-item-preview-portal__center">
+                <div class="preview__center">
                     ${loading
                         ? html`<platform-spinner size="xs"></platform-spinner>`
                         : this.t('work_item_preview.not_found')}
@@ -202,7 +113,7 @@ export class PlatformWorkItemPreview extends PlatformElement {
             >
                 ${this.previewOpen
                     ? html`<div
-                          class="platform-work-item-preview-portal"
+                          class="preview"
                           data-state=${isWorkItemState(item?.state) ? item.state : nothing}
                       >${this._renderCardBody(item)}</div>`
                     : nothing}
@@ -220,11 +131,15 @@ export class PlatformWorkItemPreview extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         workItemStateStyles,
-        surfaceActionStyles,
-        WORK_ITEM_PREVIEW_CSS,
+        hoverPreviewStyles,
         css`
-            :host {
-                display: contents;
+            .preview {
+                border-inline-start: 3px solid var(--_state-color, var(--border-subtle));
+                padding-inline-start: var(--space-3);
+            }
+            .preview[data-state="cancelled"] .preview__title {
+                text-decoration: line-through;
+                color: var(--text-secondary);
             }
         `,
     ];

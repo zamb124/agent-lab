@@ -18,6 +18,7 @@ import pytest
 import pytest_asyncio
 from httpx2 import AsyncClient
 
+from apps.flows.di import FlowsDi
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
@@ -31,7 +32,7 @@ from core.mail.models import MailboxBinding
 from core.models.identity_models import User, UserStatus
 from core.types import JsonObject, require_json_object
 from tests.core.mail.accounts import bind_greenmail_user, greenmail_owner
-from tests.core.mail.greenmail import smtp_deliver
+from tests.core.mail.greenmail import imap_uids, smtp_deliver
 from tests.fixtures.auth import set_test_company_member_roles
 from tests.fixtures.test_database_env import TEST_DATABASE_ENV
 
@@ -300,3 +301,65 @@ async def test_same_company_member_denied_on_colleague_mailbox_over_gateway(
     )
     assert status_code == 200, body
     assert body.get("status") == "ok", body
+
+
+async def _mail_result(ctx: CapabilityExecutionContext, name: str, **kwargs: str | bool) -> JsonObject:
+    status, envelope = await _capability_call(context=ctx, name=f"tools.mail_{name}", kwargs=dict(kwargs))
+    assert status == 200 and envelope["status"] == "ok", (name, status)
+    return require_json_object(envelope["result"], name)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("app")
+async def test_mail_read_and_move_over_gateway(di: FlowsDi, unique_id: str) -> None:
+    """Check the tool gateway against a temporary GreenMail mailbox and verify the move using IMAP."""
+    owner = await greenmail_owner(di, unique_id, prefix="inbox")
+    company = owner.company.company_id
+    ctx = _execution_context(company_id=company, user_id=owner.user.user_id)
+    binding = owner.binding
+    bid = binding.mailbox_binding_id
+    subject = f"receipt-{unique_id}"
+    await smtp_deliver(
+        to_address=binding.email_address, from_address="inbound@external.example",
+        subject=subject, body="Проверка складской ведомости",
+    )
+    _ = await imap_uids(binding.email_address, owner.password, folder="INBOX", subject=subject, timeout=10)
+    _ = await owner.service.ensure_standard_folders(bid, company_id=company)
+    sync = await owner.service.sync_binding(binding, max_new_messages=50)
+    assert sync.skipped_reason is None
+    ref = {"mailbox_binding_id": bid}
+    assert "INBOX" in str(await _mail_result(ctx, "list_folders", **ref))
+    listing = await _mail_result(ctx, "list_messages", **ref, folder="INBOX")
+    items = listing["items"]
+    assert isinstance(items, list)
+    msg = next(m for m in items if isinstance(m, dict) and m.get("subject") == subject)
+    uid = str(msg["uid"])
+    message = {**ref, "folder": "INBOX", "uid": uid}
+    assert "ведомости" in str(await _mail_result(ctx, "get_message", **message))
+    assert subject in str(await _mail_result(ctx, "get_thread", **message))
+    assert subject in str(await _mail_result(ctx, "search_messages", **ref, q="ведомости", folder="INBOX"))
+    _ = await _mail_result(ctx, "set_flags", **message, seen=True)
+    _ = await _mail_result(ctx, "move_message", **message, destination_folder="Trash")
+    assert await imap_uids(binding.email_address, owner.password, folder="Trash", subject=subject, timeout=10)
+    assert not await imap_uids(binding.email_address, owner.password, folder="INBOX", subject=subject)
+    assert (await _mail_result(ctx, "sync_now", **ref))["accepted"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("app")
+async def test_mail_membership_over_gateway(di: FlowsDi, unique_id: str) -> None:
+    """Read back both sides of an access change without provisioning an external account."""
+    owner = await greenmail_owner(di, unique_id, prefix="shared")
+    user_id = owner.user.user_id
+    ctx = _execution_context(company_id=owner.company.company_id, user_id=user_id)
+    personal = {"mailbox_binding_id": owner.binding.mailbox_binding_id}
+    assert (await _mail_result(ctx, "set_default_binding", **personal))["is_default"] is True
+    assert (await _mail_result(ctx, "patch_binding", **personal, sync_enabled=False))["sync_enabled"] is False
+    created = await _mail_result(ctx, "create_mailbox", kind="role", local_part=f"team{unique_id}", provision=False)
+    binding_id = created["mailbox_binding_id"]
+    assert isinstance(binding_id, str)
+    ref = {"mailbox_binding_id": binding_id}
+    _ = await _mail_result(ctx, "add_member", **ref, user_id=user_id, role="member")
+    assert user_id in str((await _mail_result(ctx, "list_members", **ref))["items"])
+    _ = await _mail_result(ctx, "remove_member", **ref, user_id=user_id)
+    assert user_id not in str((await _mail_result(ctx, "list_members", **ref))["items"])

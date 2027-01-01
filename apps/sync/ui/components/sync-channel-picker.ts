@@ -16,6 +16,7 @@
  * --border-*, --text-*, --radius-*); никаких хардкод-цветов.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
@@ -44,7 +45,7 @@ export class SyncChannelPicker extends PlatformElement {
         }
         .grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+            ${responsiveColumns('auto-fill', 240)}
             gap: var(--page-card-gap);
         }
         .tile {

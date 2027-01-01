@@ -54,6 +54,7 @@ from apps.flows.src.models.flow_api import (
     FlowNodeTypeCard,
     FlowPreviewShareRequest,
     FlowPreviewShareResponse,
+    FlowProgramRefresh,
     FlowReloadFromBundleRequest,
     FlowResourceTypeCard,
     FlowResponse,
@@ -1328,6 +1329,15 @@ async def op_flows_version_item(
         version_cfg,
         has_bundle_update=False,
     )
+
+
+async def op_flows_refresh_programs(
+    payload: FlowsFlowVersionPayload, *, user: User, di: Di,
+) -> FlowProgramRefresh:
+    _ = user
+    _ = await require_edit_flow(di, payload.flow_id)
+    with _flow_write_errors():
+        return await di.flow_write_service.refresh_programs(payload.flow_id, payload.version)
 
 
 async def op_flows_version_rollback(

@@ -202,7 +202,8 @@ async def test_only_first_receipt_updates_connection_ranking(control: RouterCont
             api_version=None, model="test/chat", fields=["model", "messages"], stream=False,
             pricing_dimensions={}, body_bytes=100, max_tokens=None,
         )
-        path, grant = await control.egress.select(endpoint, routes)
+        route = await control.egress.plan(endpoint, "proxy", routes)
+        path, grant = route.path, route.egress
         operation, _ = await control.admit(binding.company_id, path, lambda _: (call.bind(binding), None))
         assert grant == {"kind": "proxy", "url": expected}
         assert operation.network_path and ".test" not in str(operation.network_path)
@@ -215,12 +216,12 @@ async def test_only_first_receipt_updates_connection_ranking(control: RouterCont
             result = await control.finish(RouterDelivery(receipt))
             assert result.state == "rejected"
     # First route has EWMA 25 ms. Applying the last observation twice would give 36.25 ms.
-    assert (await control.egress.select(endpoint, routes))[1]["url"] == first
-    assert (await control.egress.select(endpoint, [second]))[1]["url"] == second
-    assert (await control.egress.select(endpoint, None))[1] == {"kind": "direct"}
+    assert (await control.egress.plan(endpoint, "proxy", routes)).egress["url"] == first
+    assert (await control.egress.plan(endpoint, "proxy", [second])).egress["url"] == second
+    assert (await control.egress.plan(endpoint, "direct", [])).egress == {"kind": "direct"}
     for denied in ([], ["http://unapproved.test"], ["https://user@example.test"], ["https://example.test/path"]):
         with pytest.raises(ValueError, match="No permitted"):
-            _ = await control.egress.select(endpoint, denied)
+            _ = await control.egress.plan(endpoint, "proxy", denied)
 
 
 @pytest.mark.parametrize(("prompt", "price"), [("token-price", "5.25"), ("mixed-ttl", "5.1")])
@@ -361,19 +362,20 @@ async def test_explicit_model_chain_one_charge(
     if managed:
         assert final.tariff and final.tariff["rate_id"] == usd_rub_rate.rate_id
 
+@pytest.mark.parametrize("outcome", ["completed", "unknown"])
 @pytest.mark.parametrize("cost", [None, Decimal(0), Decimal("0.001000000000000000000001")])
 async def test_free_spend_evidence_and_quarantine(
-    control: RouterControl, system_user_id: str, unique_id: str, cost: Decimal | None,
+    control: RouterControl, system_user_id: str, unique_id: str, cost: Decimal | None, outcome: str,
 ) -> None:
     binding = await admission(system_user_id, balance=0)
     binding = binding.model_copy(update={"free_provider": "requesty", "maximum_usd": None, "model_id": unique_id})
     model = AIModelRecord(provider="requesty", model_id=unique_id, is_free=True, capabilities=(AICapability.LLM_CHAT,))
     try:
         _ = await AIModelRecord.publish_catalog("requesty", [model], authoritative=False)
-        path, _ = await control.egress.select("https://example.test/v1", None)
+        path = (await control.egress.plan("https://example.test/v1", "direct", [])).path
         operation, _ = await control.admit(binding.company_id, path, lambda _: (binding, None))
         receipt = RouterReceipt(
-            operation_id=UUID(operation.operation_id), outcome="completed",
+            operation_id=UUID(operation.operation_id), outcome="completed" if outcome == "completed" else "unknown",
             usage=RouterUsage(prompt_tokens=5, completion_tokens=1, total_tokens=6, cost=cost),
         )
         result = await control.finish(RouterDelivery(receipt))
@@ -384,7 +386,7 @@ async def test_free_spend_evidence_and_quarantine(
         _ = await AIModelRecord.publish_catalog("requesty", [model], authoritative=False)
         current = await AIModelRecord.get(model.ai_model_id)
         assert current is not None
-        if cost != 0:
+        if cost != 0 or outcome == "unknown":
             assert current.free_policy == ("charge_review" if cost else None)
             assert result.state == "reconciliation" and result.usage_id is None and result.charged_rub is None
         else:

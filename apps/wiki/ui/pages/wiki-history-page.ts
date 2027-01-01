@@ -5,6 +5,7 @@
  * читаем человеком, и именно его сравнивают глазами при откате.
  */
 
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -20,10 +21,7 @@ import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-user-chip.js';
 
-export interface WikiLineDiffRow {
-    kind: 'same' | 'added' | 'removed';
-    text: string;
-}
+import { buildLineDiff, type LineDiffRow } from '@platform/lib/utils/line-diff.js';
 
 interface WikiRevisionItem {
     wiki_revision_id?: string;
@@ -48,57 +46,12 @@ function missingAsEmpty(value: unknown): string {
 }
 
 
-/**
- * Построчный дифф: строки, которых нет во второй версии, помечаются как
- * удалённые, новые — как добавленные. Порядок сохраняется по текущей версии.
- *
- * @param {string} before
- * @param {string} after
- * @returns {{ kind: 'same' | 'added' | 'removed', text: string }[]}
- */
-function storedCount(counts: Map<string, number>, line: string): number {
-    const current = counts.get(line);
-    return current === undefined ? 0 : current;
-}
-
-export function buildLineDiff(before: string, after: string): WikiLineDiffRow[] {
-    const beforeLines = before.split('\n');
-    const afterLines = after.split('\n');
-    const beforeCounts = new Map<string, number>();
-    for (const line of beforeLines) {
-        beforeCounts.set(line, storedCount(beforeCounts, line) + 1);
-    }
-    const afterCounts = new Map<string, number>();
-    for (const line of afterLines) {
-        afterCounts.set(line, storedCount(afterCounts, line) + 1);
-    }
-
-    const rows: WikiLineDiffRow[] = [];
-    for (const line of beforeLines) {
-        const inAfter = storedCount(afterCounts, line) > 0;
-        if (inAfter) {
-            afterCounts.set(line, storedCount(afterCounts, line) - 1);
-            rows.push({ kind: 'same', text: line });
-        } else {
-            rows.push({ kind: 'removed', text: line });
-        }
-    }
-    for (const line of afterLines) {
-        if (storedCount(beforeCounts, line) > 0) {
-            beforeCounts.set(line, storedCount(beforeCounts, line) - 1);
-            continue;
-        }
-        rows.push({ kind: 'added', text: line });
-    }
-    return rows.filter((row) => row.text.trim() !== '' || row.kind !== 'same');
-}
-
 export class WikiHistoryPage extends PlatformPage {
     static i18nNamespace = 'wiki';
 
     declare pageId: string;
     declare _selectedRevisionId: string;
-    declare _diffRows: WikiLineDiffRow[];
+    declare _diffRows: LineDiffRow[];
     private _revisions: OpController;
     private _revisionRead: OpController;
     private _revisionRestore: OpController;
@@ -201,17 +154,9 @@ export class WikiHistoryPage extends PlatformPage {
             }
 
             .restore-error {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
+                ${inlineAlert}
                 margin: var(--space-3) 0;
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--error) 14%, transparent);
-                color: var(--error);
                 font-family: var(--font-sans);
-                font-size: var(--text-sm);
-                line-height: 1.35;
             }
 
             :host > platform-empty-state { flex: 1; }

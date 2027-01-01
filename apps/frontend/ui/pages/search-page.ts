@@ -440,7 +440,6 @@ export class PublicSearchPage extends PlatformPage {
                 return true;
             },
             files: this._selectedFiles,
-            inlineFiles: true,
             t: (key) => this.t(key),
             onInput: (value) => { this._query = value; },
             onMode: (mode) => { this._mode = mode; },
@@ -738,10 +737,10 @@ export class PublicSearchPage extends PlatformPage {
     _renderSkeletons() {
         return Array.from({ length: 3 }, () => html`
             <div class="skeleton motion-skeleton-group" aria-hidden="true">
-                <span class="motion-skeleton"></span>
-                <span class="motion-skeleton"></span>
-                <span class="motion-skeleton"></span>
-                <span class="motion-skeleton"></span>
+                <span class="motion-skeleton" data-shape="line"></span>
+                <span class="motion-skeleton" data-shape="line"></span>
+                <span class="motion-skeleton" data-shape="line"></span>
+                <span class="motion-skeleton" data-shape="line"></span>
             </div>
         `);
     }

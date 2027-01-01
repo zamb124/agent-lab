@@ -2,6 +2,8 @@
  * Marketing / product landing section layouts — core Design System.
  * Только semantic tokens из tokens.css; без локальных brand hex.
  */
+import { responsiveColumns } from './grid.styles.js';
+import { codeBlock } from './code.styles.js';
 import { css } from 'lit';
 import { buttonFeedbackStyles } from './button.styles.js';
 
@@ -845,11 +847,8 @@ export const marketingContentStyles = css`
     }
 
     .marketing-prose pre {
-        box-sizing: border-box;
-        max-width: 100%;
-        overflow-x: auto;
+        ${codeBlock}
         padding: var(--space-4);
-        border-radius: var(--radius-md);
         background: var(--glass-tint-medium);
         line-height: var(--leading-relaxed);
     }
@@ -1041,7 +1040,7 @@ export const marketingIndustryStyles = css`
 
     .marketing-industry-links {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+        ${responsiveColumns('auto-fit', 17, 'rem')}
         gap: var(--space-4);
     }
 

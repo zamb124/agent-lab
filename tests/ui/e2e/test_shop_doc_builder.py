@@ -103,7 +103,7 @@ async def test_builder_sections(
     goal_field = page.locator(".loyprog platform-field").nth(0)
     await goal_field.locator("input").fill("2")
     await goal_field.locator("input").press("Tab")
-    await page.locator(".lseg button", has_text="%").click()
+    await page.locator(".rpair platform-segmented-control button", has_text="%").click()
     await scenario.step(
         "Программа лояльности",
         page,

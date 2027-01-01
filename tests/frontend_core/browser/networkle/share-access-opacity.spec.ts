@@ -186,6 +186,30 @@ describe('share access opacity', function () {
         const panel = shadow(root).querySelector('.modal');
         if (!(panel instanceof HTMLElement)) throw new Error('share panel required');
         await shoot(panel, READY_SHOT);
+        const subjects = [...shadow(root).querySelectorAll<HTMLButtonElement>('.subject-card')];
+        expect(subjects).to.have.length(3);
+        expect(subjects.map(button => button.getAttribute('aria-pressed'))).to.deep.equal(['false', 'true', 'false']);
+        for (const button of subjects) {
+            expect(getComputedStyle(button).borderRadius).to.equal('16px');
+            expect(button.scrollWidth).to.be.at.most(button.clientWidth);
+        }
+        const roles = [...shadow(root).querySelectorAll<HTMLButtonElement>('.grant-roles button')];
+        expect(roles).to.have.length(3);
+        expect(new Set(roles.map(button => button.offsetHeight)).size).to.equal(1);
+        roles[1]!.click();
+        await elementUpdated(root);
+        expect(roles.map(button => button.getAttribute('aria-pressed'))).to.deep.equal(['false', 'true', 'false']);
+        roles[0]!.click();
+        await elementUpdated(root);
+        await setViewport({ width: 390, height: 1000 });
+        await waitUntil(() => subjects[0]!.offsetWidth > 300, 'narrow recipient list');
+        for (const button of [...subjects, ...roles]) {
+            expect(button.scrollWidth).to.be.at.most(button.clientWidth);
+            expect(button.getBoundingClientRect().right).to.be.at.most(window.innerWidth);
+        }
+        await shoot(panel, '/tmp/share-access-mobile.png');
+        await setViewport({ width: 1100, height: 980 });
+        await waitUntil(() => subjects[0]!.offsetWidth < 200, 'wide recipient list');
 
         ready[0].click();
         await waitUntil(() => {
@@ -211,13 +235,13 @@ describe('share access opacity', function () {
         expect(creates).to.equal(0);
         expect(revokes).to.equal(1);
 
-        const company = [...shadow(root).querySelectorAll('button.subject-chip')].find((node) => {
+        const company = [...shadow(root).querySelectorAll('button.subject-card')].find((node) => {
             return node instanceof HTMLButtonElement
                 && node.textContent !== null
                 && node.textContent.includes('Компания');
         });
         if (!(company instanceof HTMLButtonElement)) throw new Error('company subject required');
-        const publicChip = [...shadow(root).querySelectorAll('button.subject-chip')].find((node) => {
+        const publicChip = [...shadow(root).querySelectorAll('button.subject-card')].find((node) => {
             return node instanceof HTMLButtonElement
                 && node.textContent !== null
                 && node.textContent.includes('Публично');

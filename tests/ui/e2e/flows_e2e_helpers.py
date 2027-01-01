@@ -1132,7 +1132,7 @@ async def _flows_wait_branch_data_ready(page: Page) -> None:
 
 
 async def flows_drop_node(
-    page: Page, node_type: Literal["llm_node", "code_agent"], *, x: int, y: int,
+    page: Page, node_type: Literal["llm_node", "code", "code_agent"], *, x: int, y: int,
 ) -> str:
     """One palette gesture must create exactly one rendered node."""
     await flows_e2e_switch_editor_layout(page, "canvas")
@@ -1143,6 +1143,8 @@ async def flows_drop_node(
     read_ids = "(nodes) => nodes.map(node => node.dataset.nodeId)"
     before = set(await nodes.evaluate_all(read_ids))
     await source.drag_to(canvas.locator("svg.canvas-host"), target_position={"x": x, "y": y}, timeout=10_000)
+    if node_type == "code":
+        await page.locator('flows-code-node-drop-modal [value="blank"]').click(timeout=10_000)
     await expect(nodes).to_have_count(len(before) + 1, timeout=5_000)
     added = set(await nodes.evaluate_all(read_ids)) - before
     assert len(added) == 1, f"Unexpected {node_type} changes: {added}"
@@ -3226,7 +3228,12 @@ async def flows_code_point_at_token(page: Page, token: str, *, active: bool = Fa
     await expect(page.locator("#flows-cm-tooltip-mount .cm-tooltip-autocomplete")).to_have_count(0)
     content = await flows_code_editor_content(page)
     line = content.locator(".cm-debug-line" if active else ".cm-line").filter(has_text=token).first
-    await line.scroll_into_view_if_needed()
+    # CodeMirror reveals the active line. Centering the entire row here scrolls
+    # a wide document horizontally and can put its first token behind the gutter.
+    if active:
+        await expect(line).to_be_in_viewport()
+    else:
+        await line.scroll_into_view_if_needed()
     # Highlighting can split one identifier across spans. Measure the real text range.
     point = await line.evaluate(
         """(line, token) => {
@@ -3240,7 +3247,10 @@ async def flows_code_point_at_token(page: Page, token: str, *, active: bool = Fa
                     range.setStart(node, offset);
                     range.setEnd(node, offset + 1);
                     const rect = range.getBoundingClientRect();
-                    return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+                    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+                    const hit = line.getRootNode().elementFromPoint(x, y);
+                    if (!line.contains(hit)) throw new Error('Hover would hit ' + hit?.className);
+                    return [x, y];
                 }
                 offset -= node.length;
             }
@@ -3268,12 +3278,12 @@ async def flows_switch_code_language(page: Page, language: str) -> None:
     }
     if language not in titles:
         raise ValueError(f"unknown code language {language!r}")
-    button = page.locator(
-        "flows-floating-panel[show-backdrop] "
-        f"flows-code-workbench flows-code-language-segment button.segment[title='{titles[language]}']"
-    )
-    await expect(button).to_be_visible(timeout=10_000)
-    await button.click()
+    workbench = page.locator("flows-floating-panel[show-backdrop] flows-code-workbench").first
+    picker = workbench.locator(".language-picker")
+    await picker.click()
+    await workbench.get_by_role("menuitemradio", name=titles[language], exact=True).click()
+    await expect(picker).to_have_attribute("aria-expanded", "false")
+    await expect(picker.locator("platform-icon[colored]")).to_have_attribute("name", language)
 
 
 async def flows_code_wait_diagnostic(page: Page, *, timeout_ms: int = 90_000) -> None:
@@ -3288,7 +3298,7 @@ async def flows_code_wait_diagnostic(page: Page, *, timeout_ms: int = 90_000) ->
 
 
 async def flows_code_assert_lsp_connected(page: Page) -> None:
-    await expect(page.locator("flows-code-editor .lsp-status")).to_have_count(0)
+    await expect(page.locator("flows-code-editor [data-lsp-reconnect]")).to_have_count(0)
 
 
 async def flows_ensure_channel_node_telegram(page: Page) -> None:
@@ -3717,6 +3727,11 @@ async def flows_e2e_open_lara_chat(page: Page, flows_ui: AppUI) -> None:
     """Открывает глобальный drawer Lara через FAB на главной Flows."""
     await page.goto(f"{flows_ui.origin}/flows/", wait_until="domcontentloaded")
     await expect(page.locator("flows-home-page")).to_be_visible(timeout=30_000)
+    await open_current_lara_chat(page)
+
+
+async def open_current_lara_chat(page: Page) -> None:
+    """Open the launcher without changing the app, namespace or selected resource."""
     drawer = page.locator("flow-ui-drawer").first
     chat = page.locator('platform-flow-ui[flow-id="lara"]').first
     await expect(chat).to_be_attached(timeout=30_000)

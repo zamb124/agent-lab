@@ -1,5 +1,6 @@
 /** Контент: heading, text, image, video, audio, code, badge, alert, metric, progress, status, empty_state, divider. */
 
+import { renderProgress } from '../../components/progress.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { html, nothing } from 'lit';
 import { flowUIMediaSrc } from '../runtime/agent-identity-image.js';
@@ -95,10 +96,10 @@ export const CONTENT_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Obj
             if (ctx.editing) return nothing;
             throw new Error(`flow-ui: progress value is not a number: ${JSON.stringify(raw)}`);
         }
-        const max = block.max as number;
+        const max = Number(block.max);
         return html`<div class="fu-progress">
             <span>${label}</span>
-            <progress max=${max} value=${Math.min(Math.max(value, 0), max)}></progress>
+            ${renderProgress(label, { value, max: Number.isFinite(max) && max > 0 ? max : 1 })}
         </div>`;
     },
 

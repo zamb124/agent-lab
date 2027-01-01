@@ -1,5 +1,5 @@
 //! Only control requests can carry the service token. Bind every outcome to one operation.
-use super::{Failure, Gateway, NO_ROUTE, Shared, UNAUTHORIZED, UNAVAILABLE};
+use super::{Failure, Gateway, NO_ROUTE, Shared, UNAUTHORIZED, UNAVAILABLE, recovery::Stored};
 use crate::{
     transport::{read_body, read_bounded},
     usage::Usage,
@@ -19,12 +19,29 @@ pub(super) enum ProviderUsage<'a> {
     Image { cost: serde_json::Number },
 }
 
+pub(super) struct Report<'a> {
+    pub usage: Option<ProviderUsage<'a>>,
+    pub proxy_connection: Option<crate::transport::ConnectionSample>,
+    pub attempt: Option<ProxyAttempt>,
+    pub inference_units: Option<u64>,
+    pub direct: Option<super::settlement::Direct>,
+}
+
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Outcome {
     Completed,
     Rejected,
+    #[serde(skip)]
+    RateLimited(u32),
     Unknown,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ProxyAttempt {
+    NotSent,
+    Replacement,
 }
 
 pub(super) fn bearer(headers: &HeaderMap) -> Result<&str, Failure> {
@@ -92,6 +109,7 @@ impl Gateway {
                     method,
                     data,
                     (method == "admit").then_some(&self.metrics),
+                    self.recovery.as_ref(),
                 )
                 .await?;
             expected = decision;
@@ -193,17 +211,26 @@ impl Gateway {
         &self,
         id: &str,
         outcome: Outcome,
-        usage: Option<ProviderUsage<'_>>,
-        proxy_connection: Option<crate::transport::ConnectionSample>,
-        replacement: bool,
-        inference_units: Option<u64>,
+        report: Report<'_>,
     ) -> Result<(), Failure> {
-        let mut payload = json!({"operation_id":id,"outcome":outcome,"usage":usage});
+        let Report {
+            usage,
+            proxy_connection,
+            attempt,
+            inference_units,
+            direct,
+        } = report;
+        let mut payload = match outcome {
+            Outcome::RateLimited(delay) => json!({
+                "operation_id":id, "outcome":Outcome::Rejected, "usage":usage, "provider_retry_after":delay
+            }),
+            _ => json!({"operation_id":id,"outcome":outcome,"usage":usage}),
+        };
         if let Some(units) = inference_units {
             payload["inference_units"] = json!(units);
         }
-        if replacement {
-            payload["proxy_attempt"] = json!("replacement");
+        if let Some(attempt) = attempt {
+            payload["proxy_attempt"] = json!(attempt);
         }
         match proxy_connection {
             Some(crate::transport::ConnectionSample::Established(duration)) => {
@@ -214,35 +241,96 @@ impl Gateway {
             }
             Some(crate::transport::ConnectionSample::DirectFailed) | None => {}
         }
+        let settlement = match (&self.recovery, &direct) {
+            (Some(store), Some(grant)) => Some((store, grant.command(&payload)?)),
+            _ => None,
+        };
         let wire = axum::body::Bytes::from(serde_json::to_vec(&payload).map_err(|_| UNAVAILABLE)?);
+        self.confirm_receipt(id, wire, settlement).await
+    }
+
+    async fn confirm_receipt(
+        &self,
+        id: &str,
+        wire: axum::body::Bytes,
+        settlement: Option<(&super::recovery::Recovery, super::settlement::Command<'_>)>,
+    ) -> Result<(), Failure> {
         // Keep one bounded foreground budget, including stalled response bodies.
-        let result = tokio::time::timeout(Duration::from_secs(5), async {
+        // A lost ACK always retries the same command with the original bytes.
+        let mut pending = false;
+        const FOREGROUND_SECONDS: i32 = 5;
+        let result = tokio::time::timeout(Duration::from_secs(FOREGROUND_SECONDS as u64), async {
             for (delay_ms, budget_ms) in [(0, 1800), (60, 1500), (240, 1400)] {
                 if delay_ms != 0 {
                     tokio::time::sleep(Duration::from_millis(delay_ms)).await;
                     self.metrics.confirmation_retries.inc();
                 }
-                let ack = self
-                    .submit_wire(id, wire.clone(), Duration::from_millis(budget_ms))
-                    .await;
+                let budget = Duration::from_millis(budget_ms);
+                let ack = if let Some((store, command)) = &settlement {
+                    store
+                        .finish_byok(&wire, command, budget, &self.metrics)
+                        .await
+                } else {
+                    self.submit_wire(id, wire.clone(), budget).await
+                };
                 if !matches!(ack, Ack::Transient) {
                     return ack;
+                }
+                if delay_ms == 0
+                    && let Some(store) = &self.recovery
+                {
+                    match store
+                        .confirm_or_defer(id, &wire, FOREGROUND_SECONDS + 1, &self.metrics)
+                        .await
+                    {
+                        Stored::Recorded => return Ack::Recorded,
+                        Stored::Refused => return Ack::Refused,
+                        Stored::Pending => {
+                            pending = true;
+                            self.metrics.deferred.inc();
+                        }
+                        Stored::Unavailable => {}
+                    }
                 }
             }
             Ack::Transient
         })
         .await
         .unwrap_or(Ack::Transient);
-        let delay = match result {
-            Ack::Recorded => return Ok(()),
-            Ack::Refused => return Err(UNAVAILABLE),
-            Ack::Transient => 5,
-            Ack::Delayed(seconds) => seconds,
+        if matches!(result, Ack::Recorded) {
+            return Ok(());
+        }
+        let Some(store) = &self.recovery else {
+            return Err(UNAVAILABLE);
         };
-        if let Some(recovery) = &self.recovery
-            && recovery
+        let confirmation = async {
+            // A retry can commit and lose its ACK too. Extend a pending lease first
+            // so that a later Retry-After also holds if the final probe times out.
+            if pending && !matches!(result, Ack::Transient) {
+                store
+                    .apply_backoff(id, 0, false, &result, &self.metrics)
+                    .await;
+            }
+            let delay = match result {
+                Ack::Refused => return false,
+                Ack::Delayed(seconds) => seconds,
+                _ => FOREGROUND_SECONDS,
+            };
+            match store
                 .confirm_or_defer(id, &wire, delay, &self.metrics)
                 .await
+            {
+                Stored::Recorded => true,
+                Stored::Pending if !pending => {
+                    self.metrics.deferred.inc();
+                    false
+                }
+                _ => false,
+            }
+        };
+        if tokio::time::timeout(super::storage::LIMIT, confirmation)
+            .await
+            .unwrap_or(false)
         {
             return Ok(());
         }
@@ -283,7 +371,10 @@ impl Gateway {
             | StatusCode::REQUEST_TIMEOUT
             | StatusCode::TOO_MANY_REQUESTS => {
                 if result.headers().contains_key(header::RETRY_AFTER) {
-                    return retry_delay(result.headers()).map_or(Ack::Refused, Ack::Delayed);
+                    return super::attempts::retry_after(result.headers())
+                        .as_ref()
+                        .and_then(retry_delay)
+                        .map_or(Ack::Refused, Ack::Delayed);
                 }
                 if result.status() == StatusCode::TOO_MANY_REQUESTS {
                     Ack::Delayed(30)
@@ -303,8 +394,7 @@ pub(super) enum Ack {
     Refused,
 }
 
-fn retry_delay(headers: &HeaderMap) -> Option<i32> {
-    let value = super::attempts::retry_after(headers)?;
+pub(super) fn retry_delay(value: &axum::http::HeaderValue) -> Option<i32> {
     let raw = value.to_str().ok()?;
     let seconds = match raw.parse::<u32>() {
         Ok(value) => u64::from(value),

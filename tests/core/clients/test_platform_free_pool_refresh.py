@@ -42,14 +42,16 @@ from tests.fixtures.llm_runtime import confirm_emulated_free, emulated_model_pol
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER)
-async def test_operator_decision_at_admission(provider: str, unique_id: str) -> None:
+async def test_operator_decision_at_admission(
+    provider: str, unique_id: str, platform_redis_client: RedisClient,
+) -> None:
     """The selecting process and Router must agree, including after a revocation."""
     settings = get_settings()
     llm = LLMConfig.model_validate({provider: {"api_key": unique_id, "api_keys": [unique_id + "-second"]}})
     replica = llm.model_copy(deep=True)
     async with session_advisory_lock(settings.database.shared_url, "tests:free_spend", provider, wait_timeout=60):
         assert await FreeProviderApproval.get(provider) is None
-        initial = (await free_spend_policies(llm))[provider]
+        initial = (await free_spend_policies(llm, platform_redis_client))[provider]
         assert initial.spend == "unconfirmed" and initial.key_count == 2
         quota = FreeProviderQuota(
             requests_per_minute=8, requests_per_day=50, project_requests_per_minute=4,
@@ -62,17 +64,17 @@ async def test_operator_decision_at_admission(provider: str, unique_id: str) -> 
         )
         try:
             await change_free_spend(llm, decision, actor_id=unique_id)
-            selected = (await free_spend_policies(llm))[provider]
+            selected = (await free_spend_policies(llm, platform_redis_client))[provider]
             assert selected.spend == "confirmed" and selected.quota == quota
             async with atomic(using="shared"):
-                assert await lock_free_spend_policy(replica, provider) == selected
+                assert await lock_free_spend_policy(replica, provider, redis=platform_redis_client) == selected
             single_key = LLMConfig.model_validate({provider: {"api_key": unique_id}})
             async with atomic(using="shared"):
-                assert (await lock_free_spend_policy(single_key, provider)).spend == "changed"
+                assert (await lock_free_spend_policy(single_key, provider, redis=platform_redis_client)).spend == "changed"
             revoke = FreeSpendDecision(provider=provider, version=selected.version, confirmation=None)
             await change_free_spend(llm, revoke, actor_id=unique_id)
             async with atomic(using="shared"):
-                assert (await lock_free_spend_policy(replica, provider)).spend == "unconfirmed"
+                assert (await lock_free_spend_policy(replica, provider, redis=platform_redis_client)).spend == "unconfirmed"
         finally:
             _ = await FreeProviderApproval.delete_by_id(provider)
 
@@ -138,6 +140,9 @@ async def test_blocked_providers_drop_out_before_refresh(seeded_pool: SeededPool
         record.context_length = 4096
         record.payload = {"max_input_tokens": 2000, "max_completion_tokens": 500}
         _ = await AIModelRecord.set(record)
+        assert await cache.read_records(catalog_router.llm) == []
+        record.last_seen_at = utcnow()
+        _ = await AIModelRecord.set(record)
         updated, = await cache.read_records(catalog_router.llm)
         assert (updated.context_length, updated.input_token_limit, updated.max_tokens) == (4096, 2000, 500)
         record.context_length = item.context_length
@@ -202,7 +207,7 @@ async def test_refresh_aa_http_500_still_publishes_healthy_provider(
         item, = parse_platform_free_models(seeded_pool.snapshot)
         record = AIModelRecord(
             context_length=8192,
-            provider="groq", model_id=f"new-{item.id}", capabilities=(AICapability.LLM_CHAT,),
+            provider="groq", model_id=f"new-{item.id}", capabilities=(AICapability.LLM_CHAT,), last_seen_at=utcnow(),
             input_modalities=("text",), output_modalities=("text",),
         )
         try:
@@ -225,6 +230,34 @@ async def test_slow_refresh_cannot_overwrite_a_newer_publication(seeded_pool: Se
         await cache._write(records, expected=seeded_pool.snapshot)
     current = await seeded_pool.client.get(seeded_pool.key)
     assert current and parse_platform_free_models(current) == []
+
+
+async def test_free_candidates_have_no_implicit_provider_cutoff(
+    seeded_pool: SeededPool, unique_id: str, catalog_router: BaseSettings,
+) -> None:
+    llm = catalog_router.llm
+    llm.openrouter = OpenRouterProviderConfig(api_key="test-key")
+    confirm_emulated_free(llm, "openrouter")
+    cache = PlatformFreeModelsCache(seeded_pool.client, catalog_router)
+    rows = [
+        AIModelRecord(
+            provider="openrouter", model_id=f"vendor/{unique_id}-{index}:free",
+            capabilities=(AICapability.LLM_CHAT,), input_modalities=("text",), output_modalities=("text",),
+            is_free=True, context_length=8192,
+        )
+        for index in range(60)
+    ]
+    try:
+        _ = await AIModelRecord.publish_catalog("openrouter", rows, authoritative=False)
+        _ = await cache.rescore()
+        assert {row.model_id for row in rows} <= {record.id for record in await cache.available_records(llm)}
+        _ = await AIModelRecord.objects.filter(ai_model_id=rows[-1].ai_model_id).update(last_seen_at=None)
+        assert "openrouter" not in await AIModelRecord.fresh_chat_catalogs(
+            frozenset({"openrouter"}), utcnow() - timedelta(seconds=30),
+        )
+        assert rows[-1].model_id not in {record.id for record in await cache.read_records(llm)}
+    finally:
+        _ = await AIModelRecord.objects.filter(ai_model_id__in=[row.ai_model_id for row in rows]).delete()
 
 
 async def test_refresh_cannot_renew_expired_prices(
@@ -324,12 +357,13 @@ async def test_rescore_removes_last_disabled_candidate(
 
 @pytest.mark.asyncio
 async def test_fetch_skips_unconfigured_provider_and_keeps_configured(
-    unique_id: str,
+    unique_id: str, platform_redis_client: RedisClient,
 ) -> None:
     groq_model = AIModelRecord(
         context_length=8192,
         provider="groq",
         model_id=f"live-{unique_id}",
+        last_seen_at=utcnow(),
         capabilities=(AICapability.LLM_CHAT,),
         input_modalities=("text",),
         output_modalities=("text",),
@@ -362,7 +396,7 @@ async def test_fetch_skips_unconfigured_provider_and_keeps_configured(
     )
     confirm_emulated_free(settings.llm, "groq")
     try:
-        snapshot = await fetch_platform_free_pool(settings)
+        snapshot = await fetch_platform_free_pool(settings, redis=platform_redis_client)
         ids = [(row.provider, row.id) for row in snapshot.records]
         assert set(ids) <= snapshot.catalog.keys()
         assert ("openrouter", openrouter_model.model_id) not in snapshot.catalog

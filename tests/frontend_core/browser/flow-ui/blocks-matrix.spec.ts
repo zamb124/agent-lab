@@ -13,7 +13,7 @@ import { FLOW_UI_BLOCK_RENDERERS } from '@platform/lib/flow-ui/blocks/registry.j
 import { CONTAINER_TYPES, blockCatalog, catalogEntry, defaultBlock, uniqueBlockId } from '../../../../apps/flows/ui/_helpers/interface-editor-domain.js';
 import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { type: 'json' };
 import schema from '../../../fixtures/flow_ui/schema.json' with { type: 'json' };
-import {q, qs, qsa, type TestEl} from '../helpers/dom.js';
+import {ensureTokensLoaded, q, qs, qsa, type TestEl} from '../helpers/dom.js';
 import type { FlowUiBlock } from '../../../../apps/flows/ui/_helpers/interface-editor-domain.js';
 
 const catalog = blockCatalog(schema);
@@ -198,9 +198,13 @@ describe('flow-ui blocks matrix', function () {
         expect(q(blockElement(element, 'avatar')!, 'img')).to.equal(null);
         expect(qs(blockElement(element, 'ok')!, 'img').getAttribute('src')).to.equal('https://example.com/a.png');
 
+        await ensureTokensLoaded();
         const relative = blockElement(element, 'relative');
         expect((relative as TestEl).dataset.renderError).to.equal('true');
-        expect(qs(relative!, '.fu-block-error').textContent).to.contain('expected absolute path or http(s) URL, got "movie.mp4"');
+        const failure = qs(relative!, '.fu-block-error');
+        expect(getComputedStyle(failure).borderRadius).to.equal('12px');
+        expect(getComputedStyle(failure).overflowWrap).to.equal('anywhere');
+        expect(failure.textContent).to.contain('expected absolute path or http(s) URL, got "movie.mp4"');
         expect(qs(blockElement(element, 'scheme')!, '.fu-block-error').textContent).to.contain('blocked scheme javascript');
 
         // Появление значения в state рисует картинку без перезагрузки холста

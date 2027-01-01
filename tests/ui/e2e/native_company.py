@@ -118,14 +118,14 @@ async def switch(device: Device, pid: str, view: PageView, target: str) -> PageV
     # exist while its icon and the service logos are still blank.
     await wait_for(view, "(() => {" + ICONS_READY + """
         const list = find(document, '.company-picker-list');
-        if (!list?.querySelector('.company-picker-item:not(.active):not(.company-picker-item--create)')) return false;
+        if (!list?.querySelector('.company-picker-item[aria-current="false"]')) return false;
         const sheet = list.getRootNode();
         const logos = sheet.querySelector('platform-services-launcher')?.shadowRoot?.querySelectorAll('.icon-wrap img');
         return logos?.length > 0 && [...logos].every(img => img.complete && img.naturalWidth > 0) && iconsReady(sheet);
     })()""")
     assert await view.evaluate("(()=>{" + FIND + """
         const list = find(document,'.company-picker-list');
-        const options = list.querySelectorAll('button:not(.active):not(.company-picker-item--create)');
+        const options = list.querySelectorAll('.company-picker-item[aria-current="false"]');
         if (options.length !== 1 || !options[0].getBoundingClientRect().height) return false;
         options[0].click();
         return true;

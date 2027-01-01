@@ -10,6 +10,9 @@
  * тост об успехе диспатчит сама фабрика (`toast.relationship_type.created`).
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { cardStack, compactCardStack } from '@platform/lib/styles/shared/glass.styles.js';
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import '@platform/lib/components/platform-button.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -86,19 +89,14 @@ export class NetworkleRelationshipTypesPage extends PlatformPage {
 
 
             .section {
+                ${cardStack}
                 background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                padding: var(--space-4);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
             }
 
             .form-grid {
                 display: grid;
                 gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, max(280px, 42%)), 1fr));
+                ${responsiveColumns('auto-fit', css`max(280px, 42%)`)}
                 align-items: start;
             }
 
@@ -125,18 +123,10 @@ export class NetworkleRelationshipTypesPage extends PlatformPage {
             .type-grid {
                 display: grid;
                 gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+                ${responsiveColumns('auto-fit', 280)}
             }
 
-            .type-card {
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                padding: var(--space-4);
-                background: var(--glass-solid-medium);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-            }
+            .type-card { ${compactCardStack} background: var(--glass-solid-medium); }
 
             .type-header {
                 display: flex;
@@ -177,12 +167,7 @@ export class NetworkleRelationshipTypesPage extends PlatformPage {
             }
 
             .badge {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs);
+                ${labelBadge}
                 background: var(--glass-solid-subtle);
                 color: var(--text-secondary);
                 border: 1px solid var(--glass-border-subtle);

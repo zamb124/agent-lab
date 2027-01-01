@@ -52,6 +52,13 @@ impl Egress {
         order.allows_replacement(self.kind(), distinct)
     }
 
+    pub fn route_id(&self) -> Option<String> {
+        match self {
+            Self::Direct => Some("direct".into()),
+            Self::Proxy { .. } => self.proxy_address()?.route_id(),
+        }
+    }
+
     fn proxy_address(&self) -> Option<ProxyAddress> {
         let Self::Proxy {
             url,

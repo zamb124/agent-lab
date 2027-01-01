@@ -1,9 +1,8 @@
-import { priceActionStyles } from '../styles/shared/price-action.styles.js';
+import { transcriptionAction, transcriptionActionStyles } from './transcription-action.js';
 import './platform-icon.js';
-import './platform-price-chip.js';
 import { html, css } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
-import { buttonFeedbackStyles, surfaceActionStyles } from '../styles/shared/button.styles.js';
+import { buttonFeedbackStyles } from '../styles/shared/button.styles.js';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 function formatDuration(seconds: number): string {
@@ -51,9 +50,8 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
         buttonFeedbackStyles,
-        surfaceActionStyles,
         css`
-        ${priceActionStyles}
+        ${transcriptionActionStyles}
             :host {
                 display: block;
                 width: min(360px, 100%);
@@ -87,14 +85,10 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                 display: flex;
                 align-items: center;
                 gap: 8px;
-                --price-target: var(--control-height-dense);
-            }
-            @media (pointer: coarse), (hover: none) {
-                .row { --price-target: var(--control-min-tap-target); }
             }
 
             .play-btn {
-                --button-height: var(--price-target);
+                --button-height: var(--dense-action-size);
                 font-size: 12px;
             }
 
@@ -152,28 +146,6 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                 background: var(--platform-audio-transcribe-bg);
                 box-shadow: inset 0 0 0 1px var(--platform-audio-transcribe-border);
             }
-            .transcribe-btn {
-                box-sizing: border-box;
-                width: var(--price-target);
-                height: var(--price-target);
-                padding: 0;
-                border: none;
-                background: transparent;
-                color: var(--platform-audio-transcribe-fg);
-                cursor: pointer;
-                font-size: 12px;
-                font-weight: 700;
-                line-height: 1;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-            }
-
-            .transcribe-btn:disabled {
-                opacity: 0.5;
-                cursor: not-allowed;
-            }
-
             .transcription {
                 font-size: 12px;
                 line-height: 1.35;
@@ -448,19 +420,7 @@ export class PlatformAudioMessagePlayer extends PlatformElement {
                         </div>
                     </div>
                     ${!this.hideTranscription && !transcribeDone
-                        ? html`
-                    <div class="price-action">
-                        <button
-                            type="button"
-                            class="transcribe-btn surface-action"
-                            title=${this.t('audio_player.transcribe_aria')}
-                            aria-label=${this.t('audio_player.transcribe_aria')}
-                            ?disabled=${transcribeLoading}
-                            @click=${this._requestTranscription}
-                        ><platform-icon name="text-fields" size="16"></platform-icon></button>
-                        <platform-price-chip action="stt" compact></platform-price-chip>
-                    </div>
-                `
+                        ? transcriptionAction(this.t('audio_player.transcribe_aria'), this._requestTranscription, transcribeLoading)
                         : ''}
                 </div>
                 ${this._renderTranscriptionBlock()}

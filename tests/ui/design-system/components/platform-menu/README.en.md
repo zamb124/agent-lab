@@ -35,6 +35,8 @@ Contract checks:
 
 ## Keyboard and accessibility
 
+Set `colored` on an item to preserve the original icon colors. An icon next to a label is decorative, so its SVG title stays out of the accessible name.
+
 The implementation explicitly matches `KeyboardEvent.key` against `Enter`, `ArrowDown`, `ArrowUp`, `Home`, `End`, ` `; this is its keyboard contract. Template accessibility is expressed through `role`, `aria-label`, `tabindex`, `aria-disabled`, role `menu`, role `presentation`, role `separator`, role `menuitem`.
 
 ## Mobile

@@ -1,3 +1,4 @@
+import { outlinedBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { openPlatformLaraAssistant } from '@platform/lib/flow-ui/shell/preferences.js';
 import { workspacePanelStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import type { OpController, SliceController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -331,16 +332,7 @@ export class FlowsEvaluationPage extends PlatformPage {
             }
 
             .pill {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-                height: 28px;
-                padding: 0 var(--space-2);
-                border-radius: var(--radius-full);
-                border: 1px solid var(--border-subtle);
-                color: var(--text-secondary);
-                font-size: var(--text-xs);
-                background: var(--glass-solid-subtle);
+                ${outlinedBadge}
             }
 
             @media (max-width: 1180px) {

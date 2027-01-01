@@ -13,7 +13,7 @@
 
 import { CoreEvents } from '../contract.js';
 import type { PlatformEvent, EffectCtx } from '../contract.js';
-import { isPlainRecord, payloadFields, stringField } from '../payload.js';
+import { isPlainRecord, payloadFields } from '../payload.js';
 import { copyTextToClipboard } from '../../utils/clipboard.js';
 import { storageGet, storageSetJson } from '../../utils/platform-storage.js';
 
@@ -80,8 +80,8 @@ export function createUiEffect(): (event: PlatformEvent, ctx: EffectCtx) => Prom
             }
             case CoreEvents.UI_CLIPBOARD_COPY_REQUESTED: {
                 const pp = payloadFields(event);
-                const text = stringField(pp.text);
-                if (text === null) {
+                const text = pp.text;
+                if (typeof text !== 'string') {
                     throw new Error('ui.effect: text is required for UI_CLIPBOARD_COPY_REQUESTED');
                 }
                 const successKey = pp.success_i18n_key;

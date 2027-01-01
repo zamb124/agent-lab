@@ -2,6 +2,7 @@
  * Дерево JSON: ключи, значения листьев, типы; base64-картинки — inline-превью.
  */
 
+import { inlineIconAction } from '../styles/shared/button.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -122,33 +123,23 @@ export class PlatformJsonTree extends PlatformElement {
             }
             .kind {
                 flex-shrink: 0;
-                margin-left: auto;
+                margin-inline-start: auto;
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
             }
             .image-toggle {
-                flex-shrink: 0;
-                width: var(--inline-action-size);
-                height: var(--inline-action-size);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
+                ${inlineIconAction}
                 color: var(--text-secondary);
-                background: transparent;
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full);
-                cursor: pointer;
-                padding: 0;
             }
-            .image-toggle:hover,
+            .image-toggle:enabled:hover,
             .image-toggle:focus-visible,
             .image-toggle[aria-pressed='true'] {
                 color: var(--accent);
                 border-color: var(--accent);
-                outline: none;
             }
             .children {
-                padding-left: var(--space-4);
+                padding-inline-start: clamp(0px, 100% - 14rem, var(--space-4));
             }
             .image-preview {
                 margin: 0 0 var(--space-2) calc(16px + var(--space-1) + var(--space-2));

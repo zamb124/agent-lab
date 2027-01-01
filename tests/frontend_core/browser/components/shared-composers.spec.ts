@@ -1,6 +1,7 @@
 import { render } from 'lit';
 import { renderManualScan } from '../../../../apps/stock/ui/pages/tsd/scan/manual-scan.js';
-import { renderPublicSearchForm } from '../../../../apps/frontend/ui/components/public-search-form.js';
+import { ensureTokensLoaded, qs } from '../helpers/dom.js';
+import { publicSearchStyles, renderPublicSearchForm } from '../../../../apps/frontend/ui/components/public-search-form.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import { expect, fixture, html } from '../helpers/render.js';
 
@@ -35,9 +36,12 @@ describe('Shared input templates', () => {
         let query = '';
         let mode = '';
 
-        const sample = new File(['data'], 'условия.txt');
+        await ensureTokensLoaded();
+        const sample = new File(['data'], 'условия_долгосрочного_сотрудничества_и_дополнения.txt');
         let files = [sample];
-        const root = await fixture<HTMLElement>(html`<section></section>`);
+        const host = await fixture<HTMLElement>(html`<section style="width: 240px"></section>`);
+        const root = host.attachShadow({ mode: 'open' });
+        root.adoptedStyleSheets = [publicSearchStyles.styleSheet!];
         const refresh = () => render(renderPublicSearchForm({
             query, mode: 'quick', placeholder: 'Поиск', files, t: (key) => key,
             onFiles: (items) => { files = items; refresh(); },
@@ -52,6 +56,14 @@ describe('Shared input templates', () => {
         const remove = root.querySelector<HTMLButtonElement>('.file-remove');
         const deep = root.querySelectorAll<HTMLButtonElement>('.mode-chip')[1];
         if (!field || !picker || !remove || !deep) throw new Error('Missing search controls');
+        const chip = qs(root, '.file-chip');
+        const name = qs(root, '.file-name');
+        const size = qs(root, '.file-size');
+        expect(name.scrollWidth).to.be.greaterThan(name.clientWidth);
+        expect(name.title).to.equal(sample.name);
+        expect(chip.scrollWidth).to.equal(chip.clientWidth);
+        expect(size.getBoundingClientRect().right).to.be.below(remove.getBoundingClientRect().left);
+        expect(remove.getBoundingClientRect().right).to.be.at.most(host.getBoundingClientRect().right);
         field.value = 'Документы';
         field.dispatchEvent(new Event('input'));
         deep.click();
@@ -59,7 +71,7 @@ describe('Shared input templates', () => {
         transfer.items.add(new File(['text'], 'договор.txt'));
         picker.files = transfer.files;
         picker.dispatchEvent(new Event('change'));
-        expect(files.map((file) => file.name)).to.deep.equal(['условия.txt', 'договор.txt']);
+        expect(files.map((file) => file.name)).to.deep.equal([sample.name, 'договор.txt']);
         expect(picker.value).to.equal('');
         expect(remove.getAttribute('aria-label')).to.contain(sample.name);
         remove.click();

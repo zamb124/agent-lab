@@ -13,6 +13,8 @@
  * показываются их родители.
  */
 
+import { inlineAlert, inlineNotice } from '@platform/lib/styles/shared/records.styles.js';
+import { toolbarIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/platform-modal-search-field.js';
 import { html, css } from 'lit';
 import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
@@ -105,18 +107,10 @@ export class WikiSidebar extends PlatformServiceNavigation {
             .search { flex: 1; min-width: 0; }
 
             .create-btn {
-                flex-shrink: 0;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                box-sizing: border-box;
-                width: var(--toolbar-action-height);
-                height: var(--toolbar-action-height);
+                ${toolbarIconAction}
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full);
                 background: var(--wiki-accent-soft);
                 color: var(--wiki-accent);
-                cursor: pointer;
             }
 
             .create-btn:hover {
@@ -214,23 +208,10 @@ export class WikiSidebar extends PlatformServiceNavigation {
             .move-pending,
             .delete-pending,
             .move-error,
-            .delete-error {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
-                margin: 0 var(--space-2) var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                font-size: var(--text-sm);
-                line-height: 1.35;
-            }
+            .delete-error { margin: 0 var(--space-2) var(--space-2); }
 
             .move-pending,
-            .delete-pending {
-                align-items: center;
-                background: color-mix(in srgb, var(--wiki-accent) 14%, transparent);
-                color: var(--text-secondary);
-            }
+            .delete-pending { ${inlineNotice} }
 
             .move-pending .spin,
             .delete-pending .spin {
@@ -244,10 +225,7 @@ export class WikiSidebar extends PlatformServiceNavigation {
             }
 
             .move-error,
-            .delete-error {
-                background: color-mix(in srgb, var(--error) 14%, transparent);
-                color: var(--error);
-            }
+            .delete-error { ${inlineAlert} }
 
             @keyframes wiki-move-spin {
                 to { transform: rotate(360deg); }

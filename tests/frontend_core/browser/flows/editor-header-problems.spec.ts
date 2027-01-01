@@ -13,7 +13,7 @@ import {
     SAMPLE_DATAFLOW_NODES,
 } from '../../helpers/flows-dataflow-fixtures.js';
 import '../../../../apps/flows/ui/components/editor/flows-editor-header.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
 const FACTORIES = [editorResource, flowsResource, flowUpdateOp, flowReloadFromBundleOp, branchRemoveOp];
 
@@ -71,8 +71,14 @@ describe('flows-editor-header problems flyout', () => {
         await elementUpdated(el);
         expect(q(shadow(el), '.problems-flyout')).to.not.equal(null);
 
+        await ensureTokensLoaded();
+        const flyout = qs(shadow(el), '.problems-flyout');
+        expect(getComputedStyle(flyout).display).to.equal('grid');
+        expect(flyout.offsetWidth).to.be.at.most(320);
         const item = qs(shadow(el), '.problem-item');
-        (item as TestEl).click();
+        const command = qs(shadow(item), 'button');
+        expect(getComputedStyle(command).borderRadius).to.equal('8px');
+        command.click();
         await elementUpdated(el);
         expect(el._problemsOpen).to.equal(false);
     });

@@ -1,3 +1,4 @@
+import { normalizeFlowCodeLanguage } from './flows-code-languages.js';
 import { asString, executionBranchId, isPlainObject } from './flows-resolvers.js';
 
 export const LARA_FLOWS_BRANCH_ID = 'flows';
@@ -71,6 +72,7 @@ export function buildLaraFlowsContext(editorStateRaw: unknown, routerParamsRaw: 
         selection_source: asString(options.selection_source),
         node_id: nodeId,
         node_type: nodeType,
+        node_language: nodeType === 'code' || nodeType === 'map' ? normalizeFlowCodeLanguage(node?.language) : '',
         branch_node_count: Object.keys(nodes).length,
         branch_edge_count: edges.length,
         editor_dirty: editorDirty,

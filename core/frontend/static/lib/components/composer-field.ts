@@ -31,3 +31,40 @@ export function installComposerSizing(host: LitElement): void {
         },
     });
 }
+
+/** Mark the first visible, writable composer of a loaded conversation once per document. */
+export function installComposerReadiness(host: LitElement, ready: () => boolean): void {
+    const name = 'linnex.composer';
+    let observed: HTMLTextAreaElement | null = null;
+    let observer: IntersectionObserver | null = null;
+    let measured = false;
+    function disconnect() {
+        observer?.disconnect();
+        observer = null;
+        observed = null;
+    }
+    host.addController({
+        hostDisconnected: disconnect,
+        hostUpdated() {
+            if (measured || !host.isConnected) return;
+            const field = ready() ? host.renderRoot.querySelector<HTMLTextAreaElement>(fieldSelector + ':read-write') : null;
+            if (observed === field) return;
+            disconnect();
+            if (!field) return;
+            if (performance.getEntriesByName(name, 'mark').length) {
+                measured = true;
+                return;
+            }
+            observed = field;
+            observer = new IntersectionObserver(entries => {
+                if (field !== observed || !entries.some(entry => entry.intersectionRatio > 0)) return;
+                if (!field.isConnected || !field.matches(':read-write')
+                    || !field.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return;
+                if (!performance.getEntriesByName(name, 'mark').length) performance.mark(name);
+                measured = true;
+                disconnect();
+            });
+            observer.observe(field);
+        },
+    });
+}

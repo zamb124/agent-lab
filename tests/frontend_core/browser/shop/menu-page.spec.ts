@@ -4,6 +4,8 @@
  * по всему поддереву.
  */
 
+import { ensureTokensLoaded, shadow, qs } from '../helpers/dom.js';
+import { expectToolbarGeometry, expectControlSpacing } from '../helpers/control-geometry.js';
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
@@ -193,6 +195,27 @@ describe('shop-menu-page: фильтрация товаров по поддер�
         return Array.from(el.shadowRoot!.querySelectorAll('.list .card .pname'))
             .map((n) => n.textContent?.trim() ?? '');
     }
+
+    it('семь команд помещаются в узкую карточку с одинаковым размером и зазором', async () => {
+        await ensureTokensLoaded();
+        const el = await fixture<HTMLElement>(html`
+            <shop-menu-page shop-id="shop_test"></shop-menu-page>
+        `);
+        seedCatalog();
+        await elementUpdated(el);
+        const card = qs<HTMLElement>(shadow(el), '.list .card');
+        card.style.inlineSize = '248px';
+        const name = qs(card, '.pname');
+        expect(name.scrollWidth).to.be.at.most(name.clientWidth);
+        expectControlSpacing([name, qs(card, '.price')], 4);
+        const actions = qs(card, '.ops');
+        const buttons = Array.from(actions.querySelectorAll('platform-button'), host => qs(shadow(host), 'button'));
+        expect(buttons.length).to.equal(7);
+        expectToolbarGeometry(buttons);
+        expectControlSpacing(buttons, 4);
+        expect(actions.scrollWidth).to.be.at.most(actions.clientWidth);
+        if (matchMedia('(hover: none)').matches) expect(getComputedStyle(actions).opacity).to.equal('1');
+    });
 
     it('выбор родителя показывает товары всего поддерева', async () => {
         const el = await fixture<HTMLElement>(html`

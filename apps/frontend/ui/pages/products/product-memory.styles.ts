@@ -1,3 +1,4 @@
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { css } from 'lit';
 
 export const memoryStyles = css`
@@ -252,7 +253,7 @@ export const memoryStyles = css`
     }
     .trial dl {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+        ${responsiveColumns('auto-fit', 13, 'rem')}
         margin: var(--space-6) auto;
         border-block: 1px solid var(--glass-border-medium);
     }

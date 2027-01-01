@@ -18,7 +18,7 @@ import {
 } from '../../a2a/constants.js';
 import { decodeCompaction, decodePart, filesFromParts, firstDataFromParts, textFromParts } from '../../a2a/parts.js';
 import { platformFileIdFromDownloadUrl } from '../../utils/platform-files-url.js';
-import { flowUIText } from '../utils/text.js';
+import { flowUISkillTitle, flowUIText, flowUIToolTitle } from '../utils/text.js';
 import { memoryActivity, type MemoryActivityEvent } from './memory-activity.js';
 import { taskInterrupt, type FlowUiTaskInterrupt } from './operator-handoff-from-task.js';
 
@@ -38,6 +38,7 @@ export interface FlowUiActivityItem {
     detail: string;
     percent?: number;
     memory?: MemoryActivityEvent;
+    skillId?: string | undefined;
 }
 
 export interface ConversationLogEntry {
@@ -201,17 +202,10 @@ export function conversationLog(task: FlowUiTask): ConversationLogEntry[] {
     return entries;
 }
 
-
-/** Ключевой аргумент local-инструмента для подписи чипа: путь, команда или паттерн. */
-function localToolTarget(args: unknown): string {
-    if (!isPlainRecord(args)) return '';
-    for (const key of ['path', 'command', 'pattern', 'source'] as const) {
-        const value = args[key];
-        if (typeof value === 'string' && value !== '') {
-            return value.length > 48 ? `${value.slice(0, 45)}…` : value;
-        }
-    }
-    return '';
+function localToolTarget(args: AnyRecord): string {
+    const value = [args.path, args.command, args.pattern, args.from, args.source]
+        .find((arg): arg is string => typeof arg === 'string' && arg.length > 0) ?? '';
+    return value.length > 48 ? `${value.slice(0, 45)}…` : value;
 }
 
 /** Чипы инструментов и ошибок нод из платформенных data-артефактов задачи. */
@@ -264,7 +258,10 @@ export function taskActivity(task: FlowUiTask, settings: FlowUIConversationSetti
             const label = memory.kind === 'retain' ? flowUIText(locale, 'memory_retain_written')
                 : memory.hitCount > 0 ? flowUIText(locale, 'memory_recall_hits', { count: String(memory.hitCount) })
                     : flowUIText(locale, 'memory_recall_empty');
-            byId.set(memory.id, {
+            // Resuming a client tool can repeat the same recall. Preserve every write and distinct result.
+            const key = memory.kind === 'retain' ? memory.id
+                : 'recall:' + JSON.stringify([memory.namespace, memory.namespaces, memory.hitCount, memory.channels, memory.entities]);
+            byId.set(key, {
                 id: memory.id, kind: memory.kind === 'recall' ? 'memory' : 'memory_retain',
                 label, detail: [names, channels].filter(Boolean).join('\n'), status: 'done', memory,
             });
@@ -272,6 +269,8 @@ export function taskActivity(task: FlowUiTask, settings: FlowUIConversationSetti
         }
         if (typeof payload.tool !== 'string' || typeof payload.tool_call_id !== 'string') continue;
         if (payload.tool === 'ask_user') continue;
+        if ((payload.tool === 'hitl_operator_task' || payload.tool === 'handoff_to_flow') && !('result' in payload)
+            && (taskInterrupt(task)?.continues || taskDialogue(task).length)) continue;
         const isSkill = payload.tool === 'load_agent_skill';
         if (isSkill ? settings.show_skill_loads === false : !showTools) continue;
         const previous = byId.get(payload.tool_call_id);
@@ -279,39 +278,32 @@ export function taskActivity(task: FlowUiTask, settings: FlowUIConversationSetti
         let detail = previous ? previous.detail : '';
         if (detailed && !isResult && payload.args && typeof payload.args === 'object') detail = JSON.stringify(payload.args);
         if (detailed && isResult && typeof payload.result === 'string') detail = payload.result.slice(0, 160);
-        const args = payload.args;
-        const skillId = isPlainRecord(args) && typeof args.agent_skill_id === 'string'
-            ? args.agent_skill_id
-            : '';
-        // Инструменты local_* исполняются на компьютере пользователя (десктопный компаньон):
-        // выделяем их отдельным kind и человеческой подписью с ключевым аргументом —
-        // пользователь с первого взгляда видит, ЧТО происходит на ЕГО машине.
-        const isLocal = !isSkill && payload.tool.startsWith('local_');
-        let label = isSkill && skillId !== '' ? skillId : (previous ? previous.label : payload.tool);
-        if (isLocal) {
-            const target = localToolTarget(args);
-            const verb = payload.tool.slice('local_'.length);
-            // result-артефакт не несёт args — сохраняем подпись с путём, собранную на call-артефакте
-            label = target !== '' ? `${verb} · ${target}` : (previous ? previous.label : verb);
-        }
+        const args = isPlainRecord(payload.args) ? payload.args : {};
+        const skill = isSkill && typeof args.agent_skill_id === 'string' && args.agent_skill_id;
+        const isLocal = payload.tool.startsWith('local_');
+        const target = isLocal && localToolTarget(args);
+        const title = skill ? flowUISkillTitle(locale, skill) : flowUIToolTitle(locale, payload.tool);
+        const label = target ? `${title} · ${target}` : skill ? title : previous?.label ?? title;
+        const outcome = payload.outcome;
+        const status = outcome === 'error' || outcome === 'rejected' || outcome === 'cancelled'
+            ? outcome : outcome === 'ok' ? 'done' : 'unconfirmed';
         byId.set(payload.tool_call_id, {
             id: payload.tool_call_id,
             kind: isSkill ? 'skill' : isLocal ? 'local_tool' : 'tool',
-            label,
-            detail,
-            status: isResult || (previous && previous.status === 'done') ? 'done' : 'running',
+            ...(isSkill ? { skillId: skill || previous?.skillId } : {}),
+            label, detail, status: isResult ? status : previous?.status ?? 'running',
         });
     }
     if (settled) {
-        for (const item of byId.values()) if (item.status === 'running') item.status = 'done';
+        const interrupted = taskStatus(task)?.state === 'TASK_STATE_INPUT_REQUIRED';
+        for (const item of byId.values()) if (item.status === 'running') item.status = interrupted ? 'waiting' : 'unconfirmed';
     }
     return [...byId.values(), ...errors];
 }
 
 /** Карточки агента в ленте: рендеры одного ``block_id`` заменяют друг друга на месте первого. */
 export function taskCards(task: FlowUiTask): AnyRecord[] {
-    const byId = isPlainRecord(task.artifactsById) ? task.artifactsById : null;
-    const artifact = byId ? byId[UI_ARTIFACT_ID] : null;
+    const artifact = isPlainRecord(task.artifactsById) ? task.artifactsById[UI_ARTIFACT_ID] : null;
     if (!isPlainRecord(artifact)) return [];
     const parts = artifact.parts;
     const cards = new Map<unknown, AnyRecord>();
@@ -320,10 +312,8 @@ export function taskCards(task: FlowUiTask): AnyRecord[] {
         if (decoded.kind !== 'ui') continue;
         const event = decoded.event;
         if (event.kind !== 'render' || event.slot_id !== CONVERSATION_SLOT_ID) continue;
-        const blocks = Array.isArray(event.blocks) ? event.blocks : [];
-        for (const block of blocks) {
-            if (!isPlainRecord(block)) continue;
-            cards.set(block.block_id, block);
+        for (const block of Array.isArray(event.blocks) ? event.blocks : []) {
+            if (isPlainRecord(block)) cards.set(block.block_id, block);
         }
     }
     return [...cards.values()];
@@ -372,9 +362,8 @@ export function taskErrorText(task: FlowUiTask, settings: FlowUIConversationSett
  * не показывается вторым пузырём: остаются только kind и действия (OAuth, ожидание оператора).
  */
 function interruptWithoutEcho(interrupt: FlowUiTaskInterrupt | null, text: string): FlowUiTaskInterrupt | null {
-    if (interrupt === null || interrupt.kind === 'user_message' || interrupt.question === '') return interrupt;
-    if (interrupt.question.trim() !== text.trim()) return interrupt;
-    return { ...interrupt, question: '' };
+    return interrupt && interrupt.kind !== 'user_message' && interrupt.question && interrupt.question.trim() === text.trim()
+        ? { ...interrupt, question: '' } : interrupt;
 }
 
 // Each ask_user call ends a response stream. Its id joins the ordered artifacts to the
@@ -424,10 +413,7 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUIConversationS
     const interrupt = resuming ? null : taskInterrupt(task);
     let text = taskText(current, RESPONSE_ARTIFACT_NAME, '\n\n');
     if (text === '' && interrupt !== null && interrupt.kind === 'user_message') text = interrupt.question;
-    if (text === '' && state === 'TASK_STATE_COMPLETED') {
-        const message = statusMessage(status);
-        text = textFromParts(message?.parts);
-    }
+    if (text === '' && state === 'TASK_STATE_COMPLETED') text = textFromParts(statusMessage(status)?.parts);
     const last = entries.at(-1);
     // A saved final model message can mirror just the last stream after earlier tool calls.
     if (last?.role === 'assistant' && !last.question
@@ -437,19 +423,20 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUIConversationS
     const closing = dialogue.at(-1);
     // A completed handoff can carry the operator's closing reply both as a
     // task result and as a dialogue event. Only the latter retains authorship.
-    if (state === 'TASK_STATE_COMPLETED' && closing?.role === 'operator' && closing.text.trim() === text.trim()) {
-        text = '';
-    }
+    if (state === 'TASK_STATE_COMPLETED' && closing?.role === 'operator' && closing.text.trim() === text.trim()) text = '';
+    const activity = taskActivity(current, settings, locale, settled).filter(item => item.kind !== 'error' || item.label !== error);
+    const skills = new Set([...activity, ...entries.flatMap(entry => entry.activity ?? [])].map(item => item.skillId));
     return {
         taskId: typeof task.id === 'string' ? task.id : '',
-        state,
-        settled,
+        state, settled,
         user: userMessageOfTask(task),
         entries,
-        activity: taskActivity(current, settings, locale, settled).filter(
-            item => item.kind !== 'error' || item.label !== error,
-        ),
-        cards: taskCards(task).filter(card => settings.show_reflection !== false || card.type !== 'reflection'),
+        activity,
+        cards: taskCards(task).filter(card => {
+            if (card.type === 'reflection') return settings.show_reflection !== false;
+            if (card.type !== 'skill_activity') return true;
+            return settings.show_skill_loads !== false && !skills.has(String(card.agent_skill_id));
+        }),
         reasoning: settings.show_reasoning === true ? taskText(current, REASONING_ARTIFACT_NAME) : '',
         text,
         author: text ? lastReplyAuthor(current) : null,

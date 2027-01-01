@@ -1,4 +1,6 @@
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
 /** Per-binding actions shared by LLM nodes and Agent Skills. */
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { css, html, nothing, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -48,12 +50,7 @@ export class FlowsToolList extends PlatformElement {
         }
         .edit { flex: 1 1 0; min-width: 0; }
         .symbol {
-            display: grid;
-            place-items: center;
-            flex: none;
-            width: var(--control-height-dense);
-            height: var(--control-height-dense);
-            border-radius: var(--radius-md);
+            ${iconTile(32)}
             color: var(--accent);
             background: var(--accent-subtle);
         }
@@ -77,10 +74,8 @@ export class FlowsToolList extends PlatformElement {
             white-space: nowrap;
         }
         .status::before {
+            ${statusDot}
             content: '';
-            inline-size: 6px;
-            block-size: 6px;
-            border-radius: var(--radius-full);
             background: var(--accent);
         }
         .status[data-strict]::before { background: var(--warning); }

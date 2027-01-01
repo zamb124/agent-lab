@@ -1,3 +1,4 @@
+import '../../../../apps/networkle/ui/components/networkle-memory-allowance.js';
 /** The real sidebar and its catalog are exercised in test_networkle_memory_connect.py. */
 import { expect, fixture, fixtureCleanup, html, nextFrame } from '../helpers/render.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
@@ -13,6 +14,19 @@ describe('Memory connection', () => {
     afterEach(() => {
         fixtureCleanup();
         resetPlatformState();
+    });
+
+    it('preserves quota units and handles exhausted and zero limits', async () => {
+        const panel = await fixture(html`<networkle-memory-allowance .allowance=${{
+            searches_used: 7, search_limit: 20, writes_used: 8, write_limit: 8,
+            storage_used_bytes: 0, storage_limit_bytes: 0,
+        }}></networkle-memory-allowance>`);
+        const meters = shadow(panel).querySelectorAll('[role=meter]');
+        expect(meters).to.have.length(3);
+        expect(meters[0]!.getAttribute('aria-valuenow')).to.equal('7');
+        expect(meters[0]!.getAttribute('aria-valuemax')).to.equal('20');
+        expect(meters[1]!.getAttribute('data-tone')).to.equal('error');
+        expect(meters[2]!.getAttribute('aria-valuenow')).to.equal('100');
     });
 
     it('uses the current destination, keeping the next bank separate from the publication', async () => {

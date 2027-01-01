@@ -1,3 +1,4 @@
+import { companyNamespaceHeader } from '@platform/lib/utils/platform-namespace-header.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -7,6 +8,7 @@ import {
     buildLaraFlowsContext,
     flattenLaraFlowsContext,
 } from '../../_helpers/lara-node-helper.js';
+import { asObject } from '../../_helpers/flows-resolvers.js';
 import { createFlowsEditorClientTools } from './flows-editor-client-tools.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
@@ -15,12 +17,14 @@ export class FlowsNodeAiHelper extends PlatformElement {
         flowId: { type: String, attribute: 'flow-id' },
         branchId: { type: String, attribute: 'branch-id' },
         nodeId: { type: String, attribute: 'node-id' },
+        draft: { attribute: false },
         nodeTitle: { type: String, attribute: false },
     }
     declare flowId: string;
     declare branchId: string;
     declare nodeId: string;
     declare nodeTitle: string;
+    declare draft?: {text: string};
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -61,7 +65,7 @@ export class FlowsNodeAiHelper extends PlatformElement {
                 text-overflow: ellipsis;
             }
             .target span { overflow-wrap: anywhere; }
-            .target .unsaved { color: var(--warning); }
+            .target .unsaved { color: var(--accent); }
 
             platform-flow-ui {
                 flex: 1 1 0;
@@ -77,7 +81,10 @@ export class FlowsNodeAiHelper extends PlatformElement {
             }
         `,
     ];
-    private _editor: ControllerFor<'flows/editor'>;
+    private readonly _companyId = this.select(state => state.auth.activeCompanyId);
+    private readonly _editor: ControllerFor<'flows/editor'> = this.useOp('flows/editor');
+    private readonly _tools = createFlowsEditorClientTools(this._editor, () => this.isConnected
+        ? { flowId: this.flowId, branchId: this.branchId, nodeId: this.nodeId } : null, key => this.t(key, null, 'flows'));
     private readonly _getExtraMetadataVariables = () => flattenLaraFlowsContext(this._nodeContext());
 
     constructor() {
@@ -86,14 +93,6 @@ export class FlowsNodeAiHelper extends PlatformElement {
         this.branchId = 'base';
         this.nodeId = '';
         this.nodeTitle = '';
-        this._editor = this.useOp('flows/editor');
-    }
-
-    private _clientToolsHandler() {
-        return createFlowsEditorClientTools(this._editor, {
-            flowId: this.flowId,
-            branchId: this.branchId,
-        });
     }
 
     _nodeContext() {
@@ -109,7 +108,9 @@ export class FlowsNodeAiHelper extends PlatformElement {
         );
     }
 
-    override render(): TemplateResult {
+    override render(): TemplateResult | typeof nothing {
+        const nodes = asObject(this._editor.state.branchData?.nodes);
+        if (!Object.hasOwn(nodes, this.nodeId)) return nothing;
         const context = this._nodeContext();
         return html`
             <div class="chat-shell">
@@ -117,7 +118,7 @@ export class FlowsNodeAiHelper extends PlatformElement {
                     <strong title=${this.nodeId}>${this.nodeTitle}</strong>
                     <platform-price-chip action="execution" compact></platform-price-chip>
                     <span>${context.target_branch_id === 'base' ? this.t('floating_panel.base_branch') : context.target_branch_id}</span>
-                    ${context.editor_dirty ? html`<span class="unsaved">${this.t('floating_panel.save_before_edit')}</span>` : nothing}
+                    ${context.editor_dirty ? html`<span class="unsaved">${this.t('floating_panel.live_draft')}</span>` : nothing}
                 </div>
                 <platform-flow-ui
                     display="panel"
@@ -126,9 +127,11 @@ export class FlowsNodeAiHelper extends PlatformElement {
                     locale="auto"
                     base-url="/flows"
                     flow-id="lara"
+                    .getRequestHeaders=${() => companyNamespaceHeader(this._companyId.value)}
+                    .composerDraft=${this.draft}
                     branch-id=${context.assistant_branch_id}
                     .getExtraMetadataVariables=${this._getExtraMetadataVariables}
-                    .clientToolsHandler=${this._clientToolsHandler()}
+                    .clientToolsHandler=${this._tools}
                 ></platform-flow-ui>
             </div>
         `;

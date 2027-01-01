@@ -140,6 +140,26 @@ impl Store {
         files: Files,
         exec: &BTreeSet<String>,
     ) -> Result<(String, u64)> {
+        self.compose_program(base, files, exec, None)
+    }
+
+    /// The map is part of the content-addressed image, outside the guest filesystem.
+    pub(crate) fn source_map(&self, image: &str) -> Result<Value> {
+        let manifest: Manifest = serde_json::from_slice(&self.metadata(image)?)?;
+        manifest.validate()?;
+        let mut config: Value = serde_json::from_slice(&self.metadata(&manifest.config.digest)?)?;
+        let map = config["io.linnex.source"].take();
+        ensure!(map.is_object(), "missing program source map");
+        Ok(map)
+    }
+
+    pub(crate) fn compose_program(
+        &self,
+        base: &str,
+        files: Files,
+        exec: &BTreeSet<String>,
+        source: Option<&Value>,
+    ) -> Result<(String, u64)> {
         let mut manifest: Manifest = serde_json::from_slice(&self.metadata(base)?)?;
         manifest.validate()?;
         let mut config: Value = serde_json::from_slice(&self.metadata(&manifest.config.digest)?)?;
@@ -166,7 +186,12 @@ impl Store {
         config["config"]["Cmd"] = json!([]);
         config["config"]["WorkingDir"] = json!("/src");
         config["rootfs"] = json!({"type":"layers","diff_ids":manifest.layers.iter().map(|d|&d.digest).collect::<Vec<_>>()});
-        manifest.config = self.bytes(CONFIG, &serde_json::to_vec(&config)?)?;
+        if let Some(source) = source {
+            config["io.linnex.source"] = source.clone();
+        }
+        let bytes = serde_json::to_vec(&config)?;
+        ensure!(bytes.len() <= 4 << 20, "oversized program metadata");
+        manifest.config = self.bytes(CONFIG, &bytes)?;
         manifest.validate()?;
         let target = self.bytes(MANIFEST, &serde_json::to_vec(&manifest)?)?;
         let mut unique = BTreeMap::new();

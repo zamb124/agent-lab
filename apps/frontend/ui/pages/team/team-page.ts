@@ -13,8 +13,10 @@
  * Защита owner: на бэке (apps/frontend/api/team.py) запрещено удалять owner и
  * снимать роль owner; UI скрывает кнопку удаления для строки владельца.
  */
+import { cardSurface } from '@platform/lib/styles/shared/glass.styles.js';
+import { mutedBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css } from 'lit';
-import { filterGroupStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { filterGroupStyles, renderFilterTag } from '@platform/lib/components/filter-tag.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-icon.js';
@@ -128,10 +130,8 @@ export class FrontendTeamPage extends PlatformPage {
                 .member-cards { display: none; }
             }
             .member-card {
+                ${cardSurface}
                 padding: var(--space-3);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
             }
             .member-card-top {
                 display: flex;
@@ -149,13 +149,7 @@ export class FrontendTeamPage extends PlatformPage {
                 gap: var(--space-1);
             }
 
-            .role-tag {
-                display: inline-block;
-                padding: 2px 8px;
-                background: var(--glass-solid-medium);
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs); color: var(--text-secondary);
-            }
+            .role-tag { ${mutedBadge} }
             .role-tag.owner { background: var(--accent); color: var(--text-on-accent); }
             platform-empty-state { margin-top: var(--space-4); }
         `,
@@ -243,21 +237,11 @@ export class FrontendTeamPage extends PlatformPage {
 
     _renderRoleFilters() {
         return html`
-            <div class="filter-group" role="group" aria-label=${this.t('team_page.col_role')}>
-                <button
-                    type="button"
-                    class="filter-tag surface-action"
-                    aria-pressed=${this._filterRole === null ? 'true' : 'false'}
-                    @click=${() => this._setFilter(null)}
-                >${this.t('team_page.filter_all')}</button>
-                ${ROLE_FILTER_KEYS.map((key) => html`
-                    <button
-                        type="button"
-                        class="filter-tag surface-action"
-                        aria-pressed=${this._filterRole === key ? 'true' : 'false'}
-                        @click=${() => this._setFilter(key)}
-                    >${this.t(`team_roles.${key}`)}</button>
-                `)}
+            <div class="filter-group spaced" role="group" aria-label=${this.t('team_page.col_role')}>
+                ${renderFilterTag(this.t('team_page.filter_all'), this._filterRole === null, () => this._setFilter(null))}
+                ${ROLE_FILTER_KEYS.map(key => renderFilterTag(
+                    this.t(`team_roles.${key}`), this._filterRole === key, () => this._setFilter(key),
+                ))}
             </div>
         `;
     }

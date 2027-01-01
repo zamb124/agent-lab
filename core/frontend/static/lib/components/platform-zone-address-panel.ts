@@ -14,6 +14,7 @@
  * номером запроса. Пагинация — серверная.
  */
 
+import { inlineIconAction } from '../styles/shared/button.styles.js';
 import { css, html, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 
@@ -140,20 +141,11 @@ export class PlatformZoneAddressPanel extends PlatformElement {
         .count b { color: var(--text-primary); font-weight: 600; }
         .count .err { color: var(--danger, #d92d20); }
         .collapse-btn {
-            margin-left: auto;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: var(--inline-action-size);
-            height: var(--inline-action-size);
-            border: none;
-            border-radius: var(--radius-full);
-            background: transparent;
+            ${inlineIconAction}
+            margin-inline-start: auto;
             color: var(--text-secondary);
-            cursor: pointer;
-            flex: none;
         }
-        .collapse-btn:hover { background: var(--accent-subtle); color: var(--accent); }
+        .collapse-btn:enabled:hover { background: var(--accent-subtle); color: var(--accent); }
         .rail {
             display: flex;
             flex-direction: column;
@@ -161,7 +153,7 @@ export class PlatformZoneAddressPanel extends PlatformElement {
             gap: var(--space-2);
             padding: var(--space-2) 0;
         }
-        .rail .collapse-btn { margin-left: 0; }
+        .rail .collapse-btn { margin-inline-start: 0; }
         .rail .rail-count {
             font-size: var(--font-size-sm, 13px);
             font-weight: 600;

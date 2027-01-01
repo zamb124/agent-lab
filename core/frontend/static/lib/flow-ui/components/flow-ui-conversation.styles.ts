@@ -1,9 +1,11 @@
 /**
  * Лента и композер блока ``conversation``. Колонка чтения по центру; ответ без коробки,
- * реплика пользователя — нейтральный пузырь справа. Токены ``--flow-ui-*`` только.
+ * реплика пользователя — нейтральный пузырь справа. Цвета задаёт тема Flow UI, размеры команд и вложений задаёт UI Kit.
  */
 
 import { css } from 'lit';
+import { actionRow, compactIconAction } from '../../styles/shared/button.styles.js';
+import { chipLabel, chipRemove, removableChip } from '../../styles/shared/chip.styles.js';
 
 export const conversationStyles = css`
     :host {
@@ -126,23 +128,25 @@ export const conversationStyles = css`
     .author { font-size: var(--flow-ui-font-size-xs, 12px); font-weight: 600; color: var(--flow-ui-muted); margin-bottom: 6px; }
     .assistant-response { color: inherit; }
     .cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--flow-ui-space-3); }
+    .cards:has(> .fu-block > button[data-action="apply_pending_action"]) {
+        display: flex; flex-wrap: wrap; gap: var(--flow-ui-space-2);
+        > .fu-block:has(> button[data-action$="_pending_action"]) { width: auto; min-width: 0; flex: 1 1 auto; }
+        button[data-action$="_pending_action"] { width: 100%; padding-inline: var(--flow-ui-space-3); border-radius: var(--flow-ui-radius-full); }
+    }
     .files { display: flex; flex-wrap: wrap; gap: 6px; }
     .files.user { align-self: flex-end; justify-content: flex-end; }
     .composer .files { width: 100%; max-height: min(140px, 20dvh); overflow-y: auto; overscroll-behavior: contain; }
     .composer-file-chip {
-        max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere;
-        display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
-        border-radius: var(--flow-ui-radius-full, var(--radius-full)); font-size: var(--flow-ui-font-size-xs, 12px);
+        ${removableChip}
         background: var(--flow-ui-card); color: var(--flow-ui-text); border: 1px solid var(--flow-ui-border);
     }
-    button.composer-file-chip { cursor: pointer; min-height: var(--flow-ui-tap); font-family: inherit; }
+    .files.user .composer-file-chip { padding-inline-end: var(--space-3); }
+    button.composer-file-chip { cursor: pointer; min-height: var(--toolbar-action-height); font-family: inherit; }
     button.composer-file-chip:hover { background: var(--flow-ui-surface-hover); }
     .composer-file-chip .fu-glyph { flex: none; filter: var(--flow-ui-glyph-filter); }
-    .composer-file-chip button {
-        flex: none; min-width: 28px; min-height: 28px; border-radius: var(--flow-ui-radius-full);
-        border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0;
-        display: inline-grid; place-items: center;
-    }
+    .file-name { ${chipLabel} }
+    .file-size { flex: none; white-space: nowrap; color: var(--flow-ui-muted); }
+    .composer-file-chip button { ${chipRemove} color: inherit; }
     .bubble.question { border-inline-start: 2px solid var(--flow-ui-accent); padding-inline-start: var(--flow-ui-space-3); box-sizing: border-box; }
     .memory-sources .entity-name {
         display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
@@ -164,22 +168,22 @@ export const conversationStyles = css`
         .memory-sources .entity-name { min-height: var(--flow-ui-tap); }
     }
     .bubble-observability-actions {
-        display: flex; align-items: center; flex-wrap: wrap; gap: var(--flow-ui-space-1);
+        ${actionRow}
+        flex-wrap: wrap;
         margin-block-start: calc(var(--flow-ui-space-1) - var(--flow-ui-space-3)); margin-inline-start: -6px;
     }
     @media (hover: hover) and (pointer: fine) {
         .task:not(:hover, :focus-within) .bubble-observability-actions .msg-action { opacity: 0; }
     }
     .msg-action {
-        width: 32px; height: 32px; padding: 0; margin: 0; border: 0; flex: none;
-        border-radius: var(--flow-ui-radius-full); background: transparent; color: var(--flow-ui-muted);
-        display: inline-grid; place-items: center; cursor: pointer;
+        ${compactIconAction}
+        color: var(--flow-ui-muted);
         transition: opacity 160ms ease, background-color 120ms ease, color 120ms ease;
     }
-    .msg-action:hover {
+    .msg-action:enabled:hover {
         color: var(--flow-ui-text); background: color-mix(in srgb, var(--flow-ui-text) 8%, transparent);
     }
-    .msg-action:active {
+    .msg-action:enabled:active {
         background: color-mix(in srgb, var(--flow-ui-text) 12%, transparent);
     }
     .msg-action:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
@@ -230,10 +234,7 @@ export const conversationStyles = css`
     }
     @media (max-width: 520px), (pointer: coarse) {
         .composer textarea { font-size: max(16px, 1em); max-height: min(160px, calc(var(--embed-height, 100dvh) * .28)); }
-        .task .msg-action { width: var(--flow-ui-tap); height: var(--flow-ui-tap); }
         .task-feed { padding-block: var(--flow-ui-space-2); scrollbar-gutter: auto; }
-        .composer .composer-file-chip { padding: 0 0 0 12px; gap: 0; }
-        .composer-file-chip button { width: var(--flow-ui-tap); height: var(--flow-ui-tap); }
         .composer { padding: 8px 10px 8px 14px; margin-bottom: 10px; }
         .greeting { padding: 12px 4px 20px; gap: 12px; }
     }

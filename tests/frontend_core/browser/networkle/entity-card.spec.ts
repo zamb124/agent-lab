@@ -265,7 +265,7 @@ describe('networkle-entity-card', () => {
         expect(neighborRows, 'neighbor rows host').to.exist;
         const nrRoot = shadow(neighborRows);
         expect(nrRoot, 'neighbor rows shadow').to.exist;
-        const scoreEl = qs(nrRoot, '.neighbor-strength-fill');
+        const scoreEl = qs(nrRoot, '.neighbor-metric [role="meter"]:not([data-tone])');
         expect(scoreEl, 'semantic match strength bar').to.exist;
     });
 });

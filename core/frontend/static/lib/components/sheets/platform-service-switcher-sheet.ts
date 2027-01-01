@@ -15,6 +15,9 @@
  * kind: 'platform.service_switcher'
  */
 
+import { choiceRow, menuStack } from '../../styles/shared/action-menu.styles.js';
+import { cardFrame } from '../../styles/shared/glass.styles.js';
+import { responsiveColumns } from '../../styles/shared/grid.styles.js';
 import { html, css } from 'lit';
 import { classMap } from 'lit/directives/class-map.js';
 import { PlatformBottomSheet } from '../layout/platform-bottom-sheet.js';
@@ -68,8 +71,8 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
             }
 
             .user-card {
+                ${cardFrame}
                 padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-lg);
                 background: var(--glass-tint-medium);
                 border: 1px solid var(--glass-border-subtle);
             }
@@ -113,41 +116,13 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
             }
 
             .company-picker-list {
+                ${menuStack}
                 margin-top: var(--space-3);
                 padding-top: var(--space-3);
                 border-top: 1px solid var(--glass-border-subtle);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
             }
 
-            .company-picker-item {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                width: 100%;
-                padding: var(--space-2) var(--space-3);
-                border: 1px solid transparent;
-                border-radius: var(--radius-lg);
-                background: var(--glass-tint-subtle);
-                color: var(--text-primary);
-                font: inherit;
-                font-size: var(--text-sm);
-                text-align: left;
-                cursor: pointer;
-                transition: background var(--motion-duration-micro), border-color var(--motion-duration-micro);
-                box-sizing: border-box;
-            }
-
-            .company-picker-item:hover {
-                background: var(--glass-tint-medium);
-            }
-
-            .company-picker-item.active {
-                border-color: var(--accent);
-                background: var(--accent-subtle);
-            }
+            .company-picker-item { ${choiceRow} }
 
             .company-picker-item-label {
                 display: flex;
@@ -156,11 +131,9 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                 min-width: 0;
             }
 
-            .company-picker-item-label span {
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
+            .company-picker-item-label span { min-width: 0; }
+            .company-picker-item-label platform-icon { flex: none; }
+            .company-picker-item > .check-icon { margin-inline-start: auto; }
 
             .company-picker-item--create {
                 border-style: dashed;
@@ -178,7 +151,7 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
 
             .links {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+                ${responsiveColumns('auto-fit', 10, 'rem')}
                 gap: var(--space-2);
             }
 
@@ -388,15 +361,12 @@ export class PlatformServiceSwitcherSheet extends PlatformBottomSheet {
                     </div>
                     ${hasCompaniesMenu && this._companyPickerOpen
                         ? html`
-                            <div class="company-picker-list" role="list">
+                            <div class="company-picker-list" role="group" aria-label=${this.t('service_switcher.company_list_aria')}>
                                 ${companies.map((company) => html`
                                     <button
                                         type="button"
-                                        class=${classMap({
-                                            'company-picker-item': true,
-                                            active: company.company_id === currentCompanyId,
-                                        })}
-                                        role="listitem"
+                                        class="company-picker-item"
+                                        aria-current=${company.company_id === currentCompanyId ? 'true' : 'false'}
                                         @click=${(e: Event) => this._switchCompanyFromPicker(company.company_id, e)}
                                     >
                                         <span class="company-picker-item-label">

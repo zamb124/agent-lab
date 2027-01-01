@@ -3,6 +3,7 @@
  * DnD между колонками → worktracker/work_item_move { work_item_id, state }.
  */
 
+import { countBadge } from '../styles/shared/badge.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -96,12 +97,9 @@ export class PlatformWorkItemBoard extends PlatformElement {
                 padding: 0 var(--space-1) var(--space-2);
             }
             .count {
-                font-weight: var(--font-medium);
+                ${countBadge}
                 color: var(--text-secondary);
                 background: var(--glass-tint-medium);
-                border-radius: var(--radius-full);
-                padding-inline: var(--space-2);
-                font-variant-numeric: tabular-nums;
                 margin-inline-start: auto;
             }
             .list {

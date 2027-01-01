@@ -5,6 +5,16 @@
 """
 
 CSS: str = """*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+.store-action{width:var(--toolbar-action-height);height:var(--toolbar-action-height);flex:none;
+  display:grid;place-items:center;border:0;border-radius:var(--radius-full);cursor:pointer}
+.store-action svg{width:var(--icon-size-sm);height:var(--icon-size-sm);fill:currentColor}
+.store-badge{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);
+  min-height:var(--badge-min-height);max-width:100%;margin-inline-start:var(--space-1);
+  padding:1px var(--space-2);border-radius:var(--radius-full);font-size:var(--text-xs);
+  font-weight:var(--font-semibold);line-height:1.25;vertical-align:middle;overflow-wrap:anywhere}
+.store-badge svg{width:12px;height:12px;fill:currentColor;flex:none}
+.pbadge{background:var(--accent);color:var(--on-accent)}
+.ptag{background:color-mix(in srgb,var(--accent) 13%,transparent);color:var(--afg)}
 ::selection{background:color-mix(in srgb,var(--accent) 32%,transparent)}
 :focus-visible{outline:2px solid var(--afg);outline-offset:2px}
 img{background:var(--card2);transition:opacity .35s ease}

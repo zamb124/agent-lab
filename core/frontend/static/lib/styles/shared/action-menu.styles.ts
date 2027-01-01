@@ -1,4 +1,5 @@
 import { css } from 'lit';
+import { countBadge } from './badge.styles.js';
 
 export const menuSurface = css`
     box-sizing: border-box;
@@ -15,30 +16,79 @@ export const menuItem = css`
     align-items: center;
     gap: var(--space-2);
     width: 100%;
-    min-height: var(--control-height-compact);
+    min-height: var(--toolbar-action-height);
     padding: var(--space-2) var(--space-3);
     border: none;
     border-radius: var(--radius-sm);
     background: transparent;
     color: var(--text-primary);
+    font-family: inherit;
     font-size: var(--text-sm);
-    text-align: left;
+    font-weight: var(--font-medium);
+    line-height: 1.4;
+    text-align: start;
+    overflow-wrap: anywhere;
     cursor: pointer;
+    &:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
+    & > platform-icon { flex: none; }
 `;
 
-export const menuTrigger = css`
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    flex: none;
-    padding: 0;
-    width: var(--dense-action-size);
-    height: var(--dense-action-size);
-    border: none;
-    border-radius: var(--radius-full);
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition: var(--motion-transition-interactive);
+export const menuStack = css`
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    gap: var(--toolbar-action-gap);
+    align-content: start;
+`;
+
+export const menuList = css`
+    ${menuSurface}
+    ${menuStack}
+`;
+
+export const compactMenuItem = css`
+    min-height: var(--dense-action-size);
+    padding: var(--space-1) var(--space-2);
+`;
+
+export const radioMenuItem = css`
+    min-height: max(var(--control-height), var(--toolbar-action-height));
+    border-radius: var(--radius-md);
+`;
+
+export const choiceRow = css`
+    ${menuItem}
+    ${radioMenuItem}
+    border: 1px solid transparent;
+    background: var(--glass-tint-subtle);
+    transition: var(--motion-transition-colors);
+    & > .choice-count {
+        ${countBadge}
+        margin-inline-start: auto;
+        background: var(--glass-tint-medium);
+        color: var(--text-secondary);
+    }
+    @media (hover: hover) and (pointer: fine) {
+        &:hover { background: var(--glass-tint-medium); }
+    }
+    &[aria-current="true"] {
+        border-color: var(--accent);
+        background: var(--accent-subtle);
+        color: var(--accent);
+    }
+`;
+
+export const suggestionList = css`
+    ${menuList}
+    max-height: min(240px, 40dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+`;
+
+export const suggestionItem = css`
+    ${menuItem}
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    &:is(:hover, :focus-visible, .active) { background: var(--glass-tint-medium); }
 `;

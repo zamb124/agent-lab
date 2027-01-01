@@ -22,6 +22,10 @@ static SECRET: LazyLock<regex::Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+pub(crate) fn sensitive(text: &str) -> bool {
+    SECRET.is_match(text)
+}
+
 // SDK nodes are [runtime type, scalar or children, optional status, optional size].
 // User keys never share a namespace with debugger metadata. Only this boundary
 // may turn a guest snapshot into data visible outside the sandbox.
@@ -75,7 +79,7 @@ impl Snapshot {
                     continue;
                 }
                 self.path.push(json!(key));
-                let next = self.read(child, SECRET.is_match(key));
+                let next = self.read(child, sensitive(key));
                 self.path.pop();
                 if let Some(v) = next {
                     out.insert(key.clone(), v);
@@ -148,7 +152,7 @@ impl Snapshot {
             // enough room for subsequent root descriptors and short scalars.
             let held = (locals.len() * 256).min(self.budget.saturating_sub(256));
             self.budget -= held;
-            if let Some(value) = self.read(node, SECRET.is_match(name)) {
+            if let Some(value) = self.read(node, sensitive(name)) {
                 if node[2] != "unassigned" {
                     variables.insert(name.clone(), value);
                 }
@@ -391,16 +395,43 @@ impl Debug {
         };
         let mut pause = snapshot.capture(&point)?;
         pause["line"] = json!(line);
+        pause["stack"] = json!(stack);
+        let command = self.suspend("paused", pause).await?;
+        self.depth = match command.as_str() {
+            "continue" => 0,
+            "into" => 64,
+            "over" => depth,
+            "out" => depth - 1,
+            _ => bail!("invalid debug command"),
+        };
+        self.replace(&command, "run").await?;
+        Ok(
+            json!({"status":"ok","state":null,"result":{"depth":self.depth,"breakpoints":self.breaks}}),
+        )
+    }
+
+    // The guest has unwound. Only the verified report survives, never the previous locals.
+    pub async fn exception(&mut self, error: &Value) -> Result<()> {
+        let until = tokio::time::Instant::from_std(self.deadline);
+        let action =
+            tokio::time::timeout_at(until, self.suspend("exception", json!({"error":error}))).await;
+        // An expired inspection must not replace the original program failure.
+        if let Ok(command) = action {
+            ensure!(command? == "finish", "invalid exception command");
+        }
+        Ok(())
+    }
+
+    async fn suspend(&mut self, kind: &str, mut pause: Value) -> Result<String> {
         let pause_id = Uuid::new_v4();
         pause["pause_id"] = json!(pause_id.to_string());
         pause["call_id"] = json!(self.call_id.to_string());
-        pause["stack"] = json!(stack);
-        pause["remaining_ms"] = json!(
-            self.deadline
-                .saturating_duration_since(std::time::Instant::now())
-                .as_millis()
+        pause["remaining_ms"] = json!(0);
+        let token = format!("{kind}:{pause_id}");
+        ensure!(
+            kind == "paused" || pause.to_string().len() <= FRAME,
+            "oversized exception"
         );
-        let token = format!("paused:{pause_id}");
         let pages = Pages::build(pause)?;
         let left = self
             .deadline
@@ -422,17 +453,7 @@ impl Debug {
             if command == token {
                 continue;
             }
-            self.depth = match command.as_str() {
-                "continue" => 0,
-                "into" => 64,
-                "over" => depth,
-                "out" => depth - 1,
-                _ => bail!("invalid debug command"),
-            };
-            self.replace(&command, "run").await?;
-            return Ok(
-                json!({"status":"ok","state":null,"result":{"depth":self.depth,"breakpoints":self.breaks}}),
-            );
+            return Ok(command);
         }
     }
 }

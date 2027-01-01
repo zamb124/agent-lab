@@ -65,6 +65,7 @@ impl From<Failure> for DeliveryFailure {
 
 pub(super) struct Delivery<'a> {
     pub route: &'a Route,
+    pub backup: Option<super::plan::Backup>,
     pub data: &'a Value,
     pub upload: Option<&'a Upload>,
     pub deadline: Instant,
@@ -93,8 +94,32 @@ impl Delivery<'_> {
         Ok(request.timeout(remaining))
     }
 
+    async fn replacement(
+        &mut self,
+        g: &Gateway,
+        headers: &HeaderMap,
+        call: &Value,
+    ) -> Result<Egress, Failure> {
+        if let Some(backup) = self.backup.take() {
+            let _timer = g.metrics.reconnects.start_timer();
+            let identity = g.identity.as_ref().ok_or(UNAVAILABLE)?;
+            identity
+                .claim_replacement(
+                    &backup.authority,
+                    call,
+                    &backup.proof,
+                    &backup.egress.route_id().ok_or(NO_ROUTE)?,
+                )
+                .await?;
+            return Ok(backup.egress);
+        }
+        let value = g.control("reconnect", Some(headers), call).await?;
+        Replacement::bind(value, &self.route.egress, call, self.route.direct_backup)
+            .ok_or(UNAVAILABLE)
+    }
+
     pub async fn send(
-        &self,
+        mut self,
         g: &Gateway,
         headers: &HeaderMap,
         call: &Value,
@@ -122,17 +147,15 @@ impl Delivery<'_> {
                 receipt.finish(Outcome::Rejected).await?;
                 return Err(NO_ROUTE.into());
             }
-            let decision = timeout_at(self.deadline, g.control("reconnect", Some(headers), call))
+            // The first connector failed before any POST. A lost approval must not strand the hold.
+            receipt.attempt = Some(super::control::ProxyAttempt::NotSent);
+            let decision = timeout_at(self.deadline, self.replacement(g, headers, call))
                 .await
-                .unwrap_or(Err(NO_ROUTE))
-                .and_then(|value| {
-                    Replacement::bind(value, &self.route.egress, call, self.route.direct_backup)
-                        .ok_or(UNAVAILABLE)
-                });
+                .unwrap_or(Err(NO_ROUTE));
             match decision {
                 Ok(next) => {
                     *proxy_replaced = true;
-                    receipt.replacement = true;
+                    receipt.attempt = Some(super::control::ProxyAttempt::Replacement);
                     receipt.proxy_connection = None;
                     egress = next;
                     g.metrics.replacements.inc();
@@ -149,13 +172,27 @@ impl Delivery<'_> {
                 if result.status().is_client_error()
                     && result.status() != StatusCode::REQUEST_TIMEOUT =>
             {
-                receipt.finish(Outcome::Rejected).await?;
                 let permitted = result
                     .headers()
                     .get_all("x-should-retry")
                     .iter()
                     .all(|v| v == "true");
                 let delay = retry_after(result.headers());
+                let depleted = matches!(
+                    result.status(),
+                    StatusCode::TOO_MANY_REQUESTS | StatusCode::PAYMENT_REQUIRED
+                );
+                receipt
+                    .finish(if depleted && self.route.free_pool {
+                        let seconds = delay
+                            .as_ref()
+                            .and_then(super::control::retry_delay)
+                            .unwrap_or(60);
+                        Outcome::RateLimited(seconds as u32)
+                    } else {
+                        Outcome::Rejected
+                    })
+                    .await?;
                 let failure = Failure::rejected(result).await;
                 let limited = failure.code == "provider_rate_limited";
                 return Err(DeliveryFailure::Rejected {

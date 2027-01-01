@@ -16,6 +16,7 @@ import core.clients.google_sheets_client as google_sheets_client_mod
 import core.config.base as config_base
 from core.config.base import BaseSettings
 from core.config.models import GoogleWorkspaceApiBases
+from scripts.testing.google_workspace import emulator_routes
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.google_api_emulator.app import create_google_api_emulator_app
 from tests.fixtures.google_api_emulator.store import EmulatorStore
@@ -83,23 +84,22 @@ def _apply_google_api_bases(
     monkeypatch.setattr(google_docs_client_mod, "get_settings", patched_get_settings)
 
 
+def authorized_store() -> EmulatorStore:
+    store = EmulatorStore()
+    store.allow_token(OAUTH_USER_TOKEN)
+    store.allow_token(SA_COMPANY_TOKEN)
+    return store
+
+
 @pytest.fixture
 async def google_api_emulator(
     emulator_server: EmulatorServer,
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[GoogleApiEmulatorHandle]:
-    store = EmulatorStore()
-    store.allow_token(OAUTH_USER_TOKEN)
-    store.allow_token(SA_COMPANY_TOKEN)
+    store = authorized_store()
     app = create_google_api_emulator_app(store)
     with emulator_server.serve(app) as base_url, ExitStack() as cleanup:
-        api_bases = GoogleWorkspaceApiBases(
-            sheets_base=f"{base_url}/v4",
-            docs_base=f"{base_url}/v1/documents",
-            drive_base=f"{base_url}/drive/v3",
-            drive_upload_base=f"{base_url}/upload/drive/v3/files",
-            token_uri=f"{base_url}/token",
-        )
+        api_bases = GoogleWorkspaceApiBases.model_validate(emulator_routes(base_url))
         _apply_google_api_bases(cleanup, monkeypatch, api_bases)
         yield GoogleApiEmulatorHandle(
             base_url=base_url,

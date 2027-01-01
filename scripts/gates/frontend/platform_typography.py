@@ -214,11 +214,10 @@ def _check_platform_element_shadow_reset(errors: list[str]) -> None:
             errors,
             "platform-element/styles.ts :host must use font-family: var(--font-sans)",
         )
-    if ":host button" not in styles_text or "font: inherit;" not in styles_text:
-        _fail(
-            errors,
-            "platform-element/styles.ts must reset :host button/input/textarea/select with font: inherit",
-        )
+    for target in ("button", "input, textarea, select"):
+        rule = re.search(r":host\s+:where\(" + re.escape(target) + r"\)\s*\{([^}]*)\}", styles_text)
+        if not rule or not re.search(r"\bfont:\s*inherit\s*;", rule[1]):
+            _fail(errors, f"platform-element/styles.ts must reset :host :where({target}) with font: inherit")
 
 
 def _check_platform_fonts_css(manifest: PlatformTypographyManifest, errors: list[str]) -> None:

@@ -11,6 +11,8 @@
  * сразу после выпуска. Позже остаётся перевыпуск с новым адресом.
  */
 
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
+import { inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -165,16 +167,8 @@ export class WikiPageAccessModal extends PlatformModal {
             }
 
             .properties-error {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
+                ${inlineAlert}
                 margin-top: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--error) 14%, transparent);
-                color: var(--error);
-                font-size: var(--text-sm);
-                line-height: 1.35;
             }
 
             .link-actions {
@@ -197,9 +191,7 @@ export class WikiPageAccessModal extends PlatformModal {
             }
 
             .link-icon-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${inlineActionRow}
                 flex-shrink: 0;
             }
 

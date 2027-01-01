@@ -273,71 +273,47 @@ class Relationship(PlatformModel):
         from_entity_id: str,
         to_entity_id: str,
     ) -> int:
-        """Пишет source_entity_id и target_entity_id рёбер компании, где конец равен from_entity_id. Возвращает сумму двух обновлений. Одинаковые id — ValueError."""
+        """Переносит рёбра при слиянии и возвращает число перенесённых связей.
+
+        Проверка уникальности срабатывает на каждом UPDATE. Сначала сравниваем
+        конечные ключи и оставляем минимальный relationship_id в каждой группе.
+        """
         if from_entity_id == to_entity_id:
             raise ValueError("from_entity_id and to_entity_id must differ")
+        endpoints = [from_entity_id, to_entity_id]
         async with atomic(using="networkle"):
-            source_rows = await cls.objects.filter(
-                company_id=company_id,
-                source_entity_id=from_entity_id,
+            edges = await (
+                cls.objects.filter(Q(source_entity_id__in=endpoints) | Q(target_entity_id__in=endpoints))
+                .filter(company_id=company_id)
+                .order_by("relationship_id")
+                .for_update()
+                .all(using="networkle")
+            )
+            seen: set[tuple[str, str, str, str]] = set()
+            redundant: list[str] = []
+            for edge in edges:
+                source = to_entity_id if edge.source_entity_id == from_entity_id else edge.source_entity_id
+                target = to_entity_id if edge.target_entity_id == from_entity_id else edge.target_entity_id
+                key = (edge.namespace, source, target, edge.relationship_type)
+                if source == target or key in seen:
+                    redundant.append(edge.relationship_id)
+                else:
+                    seen.add(key)
+            if redundant:
+                _ = await cls.objects.filter(
+                    company_id=company_id, relationship_id__in=redundant,
+                ).delete(using="networkle")
+            sources = await cls.objects.filter(
+                company_id=company_id, source_entity_id=from_entity_id,
             ).update(using="networkle", source_entity_id=to_entity_id)
-            target_rows = await cls.objects.filter(
-                company_id=company_id,
-                target_entity_id=from_entity_id,
+            targets = await cls.objects.filter(
+                company_id=company_id, target_entity_id=from_entity_id,
             ).update(using="networkle", target_entity_id=to_entity_id)
         logger.info(
-            "networkle.rewrote.entity_id.source_rows.target_rows",
-            from_entity_id=from_entity_id,
-            to_entity_id=to_entity_id,
-            source_rows=source_rows,
-            target_rows=target_rows,
+            "networkle.relationships.merged", from_entity_id=from_entity_id, to_entity_id=to_entity_id,
+            moved=sources + targets, removed=len(redundant),
         )
-        return source_rows + target_rows
-
-    @classmethod
-    async def delete_loops_and_duplicate_edges(cls, entity_id: str) -> None:
-        """В активной компании удаляет петли сущности и лишние рёбра с тем же namespace, концами и типом. Оставляет ребро с наименьшим relationship_id."""
-        company_id = require_active_company().company_id
-        rows = await cls.list_touching_in_company_unordered(entity_id, company_id)
-        deleted_count = 0
-        for relationship in rows:
-            if relationship.source_entity_id != relationship.target_entity_id:
-                continue
-            deleted = await cls.objects.filter(
-                company_id=company_id,
-                relationship_id=relationship.relationship_id,
-            ).delete()
-            if deleted > 0:
-                deleted_count += 1
-        rows = await cls.list_touching_in_company_unordered(entity_id, company_id)
-        groups: dict[tuple[str, str, str, str], list[Relationship]] = {}
-        for relationship in rows:
-            key = (
-                relationship.namespace,
-                relationship.source_entity_id,
-                relationship.target_entity_id,
-                relationship.relationship_type,
-            )
-            groups.setdefault(key, []).append(relationship)
-        for group in groups.values():
-            if len(group) <= 1:
-                continue
-            keeper = min(group, key=lambda item: item.relationship_id)
-            for relationship in group:
-                if relationship.relationship_id == keeper.relationship_id:
-                    continue
-                deleted = await cls.objects.filter(
-                    company_id=company_id,
-                    relationship_id=relationship.relationship_id,
-                ).delete()
-                if deleted > 0:
-                    deleted_count += 1
-        if deleted_count > 0:
-            logger.info(
-                "networkle.deduplicated.relationships.entity",
-                deleted_count=deleted_count,
-                entity_id=entity_id,
-            )
+        return sources + targets
 
 
 def _relationship_from_row(row: JsonValue) -> Relationship:

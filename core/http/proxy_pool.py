@@ -3,7 +3,6 @@
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from hashlib import sha256
 from threading import Lock
 from time import monotonic
 from typing import Protocol, final, runtime_checkable
@@ -63,10 +62,12 @@ def approved_proxies(
     for raw in configured_routes(urls):
         parsed = urlsplit(raw)
         server = parsed._replace(netloc=parsed.netloc.rsplit("@", 1)[-1]).geturl()
-        approval = linnex_native.approved_proxy(server, allow_http_connect, secure_destination, parsed.username is not None)
+        approval = linnex_native.approved_proxy_route(
+            server, allow_http_connect, secure_destination, parsed.username is not None,
+        )
         if approval is None:
             continue
-        origin, connect_only = approval
+        route_id, connect_only = approval
         username = password = None
         if parsed.username is not None:
             if not parsed.username or not parsed.password:
@@ -78,7 +79,6 @@ def approved_proxies(
                 continue
             if ":" in username or not username.isprintable() or not password.isprintable():
                 continue
-        route_id = sha256(origin.encode()).hexdigest()
         _ = routes.setdefault(route_id, ProxyEndpoint(server, username, password, connect_only))
     return routes
 
@@ -140,7 +140,7 @@ class ProxyPool:
         if len(self._samples) > self._capacity:
             _ = self._samples.popitem(last=False)
 
-    def routes(self, origin: str, urls: Sequence[str], limit: int) -> list[str]:
+    def routes(self, origin: str, urls: Sequence[str], limit: int, *, reserve_probe: bool = True) -> list[str]:
         """Sample cold routes once. Cooling routes are last-resort options, never duplicate a URL."""
         if limit <= 0:
             return []
@@ -150,7 +150,7 @@ class ProxyPool:
 
             samples = {url: self._fresh(origin, url, now) for url in unique}
             ranked, pending = rank_routes(samples, now, limit, self._ttl)
-            if pending is not None:
+            if reserve_probe and pending is not None:
                 self._remember(origin, ranked[0], pending)
             return ranked
 

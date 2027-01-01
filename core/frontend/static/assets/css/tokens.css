@@ -475,7 +475,12 @@
     --control-height-dense: 32px;
     --control-height-micro: 28px;
     --inline-action-size: 24px;
+    --inline-action-target: var(--inline-action-size);
     --hint-action-size: 20px;
+    --badge-min-height: 20px;
+    --badge-step-size: 24px;
+    --badge-overlay-size: 16px;
+    --regular-action-size: var(--control-height);
     --dense-action-size: var(--control-height-dense);
     --control-height-touch: 64px;
     --control-radius: 10px;
@@ -536,6 +541,7 @@
     --field-pill-number-spin-bg: var(--glass-tint-strong);
 
     --button-height: var(--control-height);
+    --icon-size-xs: 16px;
     --icon-size-sm: 18px;
     --icon-size-md: 22px;
     --icon-size-lg: 28px;
@@ -822,7 +828,9 @@
 @media (pointer: coarse), (hover: none) {
     :root {
         --toolbar-action-height: var(--control-min-tap-target);
+        --regular-action-size: var(--control-min-tap-target);
         --dense-action-size: var(--control-min-tap-target);
+        --inline-action-target: var(--control-min-tap-target);
     }
 }
 

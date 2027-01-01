@@ -221,25 +221,42 @@ class RouterControl:
     async def finish(self, delivery: RouterDelivery) -> RouterOperation:
         receipt = delivery.receipt
         operation_id = str(receipt.operation_id)
-        company_id, binding = await RouterOperation.receipt_binding(operation_id)
-        path = NetworkPath.model_validate(binding)
-        failed_primary = None
-        if receipt.proxy_attempt and (path.alternate_proxy or (path.alternate_direct and not path.can_replace)):
-            # Inference binds both routes up front. Observe the first failure only on fresh settlement.
-            if path.proxy is not None:
-                failed_primary = path.model_copy()
-            path.failed_direct = path.proxy is None
-            path.failed_proxy = path.proxy
-            path.proxy = path.alternate_proxy
-        if bool(receipt.proxy_attempt) != bool(path.failed_proxy or path.failed_direct):
-            raise RouterConflictError(operation_id, changed=True)
-        failed = receipt.proxy_connect_failed is True
-        self.egress.validate(path, receipt.proxy_connect_us, failed=failed)
+        company_id = await RouterOperation.receipt_company_id(operation_id)
+        observations: list[tuple[NetworkPath, int | None, bool]] = []
+
+        def validate_path(binding: JsonObject) -> None:
+            path = NetworkPath.model_validate(binding)
+            failed = receipt.proxy_connect_failed is True
+            changed = bool(path.failed_proxy or path.failed_direct)
+            failed_primary = None
+            if receipt.proxy_attempt == "not_sent":
+                # The claim can have committed before its response was lost. Only the first socket was opened.
+                if changed:
+                    path.proxy = path.failed_proxy
+                if (not changed and not path.can_replace) or failed != (path.proxy is not None):
+                    raise RouterConflictError(operation_id, changed=True)
+            elif receipt.proxy_attempt == "replacement":
+                if changed:
+                    if path.failed_proxy:
+                        failed_primary = path.model_copy(update={"proxy": path.failed_proxy})
+                elif not path.can_replace and (path.alternate_proxy or path.alternate_direct):
+                    # Inference binds both routes up front.
+                    if path.proxy is not None:
+                        failed_primary = path.model_copy()
+                    path.proxy = path.alternate_proxy
+                else:
+                    raise RouterConflictError(operation_id, changed=True)
+            elif changed:
+                raise RouterConflictError(operation_id, changed=True)
+            self.egress.validate(path, receipt.proxy_connect_us, failed=failed)
+            if failed_primary is not None:
+                observations.append((failed_primary, None, True))
+            observations.append((path, receipt.proxy_connect_us, failed))
+
         settled, fresh = await self.billing.settle_router_operation(
-            company_id, receipt, expected_path=binding, wire_digest=delivery.wire_digest,
+            company_id, receipt, validate_path=validate_path, wire_digest=delivery.wire_digest,
         )
         if fresh:
-            if failed_primary is not None:
-                await self.egress.observe(failed_primary, None, failed=True)
-            await self.egress.observe(path, receipt.proxy_connect_us, failed=failed)
+            for sample, micros, failed in observations:
+                await self.egress.observe(sample, micros, failed=failed)
         return settled

@@ -2,6 +2,8 @@
  * Страница выбора компании — после логина пользователь с несколькими компаниями
  * выбирает активную через core companies effect.
  */
+import { borderedCard } from '@platform/lib/styles/shared/glass.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
@@ -72,6 +74,7 @@ export class SelectCompanyPage extends PlatformPage {
                 min-height: 0;
             }
             .grid {
+                max-width: 100%;
                 display: flex;
                 flex-wrap: wrap;
                 justify-content: center;
@@ -79,20 +82,19 @@ export class SelectCompanyPage extends PlatformPage {
                 gap: var(--space-5);
             }
             .company-card {
-                position: relative;
-                box-sizing: border-box;
+                ${borderedCard}
                 display: flex;
-                flex: 0 0 auto;
                 flex-direction: column;
+                position: relative;
+                flex: 0 0 auto;
                 align-items: center;
                 justify-content: center;
                 gap: var(--space-4);
-                width: 13rem;
-                height: 13rem;
+                --company-card-size: 13rem;
+                width: min(100%, var(--company-card-size));
+                min-height: var(--company-card-size);
                 padding: var(--space-5) var(--space-4);
                 margin: 0;
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
                 background: var(--glass-bg-subtle);
                 color: var(--text-primary);
                 cursor: pointer;
@@ -105,8 +107,7 @@ export class SelectCompanyPage extends PlatformPage {
             }
             @media (min-width: 480px) {
                 .company-card {
-                    width: 14.5rem;
-                    height: 14.5rem;
+                    --company-card-size: 14.5rem;
                 }
             }
             .company-card:hover {
@@ -123,12 +124,7 @@ export class SelectCompanyPage extends PlatformPage {
                 box-shadow: 0 0 0 1px var(--accent);
             }
             .company-card-icon-wrap {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: 4.5rem;
-                height: 4.5rem;
-                border-radius: var(--radius-lg);
+                ${iconTile(64)}
                 background: var(--glass-tint-medium);
                 color: var(--accent);
             }
@@ -139,7 +135,6 @@ export class SelectCompanyPage extends PlatformPage {
                 font-size: var(--text-base);
                 font-weight: 500;
                 line-height: 1.35;
-                word-break: break-word;
                 max-width: 100%;
             }
             .create-company-secondary {
@@ -233,7 +228,7 @@ export class SelectCompanyPage extends PlatformPage {
                                         @click=${() => this._select(id)}
                                     >
                                         <span class="company-card-icon-wrap" aria-hidden="true">
-                                            <platform-icon name="building-one" size="40"></platform-icon>
+                                            <platform-icon name="building-one" size="32"></platform-icon>
                                         </span>
                                         <span class="company-card-name">${companyName(company)}</span>
                                     </button>

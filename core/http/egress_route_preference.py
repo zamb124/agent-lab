@@ -45,10 +45,10 @@ class EgressRoutePreference:
     def _configured(self) -> bool:
         return bool(self.proxy.enabled and self.proxy.proxies)
 
-    async def fastest(self, scope: str, routes: list[str]) -> str | None:
+    async def fastest(self, scope: str, routes: list[str], *, reserve_probe: bool) -> list[str] | None:
         if len(routes) < 2:
-            return routes[0] if routes else None
-        return await self._preference(self._ranking.select(scope, routes), "rank")
+            return routes
+        return await self._preference(self._ranking.select(scope, routes, reserve_probe=reserve_probe), "rank")
 
     async def record_connection(self, scope: str, route: str, seconds: float | None) -> None:
         saved = await self._preference(self._ranking.record(scope, route, seconds), "record")

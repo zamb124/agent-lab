@@ -11,27 +11,65 @@ pub(crate) fn guard_free_chat(data: &mut Value) -> Option<()> {
         let (vendor, model) = id.strip_suffix(":free")?.split_once('/')?;
         for segment in [vendor, model] {
             if !segment.starts_with(|c: char| c.is_ascii_alphanumeric())
-                || !segment.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) {
+                || !segment
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+            {
                 return None;
             }
         }
     }
-    if data.as_object()?.keys().any(|key| !matches!(key.as_str(),
-        "model" | "messages" | "stream" | "stream_options" | "max_tokens" | "max_completion_tokens" |
-        "temperature" | "top_p" | "top_k" | "frequency_penalty" | "presence_penalty" | "seed" |
-        "stop" | "response_format" | "reasoning_effort" | "reasoning" | "parallel_tool_calls" |
-        "tools" | "tool_choice" | "prompt_cache_key" | "session_id"
-    )) {
+    if data.as_object()?.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "model"
+                | "messages"
+                | "stream"
+                | "stream_options"
+                | "max_tokens"
+                | "max_completion_tokens"
+                | "temperature"
+                | "top_p"
+                | "top_k"
+                | "frequency_penalty"
+                | "presence_penalty"
+                | "seed"
+                | "stop"
+                | "response_format"
+                | "reasoning_effort"
+                | "reasoning"
+                | "parallel_tool_calls"
+                | "tools"
+                | "tool_choice"
+                | "prompt_cache_key"
+                | "session_id"
+        )
+    }) {
         return None;
     }
     for msg in data["messages"].as_array()? {
-        if !msg["content"].is_string() && !(msg["content"].is_null() && msg["tool_calls"].is_array())
-            && !msg["content"].as_array()?.iter().all(|part| part["type"] == "text" && part["text"].is_string()) {
+        if !msg["content"].is_string()
+            && !(msg["content"].is_null() && msg["tool_calls"].is_array())
+            && !msg["content"]
+                .as_array()?
+                .iter()
+                .all(|part| part["type"] == "text" && part["text"].is_string())
+        {
             return None;
         }
     }
     if let Some(tools) = data.get("tools")
-        && !tools.as_array()?.iter().all(|tool| tool["type"] == "function" && tool["function"].is_object()) {
+        && !tools
+            .as_array()?
+            .iter()
+            .all(|tool| tool["type"] == "function" && tool["function"].is_object())
+    {
+        return None;
+    }
+    if let Some(choice) = data.get("tool_choice")
+        && !matches!(choice.as_str(), Some("auto" | "none" | "required"))
+        && !(choice["type"] == "function" && choice["function"]["name"].is_string())
+    {
         return None;
     }
     data["provider"] = json!({
@@ -97,4 +135,36 @@ pub fn normalize(method: &RequestShape, reply: &mut Value) -> Option<()> {
         "search_units":usage["search_units"],"cost":usage["cost"]
     }});
     Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automatic_free_rejects_alternate_routes_and_billable_additions() {
+        let input = json!({"model":"vendor/m:free","messages":[{"role":"user","content":"test"}]});
+        for (key, value) in [
+            ("model", json!("vendor/m:online:free")),
+            ("model", json!("vendor/m:free:online")),
+            ("models", json!(["vendor/paid"])),
+            ("plugins", json!([{"id":"web"}])),
+            ("provider", json!({"allow_fallbacks":true})),
+            ("tools", json!([{"type":"web_search"}])),
+            ("tool_choice", json!({"type":"web_search"})),
+            ("messages", json!([{"content":[{"type":"file"}]}])),
+        ] {
+            let mut payload = input.clone();
+            payload[key] = value;
+            assert!(guard_free_chat(&mut payload).is_none(), "{key}");
+        }
+        let mut tools = input;
+        tools["tools"] = json!([{"type":"function","function":{"name":"read_file"}}]);
+        tools["tool_choice"] = json!("auto");
+        guard_free_chat(&mut tools).unwrap();
+        assert_eq!(
+            tools["provider"]["max_price"],
+            json!({"prompt":0,"completion":0,"request":0,"image":0})
+        );
+    }
 }

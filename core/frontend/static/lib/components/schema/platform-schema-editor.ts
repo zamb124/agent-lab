@@ -3,6 +3,7 @@
  * Presentational: value object in, schema-change { value, valid, error? } out.
  */
 
+import { inlineWarning } from '../../styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import '../platform-segmented-control.js';
@@ -127,23 +128,7 @@ export class PlatformSchemaEditor extends PlatformElement {
                 min-height: 0;
                 height: 100%;
             }
-            .banner {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--warning-border);
-                background: var(--warning-bg);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                line-height: 1.4;
-            }
-            .banner platform-icon {
-                flex-shrink: 0;
-                margin-top: 2px;
-                color: var(--warning);
-            }
+            .banner { ${inlineWarning} }
             .form-body {
                 display: flex;
                 flex-direction: column;

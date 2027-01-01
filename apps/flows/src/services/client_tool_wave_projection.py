@@ -27,6 +27,7 @@ from core.a2a.client_tools import (
     CLIENT_TOOL_CANCELLED_CONTENT,
     CLIENT_TOOL_USER_CANCELLED_CONTENT,
     ClientToolCallSpec,
+    ClientToolOutcome,
     ClientToolResultItem,
     client_tool_result_content,
 )
@@ -41,7 +42,7 @@ _CLOSE_PREFIXES_CANCELLED = (CLIENT_TOOL_CANCELLED_CONTENT, CLIENT_TOOL_USER_CAN
 
 def client_tool_replies(
     state: ExecutionState, body: ClientToolsInterrupt, *, context_id: str, task_id: str | None,
-) -> Iterator[tuple[ClientToolCallSpec, Message]]:
+) -> Iterator[tuple[ClientToolCallSpec, Message, ClientToolOutcome]]:
     """Project accepted results in call order. Never run or emit a device action here."""
     results: dict[str, ClientToolResultItem] = {}
     for item in state.client_tool_results or []:
@@ -63,10 +64,11 @@ def client_tool_replies(
         written.add(spec.tool_call_id)
         # A failed resume can be projected several times before the next durable write.
         identity = f"client-tool-result:{state.session_id}:{task_id}:{spec.tool_call_id}"
-        yield spec, build_tool_result_message(
+        reply = build_tool_result_message(
             spec.tool_call_id, content, spec.node_id, context_id=context_id, task_id=task_id,
             message_id=str(uuid.uuid5(uuid.NAMESPACE_URL, identity)),
         )
+        yield spec, reply, item.outcome if item else ClientToolOutcome.CANCELLED
 
 
 def _close_reason_from_messages(state: ExecutionState, wave_calls: list[str]) -> ClientToolWaveCloseReason:

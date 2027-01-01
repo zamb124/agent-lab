@@ -9,10 +9,11 @@
  * - Три кнопки (extraText): Promise<'confirm'|'cancel'|'extra'>
  * - Только OK (hideCancel): Promise<void> при подтверждении; при закрытии без OK — undefined
  */
+import { iconTile } from '../styles/shared/icon-tile.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformModal } from './glass-modal.js';
-import { buttonStyles, surfaceActionStyles } from '../styles/shared/button.styles.js';
+import { buttonStyles } from '../styles/shared/button.styles.js';
 import './platform-icon.js';
 import './fields/platform-field.js';
 
@@ -22,7 +23,6 @@ export class PlatformConfirmModal extends PlatformModal {
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
         buttonStyles,
-        surfaceActionStyles,
         css`
             @media (min-width: 481px) {
                 .modal.platform-confirm-panel {
@@ -53,13 +53,7 @@ export class PlatformConfirmModal extends PlatformModal {
             }
 
             .modal-icon {
-                flex-shrink: 0;
-                width: 40px;
-                height: 40px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-lg);
+                ${iconTile(40)}
                 background: var(--glass-tint-medium);
             }
 
@@ -101,37 +95,6 @@ export class PlatformConfirmModal extends PlatformModal {
                 line-height: 1.5;
             }
 
-            .platform-confirm-panel.with-review {
-                --confirm-width: min(560px, calc(100vw - 2 * var(--space-4)));
-            }
-            .review {
-                margin-block-start: var(--space-4);
-                overflow-wrap: anywhere;
-                font-size: var(--text-sm);
-            }
-            .review details {
-                padding-block: var(--space-3);
-                border-top: 1px solid var(--border-default);
-            }
-            .review .description {
-                display: block;
-                margin-block-start: var(--space-1);
-                color: var(--text-secondary);
-                font-weight: normal;
-                white-space: pre-line;
-                line-height: 1.5;
-            }
-            .review pre {
-                margin: var(--space-2) 0 0;
-                padding: var(--space-2) var(--space-3);
-                background: var(--bg-secondary);
-                border-radius: var(--radius-md);
-                border-inline-start: 3px solid var(--success);
-                white-space: pre-wrap;
-                font: var(--text-sm)/1.5 var(--font-mono);
-            }
-            .review .before { border-color: var(--error); }
-
             .confirm-title-block, .modal-message, .confirm-actions {
                 overflow-wrap: anywhere;
             }
@@ -162,7 +125,6 @@ export class PlatformConfirmModal extends PlatformModal {
         title: { type: String },
         subtitle: { type: String },
         message: { type: String },
-        changes: { attribute: false },
         variant: { type: String },
         confirmText: { type: String },
         cancelText: { type: String },
@@ -178,7 +140,6 @@ export class PlatformConfirmModal extends PlatformModal {
 
     declare subtitle: string;
     declare message: string;
-    declare changes: readonly ConfirmChange[];
     declare variant: string;
     declare confirmText: string;
     declare cancelText: string;
@@ -210,7 +171,6 @@ export class PlatformConfirmModal extends PlatformModal {
         this.title = '';
         this.subtitle = '';
         this.message = '';
-        this.changes = [];
         this.variant = 'warning';
         this.confirmText = '';
         this.cancelText = '';
@@ -259,7 +219,7 @@ export class PlatformConfirmModal extends PlatformModal {
         // Полный сброс синглтона к дефолтам — options без текста, варианта
         // или inputLabel не наследуют ничего от предыдущего вызова.
         const { signal, ...presentation } = options;
-        if (signal?.aborted || (this._resolvePromise && options.changes?.length)) return undefined;
+        if (signal?.aborted) return undefined;
         this._resolvePromise?.(undefined);
         this._resolvePromise = null;
         this._resetDefaults();
@@ -292,7 +252,6 @@ export class PlatformConfirmModal extends PlatformModal {
         } else {
             await this.requestPlatformClose();
             if (!this.open) {
-                this.changes = [];
                 this.closing = false;
                 await this.updateComplete;
             }
@@ -319,7 +278,6 @@ export class PlatformConfirmModal extends PlatformModal {
             'modal',
             'platform-confirm-panel',
             this.inputLabel ? 'with-input' : '',
-            this.changes.length ? 'with-review' : '',
             this.size,
             this._isFullscreen ? 'fullscreen' : '',
             this._isDragging ? 'dragging' : '',
@@ -365,19 +323,6 @@ export class PlatformConfirmModal extends PlatformModal {
 
                     <div class="modal-content">
                         <div class="modal-message">${this._effectiveMessage()}</div>
-                        ${this.changes.length ? html`
-                            <div class="review">
-                                ${this.changes.map(change => html`
-                                    <details ?open=${this.changes.length === 1 && !change.description}>
-                                        <summary class="surface-action">
-                                            ${change.label}
-                                            ${change.description ? html`<span class="description">${change.description}</span>` : ''}
-                                        </summary>
-                                        ${change.before !== undefined ? html`<pre class="before" dir="ltr">− ${change.before}</pre>` : ''}
-                                        ${change.after !== undefined ? html`<pre dir="ltr">+ ${change.after}</pre>` : ''}
-                                    </details>
-                                `)}
-                            </div>` : ''}
                         ${this.inputLabel
                             ? html`
                                   <platform-field
@@ -437,15 +382,7 @@ export class PlatformConfirmModal extends PlatformModal {
 
 customElements.define('platform-confirm-modal', PlatformConfirmModal);
 
-export interface ConfirmChange {
-    label: string;
-    description?: string;
-    before?: string;
-    after?: string;
-}
-
 export interface ConfirmModalOptions {
-    changes?: readonly ConfirmChange[];
     signal?: AbortSignal;
     title?: string;
     subtitle?: string;

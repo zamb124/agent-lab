@@ -260,7 +260,11 @@ impl Validation {
         );
         let lang = self.language.as_str();
         let groups = bindings(&self.capability_manifest)?;
-        let (entry, code) = syntax::prepare(
+        let syntax::Prepared {
+            entry,
+            code,
+            probes,
+        } = syntax::prepare(
             lang,
             &self.code,
             self.entrypoint.as_deref(),
@@ -274,6 +278,7 @@ impl Validation {
             "csharp" => runtime!("csharp", self.debug),
             _ => bail!("unsupported SDK"),
         };
+        let mut offset = 0;
         let mut files = Files::new();
         let mut add = |name: &str, value: String| {
             files.insert(name.into(), value.into_bytes());
@@ -300,15 +305,33 @@ impl Validation {
                 } else {
                     "user.mjs"
                 };
+                // Link both static dependencies before ready. The SDK reads the assigned
+                // request before user module evaluation. Catch errors from both evaluation
+                // and invocation at the same outer boundary.
                 add(
                     "program.mjs",
+                    r#"try {
+    await import("./entry.mjs");
+} catch (error) {
+    const {failed} = await import("./sdk.mjs");
+    failed(error);
+}
+"#
+                    .to_owned(),
+                );
+                add(
+                    "entry.mjs",
                     format!(
                         "import {{ execute }} from \"./sdk.mjs\";\nimport {{ invokeProgram }} from \"./{module}\";\nawait execute(invokeProgram);\n"
                     ),
                 );
                 add(
                     "sdk.mjs",
-                    format!("const SDK = {};\n{sdk}", serde_json::to_string(&groups)?),
+                    format!(
+                        "const SDK = {};\n{}",
+                        serde_json::to_string(&groups)?,
+                        sdk.replace("FLOW_USER_MODULE", module)
+                    ),
                 );
                 add(
                     module,
@@ -321,6 +344,7 @@ impl Validation {
                 } else {
                     "package main\n\n"
                 };
+                offset = prefix.matches('\n').count();
                 add(
                     "user.go",
                     format!("{prefix}{}\n", code.trim_end_matches('\n')),
@@ -348,30 +372,36 @@ impl Validation {
                         }
                         "using_directive" => {
                             directives.insert_str(0, &format!("{}\n", &code[item.byte_range()]));
-                            body.replace_range(item.byte_range(), "");
+                            let padding: String = code[item.byte_range()]
+                                .encode_utf16()
+                                .map(|unit| if unit == 10 { '\n' } else { ' ' })
+                                .collect();
+                            body.replace_range(item.byte_range(), &padding);
                         }
                         _ => (),
                     }
                 }
-                let user = if wrapped {
-                    format!("{directives}public sealed partial class UserCode {{\n{body}\n}}\n")
-                } else {
-                    code
-                };
-                add(
-                    "Main.cs",
-                    [
-                        sdk.replace("ENTRYPOINT", &entry),
-                        compiled(&groups, false)?,
-                        user,
-                    ]
-                    .into_iter()
-                    .map(|p| format!("namespace Program {{\n{p}\n}}\n"))
-                    .collect(),
-                );
+                let mut main = String::new();
+                for part in [sdk.replace("ENTRYPOINT", &entry), compiled(&groups, false)?] {
+                    main.push_str(&format!("namespace Program {{\n{part}\n}}\n"));
+                }
+                main.push_str("namespace Program {\n");
+                main.push_str(&directives);
+                if wrapped {
+                    main.push_str("public sealed partial class UserCode {\n");
+                }
+                offset = main.matches('\n').count();
+                main.push_str(&body);
+                if wrapped {
+                    main.push_str("\n}");
+                }
+                main.push_str("\n}\n");
+                add("Main.cs", main);
             }
             _ => bail!("unsupported SDK"),
         }
+        let map = crate::diagnostic::SourceMap::new(lang, entry, &self.code, offset, probes);
+        files.insert(crate::diagnostic::MAP.into(), serde_json::to_vec(&map)?);
         Ok(files)
     }
 }
@@ -436,7 +466,7 @@ mod tests {
             assert_eq!(recipe["invoke"]["input"], "stdin_json");
             assert_eq!(recipe["invoke"]["output"], "json");
             if language == "csharp" {
-                assert_eq!(files.len(), 2);
+                assert_eq!(files.len(), 3);
                 assert!(files.contains_key("Main.cs"));
                 assert_eq!(recipe["build"]["steps"].as_array().unwrap().len(), 1);
                 assert_eq!(recipe["build"]["outputs"], json!(["program.dll"]));

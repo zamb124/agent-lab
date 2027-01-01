@@ -1,3 +1,5 @@
+import { regularIconAction } from '../styles/shared/button.styles.js';
+import { iconTile } from '../styles/shared/icon-tile.styles.js';
 import { html, css, nothing, type TemplateResult } from 'lit';
 import type { PlatformElement } from '../platform-element/index.js';
 import { buildWorkItemFileCreateSpecJson } from '../utils/file-create-spec.js';
@@ -108,7 +110,7 @@ export const taskPanelStyles = css`
         color: var(--text-secondary);
         flex-shrink: 0;
     }
-    .head-title, .head-actions, .icon-btn {
+    .head-title, .head-actions {
         display: inline-flex;
         align-items: center;
         gap: var(--space-2);
@@ -116,20 +118,13 @@ export const taskPanelStyles = css`
     .head-title { font-size: var(--text-sm); font-weight: var(--font-medium); }
     .head-actions { gap: var(--space-1); }
     .icon-btn {
-        width: var(--control-height);
-        height: var(--control-height);
-        justify-content: center;
+        ${regularIconAction}
         background: transparent;
         border: none;
         color: inherit;
-        cursor: pointer;
-        border-radius: var(--radius-full);
     }
     .icon-btn:hover { background: var(--glass-tint-medium); color: var(--text-primary); }
     .icon-btn:focus-visible { outline: 2px solid var(--accent); }
-    @media (pointer: coarse) {
-        .icon-btn { width: var(--control-min-tap-target); height: var(--control-min-tap-target); }
-    }
     .task-relations {
         border-top: 1px solid var(--border-subtle);
         padding-top: var(--space-4);
@@ -158,11 +153,7 @@ export const taskPanelStyles = css`
     .task-relations .relation:hover { background: var(--glass-tint-medium); }
     .relation:focus-visible { outline: 2px solid var(--accent); }
     .relation-icon {
-        display: grid;
-        place-items: center;
-        width: var(--control-height);
-        height: var(--control-height);
-        border-radius: var(--radius-md);
+        ${iconTile(44)}
         color: var(--accent);
         background: var(--accent-subtle);
     }

@@ -5,8 +5,10 @@
  * чтобы не клиппилось overflow/contain у island и списков.
  */
 
+import { borderedCard } from '@platform/lib/styles/shared/glass.styles.js';
 import { responseVersion } from '@platform/lib/utils/work-item-state.js';
-import { menuItem, menuSurface, menuTrigger } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
+import { menuItem, menuList } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css, render } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { openWorkItemDetail, isMobileViewport } from '@platform/lib/utils/work-item-deeplink.js';
@@ -71,9 +73,8 @@ export class WorktrackerWorkItemCard extends PlatformElement {
                 background: transparent;
             }
             :host([variant="card"]) .shell {
-                border: 1px solid var(--glass-border-subtle);
+                ${borderedCard}
                 background: var(--worktracker-surface-bg);
-                border-radius: var(--radius-lg);
                 padding: var(--space-3);
                 min-height: auto;
                 box-shadow: var(--glass-shadow-subtle);
@@ -114,8 +115,7 @@ export class WorktrackerWorkItemCard extends PlatformElement {
                 flex-shrink: 0;
                 align-self: center;
             }
-            .menu-trigger { ${menuTrigger} }
-            .menu-trigger:hover,
+            .menu-trigger { ${compactIconAction} }
             .menu-wrap[data-open="true"] .menu-trigger {
                 background: var(--glass-solid-medium);
                 color: var(--text-primary);
@@ -231,7 +231,7 @@ export class WorktrackerWorkItemCard extends PlatformElement {
                 position: fixed;
                 z-index: var(--platform-popover-z-index);
                 min-width: 11rem;
-                ${menuSurface}
+                ${menuList}
             }
             [data-wt-work-item-card-menu] .menu-item { ${menuItem} }
             [data-wt-work-item-card-menu] .menu-item:hover {

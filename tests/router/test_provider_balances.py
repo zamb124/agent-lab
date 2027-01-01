@@ -2,12 +2,18 @@
 
 import pytest
 from fastapi import FastAPI, Request
+from oxyde import atomic
 
 from apps.frontend.di import FrontendDi
 from core.ai.company_settings import CompanyAIProviders, encrypt_secret
+from core.ai.free_pool import PlatformFreeModelsCache, lock_free_candidate
+from core.ai.free_spend import FreeSpendDecision, change_free_spend
 from core.ai.inference import invoke
-from core.ai.provider_balances import ai_sources, company_ai_accounts
-from core.ai.providers.specs import BALANCE_ENDPOINTS
+from core.ai.models import AIModelRecord, FreeProviderApproval
+from core.ai.provider_balances import ai_sources, company_ai_accounts, free_limit_connections
+from core.ai.providers import AICapability
+from core.ai.providers.specs import BALANCE_ENDPOINTS, LLM_PROVIDER_DEFAULT_BASE_URLS
+from core.clients.redis_client import RedisClient
 from core.config import BaseSettings, ProxyConfig
 from core.config.models import (
     AITunnelProviderConfig,
@@ -22,11 +28,110 @@ from core.config.models import (
     ZAIProviderConfig,
 )
 from core.config.router_egress import RouterEgressPolicy
+from core.db.advisory_lock import session_advisory_lock
 from core.provider_balances import BalanceSource, BlockedBalanceSource
 from core.request_scope import CompanyScope
 from core.types import JsonObject
 from tests.fixtures.auth import seed_principal
 from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.platform_redis_stores import FreeCatalog
+
+
+async def test_openrouter_automatic_free_requires_every_key_and_live_price(
+    catalog_router: BaseSettings, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch,
+    platform_free_cache_key: str, platform_redis_client: RedisClient, free_catalog: FreeCatalog, unique_id: str,
+) -> None:
+    """Signed read via real gateway, catalog publication, selection, admission and opt-out."""
+    supplier = FastAPI()
+    llm = catalog_router.llm
+    cache = PlatformFreeModelsCache(platform_redis_client, catalog_router)
+    counters = {"first": 993, "second": 994}
+    ceilings = {"first": 1000, "second": 1000}
+    caps: dict[str, int | None] = {"first": 0, "second": None}
+    calls: list[str] = []
+    unavailable = False
+
+    @supplier.get("/v1/key")
+    async def key(request: Request) -> JsonObject:
+        token = request.headers["authorization"].removeprefix("Bearer ")
+        calls.append(token)
+        if unavailable and token == "second":
+            return {"data": {"limit": 0}}
+        return {"data": {
+            "limit": caps[token], "limit_remaining": 0, "label": "private",
+            "free_model_daily_requests": {
+                "used": counters[token], "limit": ceilings[token], "remaining": ceilings[token] - counters[token],
+            },
+        }}
+
+    provider = "openrouter"
+    model = f"vendor/{unique_id}:free"
+    assert platform_free_cache_key
+    for model_id in (model, model[:-5], model + ":online", "vendor/alias:online:free"):
+        await free_catalog.put(AIModelRecord(
+            provider=provider, model_id=model_id, capabilities=(AICapability.LLM_CHAT,), context_length=8192,
+            input_modalities=("text",), output_modalities=("text",), is_free=True, free_reason="zero_price_catalog",
+        ))
+    async with session_advisory_lock(catalog_router.database.shared_url, "tests:free_spend", provider, wait_timeout=60):
+        assert await FreeProviderApproval.get(provider) is None
+        with emulator_server.serve(supplier) as origin:
+            monkeypatch.setitem(LLM_PROVIDER_DEFAULT_BASE_URLS, provider, origin + "/v1")
+            llm.openrouter = OpenRouterProviderConfig(
+                base_url=origin + "/v1", api_key="first", api_keys=["second"], billing_api_key="must-not-leave",
+            )
+            one = free_limit_connections(llm)[0]
+            refused = await invoke("balance", {"model": one.revision}, timeout=5, purpose="free_limits", provider=provider, byok=True)
+            assert refused.status_code == 403 and not calls
+            response = await invoke("balance", {"model": one.revision}, timeout=5, purpose="free_limits", provider=provider)
+            assert response.json() == {"limit": 1000, "used": 993, "blocked": True}
+            await cache.refresh_limits()
+            assert calls == ["first", "first", "second"]
+            assert (await cache.policies(llm))[provider].spend == "unconfirmed"
+            caps["second"] = 0
+            await cache.refresh_limits()
+            _ = await cache.rescore()
+            current = (await cache.policies(llm))[provider]
+            assert current.spend == "automatic" and current.daily_remaining is not None
+            assert 0 < current.daily_remaining <= 6
+            assert current.quota and current.quota.requests_per_day == 1000
+            assert [r.id for r in await cache.available_records(llm) if unique_id in r.id] == [model]
+            unavailable = True
+            await cache.refresh_limits()
+            assert (await cache.policies(llm))[provider].spend == "unconfirmed"
+            assert not any(r.id == model for r in await cache.read_records(llm))
+            unavailable = False
+            ceilings["first"], counters["first"] = 50, 0
+            await cache.refresh_limits()
+            mixed = (await cache.policies(llm))[provider]
+            assert mixed.quota and mixed.quota.requests_per_day == 50
+            assert mixed.daily_remaining is not None and 0 < mixed.daily_remaining <= 6
+            ceilings["first"], counters["first"] = 1000, 993
+            await cache.refresh_limits()
+            async with atomic(using="shared"):
+                policy = await cache.lock_policy(llm, provider, unique_id)
+                assert policy.spend == "automatic" and await lock_free_candidate(llm, provider, model, policy)
+                _ = await AIModelRecord.objects.filter(provider=provider, model_id=model).update(is_free=False)
+                assert not await lock_free_candidate(llm, provider, model, policy)
+            assert not any(r.id == model for r in await cache.read_records(llm))
+            _ = await AIModelRecord.objects.filter(provider=provider, model_id=model).update(is_free=True)
+            counters["first"] = 1000
+            await cache.refresh_limits()
+            assert (await cache.policies(llm))[provider].upstream_wait > 0
+            assert not any(r.id == model for r in await cache.available_records(llm))
+            counters["first"] = 998
+            await cache.refresh_limits()
+            assert any(r.id == model for r in await cache.available_records(llm))
+            llm.openrouter.api_keys = ["other"]
+            assert not any(r.id == model for r in await cache.read_records(llm))
+            llm.openrouter.api_keys = ["second"]
+            try:
+                await change_free_spend(llm, FreeSpendDecision(
+                    provider=provider, version=current.version, confirmation=None,
+                ), actor_id=unique_id)
+                await cache.refresh_limits()
+                assert (await cache.policies(llm))[provider].spend == "unconfirmed"
+            finally:
+                _ = await FreeProviderApproval.delete_by_id(provider)
 
 
 async def test_balance_grants_are_account_bound_and_project_only_amounts(

@@ -19,16 +19,16 @@
 - `node_type`: `{node_type}`
 - `editor_dirty`: `{editor_dirty}`
 
-Тело ноды получай через **flows_get_node**. Tools читают сохранённый flow; при `editor_dirty=true` сначала попроси сохранить.
+Тело ноды получай через **flows_get_node**. При `editor_dirty=true` читай черновик без сохранения.
 
 ## Как работает Flows
 
-Передавай `target_branch_id` в параметр `branch_id`. Используй `node_type` для выбора полей и проверяй их по сохранённой ноде.
+Передавай `target_branch_id` в параметр `branch_id`. Используй `node_type` для выбора полей и проверяй их по открытой ноде.
 
 ## Инструменты
 
 - **flows_get_node** — полное тело выбранной ноды.
-- **flows_patch_node** — только текущая нода: `mode=propose`, затем `mode=apply` после подтверждения.
+- **flows_patch_node** для текущей ноды — `mode=propose`, при source=editor дождись решения во вкладке. Только для серверного действия после подтверждения используй `mode=apply` с `pending_action_id`.
 
 Не меняй flow-level поля, другие ноды, resources, edges или triggers из этой specialization.
 

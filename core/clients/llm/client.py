@@ -587,11 +587,14 @@ class LLMClient:
         last_error: BaseException | None = None
         attempts = 0
         bound_slots: set[int] = set()
+        limited_providers: set[str] = set()
         pending: deque[tuple[int, LLMCallConfig, int | None]] = deque(
             (index, candidate, None) for index, candidate in enumerate(candidates)
         )
         while pending:
             candidate_index, candidate, rejected_tokens = pending.popleft()
+            if isinstance(candidate, PoolCandidate) and candidate.provider in limited_providers:
+                continue
             if rejected_tokens is None and isinstance(candidate, PoolCandidate) and candidate.pool_slot in bound_slots:
                 continue
             connection = candidate.connection_id
@@ -722,6 +725,8 @@ class LLMClient:
                     await self._cooldown_candidate(candidate, exc)
                 if yielded_any or not refused:
                     raise
+                if isinstance(candidate, PoolCandidate) and router_error_code(exc) == "provider_rate_limited":
+                    limited_providers.add(candidate.provider)
                 logger.warning(
                     "llm.candidate_refused",
                     provider=candidate.provider,

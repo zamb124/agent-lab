@@ -84,10 +84,11 @@ export class EditorFullscreenController {
         this.host.fullscreen = false;
     }
 
-    renderButton() {
+    renderButton(toolbar = false) {
         const label = this.host.t(this.host.fullscreen ? 'modal.fullscreen_exit' : 'modal.fullscreen_enter', undefined, 'platform');
         return html`
             <platform-button class="editor-header-trailing" variant="ghost" icon-only
+                ?toolbar=${toolbar} density=${toolbar ? 'compact' : 'default'}
                 title=${label} aria-label=${label} @click=${() => { this.host.fullscreen = !this.host.fullscreen; }}>
                 <platform-icon name=${this.host.fullscreen ? 'collapse' : 'fullscreen'} size="20"></platform-icon>
             </platform-button>

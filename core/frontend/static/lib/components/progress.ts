@@ -2,6 +2,11 @@ import { css, html, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 
+export const compactProgressTrack = css`
+    block-size: 3px;
+    background: color-mix(in srgb, currentColor 15%, transparent);
+`;
+
 export const progressStyles = css`
     .progress-track {
         display: block;
@@ -13,17 +18,17 @@ export const progressStyles = css`
     .progress-track > span {
         display: block;
         height: 100%;
-        background: var(--accent);
-        transform-origin: left;
+        border-radius: inherit;
+        background: var(--progress-fill, var(--accent));
+        transform: translateX(var(--progress-offset, 0%));
         transition: transform var(--motion-duration-micro) var(--motion-ease-standard);
     }
-    .progress-track:dir(rtl) > span { transform-origin: right; }
+    .progress-track:dir(rtl) > span { transform: translateX(calc(-1 * var(--progress-offset, 0%))); }
     .progress-track[data-tone="success"] > span { background: var(--success); }
     .progress-track[data-tone="error"] > span { background: var(--error); }
     .progress-track:not([aria-valuenow]) > span {
         width: 36%;
         margin-inline: auto;
-        border-radius: inherit;
         transition: none;
     }
     @media (prefers-reduced-motion: no-preference) {
@@ -42,29 +47,35 @@ export const progressStyles = css`
 
 type Tone = 'success' | 'error';
 
-/** A quota is a measurement, independent of any operation in progress. */
-export function renderMeter(label: string, percent: number, tone?: Tone): TemplateResult {
-    return renderTrack('meter', label, percent, tone);
+/** A number is a percentage. A range keeps the original units for assistive technology. */
+type Measurement = number | { value: number; max: number };
+
+/** A null label is reserved for decorative meters beside an equivalent text value. */
+export function renderMeter(label: string | null, measurement: Measurement, tone?: Tone): TemplateResult {
+    return renderTrack('meter', label, measurement, tone);
 }
 
 /** null means that the operation has no known total. */
 export function renderProgress(
-    label: string, percent: number | null, tone?: Tone,
+    label: string, measurement: Measurement | null, tone?: Tone,
 ): TemplateResult {
-    return renderTrack('progressbar', label, percent, tone);
+    return renderTrack('progressbar', label, measurement, tone);
 }
 
 function renderTrack(
-    role: 'meter' | 'progressbar', label: string, percent: number | null, tone?: Tone,
+    role: 'meter' | 'progressbar', label: string | null, measurement: Measurement | null, tone?: Tone,
 ): TemplateResult {
-    if (percent !== null && !Number.isFinite(percent)) {
-        throw new Error('renderProgress: expected a finite percentage or null');
+    const { value: raw, max } = measurement !== null && typeof measurement === 'object'
+        ? measurement : { value: measurement, max: 100 };
+    if (!Number.isFinite(max) || max <= 0 || (raw !== null && !Number.isFinite(raw))) {
+        throw new Error('renderProgress: expected a finite value and a positive maximum');
     }
-    const value = percent === null ? null : Math.max(0, Math.min(100, percent));
+    const value = raw === null ? null : Math.max(0, Math.min(max, raw));
     return html`
-        <span class="progress-track" role=${role} aria-label=${label} aria-valuemin="0" aria-valuemax="100"
+        <span class="progress-track" role=${role} aria-label=${label ?? nothing}
+            aria-hidden=${label === null ? 'true' : nothing} aria-valuemin="0" aria-valuemax=${max}
             aria-valuenow=${value ?? nothing} data-tone=${tone ?? nothing}>
-            <span style=${styleMap({ transform: value === null ? null : `scaleX(${value / 100})` })}></span>
+            <span style=${styleMap({ '--progress-offset': value === null ? null : `${100 * (value / max - 1)}%` })}></span>
         </span>
     `;
 }

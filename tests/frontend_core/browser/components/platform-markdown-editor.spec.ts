@@ -12,6 +12,7 @@ import {
     oneEvent,
     aTimeout,
 } from '../helpers/render.js';
+import { expectControlSpacing, expectToolbarGeometry } from '../helpers/control-geometry.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { seedPlatformMarkdownEditorI18n, platformEn } from '../helpers/seed-platform-i18n.js';
@@ -272,6 +273,22 @@ describe('platform-markdown-editor modes & chrome', () => {
         expect(() => editor._setMode('')).to.throw(/unsupported mode/);
     });
 
+    it('keeps long code inside the preview and styles inline code only once', async () => {
+        await ensureTokensLoaded();
+        const editor = await mountDocument({
+            readonly: true,
+            viewMode: 'preview',
+            value: '`run`\n\n~~~\n' + 'x'.repeat(160) + '\n~~~',
+        });
+        editor.style.width = '280px';
+        const preview = qs(shadow(editor), '.preview-container');
+        const block = qs(preview, 'pre');
+        expect(getComputedStyle(block).borderRadius).to.equal('12px');
+        expect(getComputedStyle(qs(preview, 'p code')).borderRadius).to.equal('6px');
+        expect(getComputedStyle(qs(block, 'code')).paddingInlineStart).to.equal('0px');
+        expect(preview.scrollWidth).to.be.at.most(preview.clientWidth);
+    });
+
     it('mode tabs switch via UI', async () => {
         const editor = await mountDocument({ value: 'body' });
         const tabs = qsa(shadow(editor), '.mode-tab');
@@ -313,6 +330,22 @@ describe('platform-markdown-editor modes & chrome', () => {
         expect(toolbar.scrollWidth).to.equal(toolbar.clientWidth);
         expect(toolbar.offsetHeight).to.be.at.most(48);
         expect(qs(root, '.mode-tab-label').offsetWidth).to.equal(0);
+        const voice = shadow(qs(toolbar, 'platform-voice-dictation'));
+        const viewport = qs(toolbar, '.format-commands');
+        const commands = qsa(viewport, '.tool-btn');
+        const dictation = qs(voice, '.price-action');
+        // Offscreen commands are clipped by the scrollport. Check both layout boundaries.
+        expectControlSpacing(commands, 4);
+        expectControlSpacing([viewport, dictation], 4);
+        expectToolbarGeometry([...commands, dictation]);
+        const last = commands[commands.length - 1]!;
+        last.focus();
+        await waitUntil(() => last.getBoundingClientRect().right <= viewport.getBoundingClientRect().right + 1, 'last command visible');
+        expectControlSpacing([last, dictation], 4);
+        const voiceButton = qs(voice, 'button').getBoundingClientRect();
+        const price = qs(shadow(qs(voice, 'platform-price-chip')), 'button').getBoundingClientRect();
+        expect(price.height).to.equal(voiceButton.height);
+        expect(price.top).to.equal(voiceButton.top);
         const insert = qs(root, '.tool-btn.mono');
         expect(insert.innerText.trim()).to.equal('{x}');
         expect(insert.getAttribute('aria-label')).to.equal('{variable}');

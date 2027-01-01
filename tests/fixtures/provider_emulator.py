@@ -26,6 +26,7 @@ from tests.fixtures.emulators import EmulatorServer
 def _chat(model: str) -> JsonObject:
     return {
         "id": model,
+        "context_length": 32768,
         "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
         "supported_parameters": ["tools", "json_schema"],
         "features": ["TEXT_TO_TEXT", "TOOLS"],
@@ -34,12 +35,19 @@ def _chat(model: str) -> JsonObject:
 
 
 def _model_id(provider: str) -> str:
+    if provider == "openai":
+        return "gpt-4o-mini"
     return f"gpt-fixture-{provider}:free" if provider == "bothub" else f"gpt-fixture-{provider}"
 
 
 def _catalog(provider: str, section: str, request: Request) -> JsonValue:
     chat = _model_id(provider)
     vector = "text-embedding-fixture"
+    if provider == "openai":
+        return {"object": "list", "data": [{"id": name} for name in (
+            chat, "gpt-4.1", "gpt-4o-mini-tts", "gpt-4o-transcribe", "gpt-5.2-pro",
+            "gpt-image-2", "text-embedding-3-small", "gpt-unknown",
+        )]}
     if provider == "requesty":
         return {
             "object": "list",
@@ -47,6 +55,7 @@ def _catalog(provider: str, section: str, request: Request) -> JsonValue:
                 {
                     "id": chat,
                     "api": "chat",
+                    "context_window": 32768,
                     "supports_output_text": True,
                     "input_price": 0,
                     "output_price": 0,
@@ -133,7 +142,8 @@ def local_providers(
                 ]
             }
         assert provider in EMBEDDING_PROVIDER_SLUGS and section.endswith("/embeddings")
-        return {"data": [{"index": 0, "embedding": [0.25, 0.5, 0.75]}]}
+        vector = [0.25, 0.5, 0.75] * (512 if provider == "openai" else 1)
+        return {"data": [{"index": 0, "embedding": vector}]}
 
     with emulator_server.serve(app) as origin:
         # Both HF discovery and the probe have a separate, fixed upstream.

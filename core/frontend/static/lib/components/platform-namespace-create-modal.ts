@@ -18,6 +18,8 @@
  * и закрывается; CREATE_FAILED оставляет форму открытой с драфтом.
  */
 
+import { renderNamespaceTemplates } from './namespace-template-picker.js';
+import { pickerGridStyles } from './platform-picker-card.js';
 import { html, css } from 'lit';
 import { PlatformFormModal } from './glass-form-modal.js';
 import { setPlatformNamespaceSelection } from '../utils/platform-namespace.js';
@@ -26,14 +28,13 @@ import type { SelectController } from '../events/select-controller.js';
 import type { FormController, OpController, ResourceController } from '../base/use-resource.js';
 import type { AuthUser } from '../events/reducers/auth.js';
 import type { CSSResultGroup, PropertyValues, TemplateResult } from 'lit';
-import './platform-icon.js';
-import './platform-empty-state.js';
 import './fields/platform-field.js';
 
 export abstract class PlatformNamespaceCreateModal extends PlatformFormModal {
     static i18nNamespace = 'platform';
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
+        pickerGridStyles,
         css`
             .form-group .form-label {
                 display: block;
@@ -51,43 +52,6 @@ export abstract class PlatformNamespaceCreateModal extends PlatformFormModal {
                 margin-top: var(--space-2);
                 color: var(--error);
                 font-size: var(--text-xs);
-            }
-            .template-grid {
-                display: grid;
-                gap: var(--space-2);
-                grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            }
-            .template-card {
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-lg);
-                background: var(--glass-solid-medium);
-                padding: var(--space-3);
-                cursor: pointer;
-                text-align: left;
-                transition: border-color var(--motion-duration-micro),
-                            background var(--motion-duration-micro),
-                            transform var(--motion-duration-micro);
-            }
-            .template-card:hover {
-                border-color: var(--accent);
-                transform: translateY(-1px);
-            }
-            .template-card.active {
-                border-color: var(--accent);
-                background: var(--accent-subtle);
-            }
-            .template-title {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                font-weight: var(--font-medium);
-                color: var(--text-primary);
-            }
-            .template-description {
-                margin-top: var(--space-1);
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                line-height: var(--leading-normal);
             }
         `,
     ];
@@ -221,40 +185,14 @@ export abstract class PlatformNamespaceCreateModal extends PlatformFormModal {
     }
 
     private _renderTemplates(): TemplateResult {
-        const items = this._templateItems();
-        if (this._templates !== null && this._templates.busy && items.length === 0) {
-            return html`<platform-empty-state loading></platform-empty-state>`;
-        }
-        if (items.length === 0) {
-            return html`<platform-empty-state icon="layers" title=${this.t('namespace_modal.templates_empty')}></platform-empty-state>`;
-        }
-        const draft = this._form.draft;
-        return html`
-            <div class="template-grid">
-                ${items.map((template) => html`
-                    <button
-                        type="button"
-                        class="template-card ${draft.template_id === template.template_id ? 'active' : ''}"
-                        @click=${() => this._form.setField('template_id', template.template_id)}
-                    >
-                        <div class="template-title">
-                            <platform-icon name=${this._templateIcon(template.icon)} size="16"></platform-icon>
-                            ${template.name}
-                        </div>
-                        <div class="template-description">
-                            ${typeof template.description === 'string' && template.description.length > 0
-                                ? template.description
-                                : this.t('namespace_modal.template_no_description')}
-                        </div>
-                    </button>
-                `)}
-            </div>
-        `;
-    }
-
-    private _templateIcon(icon: unknown): string {
-        if (typeof icon !== 'string' || icon.trim().length === 0) return 'folder';
-        return icon.trim();
+        return renderNamespaceTemplates({
+            emptyTitle: this.t('namespace_modal.templates_empty'),
+            noDescription: this.t('namespace_modal.template_no_description'),
+            items: this._templateItems(),
+            loading: this._templates?.busy ?? false,
+            selected: this._form.draft.template_id,
+            onSelect: id => this._form.setField('template_id', id),
+        });
     }
 
     override renderBody(): unknown {

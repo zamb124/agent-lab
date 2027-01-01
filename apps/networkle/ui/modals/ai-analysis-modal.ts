@@ -32,12 +32,13 @@
  *      suggested entities/relationships.
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { contextProgressStyles } from '@platform/lib/components/llm/context-progress.js';
 import { activeNoteAnalysis, analysisFailureCode, analysisSelection, analysisSettingsLink, analysisStartError, lastAnalysisError, renderAnalysisProgress, analysisNoticeStyles, renderAnalysisNotice } from '../_helpers/note-analysis.js';
 import { randomUuid } from '@platform/lib/utils/uuid.js';
-import { emptyActions } from '@platform/lib/styles/shared/records.styles.js';
+import { emptyActions, inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { grantIcon } from '../styles/networkle-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -238,16 +239,11 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
             }
 
             .apply-error-banner {
+                ${inlineAlert}
                 grid-column: 1 / -1;
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-3);
-                padding: var(--space-3);
-                border: 1px solid var(--error);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--error) 12%, transparent);
                 color: var(--text-primary);
-                font-size: var(--text-sm);
+                border: 1px solid var(--error-border);
+                & > platform-icon { color: var(--error); }
             }
             .apply-error-banner .apply-error-body {
                 flex: 1;
@@ -353,14 +349,6 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                 font-size: var(--text-xs);
             }
 
-            .attr-schema-empty {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                padding: var(--space-2) var(--space-3);
-                border: 1px dashed var(--networkle-stroke);
-                border-radius: var(--radius-md);
-                background: var(--networkle-surface-muted);
-            }
 
             .attr-add-composer {
                 display: grid;
@@ -460,18 +448,6 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
             .empty-state .hint { font-size: var(--text-sm); }
 
 
-            .applied-banner {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-3);
-                background: var(--selection-bg);
-                border: 1px solid var(--selection-stroke);
-                border-radius: var(--radius-md);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-            }
-
             .items-list {
                 display: flex;
                 flex-direction: column;
@@ -536,12 +512,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
             .icon-btn { ${compactIconAction} }
 
             .badge {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 2px 8px;
-                font-size: var(--text-xs);
-                border-radius: var(--radius-full);
+                ${labelBadge}
                 background: var(--selection-bg);
                 color: var(--text-secondary);
                 white-space: nowrap;
@@ -576,18 +547,10 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
                 align-items: center;
             }
             .submit-error {
-                display: inline-flex;
+                ${inlineAlert}
                 align-items: center;
-                gap: var(--space-2);
                 max-width: 420px;
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--error) 14%, transparent);
-                color: var(--error);
-                font-size: var(--text-sm);
-                line-height: 1.35;
             }
-
 
             .draft-composer {
                 margin-top: var(--space-3);
@@ -2030,7 +1993,7 @@ export class NetworkleAiAnalysisModal extends PlatformModal {
         const repairDisabled = busy || repairBusy;
         return html`
             <div class="apply-error-banner">
-                <platform-icon name="alert-triangle" size="20" style="color: var(--error); flex-shrink: 0;"></platform-icon>
+                <platform-icon name="alert-triangle" size="20" aria-hidden="true"></platform-icon>
                 <div class="apply-error-body">
                     <div class="apply-error-title">${this.t('ai_analysis_modal.apply_error_title')}</div>
                     ${summary

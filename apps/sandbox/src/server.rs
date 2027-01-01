@@ -136,6 +136,8 @@ fn failure(ctx: &Value, stage: &str, error: &anyhow::Error) -> Value {
 }
 async fn validate(State(app): State<App>, Json(request): Json<Validation>) -> Json<Value> {
     let ctx = request.context.clone();
+    let language = request.language.clone();
+    let entry = request.entrypoint.clone().unwrap_or_default();
     let result = async {
         app.engine.authorize(&ctx)?;
         app.gateway.require_actor(&app.engine, &ctx).await?;
@@ -144,7 +146,19 @@ async fn validate(State(app): State<App>, Json(request): Json<Validation>) -> Js
     .await;
     Json(match result {
         Ok(p) => json!({"valid":true,"program_id":p.program_id}),
-        Err(e) => json!({"valid":false,"error":failure(&ctx,"build",&e)}),
+        Err(e) => {
+            let mut error = failure(&ctx, "build", &e);
+            if let Some(site) = e.downcast_ref::<crate::syntax::SyntaxError>() {
+                error["exception_type"] = json!("SyntaxError");
+                error["diagnostic"] = json!({
+                    "kind":"build", "source":{"language":language,"entrypoint":entry,"revision":site.revision},
+                    "frames":[{"function":entry,"scope":"user","role":"origin",
+                        "location":{"kind":"point","start":[site.line,site.column]}}],
+                    "truncated":false,"causes":[]
+                });
+            }
+            json!({"valid":false,"error":error})
+        }
     })
 }
 async fn run(app: &Service, req: &Execution) -> Result<(Value, bool)> {
@@ -183,7 +197,15 @@ async fn run(app: &Service, req: &Execution) -> Result<(Value, bool)> {
                 .take(256)
                 .collect::<String>()
         );
-        error["traceback"] = f["traceback"].clone();
+        error["diagnostic"] = f["diagnostic"].clone();
+        if req
+            .debug
+            .as_ref()
+            .is_some_and(|s| s["break_on_exception"] == true)
+            && let Some(debug) = debug.as_mut()
+        {
+            debug.exception(&error).await?;
+        }
         return Ok((json!({"status":"failed","error":error}), hot));
     }
     Ok((output, hot))

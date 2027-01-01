@@ -179,6 +179,9 @@ import {
     evaluationRubricVersionsListOp,
     evaluationRubricVersionCreateOp,
 } from '../events/resources/evaluation.resource.js';
+import type { FlowEditorPage } from '../pages/flow-editor-page.js';
+import type { ClientToolsHandler } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
+import { createFlowsEditorClientTools } from '../components/editor/flows-editor-client-tools.js';
 import { createInterfaceClientTools } from '../components/interface-editor/interface-editor-client-tools.js';
 import { interfaceDocumentKey, interfaceDraftDirty, resolvedInterfaceConfig } from '../components/interface-editor/interface-editor-drafts.js';
 import { asString, executionBranchId } from '../_helpers/flows-resolvers.js';
@@ -456,12 +459,36 @@ export class FlowsApp extends PlatformApp {
             }
         `,
     ];
-    private _editor: ControllerFor<'flows/editor'>;
+    private readonly _editor: ControllerFor<'flows/editor'> = this.useOp('flows/editor');
     private readonly _interfaceUi = this.useSlice('flows/interface_editor');
     private readonly _interfaceSchema = this.useOp('flows/flow_ui_schema');
-    protected override readonly platformAssistantClientTools = createInterfaceClientTools(
-        this._interfaceUi, () => this._interfaceScope(), key => this.t(key, null, 'flows'),
-    );
+    protected override readonly platformAssistantClientTools = this._assistantTools();
+
+    private _assistantTools(): ClientToolsHandler {
+        const t = (key: string) => this.t(key, null, 'flows');
+        const pages = createInterfaceClientTools(this._interfaceUi, () => this._interfaceScope(), t);
+        const graph = createFlowsEditorClientTools(this._editor, () =>
+            this._editor.state.workspace === 'logic' ? this._editorScope() : null, t, () => {
+                const panel = this.assistantDrawer?.panelBounds;
+                const canvas = this.renderRoot.querySelector<FlowEditorPage>('flow-editor-page')?.canvasBounds;
+                if (!panel || !canvas || panel.top >= canvas.bottom || panel.bottom <= canvas.top) return;
+                const left = Math.max(0, panel.left - canvas.left);
+                const right = Math.max(0, canvas.right - panel.right);
+                const space = Math.max(left, right);
+                if (space >= canvas.width) return;
+                if (space < 320) {
+                    this.collapseAssistant();
+                    return;
+                }
+                return { width: canvas.width, height: canvas.height, space, offset: left >= right ? 0 : canvas.width - right };
+            });
+        const active = () => this._editor.state.workspace === 'interface' ? pages : graph;
+        return {
+            deviceName: null,
+            get clientToolNames() { return active().clientToolNames ?? []; },
+            execute: (...args) => active().execute(...args),
+        };
+    }
     private _flows: ControllerFor<'flows/flows'>;
     private _companiesListSel: SelectController<readonly CompanyRecord[]>;
     private _companiesLoadingSel: SelectController<boolean>;
@@ -470,7 +497,6 @@ export class FlowsApp extends PlatformApp {
 
     constructor() {
         super();
-        this._editor = this.useOp('flows/editor');
         this._flows = this.useResource('flows/flows');
         this._companiesListSel = this.select((s) => s.companies.list);
         this._companiesLoadingSel = this.select((s) => s.companies.loading);
@@ -610,16 +636,23 @@ export class FlowsApp extends PlatformApp {
         return !this.launchAgent && routeKey !== 'agent_picker' && (routeKey === null || !FLOW_CHAT_ROUTES.includes(routeKey));
     }
 
-    private _interfaceScope() {
+    private _editorScope() {
         const { routeKey, params } = this._routerSelect.value;
         const editor = this._editor.state;
-        if (!this.isConnected || editor.workspace !== 'interface' || !routeKey || !FLOW_EDITOR_ROUTES.includes(routeKey)) return null;
-        const ui = this._interfaceUi.value;
+        if (!this.isConnected || !routeKey || !FLOW_EDITOR_ROUTES.includes(routeKey)) return null;
         const flowId = routeKey === 'flow_canvas' ? params.draftId : params.flowId;
         const branchId = routeKey === 'flow_editor_branch' ? params.branchId : 'base';
         if (!flowId || !branchId || editor.flowId !== flowId || editor.currentBranchId !== branchId) return null;
         const auth = this._authSelect.value;
         if (!auth.activeCompanyId || !auth.user?.user_id) return null;
+        return { flowId, branchId, auth };
+    }
+
+    private _interfaceScope() {
+        const scope = this._editorScope();
+        if (!scope || this._editor.state.workspace !== 'interface') return null;
+        const { flowId, branchId, auth } = scope;
+        const ui = this._interfaceUi.value;
         const key = interfaceDocumentKey(auth, flowId, executionBranchId(branchId));
         if (ui.documentKey !== key || !ui.history || !ui.pageId || typeof ui.selectedBlockId !== 'string') return null;
         return { key, flowId, branchId, history: ui.history, pageId: ui.pageId, blockId: ui.selectedBlockId, schema: this._interfaceSchema.lastResult };

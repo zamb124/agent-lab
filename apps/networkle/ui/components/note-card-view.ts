@@ -38,14 +38,20 @@
  * Markdown: edit через `<platform-markdown-editor>`; view — `markdownToHtml` + mention chips.
  */
 
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { inlineAlert, inlineWarning } from '@platform/lib/styles/shared/records.styles.js';
+import { codeBlock, inlineCode } from '@platform/lib/styles/shared/code.styles.js';
 import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
-import { renderProgress } from '@platform/lib/components/progress.js';
+import { compactProgressTrack, renderProgress } from '@platform/lib/components/progress.js';
 import { contextProgressStyles } from '@platform/lib/components/llm/context-progress.js';
 import {
     attachmentStyles, detachFile, isMissingFile, networkleFiles, renderAttachButton, renderFiles, uploadEntityFiles, type NetworkleFile,
 } from './attachments.js';
 import { analysisFailureCode, lastAnalysisError, renderAnalysisProgress, analysisNoticeStyles, renderAnalysisNotice } from '../_helpers/note-analysis.js';
+import { renderScopeStamp, scopeStampStyles } from './scope-stamp.js';
+import { mutedBadge, outlinedBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { noteActionStyles } from '../styles/note-actions.styles.js';
 import { html, css, nothing, render } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
@@ -240,6 +246,7 @@ export class NetworkleNoteCardView extends PlatformElement {
         PlatformElement.styles,
         relatedEntityCardSharedStyles,
         noteActionStyles,
+        scopeStampStyles,
         attachmentStyles,
         contextProgressStyles,
         analysisNoticeStyles,
@@ -368,17 +375,9 @@ export class NetworkleNoteCardView extends PlatformElement {
                 color: var(--text-secondary);
                 text-align: start;
             }
-            .form-error:has(.retry-write) {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                padding-block: var(--space-1);
-                overflow-wrap: anywhere;
-            }
             .retry-write {
                 flex: none;
-                min-height: 44px;
+                min-height: var(--control-height);
                 color: inherit;
                 font-weight: var(--font-medium);
                 text-decoration: underline;
@@ -488,11 +487,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                 gap: var(--space-1);
                 white-space: nowrap;
             }
-            .format-status .progress-track {
-                block-size: 3px;
-                background: color-mix(in srgb, currentColor 15%, transparent);
-            }
-            .format-status .progress-track > span { border-radius: inherit; }
+            .format-status .progress-track { ${compactProgressTrack} }
             @container note (max-width: 32rem) {
                 .format-tools .note-markdown-format-btn, .format-status:not(:only-child) {
                     min-inline-size: var(--control-min-tap-target);
@@ -532,23 +527,15 @@ export class NetworkleNoteCardView extends PlatformElement {
                 border-bottom: 1px solid currentColor;
             }
             .markdown a:hover { color: var(--accent-hover); }
-            .markdown code {
+            .markdown code:not(pre code) {
+                ${inlineCode}
                 background: var(--networkle-note-input-bg);
-                padding: 2px 6px;
-                border-radius: var(--radius-inset);
-                font-family: var(--font-mono);
-                font-size: 0.9em;
             }
             .markdown pre {
+                ${codeBlock}
                 background: var(--networkle-note-input-bg);
                 padding: 12px 16px;
-                border-radius: var(--radius-md);
-                overflow-x: auto;
                 margin: 0 0 16px 0;
-            }
-            .markdown pre code {
-                background: transparent;
-                padding: 0;
             }
             .markdown blockquote {
                 margin: 0 0 16px 0;
@@ -604,11 +591,11 @@ export class NetworkleNoteCardView extends PlatformElement {
 
             /* ================== sidebar cards ================== */
             .card {
+                ${cardFrame}
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-4);
                 padding: var(--space-5);
-                border-radius: var(--radius-lg);
             }
             .card-header {
                 display: flex;
@@ -665,19 +652,7 @@ export class NetworkleNoteCardView extends PlatformElement {
                 color: var(--text-primary);
                 white-space: pre-wrap;
             }
-            .summary-attachment-notice {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-2);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--warning) 10%, transparent);
-                padding: var(--space-3);
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                line-height: 1.5;
-                overflow-wrap: anywhere;
-            }
-            .summary-attachment-notice platform-icon { color: var(--warning); flex: none; }
+            .summary-attachment-notice { ${inlineWarning} }
             .summary-analysis-error {
                 margin: 0;
                 display: flex;
@@ -900,6 +875,7 @@ export class NetworkleNoteCardView extends PlatformElement {
             }
             .note-properties platform-field { min-width: 0; }
             .editor-footer {
+                align-items: center;
                 color: var(--text-secondary);
                 font-size: var(--text-sm);
                 display: flex;
@@ -931,38 +907,19 @@ export class NetworkleNoteCardView extends PlatformElement {
                 align-items: center;
                 gap: var(--space-2);
             }
-            .scope-pill {
-                gap: 4px;
-                display: inline-flex;
-                align-items: center;
-            }
-            .scope-pill-user {
-                border-color: var(--warning, orange);
-            }
-            .scope-pill-session {
-                border-color: var(--info, blue);
-            }
+            .kind-pill { ${mutedBadge} }
             .meta-pill {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                padding: 4px 10px;
-                border-radius: var(--radius-full);
-                border: 1px solid var(--networkle-stroke);
+                ${outlinedBadge}
+                min-height: var(--dense-action-size);
+                border-color: var(--networkle-stroke);
                 background: var(--networkle-note-action-bg);
                 color: var(--text-primary);
-                font-size: 13px;
-                line-height: 18px;
-                font-weight: 500;
-                cursor: pointer;
                 font-family: inherit;
+                font-weight: var(--font-medium);
+                cursor: pointer;
             }
             .meta-pill:hover {
                 background: var(--networkle-note-action-bg-hover);
-            }
-            .meta-pill.kind-pill {
-                cursor: default;
-                background: var(--glass-tint-medium);
             }
             .meta-pill.context-pill {
                 border-color: var(--glass-border-medium);
@@ -977,11 +934,10 @@ export class NetworkleNoteCardView extends PlatformElement {
             }
             .description-md-editor { width: 100%; }
             .form-error {
-                padding: 10px 16px;
-                background: var(--networkle-danger-bg);
-                color: var(--error);
-                border-radius: var(--radius-md);
-                font-size: 14px;
+                ${inlineAlert}
+                align-items: center;
+                justify-content: space-between;
+                padding-block: var(--space-1);
             }
 
             /* Списки выбора сущности/упоминания живут в platform-popover
@@ -1035,13 +991,7 @@ export class NetworkleNoteCardView extends PlatformElement {
             }
 
             .mention-row-lead {
-                flex-shrink: 0;
-                width: 36px;
-                height: 36px;
-                border-radius: var(--radius-md);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
+                ${iconTile(36)}
                 background: var(--glass-solid-medium);
                 color: var(--accent);
             }
@@ -2482,26 +2432,6 @@ export class NetworkleNoteCardView extends PlatformElement {
         `;
     }
 
-    _scopeStamp() {
-        const attrs = this.note?.attributes;
-        if (!isPlainRecord(attrs)) {
-            return null;
-        }
-        const scope = attrs.scope;
-        if (typeof scope !== 'string' || !['agent', 'user', 'session'].includes(scope)) {
-            return null;
-        }
-        const details: string[] = [];
-        if (scope === 'user' && typeof attrs.subject_user_id === 'string' && attrs.subject_user_id.length > 0) {
-            details.push(attrs.subject_user_id);
-        }
-        if (scope === 'session' && typeof attrs.session_id === 'string' && attrs.session_id.length > 0) {
-            details.push(attrs.session_id);
-        }
-        const icon = scope === 'user' ? 'user' : scope === 'session' ? 'clock' : 'users';
-        return { scope, icon, details: details.join(' · ') };
-    }
-
     _renderViewNoteMetaRibbon() {
         const chipsData = this._voiceContextChips();
         const voice = chipsData.voice;
@@ -2511,25 +2441,16 @@ export class NetworkleNoteCardView extends PlatformElement {
                 ? this.note.entity_subtype
                 : '';
         const subtypeReadable = subtypeId.length > 0 ? this._subtypeNameByTypeId(subtypeId) : '';
-        const scopeStamp = this._scopeStamp();
-        const hasChips = voice !== null || contextChip !== null || subtypeReadable.length > 0 || scopeStamp !== null;
+        const scopeStamp = renderScopeStamp(this.note?.attributes, scope => this.t(`note_edit.scope_${scope}`));
+        const hasChips = voice !== null || contextChip !== null || subtypeReadable.length > 0 || scopeStamp !== nothing;
         if (!hasChips) {
             return html``;
         }
         return html`
             <div class="view-meta-ribbon">
-                ${scopeStamp !== null
-                    ? html`<span
-                        class="meta-pill scope-pill scope-pill-${scopeStamp.scope}"
-                        data-scope-stamp=${scopeStamp.scope}
-                        title=${scopeStamp.details.length > 0 ? scopeStamp.details : this.t(`note_edit.scope_${scopeStamp.scope}`)}
-                    >
-                        <platform-icon name=${scopeStamp.icon} size="12"></platform-icon>
-                        ${this.t(`note_edit.scope_${scopeStamp.scope}`)}
-                    </span>`
-                    : ''}
+                ${scopeStamp}
                 ${subtypeReadable.length > 0
-                    ? html`<span class="meta-pill kind-pill">${subtypeReadable}</span>`
+                    ? html`<span class="kind-pill">${subtypeReadable}</span>`
                     : ''}
                 ${voice !== null
                     ? html`

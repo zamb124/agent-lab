@@ -10,27 +10,13 @@ export const baseStyles = css`
         font-feature-settings: var(--font-feature-sans);
     }
 
-    /*
-     * reset.css (button/input font: inherit) не действует внутри Shadow DOM.
-     * Без font: inherit UA stylesheet задаёт button font-family (Arial) поверх platform tokens.
-     * color: inherit на :host button запрещён: специфичность (0,1,1) перебивает
-     * .btn-primary / .cta-btn (0,1,0) и в light theme даёт тёмный --text-primary на violet CTA.
-     * Цвет кнопки — только variant-токены (--platform-btn-*-text) или локальный class.
-     *
-     * :host input (0,1,1) сильнее класса .title-input (0,1,0): локальный
-     * font-size/weight на input нужно писать как :host input.title-input, иначе
-     * shorthand font: inherit съест размер заголовка страницы.
-     */
-    :host button {
+    /* Shadow DOM does not inherit the document reset. Keep the specificity
+       at one class so a component can set its own size, weight and line height.
+       Buttons get their foreground from the variant, never from this reset. */
+    :host :where(button) {
         font: inherit;
     }
 
-    /*
-     * :where() обнуляет специфичность reset (0,0,0): иначе :host input (0,1,1)
-     * перебивает токенные классы полей .field-pill-input (0,1,0) и их
-     * color: var(--field-pill-input-color) мёртв — текст инпутов наследует
-     * цвет контекста вместо токена поля.
-     */
     :host :where(input, textarea, select) {
         font: inherit;
         color: inherit;
@@ -42,6 +28,32 @@ export const baseStyles = css`
     
     :host([hidden]) {
         display: none !important;
+    }
+
+    kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        justify-self: start;
+        min-block-size: var(--badge-min-height);
+        min-inline-size: min(100%, var(--badge-min-height));
+        max-inline-size: 100%;
+        padding: 1px var(--space-1);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-inset);
+        background: var(--glass-solid-medium);
+        color: var(--text-secondary);
+        font: var(--font-medium) var(--text-xs)/1.25 var(--font-sans);
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-align: center;
+        vertical-align: middle;
+    }
+
+    kbd[slot="suffix"] {
+        flex: none;
+        white-space: nowrap;
+        pointer-events: none;
     }
 
     /* Ссылки в Shadow DOM получают базовый цвет. Компонент задаёт свой вид

@@ -10,6 +10,7 @@ from itertools import count
 from pydantic import TypeAdapter
 
 from apps.flows.di import FlowsDi
+from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.agent_skill import AgentSkill
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.resource import ResourceReference
@@ -24,6 +25,7 @@ from apps.flows.src.services.platform_assistant_skills import (
 )
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.streaming import InMemoryEmitter
+from core.a2a.codec import get_part_data
 from core.clients.llm.mock import MockLLM, MockLLMQueuedResponse
 from core.context import require_active_company, reset_context, set_context
 from core.context.job_context import build_job_context
@@ -33,6 +35,7 @@ from core.models.identity_models import Company, User
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
 from tests.flows.durable_runtime_harness import run_flow
 from tests.flows.fixtures.state import lara_state, workflow_state
+from tests.sandbox.evidence import FunctionRequest, observe
 
 
 def company_context(company_id: str, unique_id: str) -> Context:
@@ -256,6 +259,7 @@ class LaraTurn:
 
     di: FlowsDi
     enqueue: MockLLMQueue
+    request: FunctionRequest
     unique_id: str
     user_id: str
     context: Callable[[], AbstractContextManager[None]]
@@ -272,8 +276,56 @@ class LaraTurn:
         _ = self.enqueue(queue)
         with self.context():
             result = await _run_lara(self.di, state)
+            await self.check_activity(result)
         assert (result.interrupt is not None) == expect_interrupt, result.interrupt
         return result
+
+    async def check_activity(self, result: ExecutionState) -> None:
+        """Check the persisted public events used on reload. Retain names and outcomes only."""
+        receipts = await tool_receipts(
+            require_active_company().company_id, result.task_id, complete=result.interrupt is None,
+        )
+        for receipt in receipts.values():
+            observe(self.request, "graph", receipt.name, "completed" if receipt.status == "ok" else receipt.status)
+        for failure in result.execution_exceptions:
+            if failure.source == "tool":
+                assert failure.tool_call_id and receipts[failure.tool_call_id].status == "error"
+        if result.interrupt is None:
+            assert set(result.tool_results) <= {receipt.name for receipt in receipts.values()}
+
+
+@dataclass(frozen=True, slots=True)
+class ToolReceipt:
+    name: str
+    status: str
+    result: JsonValue
+
+
+async def tool_receipts(company_id: str, task_id: str, *, complete: bool = True) -> dict[str, ToolReceipt]:
+    """Pair public calls and results by ID, even when several calls use the same tool."""
+    task = await A2ATaskProjection.any_task_in_company(
+        company_id=company_id, task_id=task_id,
+    )
+    assert task is not None
+    calls: dict[str, str] = {}
+    receipts: dict[str, ToolReceipt] = {}
+    for artifact in task.artifacts:
+        if not artifact.name.startswith(("tool_call:", "tool_result:")):
+            continue
+        data = require_json_object(get_part_data(artifact.parts[0]), artifact.name)
+        name, key = data["tool"], data["tool_call_id"]
+        assert isinstance(name, str) and isinstance(key, str)
+        if artifact.name.startswith("tool_call:"):
+            assert key not in calls
+            calls[key] = name
+            continue
+        assert key not in receipts and calls[key] == name
+        status = data["outcome"]
+        assert isinstance(status, str) and status in {"ok", "error", "rejected", "cancelled"}
+        receipts[key] = ToolReceipt(name, status, data["result"])
+    if complete:
+        assert calls.keys() == receipts.keys()
+    return receipts
 
 
 async def _run_lara(di: FlowsDi, state: ExecutionState) -> ExecutionState:

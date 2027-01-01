@@ -4,6 +4,8 @@
  * действия CRUD) справа. Маршруты `stock_locations` / `stock_location`.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { metricGrid } from '@platform/lib/styles/shared/metric.styles.js';
 import { stockStateLabel } from '../_helpers/stock-names.js';
 import { stockBadge } from '../styles/stock-shared.styles.js';
 import { html, css } from 'lit';
@@ -50,8 +52,8 @@ export class StockLocationsPage extends PlatformPage {
             .badge { ${stockBadge} }
             .badge.warn { background: var(--warning-bg); color: var(--warning); }
             .badge.off { opacity: var(--opacity-disabled); }
-            .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
-            .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-2) var(--space-4); margin-bottom: var(--space-4); font-size: var(--text-sm); }
+            .kpis { ${metricGrid} margin-bottom: var(--space-4); }
+            .meta-grid { display: grid; ${responsiveColumns('auto-fit', 180)} gap: var(--space-2) var(--space-4); margin-bottom: var(--space-4); font-size: var(--text-sm); }
             .meta-grid dt { color: var(--text-tertiary); }
             .meta-grid dd { margin: 0; color: var(--text-primary); }
             a.link { color: var(--accent); cursor: pointer; text-decoration: none; }
@@ -179,10 +181,10 @@ export class StockLocationsPage extends PlatformPage {
         const skus = new Set(quants.map((q) => q.product_id)).size;
         return html`
             <div class="kpis">
-                <platform-metric-card .label=${this.t('explorer.kpi_positions')} .value=${positions}></platform-metric-card>
-                <platform-metric-card .label=${this.t('explorer.kpi_qty')} .value=${qty}></platform-metric-card>
-                <platform-metric-card .label=${this.t('explorer.kpi_reserved')} .value=${reserved}></platform-metric-card>
-                <platform-metric-card .label=${this.t('explorer.kpi_sku')} .value=${skus}></platform-metric-card>
+                <platform-metric-card grouped .label=${this.t('explorer.kpi_positions')} .value=${positions}></platform-metric-card>
+                <platform-metric-card grouped .label=${this.t('explorer.kpi_qty')} .value=${qty}></platform-metric-card>
+                <platform-metric-card grouped .label=${this.t('explorer.kpi_reserved')} .value=${reserved}></platform-metric-card>
+                <platform-metric-card grouped .label=${this.t('explorer.kpi_sku')} .value=${skus}></platform-metric-card>
             </div>
         `;
     }

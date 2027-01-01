@@ -1,3 +1,4 @@
+import { transcriptionAction, transcriptionActionStyles } from '@platform/lib/components/transcription-action.js';
 /**
  * sync-message-bubble — пузырь сообщения с полным набором функций.
  *
@@ -22,9 +23,8 @@
  * chat_ui.deleteErrors — текст отказа под пузырём.
  */
 
-import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
+import { codeBlock } from '@platform/lib/styles/shared/code.styles.js';
 import { supportStatusKey } from '../_helpers/sync-id-resolvers.js';
-import '@platform/lib/components/platform-price-chip.js';
 import { formatPlatformDateTime, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import type { ThreadActivity } from '@platform/lib/events/wire/sync.gen.js';
 import { activityTime } from './_helpers/sync-channel-display.js';
@@ -121,7 +121,7 @@ export class SyncMessageBubble extends PlatformElement {
     declare members: Record<string, unknown>[];
 
     static override styles: CSSResultGroup = css`
-        ${priceActionStyles}
+        ${transcriptionActionStyles}
         :host {
             display: block;
             box-sizing: border-box;
@@ -355,13 +355,11 @@ export class SyncMessageBubble extends PlatformElement {
             color: var(--text-on-accent);
         }
         pre {
+            ${codeBlock}
             background: var(--bg-secondary);
             color: var(--text-primary);
             padding: var(--space-2);
-            border-radius: var(--radius-sm);
-            font-family: var(--font-mono);
             font-size: var(--text-xs);
-            overflow-x: auto;
             margin: 0;
         }
         .meta {
@@ -639,18 +637,6 @@ export class SyncMessageBubble extends PlatformElement {
             gap: var(--space-2);
             font-weight: 600;
         }
-        .transcribe-btn {
-            display: grid;
-            place-items: center;
-            min-width: 32px;
-            min-height: 32px;
-            border: none;
-            background: transparent;
-            color: inherit;
-            border-radius: var(--radius-full);
-            cursor: pointer;
-        }
-        .transcribe-btn:hover { background: var(--accent-subtle); }
         .quick-reactions {
             display: none;
             position: absolute;
@@ -1094,16 +1080,9 @@ export class SyncMessageBubble extends PlatformElement {
             <div class="call-boundary">
                 <platform-icon name="phone-off" size="14"></platform-icon>
                 ${this.t('bubble.call_boundary_ended')}
-                ${typeof callId === 'string' && showTranscribe ? html`
-                    <span class="price-action">
-                        <button type="button" class="transcribe-btn"
-                            title=${this.t('bubble.transcribe_meeting')}
-                            aria-label=${this.t('bubble.transcribe_meeting')}
-                            @click=${() => this._onTranscribeCall(callId)}
-                        ><platform-icon name="text-fields" size="16"></platform-icon></button>
-                        <platform-price-chip action="stt" compact></platform-price-chip>
-                    </span>
-                ` : ''}
+                ${typeof callId === 'string' && showTranscribe ? transcriptionAction(
+                    this.t('bubble.transcribe_meeting'), () => this._onTranscribeCall(callId),
+                ) : ''}
             </div>
         `;
     }

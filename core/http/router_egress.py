@@ -1,6 +1,7 @@
 """Select a permitted Rust transport using the common per-origin proxy pool."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from hashlib import sha256
 from urllib.parse import urlsplit
 
@@ -22,6 +23,17 @@ class NoRouterProxy(ValueError):
     """No permitted address remains for the requested proxy-only connection."""
 
 
+class ReplacementGrant(StrictBaseModel):
+    """Fences for the one permitted connection change on a published route."""
+
+    release: str
+    publication_id: str
+    revision: int
+    previous: bool
+    epoch: int
+    proof_digest: str = Field(pattern="^[a-f0-9]{64}$")
+
+
 class NetworkPath(StrictBaseModel):
     """Immutable association. Neither upstream endpoints nor proxy URLs belong in the ledger."""
 
@@ -33,10 +45,22 @@ class NetworkPath(StrictBaseModel):
     alternate_direct: bool = False
     failed_direct: bool = False
     can_replace: bool = False
+    replacement_grant: ReplacementGrant | None = None
+    settlement_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
 
     @property
     def pool_key(self) -> str:
         return f"{self.network}:{self.origin}"
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ConnectionPlan:
+    """Only path is durable. Egress credentials never enter the operation record."""
+
+    path: NetworkPath
+    egress: JsonObject
+    alternate: JsonObject | None = None
+    connect_backup: JsonObject | None = None
 
 
 class RouterEgress:
@@ -72,67 +96,62 @@ class RouterEgress:
 
     async def plan(
         self, endpoint: str, mode: ProviderEgress, pool: Sequence[str], *, previous: NetworkPath | None = None,
-        catalog_provider: str | None = None,
-    ) -> tuple[NetworkPath, JsonObject]:
-        """Bind at most one replacement to the initially authorized transport order."""
+        catalog_provider: str | None = None, prebind: bool = False,
+    ) -> ConnectionPlan:
+        """Rank once per origin. Only the first candidate participates in the probe lease."""
         order = router_order(mode)
         if order is None:
             raise NoRouterProxy("Destination is blocked")
-        primary, alternate = order
-        if mode != "proxy":
-            catalog_provider = None
-        if previous is not None:
-            if (alternate is None or (previous.proxy is None) != (primary == "direct")
-                    or previous.alternate_direct != (alternate == "direct")):
-                raise ValueError("Router network order changed")
-            return await self.select(endpoint, pool if alternate == "proxy" else None, previous=previous,
-                                     catalog_provider=catalog_provider)
-        path, grant = await self.select(endpoint, pool if primary == "proxy" else None, catalog_provider=catalog_provider)
-        if primary == "direct" and alternate == "proxy":
-            path.can_replace = bool(self.candidates(endpoint, pool))
-        elif alternate == "direct":
-            path.alternate_direct = path.can_replace = True
-        return path, grant
-
-    async def select(
-        self, endpoint: str, approved: Sequence[str] | None, *, previous: NetworkPath | None = None,
-        catalog_provider: str | None = None,
-    ) -> tuple[NetworkPath, JsonObject]:
         if not trusted_router_url(endpoint):
             raise ValueError("Invalid Router origin")
         path = NetworkPath(network=self.network, origin=_digest(normalized_http_origin(endpoint)))
+        primary, alternate = order
         if previous is not None:
-            if ((approved is None) != previous.alternate_direct or previous.pool_key != path.pool_key or not previous.can_replace
-                    or previous.failed_proxy is not None or previous.failed_direct):
+            if (not previous.can_replace or previous.replacement_grant is not None or previous.pool_key != path.pool_key
+                    or previous.failed_proxy is not None or previous.failed_direct
+                    or alternate is None or (previous.proxy is None) != (primary == "direct")
+                    or previous.alternate_direct != (alternate == "direct")):
                 raise ValueError("Invalid Router proxy replacement")
             path.failed_proxy = previous.proxy
             path.failed_direct = previous.proxy is None
-        if approved is None:
-            return path, {"kind": "direct"}
-        candidates = self.candidates(endpoint, approved, catalog_provider=catalog_provider)
+            primary, alternate = alternate, None
+
+        direct: JsonObject = {"kind": "direct"}
+        if primary == "direct" and alternate is None:
+            return ConnectionPlan(path, direct)
+        candidates = self.candidates(endpoint, pool, catalog_provider=catalog_provider if mode == "proxy" else None)
         if path.failed_proxy:
             _ = candidates.pop(path.failed_proxy, None)
-        if not candidates:
+        if primary == "direct":
+            path.can_replace = bool(candidates)
+            if not prebind or not candidates:
+                return ConnectionPlan(path, direct)
+        elif not candidates:
             raise NoRouterProxy("No permitted Router proxy")
-        path.can_replace = previous is None and len(candidates) > 1
-        selected = await self._preferred(path, candidates)
-        path.proxy = selected
-        return path, candidates[selected]
 
-    async def _preferred(self, path: NetworkPath, candidates: dict[str, JsonObject]) -> str:
         routes = list(candidates)
-        return await self.preference.fastest(path.pool_key, routes) or self.pool.routes(path.pool_key, routes, 1)[0]
-
-    async def catalog_connect_backup(
-        self, endpoint: str, approved: Sequence[str], path: NetworkPath,
-    ) -> JsonObject | None:
-        """One other tunnel if the direct-first catalog's chosen proxy never connects."""
-        if path.proxy is not None or not path.alternate_proxy:
-            return None
-        candidates = self.candidates(endpoint, approved)
-        if candidates.pop(path.alternate_proxy, None) is None or not candidates:
-            return None
-        return candidates[await self._preferred(path, candidates)]
+        # A standby tunnel is only a candidate. Do not mark an unattempted connection as a probe.
+        reserve_probe = primary == "proxy"
+        ranked = await self.preference.fastest(path.pool_key, routes, reserve_probe=reserve_probe)
+        if not ranked:
+            ranked = self.pool.routes(path.pool_key, routes, 2, reserve_probe=reserve_probe)
+        if primary == "direct":
+            path.alternate_proxy = ranked[0]
+            # Only a read-only catalog GET may try another tunnel after a failed direct attempt.
+            backup = candidates[ranked[1]] if catalog_provider and len(ranked) > 1 else None
+            return ConnectionPlan(path, direct, candidates[ranked[0]], backup)
+        path.proxy = ranked[0]
+        alternate_grant = None
+        if alternate == "direct":
+            path.alternate_direct = path.can_replace = True
+            if prebind:
+                alternate_grant = direct
+        elif alternate == "proxy" and len(ranked) > 1:
+            path.can_replace = True
+            if prebind:
+                path.alternate_proxy = ranked[1]
+                alternate_grant = candidates[ranked[1]]
+        return ConnectionPlan(path, candidates[ranked[0]], alternate_grant)
 
     def validate(self, path: NetworkPath, micros: int | None, *, failed: bool) -> None:
         if path.network != self.network:

@@ -16,7 +16,7 @@ import { css, html, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 
-import { menuItem } from '../styles/shared/action-menu.styles.js';
+import { compactMenuItem, menuItem, menuStack, radioMenuItem } from '../styles/shared/action-menu.styles.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
@@ -27,6 +27,7 @@ export interface PlatformMenuItem {
     label?: string;
     /** имя иконки platform-icon */
     icon?: string;
+    colored?: boolean;
     /** подпись справа (горячая клавиша или пояснение) */
     hint?: string;
     /** Secondary identifier for entries with the same display name. */
@@ -87,18 +88,14 @@ export class PlatformMenu extends PlatformElement {
                 min-width: 160px;
             }
 
+            [role="menu"] { ${menuStack} }
             .item {
                 ${menuItem}
-                gap: var(--space-3);
-                font-family: inherit;
                 --_surface-hover: var(--glass-tint-medium);
                 transition: var(--motion-transition-colors);
             }
 
-            :host([compact]) .item {
-                min-height: var(--control-height-dense);
-                padding: var(--space-1) var(--space-2);
-            }
+            :host([compact]) .item { ${compactMenuItem} }
 
             .item.is-active:focus-visible {
                 background: var(--glass-tint-medium);
@@ -116,17 +113,9 @@ export class PlatformMenu extends PlatformElement {
             .label {
                 flex: 1;
                 min-width: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
             }
 
-            :host([radio]) .item {
-                min-height: var(--control-height);
-                border-radius: var(--radius-md);
-                line-height: 1.35;
-            }
-            :host([radio]) .label { white-space: normal; overflow-wrap: anywhere; }
+            :host([radio]) .item { ${radioMenuItem} }
             .description {
                 display: block;
                 color: var(--text-secondary);
@@ -139,12 +128,9 @@ export class PlatformMenu extends PlatformElement {
                 font-weight: var(--font-semibold);
                 --_surface-hover: color-mix(in srgb, var(--accent) 18%, transparent);
             }
-            @media (pointer: coarse), (hover: none) {
-                :host([radio]) .item { min-height: var(--control-min-tap-target); }
-            }
-
             .hint {
-                flex-shrink: 0;
+                max-width: 40%;
+                min-width: 0;
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
                 font-variant-numeric: tabular-nums;
@@ -358,13 +344,14 @@ export class PlatformMenu extends PlatformElement {
                 }}
             >
                 ${item.icon
-                    ? html`<platform-icon name=${item.icon} size="16"></platform-icon>`
+                    ? html`<platform-icon name=${item.icon} size="16" ?colored=${item.colored}
+                          aria-hidden=${item.label ? 'true' : nothing}></platform-icon>`
                     : nothing}
                 <span class="label">${item.label}${item.description
                     ? html`<span class="description">${item.description}</span>` : nothing}</span>
                 ${item.hint ? html`<span class="hint">${item.hint}</span>` : nothing}
                 ${item.selected === true
-                    ? html`<platform-icon class="check" name="check" size="14"></platform-icon>`
+                    ? html`<platform-icon class="check" name="check" size="14" aria-hidden="true"></platform-icon>`
                     : nothing}
             </button>
         `;

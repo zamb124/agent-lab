@@ -9,6 +9,8 @@
  * и перезагружает documentsOp.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
 import { html, css } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -50,7 +52,7 @@ export class OfficeDocumentCreateEmptyModal extends PlatformFormModal {
         css`
             .type-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+                ${responsiveColumns('auto-fit', 120)}
                 gap: var(--space-2);
             }
             .type-card {
@@ -59,7 +61,7 @@ export class OfficeDocumentCreateEmptyModal extends PlatformFormModal {
                 padding: var(--space-3);
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-lg);
+                ${cardFrame}
                 cursor: pointer;
                 transition: var(--motion-transition-interactive);
             }

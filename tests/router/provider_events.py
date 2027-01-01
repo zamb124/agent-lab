@@ -245,9 +245,9 @@ def install_chat_provider(app: FastAPI, sends: list[str]) -> None:
         body = parse_json_object(await request.body(), "provider")
         assert body["model"] == "upstream" and "fallback_models" not in body
         if request.headers["authorization"] == "Bearer limited-pool-key":
-            return JSONResponse({"error": {"message": "limited"}}, status_code=429)
+            return JSONResponse({"error": {"message": "limited"}}, status_code=429, headers={"retry-after": "1"})
         if request.headers["authorization"] == "Bearer veto-pool-key":
-            return Response(status_code=429, headers={"x-should-retry": "false"})
+            return Response(status_code=429, headers={"x-should-retry": "false", "retry-after": "1"})
         if request.headers["authorization"] == "Bearer uncertain-pool-key":
             return Response(status_code=500)
         if isinstance(body.get("fixture_status"), int):

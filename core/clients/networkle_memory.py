@@ -46,12 +46,15 @@ class MemoryCatalog(StrictBaseModel):
 
 
 class PublicationRecallRequest(StrictBaseModel):
-    publication_id: str = Field(min_length=1, max_length=100)
-    revision: int | None = Field(default=None, ge=1)
-    as_of: CalendarDay | None = None
-    query: str = Field(min_length=1, max_length=16000)
-    max_tokens: int = Field(default=2048, ge=128, le=16384)
-    budget: str = Field(default="standard", pattern="^(narrow|standard|wide)$")
+    publication_id: str = Field(min_length=1, max_length=100, description="Publication ID from the memory catalog.")
+    revision: int | None = Field(default=None, ge=1, description="Specific publication revision to search, if selected.")
+    as_of: CalendarDay | None = Field(default=None, description="Calendar date for the memory query, in YYYY-MM-DD format.")
+    query: str = Field(min_length=1, max_length=16000, description="Question or search text for this publication.")
+    max_tokens: int = Field(default=2048, ge=128, le=16384, description="Token limit for the returned memory context.")
+    budget: str = Field(
+        default="standard", pattern="^(narrow|standard|wide)$",
+        description="Retrieval breadth. Use narrow for focused lookup, standard for normal queries or wide for exploration.",
+    )
 
 
 class MemoryFileEvidence(MemoryPassage):

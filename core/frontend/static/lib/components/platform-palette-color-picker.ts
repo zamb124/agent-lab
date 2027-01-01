@@ -4,6 +4,7 @@
  * Значение #rrggbb вне палитры — отдельный свотч; выбор из палитры заменяет его.
  */
 
+import { denseControl } from '../styles/shared/control.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -90,10 +91,10 @@ export class PlatformPaletteColorPicker extends PlatformElement {
                     0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
             }
             .clear {
+                ${denseControl}
                 flex-shrink: 0;
                 font-size: var(--text-xs);
                 padding: 4px var(--space-2);
-                border-radius: var(--control-radius-dense);
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);

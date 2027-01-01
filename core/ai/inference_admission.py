@@ -51,7 +51,7 @@ from core.config.llm_openai_compat import (
 )
 from core.config.models import LLMConfig, YandexLLMProviderConfig
 from core.config.router_egress import ProviderEgress
-from core.http.router_egress import NetworkPath
+from core.http.router_egress import ConnectionPlan
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company
 from core.models.inference_model import InferenceModel
 from core.models.router_operation import RouterOperation
@@ -110,31 +110,33 @@ def _attribution(llm: LLMConfig, provider: str, headers: JsonObject) -> None:
 
 
 async def _external_path(
-    access: RouterApplicationAccess, provider: str, target: JsonObject, company_id: str,
-    *, catalog: bool = False,
-) -> tuple[NetworkPath, ProviderEgress]:
+    access: RouterApplicationAccess, intent: Intent, target: JsonObject, *, catalog: bool = False,
+) -> tuple[ConnectionPlan, ProviderEgress]:
     endpoint = target.pop("endpoint")
     if not isinstance(endpoint, str):
         raise RouterAccessDenied
-    routing = await network_policy(access.control.egress.policy, company_id)
-    network = routing.egress_for(provider, endpoint)
+    routing = await network_policy(access.control.egress.policy, intent.company)
+    network = routing.egress_for(intent.provider, endpoint)
     if network == "blocked":
         raise RouterAccessDenied
     approved = access.proxy.proxies if access.proxy.enabled else []
-    catalog_provider = provider if catalog else None
-    path, egress = await access.control.egress.plan(endpoint, network, approved, catalog_provider=catalog_provider)
-    # Never serialize a bare URL that an older, direct-only executor could use.
-    target["destination"] = {"endpoint": endpoint, "egress": egress}
-    if path.can_replace:
-        alternate, target["alternate"] = await access.control.egress.plan(
-            endpoint, network, approved, previous=path, catalog_provider=catalog_provider,
-        )
-        path.alternate_proxy = alternate.proxy
+    catalog_provider = intent.provider if catalog else None
+    plan = await access.control.egress.plan(
+        endpoint, network, approved, catalog_provider=catalog_provider, prebind=True,
+    )
+    path = plan.path
+    target["destination"] = {"endpoint": endpoint, "egress": plan.egress}
+    if plan.alternate is not None:
+        target["alternate"] = plan.alternate
         if path.alternate_direct:
             target["direct_backup"] = True
+    if plan.connect_backup is not None:
+        target["connect_backup"] = plan.connect_backup
     # The executor already has the only permitted alternate. Do not issue a second admission.
     path.can_replace = False
-    return path, network
+    if intent.purpose != "execute":
+        access.verify_transport(endpoint, plan, catalog_provider=catalog_provider if network == "proxy" else None)
+    return plan, network
 
 
 async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -> JsonObject:
@@ -185,10 +187,7 @@ async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -
         target["catalog_profile"] = "bothub_pricing"
     elif provider in ROUTER_CATALOG_METHODS:
         target["catalog_profile"] = provider
-    path, _ = await _external_path(access, provider, target, intent.company, catalog=True)
-    backup = await access.control.egress.catalog_connect_backup(endpoint, access.proxy.proxies, path)
-    if backup is not None:
-        target["connect_backup"] = backup
+    _ = await _external_path(access, intent, target, catalog=True)
     return target
 
 
@@ -309,7 +308,7 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         }
         if not trusted_router_url(connection.endpoint):
             raise RouterAccessDenied
-        _ = await _external_path(access, intent.provider, target, intent.company)
+        _ = await _external_path(access, intent, target)
         return {"attempt": intent.attempt, "catalog": target}
     if intent.purpose not in ("execute", "cache") and (
         intent.company != SYSTEM_COMPANY_ID or intent.principal != intent.purpose
@@ -328,7 +327,7 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
                 or intent.digest != inference_digest("application/json", json_body(dimension_probe(intent.model)))):
             raise RouterAccessDenied
         probe = _probe_connection(intent)
-        _ = await _external_path(access, intent.provider, probe, intent.company)
+        _ = await _external_path(access, intent, probe)
         return {"attempt": intent.attempt, "external": probe}
     grants = None
     if intent.purpose in ("execute", "cache"):
@@ -341,6 +340,7 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
     external: JsonObject | None = None
     endpoint = ""
     mode: ProviderEgress | None = None
+    transport: ConnectionPlan | None = None
     profile = None
     if intent.provider != PROVIDER_INFERENCE:
         company = await Company.get(intent.company)
@@ -380,7 +380,8 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         raise RouterAccessDenied
     grant: JsonObject = {"attempt": intent.attempt}
     if external is not None:
-        path, mode = await _external_path(access, intent.provider, external, intent.company)
+        transport, mode = await _external_path(access, intent, external)
+        path = transport.path
         grant["external"] = external
     else:
         grant["local"] = {"generation": generation, "revision": revision}
@@ -408,8 +409,9 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
 
         async def verify_network(_operation: RouterOperation, _value: None) -> None:
             current = await network_policy(access.control.egress.policy, intent.company)
-            if current.egress_for(intent.provider, endpoint) != mode:
+            if transport is None or current.egress_for(intent.provider, endpoint) != mode:
                 raise RouterAccessDenied
+            access.verify_transport(endpoint, transport)
 
         operation, _ = await access.control.admit(
             intent.company, path, bind, lock_principal=grants.lock,

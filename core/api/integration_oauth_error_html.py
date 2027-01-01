@@ -12,6 +12,7 @@ from typing import TypedDict
 from starlette.requests import Request
 
 from core.app_state import get_request_correlation_ids
+from core.frontend.standalone import STANDALONE_CONTROLS
 from core.integrations.guided_integration_error import (
     GuidedIntegrationError,
     OAuthErrorLocale,
@@ -130,6 +131,16 @@ def build_integration_oauth_error_html(
         items = "".join(f"<li>{s}</li>" for s in steps)
         steps_html = f"<ul class=\"steps\">{items}</ul>"
 
+    return _error_page(locale, title, message, corr_id, steps_html + "".join(buttons))
+
+
+def _error_page(
+    locale: OAuthErrorLocale,
+    title: str,
+    message: str,
+    corr_id: OAuthErrorCorrelation,
+    actions: str = "",
+) -> str:
     meta_lines: list[str] = []
     rid = corr_id.get("request_id")
     tid = corr_id.get("trace_id")
@@ -146,13 +157,13 @@ def build_integration_oauth_error_html(
         inner = "".join(f"<div class=\"mono\">{line}</div>" for line in meta_lines)
         footer = f'<div class=\"meta\">{inner}</div>'
 
-    css = """body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#16213e;color:#eaeaea;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
-.panel{max-width:560px;text-align:center}
+    css = STANDALONE_CONTROLS + """body{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#16213e;color:#eaeaea;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.panel{min-width:0;overflow-wrap:anywhere;max-width:560px;text-align:center}
 h1{font-size:1.35rem;font-weight:600;margin:0 0 12px}
 p.lead{font-size:1rem;line-height:1.5;margin:0 0 16px;color:rgba(234,234,234,.92)}
 .steps{text-align:left;margin:16px auto 24px;padding-left:1.25rem;max-width:480px;line-height:1.45}
 .steps li{margin:6px 0}
-a.btn{display:inline-block;padding:10px 20px;background:#533483;color:#fff;text-decoration:none;border-radius:var(--control-radius, 10px);font-weight:500}
+a.btn{padding:10px 20px;background:#533483;color:#fff;text-decoration:none;font-weight:500}
 a.btn:focus,a.btn:hover{background:#7b53a8}
 .meta{margin-top:28px;text-align:center;font-size:12px;color:rgba(234,234,234,.55)}
 .mono{font-family:ui-monospace,monospace;margin:4px 0}"""
@@ -169,8 +180,7 @@ a.btn:focus,a.btn:hover{background:#7b53a8}
 <div class="panel">
 <h1>{title}</h1>
 <p class="lead">{message}</p>
-{steps_html}
-{''.join(buttons)}
+{actions}
 {footer}
 </div>
 </body>
@@ -204,44 +214,4 @@ def build_integration_oauth_simple_error_html(
         "Connection failed" if locale == "en" else "Ошибка подключения",
     )
     message_html = html_module.escape(message)
-    corr_id = correlation or {}
-
-    meta_lines: list[str] = []
-    rid = corr_id.get("request_id")
-    tid = corr_id.get("trace_id")
-    svc = corr_id.get("service")
-    if isinstance(rid, str) and rid.strip():
-        meta_lines.append(html_module.escape(f"request_id: {rid.strip()}"))
-    if isinstance(tid, str) and tid.strip():
-        meta_lines.append(html_module.escape(f"trace_id: {tid.strip()}"))
-    if isinstance(svc, str) and svc.strip():
-        meta_lines.append(html_module.escape(f"service: {svc.strip()}"))
-
-    footer = ""
-    if meta_lines:
-        inner = "".join(f"<div class=\"mono\">{line}</div>" for line in meta_lines)
-        footer = f"<div class=\"meta\">{inner}</div>"
-
-    css = """body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#16213e;color:#eaeaea;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
-.panel{max-width:560px;text-align:center}
-h1{font-size:1.35rem;font-weight:600;margin:0 0 12px}
-p.lead{font-size:1rem;line-height:1.5;margin:0 0 16px;color:rgba(234,234,234,.92)}
-.meta{margin-top:28px;text-align:center;font-size:12px;color:rgba(234,234,234,.55)}
-.mono{font-family:ui-monospace,monospace;margin:4px 0}"""
-
-    return f"""<!DOCTYPE html>
-<html lang="{locale}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title_html}</title>
-<style>{css}</style>
-</head>
-<body>
-<div class="panel">
-<h1>{title_html}</h1>
-<p class="lead">{message_html}</p>
-{footer}
-</div>
-</body>
-</html>"""
+    return _error_page(locale, title_html, message_html, correlation or {})

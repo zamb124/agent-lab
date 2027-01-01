@@ -1,3 +1,4 @@
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { css, html, nothing } from 'lit';
 import type { PropertyValues } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -28,7 +29,7 @@ export class WorktrackerResponsePolicy extends PlatformElement {
         .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-block: var(--space-3); }
         .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); }
         .week platform-button { min-width: 0; --platform-command-padding: var(--space-1); }
-        .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
+        .fields { display: grid; ${responsiveColumns('auto-fit', 12, 'rem')} gap: var(--space-3); }
         [aria-pressed=true] { background: var(--glass-tint-subtle); }
         [role=alert] { color: var(--error); }
     `];

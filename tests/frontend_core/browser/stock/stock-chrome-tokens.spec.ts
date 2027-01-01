@@ -342,7 +342,9 @@ describe('stock report chrome tokens', function () {
             { timeout: 4000 },
         );
         const wrap = shadow(page).querySelector('.wrap');
-        const label = shadow(page).querySelector('.kpi-label');
+        const metrics = shadow(page).querySelectorAll('platform-metric-card');
+        expect(metrics).to.have.length(3);
+        const label = shadow(metrics[0]!).querySelector('.label');
         if (!(wrap instanceof HTMLElement) || !(label instanceof HTMLElement)) {
             throw new Error('valuation island required');
         }

@@ -3,6 +3,9 @@
  * Данные: массив корневых узлов в форме ответа API (после build_span_tree).
  */
 
+import { compactIconAction, inlineActionRow, inlineIconAction } from '../styles/shared/button.styles.js';
+import { progressStyles, renderMeter } from './progress.js';
+import { labelBadge } from '../styles/shared/badge.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { isPlainRecord } from '../events/payload.js';
@@ -39,12 +42,10 @@ export class PlatformTraceViewer extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        progressStyles,
         css`
             :host {
                 display: block;
-                --trace-viewer-control-size: calc(
-                    2px + 2 * var(--field-pill-dense-padding-y) + var(--field-pill-dense-spin-height)
-                );
             }
             .toolbar {
                 display: flex;
@@ -53,32 +54,11 @@ export class PlatformTraceViewer extends PlatformElement {
                 gap: var(--space-2);
                 margin-bottom: var(--space-3);
             }
-            .mode-group {
-                display: inline-flex;
-                gap: var(--space-1);
-            }
+            .mode-group { ${inlineActionRow} }
             .mode-btn {
-                width: var(--trace-viewer-control-size);
-                height: var(--trace-viewer-control-size);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                padding: 0;
-                border: none;
-                border-radius: var(--radius-full);
+                ${compactIconAction}
                 background: var(--glass-tint-medium);
                 color: var(--text-secondary);
-                cursor: pointer;
-                transition:
-                    background var(--motion-duration-micro) ease,
-                    color var(--motion-duration-micro) ease,
-                    transform var(--motion-duration-micro) ease;
-                flex-shrink: 0;
-            }
-            .mode-btn:hover:not(:disabled) {
-                background: var(--glass-tint-strong);
-                color: var(--text-primary);
-                transform: scale(1.06);
             }
             .mode-btn--active {
                 background: var(--accent);
@@ -87,14 +67,6 @@ export class PlatformTraceViewer extends PlatformElement {
             .mode-btn--active:hover:not(:disabled) {
                 background: var(--platform-btn-primary-bg-hover);
                 color: var(--platform-btn-primary-text);
-            }
-            .mode-btn:disabled {
-                opacity: var(--opacity-disabled);
-                cursor: not-allowed;
-                transform: none;
-            }
-            .mode-btn platform-icon {
-                display: flex;
             }
             .search-wrap {
                 flex: 1;
@@ -118,10 +90,10 @@ export class PlatformTraceViewer extends PlatformElement {
             }
             .row {
                 display: grid;
-                grid-template-columns: 22px minmax(0, 1fr) 56px;
+                grid-template-columns: auto minmax(0, 1fr) min(5rem, 30%);
                 gap: var(--space-1) var(--space-2);
                 align-items: center;
-                padding: var(--space-2) var(--space-2);
+                padding: var(--space-2);
                 border-bottom: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-subtle);
             }
@@ -136,21 +108,15 @@ export class PlatformTraceViewer extends PlatformElement {
                 color: var(--error);
             }
             .toggle {
-                border-radius: var(--radius-full);
-                width: var(--inline-action-size);
-                height: var(--inline-action-size);
-                padding: 0;
-                border: none;
-                background: transparent;
-                cursor: pointer;
+                ${inlineIconAction}
                 color: var(--text-secondary);
-                font-size: 10px;
-                line-height: 1;
             }
+            .toggle:dir(rtl)[aria-expanded="false"] platform-icon { transform: scaleX(-1); }
             .toggle:disabled {
                 visibility: hidden;
             }
             .main {
+                overflow-wrap: anywhere;
                 min-width: 0;
             }
             .title-row {
@@ -169,9 +135,7 @@ export class PlatformTraceViewer extends PlatformElement {
                 color: var(--accent);
             }
             .badge {
-                font-size: var(--text-xs);
-                padding: 1px 6px;
-                border-radius: var(--radius-full);
+                ${labelBadge}
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
                 text-transform: uppercase;
@@ -183,32 +147,19 @@ export class PlatformTraceViewer extends PlatformElement {
                 margin-top: 2px;
             }
             .bar-cell {
+                min-width: 0;
+                overflow-wrap: anywhere;
                 display: flex;
                 flex-direction: column;
                 align-items: stretch;
                 gap: 2px;
             }
-            .bar-track {
-                height: 5px;
-                background: var(--glass-border-subtle);
-                border-radius: var(--radius-full);
-                overflow: hidden;
+            @media (prefers-reduced-motion: no-preference) {
+                .bar-cell.running .progress-track, .tl-bar--running {
+                    animation: traceRunningPulse 1.4s ease-in-out infinite;
+                }
             }
-            .bar-fill {
-                height: 100%;
-                border-radius: var(--radius-full);
-                min-width: 2px;
-            }
-            .bar-fill--running {
-                animation: traceRunningPulse 1.4s ease-in-out infinite;
-            }
-            .badge--running {
-                background: var(--warning-bg);
-                color: var(--warning);
-            }
-            .tl-bar--running {
-                animation: traceRunningPulse 1.4s ease-in-out infinite;
-            }
+            .dur.running { color: var(--warning); }
             @keyframes traceRunningPulse {
                 0%, 100% { opacity: 1; }
                 50% { opacity: 0.45; }
@@ -216,7 +167,7 @@ export class PlatformTraceViewer extends PlatformElement {
             .dur {
                 font-size: 10px;
                 color: var(--text-tertiary);
-                text-align: right;
+                text-align: end;
             }
             .timeline {
                 border: 1px solid var(--glass-border-subtle);
@@ -283,44 +234,38 @@ export class PlatformTraceViewer extends PlatformElement {
         const barColor = serviceHueCssVar(node.serviceKey);
         const dur =
             node.isRunning
-                ? html`<span class="dur">${this.t('trace_viewer.running')}</span>`
+                ? html`<span class="dur running">${this.t('trace_viewer.running')}</span>`
                 : node.durationMs != null
                   ? html`<span class="dur">${node.durationMs} ms</span>`
-                  : html`<span class="dur"></span>`;
+                  : nothing;
 
         const rows: unknown[] = [
             html`
                 <div
                     class="row"
-                    style="padding-left: ${depth * 12}px"
+                    style="padding-inline-start: min(${depth} * var(--space-3), 20%)"
                     data-match=${isMatch ? '1' : '0'}
                     data-error=${node.hasError ? '1' : '0'}
                 >
                     <button
                         type="button"
                         class="toggle"
+                        aria-label=${node.title}
+                        aria-expanded=${hasKids ? String(!collapsed) : nothing}
                         ?disabled=${!hasKids}
                         @click=${() => this._toggleCollapse(node.id)}
                     >
-                        ${hasKids ? (collapsed ? '+' : '-') : ''}
+                        ${hasKids ? html`<platform-icon name=${collapsed ? 'chevron-right' : 'chevron-down'} size="14"></platform-icon>` : nothing}
                     </button>
                     <div class="main">
                         <div class="title-row">
                             <span class="title" @click=${() => this._select(node.raw)}>${node.title}</span>
                             <span class="badge">${this.t(`trace_viewer.kind_${node.uiKind}`)}</span>
-                            ${node.isRunning
-                                ? html`<span class="badge badge--running">${this.t('trace_viewer.status_running')}</span>`
-                                : nothing}
                         </div>
                         ${node.subtitle.length > 0 ? html`<div class="meta">${node.subtitle}</div>` : nothing}
                     </div>
-                    <div class="bar-cell">
-                        <div class="bar-track">
-                            <div
-                                class="bar-fill${node.isRunning ? ' bar-fill--running' : ''}"
-                                style="width:${barPct}%; background:${barColor};"
-                            ></div>
-                        </div>
+                    <div class="bar-cell${node.isRunning ? ' running' : ''}" style="--progress-fill: ${barColor}">
+                        ${renderMeter(null, barPct)}
                         ${dur}
                     </div>
                 </div>

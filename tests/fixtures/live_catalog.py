@@ -84,7 +84,7 @@ def synced_live_catalog(
     shared_setup: SharedSetup, local_providers: LLMModelsService, catalog_router: BaseSettings,
 ) -> SyncCatalog:
     """Only the elected publisher writes the local catalog."""
-    # Limit writes to these upsert-only catalogs. Authoritative sync could remove another test's rows.
+    # The scheduler serializes this publication with scoped catalog writers.
     catalog_router.proxy.router.providers = {"openai": "direct", "bothub": "direct", "openrouter": "direct"}
 
     async def publish() -> str:

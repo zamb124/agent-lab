@@ -48,7 +48,6 @@ export class FlowUIFilesPanel extends LitElement {
         }
         header { display: flex; justify-content: space-between; align-items: center; padding-inline-start: var(--flow-ui-space-2); font-weight: 600; }
         .file-row { width: 100%; padding: var(--flow-ui-space-2); }
-        .file-row .thumb { width: 34px; height: 36px; }
     `];
 
     constructor() {

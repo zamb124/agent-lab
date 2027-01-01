@@ -1,3 +1,4 @@
+import { outlinedBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
@@ -190,17 +191,8 @@ export class NetworkleNamespaceTasksPage extends NetworkleNamespacePage {
             }
 
             .status {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                font-size: var(--text-xs);
+                ${outlinedBadge}
                 font-weight: var(--font-semibold);
-                padding: 2px var(--space-2);
-                border-radius: var(--radius-full);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-                color: var(--text-secondary);
-                white-space: nowrap;
             }
 
             .status.ok       { border-color: var(--success-border); color: var(--success); background: var(--success-bg); }

@@ -1,3 +1,4 @@
+import { reviewChanges } from '@platform/lib/components/platform-draft-review.js';
 import { createIconEffect } from '@platform/lib/events/effects/icon.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import '../../../../apps/flows/ui/components/agent-skills/flows-agent-skill-editor.js';
@@ -15,7 +16,7 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { getBlankCodeNodeConfig } from '../../../../apps/flows/ui/_helpers/code-node-defaults.js';
 import { fixture, fixtureSync, fixtureCleanup, html, expect, elementUpdated, waitUntil, oneEvent } from '../helpers/render.js';
 import { expectToolbarGeometry } from '../helpers/control-geometry.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { resetPlatformState, bootstrapTestBus, bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { registerFactory, collectFactories, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
@@ -553,33 +554,354 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(el._buildCheck(turn)).to.deep.equal(check);
     });
 
-    it('вкладки, языки, функция и проверка кода сохраняют одну высоту и радиус', async () => {
+    function expectToolbarBounds(header: HTMLElement, expand: HTMLElement) {
+        const row = header.getBoundingClientRect();
+        const button = expand.getBoundingClientRect();
+        const offset = parseFloat(getComputedStyle(qs(shadow(expand), 'button'), '::before').insetInlineEnd);
+        expect(button.right - offset).to.be.closeTo(row.right, 5);
+        expect(row.height).to.equal(innerWidth <= 767 ? 49 : button.height + 9);
+        expect(header.scrollWidth).to.equal(header.clientWidth);
+    }
+
+    it('keeps one toolbar and a fixed fullscreen control across editing, debugging and overflow', async function () {
+        this.timeout(15000);
         await ensureTokensLoaded();
+        fetchMock.uninstall();
         const previous = { width: window.innerWidth, height: window.innerHeight };
+        const workbench = await fixture<TestEl>(html`
+            <flows-code-workbench .scopeKey=${'node'} code="def run(): pass" entrypoint="run"></flows-code-workbench>
+        `);
+        const root = shadow(workbench);
+        const editor = qs(root, 'flows-code-editor');
+        const bar = qs(shadow(editor), '.editor-header');
+        const expand = qs(bar, '.editor-header-trailing');
+        const field = qs(root, '.entrypoint');
+        const picker = qs(root, '.language-picker');
+        const frame = async () => {
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+        };
         try {
-            const workbench = await fixture<TestEl>(html`
-                <flows-code-workbench code="def run(): pass" entrypoint="run"></flows-code-workbench>
-            `);
-            const root = shadow(workbench);
-            const tabs = qs(root, 'platform-segmented-control');
-            const languages = qs(shadow(qs(root, 'flows-code-language-segment')), 'platform-segmented-control');
-            const field = qs(shadow(qs(root, 'platform-field.entrypoint')), 'platform-field-shell');
-            const controls = [
-                qs(shadow(tabs), '[part=group]'),
-                qs(shadow(languages), '[part=group]'),
-                qs(shadow(field), 'fieldset'),
-                qs(root, '.price-action'),
-            ];
-            const header = qs(shadow(qs(root, 'flows-code-editor')), '.editor-header');
-            for (const width of [874, 705, 380]) {
-                await setViewport({ width, height: 660 });
+            await document.fonts.ready;
+            await waitUntil(() => q(shadow(qs(picker, 'platform-icon[colored]')), 'svg'), 'language icon');
+            for (const width of [1440, 874, 705, 390, 320]) {
+                await setViewport({width, height: 660});
+                await frame();
+                await waitUntil(() => Boolean(q(root, '.toolbar-more')) === (width < 874), 'toolbar layout');
+                await elementUpdated(workbench);
+                const before = expand.getBoundingClientRect();
+                const row = bar.getBoundingClientRect();
+                const source = qs(shadow(editor), '#cm-wrap');
+                expect(source.getBoundingClientRect().top).to.be.closeTo(row.bottom, 1);
+                expectToolbarBounds(bar, expand);
+                expect(qsa(root, '.verify-code')).to.have.length(1);
+                const start = qs(bar, '[data-debug="start"]');
+                const controls = [picker, field, start, expand];
+                if (width <= 767) {
+                    const shell = qs(shadow(field), 'platform-field-shell');
+                    const buttons = [picker, qs(root, '.toolbar-more'), start, expand];
+                    const surfaces = [qs(shadow(shell), 'fieldset'), ...buttons.map(btn => qs(shadow(btn), 'button'))];
+                    if (width === 705) surfaces.push(qs(root, '.toolbar-start-wrap > .price-action'));
+                    for (const control of surfaces) {
+                        const bounds = control.getBoundingClientRect();
+                        expect(bounds.height, width + ' ' + control.localName).to.equal(36);
+                        expect(bounds.top, 'toolbar alignment').to.be.closeTo(before.top, 0.5);
+                    }
+                    const icon = qs(shadow(start), 'platform-icon');
+                    expect(icon.getBoundingClientRect().width).to.equal(16);
+                    const x = before.left + before.width / 2;
+                    for (const y of [before.top - 5, before.bottom + 5]) {
+                        expect(shadow(expand).elementFromPoint(x, y), 'fullscreen hit area').to.equal(qs(shadow(expand), 'button'));
+                    }
+                }
+                if (width >= 874) {
+                    const tabs = qs(root, 'platform-segmented-control');
+                    const group = qs(shadow(tabs), '[part=group]');
+                    const shell = qs(shadow(field), 'platform-field-shell');
+                    const surfaces = [group, qs(shadow(shell), 'fieldset'), qs(root, '.price-action'), picker];
+                    const heights = surfaces.map(control => control.getBoundingClientRect().height);
+                    expect(new Set(heights).size, width + ' ' + heights).to.equal(1);
+                    const radii = surfaces.map(control => getComputedStyle(control).borderTopLeftRadius);
+                    expect(new Set(radii).size, radii.join(',')).to.equal(1);
+                    expect(parseFloat(radii[0] ?? '')).to.be.at.least(tabs.clientHeight / 2);
+                } else {
+                    const more = qs(root, '.toolbar-more');
+                    more.click();
+                    await frame();
+                    const actions = qs(root, '.toolbar-options');
+                    expect(actions.getBoundingClientRect().width).to.be.greaterThan(0);
+                    expect(actions.getBoundingClientRect().right).to.be.at.most(width);
+                    for (const item of ['.examples-button', '.verify-code', 'platform-segmented-control']) {
+                        expect(qs(root, item).getBoundingClientRect().width).to.be.greaterThan(0);
+                    }
+                    more.click();
+                    await frame();
+                    await waitUntil(() => actions.getBoundingClientRect().width === 0, 'overflow closed');
+                }
+                let right = row.left;
+                for (const control of controls) {
+                    const rect = control.getBoundingClientRect();
+                    expect(rect.left, width + ' ' + control.className).to.be.at.least(right - 1);
+                    expect(rect.width).to.be.at.least(36);
+                    expect(rect.top + rect.height / 2).to.be.closeTo(before.top + before.height / 2, 1);
+                    right = rect.right;
+                }
+                await executeServerCommand('review-screenshot', {
+                    path: '/tmp/flows-edit-' + width + '.png', x: 8, y: Math.round(row.top), width: width - 16, height: 136,
+                });
+                editor._debugId = 'running';
+                await elementUpdated(editor);
+                await frame();
+                expect(picker.getBoundingClientRect().width).to.equal(0);
+                expect(qsa(bar, '[data-debug]')).to.have.length(5);
+                expect(qs(bar, '.editor-header-trailing')).to.equal(expand);
+                expect(expand.getBoundingClientRect().left).to.be.closeTo(before.left, 0.5);
+                expect(expand.getBoundingClientRect().top).to.be.closeTo(before.top, 0.5);
+                expect(bar.getBoundingClientRect().height).to.equal(row.height);
+                editor._debugId = '';
+                await elementUpdated(editor);
+                await frame();
+                expect(qs(root, '.entrypoint')).to.equal(field);
+                expect(field.value).to.equal('run');
+                expect(picker.getBoundingClientRect().width).to.be.greaterThan(0);
+            }
+        } finally {
+            editor._debugId = '';
+            await setViewport(previous);
+        }
+    });
+
+    async function takeReviewScreenshot(editor: Element, name: string) {
+        const box = editor.getBoundingClientRect();
+        await executeServerCommand('review-screenshot', {
+            path: `/tmp/lara-inline-${name}.png`, x: 0, y: Math.max(0, box.top - 8),
+            width: window.innerWidth, height: box.height + 16,
+        });
+    }
+
+    async function activateReviewButton(control: Element) {
+        await executeServerCommand('activate-button', {
+            name: control.getAttribute('aria-label'), touch: navigator.maxTouchPoints > 0,
+        });
+    }
+
+    it('Lara показывает строки прямо в CodeMirror и не меняет код до решения, в том числе на узком экране', async function () {
+        this.timeout(20_000);
+        await ensureTokensLoaded();
+        fetchMock.uninstall();
+        await bootstrapLocalizedTestBus('flows', {
+            factories: [codeAllowanceOp, codeLspSessionOp, codeDebugOp, codeValidateOp, codeAnalyzeOp, codeEditorStateOp],
+        });
+        const before = 'async def run(args, state):\n    result = await tools.call("docs_search", **args)\n    return {"result": result}';
+        const after = 'async def run(args, state):\n    query = args["query"].strip()\n    result = await tools.call("docs_search", query=query)\n    return {"result": result}';
+        const target = { code: before };
+        const workbench = await fixture<TestEl>(html`
+            <flows-code-workbench .scopeKey=${'node'} .reviewTarget=${target} .code=${before} entrypoint="run"></flows-code-workbench>
+        `);
+        const parent = shadow(workbench);
+        const editor = qs(parent, 'flows-code-editor');
+        editor.disableLsp = true;
+        await waitUntil(() => !!q(shadow(editor), '.cm-content'), 'editor mounted');
+        const changes = [{ label: 'Код', sourceCode: true, before, after }];
+        const abort = new AbortController();
+        const previous = { width: window.innerWidth, height: window.innerHeight };
+        const originalBackground = document.documentElement.style.background;
+        document.documentElement.style.background = 'var(--bg-primary)';
+        const originalTheme = document.documentElement.dataset.theme;
+        try {
+            const decision = reviewChanges(target, changes, abort.signal);
+            const review = qs(parent, 'platform-draft-review');
+            await waitUntil(() => !!q(shadow(editor), '.cm-lara-addition'), 'added lines in CodeMirror');
+            const removed = qs(shadow(editor), '.cm-lara-removed');
+            const addition = qs(shadow(editor), '.cm-lara-addition');
+            expect(removed.textContent).to.include('**args');
+            expect(addition.textContent).to.include('query=query');
+            expect(getComputedStyle(removed).backgroundColor).not.to.equal(getComputedStyle(addition).backgroundColor);
+            expect(editor.value).to.equal(before);
+            expect(editor._editorView.state.doc.toString()).to.equal(before);
+            expect(q(document, 'platform-confirm-modal[open]')).to.equal(null);
+            const apply = qs(shadow(review), '[data-action="apply"]');
+            const reject = qs(shadow(review), '[data-action="reject"]');
+            expect(review.assignedSlot?.parentElement?.classList.contains('editor-header')).to.equal(true);
+            expect(q(shadow(editor), 'slot[name="toolbar-start"]')).to.equal(null);
+            for (const [width, theme] of [[840,'dark'], [840,'light'], [390,'dark'], [390,'light']] as const) {
+                document.documentElement.dataset.theme = theme;
+                await setViewport({width, height: 610});
+                await elementUpdated(review);
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                for (const control of [apply, reject]) {
+                    const box = control.getBoundingClientRect();
+                    expect(box.width).to.be.greaterThan(29);
+                    expect(box.left).to.be.at.least(0);
+                    expect(box.right).to.be.at.most(width + 1);
+                    expect(box.bottom).to.be.at.most(610);
+                }
+                expect(reject.getBoundingClientRect().right).to.be.at.most(apply.getBoundingClientRect().left);
+                await takeReviewScreenshot(editor, `${width}-${theme}`);
+            }
+            await activateReviewButton(reject);
+            expect(await decision).to.equal('rejected');
+            await waitUntil(() => !q(shadow(editor), '.cm-lara-addition'));
+            expect(editor._editorView.state.doc.toString()).to.equal(before);
+            expect(q(shadow(editor), 'slot[name="toolbar-start"]')).not.to.equal(null);
+        } finally {
+            document.documentElement.style.background = originalBackground;
+            if (originalTheme) document.documentElement.dataset.theme = originalTheme;
+            else delete document.documentElement.dataset.theme;
+            abort.abort();
+            await setViewport(previous);
+        }
+    });
+
+    it('Lara приводит к первой правке и листает удалённые друг от друга фрагменты, хидер всегда доступен', async function () {
+        this.timeout(20_000);
+        await ensureTokensLoaded();
+        fetchMock.uninstall();
+        await bootstrapLocalizedTestBus('flows', {
+            factories: [codeAllowanceOp, codeLspSessionOp, codeDebugOp, codeValidateOp, codeAnalyzeOp, codeEditorStateOp],
+        });
+        const lines = Array.from({length: 240}, (_, i) => `    value_${i} = ${i}`);
+        const before = lines.join('\n');
+        lines[80] = '    value_80 = sanitize(query)';
+        lines.splice(185, 1);
+        lines.push('    return result');
+        const target = {code: before};
+        const workbench = await fixture<TestEl>(html`
+            <flows-code-workbench .scopeKey=${'node'} .reviewTarget=${target} .code=${before} entrypoint="run"></flows-code-workbench>
+        `);
+        const parent = shadow(workbench);
+        const editor = qs(parent, 'flows-code-editor');
+        editor.disableLsp = true;
+        const root = shadow(editor);
+        const abort = new AbortController();
+        const previous = {width: window.innerWidth, height: window.innerHeight};
+        const originalTheme = document.documentElement.dataset.theme;
+        const originalBackground = document.documentElement.style.background;
+        document.documentElement.style.background = 'var(--bg-primary)';
+        document.documentElement.dataset.theme = 'dark';
+        try {
+            await setViewport({width: 840, height: 610});
+            await waitUntil(() => !!q(root, '.cm-content'), 'editor mounted');
+            const pending = reviewChanges(target, [{label:'Код', sourceCode:true, before, after:lines.join('\n')}], abort.signal);
+            const review = qs(parent, 'platform-draft-review');
+            const actions = shadow(review);
+            const visible = (text: string) => {
+                const scroller = qs(root, '.cm-scroller').getBoundingClientRect();
+                return Array.from(root.querySelectorAll('.cm-lara-removed, .cm-lara-addition')).some(element => {
+                    const rect = element.getBoundingClientRect();
+                    return element.textContent?.includes(text) && rect.top >= scroller.top - 1 && rect.bottom <= scroller.bottom + 1;
+                });
+            };
+            await waitUntil(() => visible('sanitize'), 'first change on screen');
+            expect(qs(actions, '.navigation').textContent).to.include('1 / 3');
+            await takeReviewScreenshot(editor, 'multi');
+            await activateReviewButton(qs(actions, '[data-action="next"]'));
+            await waitUntil(() => visible('value_185'), 'deletion on screen');
+            expect(qs(actions, '.navigation').textContent).to.include('2 / 3');
+            await setViewport({width: 390, height: 610});
+            await activateReviewButton(qs(actions, '[data-action="next"]'));
+            await waitUntil(() => visible('return result'), 'last insertion on screen');
+            expect(qs(actions, '.navigation').textContent).to.include('3 / 3');
+            expect(qs(actions, '[data-action="apply"]').getBoundingClientRect().right).to.be.at.most(390);
+            expect(review.getBoundingClientRect().top).to.be.at.least(0);
+            await takeReviewScreenshot(editor, 'multi-small');
+            await activateReviewButton(qs(actions, '[data-action="next"]'));
+            await waitUntil(() => visible('sanitize'), 'next wraps to first');
+            await activateReviewButton(qs(actions, '[data-action="previous"]'));
+            await waitUntil(() => visible('return result'), 'previous wraps to last');
+            await activateReviewButton(qs(actions, '[data-action="apply"]'));
+            expect(await pending).to.equal('accepted');
+            await waitUntil(() => !!q(root, 'slot[name="toolbar-start"]'), 'normal editor toolbar restored');
+            expect(q(root, '.cm-lara-removed, .cm-lara-addition')).to.equal(null);
+            const insertion = before.split('\n');
+            insertion.splice(42, 0, ...Array.from({ length: 65 }, (_, i) => `    added_${i} = ${i}`));
+            const tall = reviewChanges(target, [{label:'Код', sourceCode:true, before, after:insertion.join('\n')}], abort.signal);
+            await waitUntil(() => {
+                const addition = q(root, '.cm-lara-addition');
+                if (!addition) return false;
+                const scroller = qs(root, '.cm-scroller').getBoundingClientRect();
+                const top = addition.getBoundingClientRect().top;
+                return top >= scroller.top && top < scroller.bottom - 30;
+            }, 'first lines of a tall insertion in view');
+            abort.abort();
+            expect(await tall).to.equal('cancelled');
+            await waitUntil(() => !!q(root, 'slot[name="toolbar-start"]'), 'toolbar restored after cancellation');
+        } finally {
+            abort.abort();
+            document.documentElement.style.background = originalBackground;
+            if (originalTheme) document.documentElement.dataset.theme = originalTheme;
+            else delete document.documentElement.dataset.theme;
+            await setViewport(previous);
+        }
+    });
+
+    it('keeps long function names and Russian actions on one line including fullscreen', async () => {
+        await ensureTokensLoaded();
+        fetchMock.uninstall();
+        await bootstrapLocalizedTestBus('flows', {
+            factories: [codeAllowanceOp, codeLspSessionOp, codeDebugOp, codeValidateOp, codeAnalyzeOp, codeEditorStateOp],
+        });
+        const previous = { width: window.innerWidth, height: window.innerHeight };
+        const code = [
+            'async def run(args, state):',
+            '    variables = dict(state.variables)',
+            '    per_query_limit = int(variables.get("per_query_limit") or 6)',
+            '    max_leads = int(variables.get("max_leads") or 25)',
+            '    return max_leads',
+        ].join('\n');
+        const workbench = await fixture<TestEl>(html`
+            <flows-code-workbench .scopeKey=${'node'} .code=${code} entrypoint="run"></flows-code-workbench>
+        `);
+        const root = shadow(workbench);
+        const editor = qs(root, 'flows-code-editor');
+        editor.disableLsp = true;
+        const header = qs(shadow(editor), '.editor-header');
+        const expand = qs(header, '.editor-header-trailing');
+        const picker = qs(root, '.language-picker');
+        const field = qs(root, '.entrypoint');
+        try {
+            await document.fonts.ready;
+            await waitUntil(() => q(shadow(qs(picker, 'platform-icon[colored]')), 'svg'), 'language icon');
+            for (const width of [1110, 860, 710, 390, 320]) {
+                await setViewport({width, height: 640});
+                const more = () => q(root, '.toolbar-more');
+                await waitUntil(() => Boolean(more()) === (width < 860)
+                    && Boolean(q(root, '.toolbar-start-wrap > .price-action')) === (width >= 710), 'toolbar layout');
                 await new Promise(requestAnimationFrame);
-                const heights = controls.map(control => control.getBoundingClientRect().height);
-                expect(new Set(heights).size, `${width}px, высоты ${heights}`).to.equal(1);
-                const radii = controls.map(control => getComputedStyle(control).borderTopLeftRadius);
-                expect(new Set(radii).size, `${width}px, радиусы ${radii}`).to.equal(1);
-                expect(parseFloat(radii[0] ?? '')).to.be.at.least(tabs.clientHeight / 2);
-                expect(header.scrollWidth).to.be.at.most(header.clientWidth + 1);
+                const row = header.getBoundingClientRect();
+                expectToolbarBounds(header, expand);
+                expect(field.getBoundingClientRect().width, `entrypoint at ${width}px`).to.be.at.least(80);
+                if (width === 1110) {
+                    expect(qs(root, '.verify-code').textContent).to.contain('Проверить код');
+                    await executeServerCommand('review-screenshot', {
+                        path: '/tmp/flows-edit-ru.png', x: 8, y: Math.round(row.top), width: 1094, height: 161,
+                    });
+                    workbench.entrypoint = 'select_matching_leads_with_the_longest_name_in_the_entire_workspace';
+                    await elementUpdated(workbench);
+                }
+                if (width === 320) {
+                    const trigger = qs(shadow(qs(root, '.toolbar-more')), 'button');
+                    expect(trigger.getAttribute('aria-haspopup')).to.equal('dialog');
+                    trigger.click();
+                    const options = qs(root, '.toolbar-options');
+                    await waitUntil(() => trigger.getAttribute('aria-expanded') === 'true');
+                    await new Promise(requestAnimationFrame);
+                    expect(options.getBoundingClientRect().left).to.be.at.least(0);
+                    expect(options.getBoundingClientRect().right).to.be.at.most(width);
+                    const check = qs(options, '.verify-code');
+                    expect(check.textContent).to.contain('Проверить код');
+                    await executeServerCommand('review-screenshot', {
+                        path: '/tmp/flows-edit-more.png', x: 8, y: Math.round(row.top), width: 304, height: 290,
+                    });
+                    trigger.click();
+                    await waitUntil(() => trigger.getAttribute('aria-expanded') === 'false');
+                    expand.click();
+                    await waitUntil(() => editor.matches(':popover-open'), 'fullscreen');
+                    expect(header.scrollWidth).to.equal(header.clientWidth);
+                    expect(qs(root, '.entrypoint').value).to.equal(workbench.entrypoint);
+                    expand.click();
+                    await waitUntil(() => !editor.matches(':popover-open'), 'fullscreen closed');
+                }
             }
         } finally {
             await setViewport(previous);
@@ -678,19 +1000,24 @@ describe('node editors — top-level NodeConfig contract', () => {
         await elementUpdated(el);
         const workbench = qs(shadow(el), 'flows-code-workbench');
         await elementUpdated(workbench);
-        const langSegment = qs(shadow(workbench), 'flows-code-language-segment');
-        expect(langSegment).to.not.be.null;
-        await elementUpdated(langSegment);
-        const langControl = qs(shadow(langSegment), 'platform-segmented-control');
-        expect(langControl).to.not.be.null;
-        await elementUpdated(langControl);
-        const buttons = segmentedSegments(langControl);
+        const picker = qs(shadow(workbench), '.language-picker');
+        expect(qs(picker, 'platform-icon[colored]').getAttribute('name')).to.equal('python');
+        const trigger = qs(shadow(picker), 'button');
+        expect(trigger.getAttribute('aria-haspopup')).to.equal('menu');
+        trigger.click();
+        const menu = qs(shadow(workbench), 'platform-menu');
+        await waitUntil(() => menu.getBoundingClientRect().width > 0, 'language list');
+        expect(trigger.getAttribute('aria-expanded')).to.equal('true');
+        const buttons = qsa(shadow(menu), '[role="menuitemradio"]');
         expect(buttons.length).to.equal(5);
-        const tsButton = buttons.find((button) => button.getAttribute('aria-label') === 'TypeScript');
-        if (!tsButton) throw new Error('TypeScript segment missing');
+        expect(qs(shadow(menu), '[aria-checked=true]').textContent?.trim()).to.equal('Python');
+        const tsButton = qs(shadow(menu), '[data-menu-item="typescript"]');
         expect(qs(tsButton, 'platform-icon[colored]').getAttribute('name')).to.equal('typescript');
+        const csharp = qs(shadow(menu), '[data-menu-item="csharp"]');
+        expect(qs(csharp, 'platform-icon[colored]').getAttribute('aria-hidden')).to.equal('true');
         setTimeout(() => tsButton.click());
         const changeEv = await oneEvent(el, 'change');
+        await waitUntil(() => trigger.getAttribute('aria-expanded') === 'false', 'language picker closed');
         expect(changeEv.detail.patch).to.have.property('language', 'typescript');
         expect(changeEv.detail.patch.code).to.include('async function run');
         expect(changeEv.detail.patch).to.have.property('tool_id', null);

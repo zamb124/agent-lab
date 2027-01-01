@@ -1,3 +1,4 @@
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { crawlStatusLabel, crawlCategoryLabel, crawlContentTypeLabel } from './crawl-report-labels.js';
 import { html, css } from 'lit';
 import { sortByInstant } from '@platform/lib/utils/instant.js';
@@ -43,7 +44,7 @@ export class CrawlReportChartsPanel extends PlatformElement {
             :host { display: block; margin-bottom: var(--space-4); }
             .panel-body {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+                ${responsiveColumns('auto-fit', 16, 'rem')}
                 gap: var(--space-4);
             }
             .chart-card {

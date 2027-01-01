@@ -98,10 +98,8 @@ describe('platform typography canon', () => {
         expect(reset).toContain('font-feature-settings: var(--font-feature-sans);');
         const platformElementStyles = readFileSync(PLATFORM_ELEMENT_STYLES_PATH, 'utf8');
         expect(platformElementStyles).toContain('font-family: var(--font-sans);');
-        expect(platformElementStyles).toContain(':host button');
-        expect(platformElementStyles).toContain('font: inherit;');
-        // color: inherit на :host button запрещён — перебивает .btn-primary / .cta-btn в light theme
-        expect(platformElementStyles).not.toMatch(/:host button\s*\{[^}]*color:\s*inherit/);
+        expect(platformElementStyles).toMatch(/:host :where\(button\)\s*\{\s*font:\s*inherit;\s*\}/);
+        expect(platformElementStyles).not.toMatch(/:host button\s*\{[^}]*(?:color|font):\s*inherit/);
     });
 
     it('platform-fonts.css declares manifest families with font-display swap', () => {

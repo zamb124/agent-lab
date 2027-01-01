@@ -14,7 +14,7 @@ from decimal import Decimal
 from math import isfinite
 from typing import TypedDict
 
-from linnex_native import effective_rate
+from linnex_native import can_post_usage, effective_rate, ledger_fits
 from oxyde import atomic
 from oxyde.exceptions import UniqueViolationError
 
@@ -27,7 +27,7 @@ from core.billing.default_settlement_rules import (
     default_settlement_rules_document,
 )
 from core.billing.exceptions import BillingBalanceBlockedError
-from core.billing.model_pricing import ModelTariff, TokenTariff, unit_total
+from core.billing.model_pricing import ModelTariff, TokenTariff, remaining_rub, unit_total
 from core.billing.router import (
     FreeQuotaExceeded,
     RouterActivityItem,
@@ -36,16 +36,14 @@ from core.billing.router import (
     RouterConflictError,
     RouterDailyBudget,
     RouterDecision,
-    RouterImageUsage,
+    RouterDelivery,
     RouterModelSelection,
     RouterProjectActivity,
     RouterProjectBudget,
     RouterProjectLimits,
     RouterProjectQuotaExceeded,
     RouterReceipt,
-    RouterUnitPrice,
     RouterUsage,
-    captured_charge,
     captured_tariff,
     settled_pricing,
     snapshot,
@@ -127,6 +125,10 @@ class CompanyUsageStats(TypedDict):
     total_calls: int
     by_resource: dict[str, UsageStatsBucket]
     by_user: dict[str, UserUsageStatsBucket]
+
+
+class UsagePrecisionError(ValueError):
+    """The posted amount or resulting balance cannot round-trip through the storage adapter."""
 
 
 class BillingService:
@@ -259,14 +261,14 @@ class BillingService:
 
     @staticmethod
     async def available_balance(company: Company) -> Decimal:
-        return Decimal(str(company.balance)) - await RouterOperation.held_for_company(company.company_id)
+        return remaining_rub(company.balance, await RouterOperation.held_for_company(company.company_id))
 
     async def subscription_funds(self, company_id: str) -> tuple[Company, Decimal, Decimal]:
         """Consistent view of posted balance and outstanding Router holds across settlement."""
         async with atomic(using="shared"):
             company = await Company.lock_by_id(company_id)
-            available = await self.available_balance(company)
-            return company, available, Decimal(str(company.balance)) - available
+            held = await RouterOperation.held_for_company(company_id)
+            return company, remaining_rub(company.balance, held), held
 
     async def can_use_resource(
         self,
@@ -294,15 +296,17 @@ class BillingService:
         if resource_cost > 0:
             held = await RouterOperation.held_for_company(actual_company.company_id)
             if self._enforces_balance(actual_company.company_id):
-                available = Decimal(str(actual_company.balance)) - held
+                available = remaining_rub(actual_company.balance, held)
                 if available <= 0:
                     return False, f"На балансе компании недостаточно средств (доступно {available:.2f}₽). Пополните баланс."
                 if available < resource_cost:
                     return False, f"Недостаточно средств на балансе, доступно {available:.2f}₽, требуется {resource_cost:.2f}₽"
 
             # 3. Проверяем месячный лимит расходов (если установлен)
-            projected = Decimal(str(actual_company.current_month_spent)) + held + resource_cost
-            if actual_company.monthly_budget > 0 and projected > Decimal(str(actual_company.monthly_budget)):
+            if actual_company.monthly_budget > 0 and remaining_rub(
+                actual_company.monthly_budget, actual_company.current_month_spent, held,
+            ) < resource_cost:
+                projected = actual_company.current_month_spent + held + resource_cost
                 return False, f"Превышен месячный лимит расходов: {projected:.2f}₽/{actual_company.monthly_budget}₽"
 
         return True, ""
@@ -591,11 +595,14 @@ class BillingService:
             if not request.free_local_retrieval:
                 if held is None:
                     raise ValueError("Missing Managed admission snapshot")
-                if self._enforces_balance(company.company_id) and maximum + held > Decimal(str(company.balance)):
+                if self._enforces_balance(company.company_id) and remaining_rub(company.balance, held) < maximum:
                     raise BillingBalanceBlockedError("insufficient_balance")
-                spent = Decimal(str(company.current_month_spent))
-                if company.monthly_budget > 0 and spent + held + maximum > Decimal(str(company.monthly_budget)):
+                if company.monthly_budget > 0 and remaining_rub(
+                    company.monthly_budget, company.current_month_spent, held,
+                ) < maximum:
                     raise BillingBalanceBlockedError("company_budget_exceeded")
+                if not ledger_fits(str(maximum)):
+                    raise UsagePrecisionError("Router reservation is outside the ledger precision")
                 operation.held_rub = maximum
                 await self._check_router_project_limit(operation, project_limit)
                 if request.daily_limit_rub is not None:
@@ -619,7 +626,7 @@ class BillingService:
         return operation
 
     async def settle_router_operation(
-        self, company_id: str, receipt: RouterReceipt, *, expected_path: JsonObject | None = None,
+        self, company_id: str, receipt: RouterReceipt, *, validate_path: Callable[[JsonObject], None] | None = None,
         wire_digest: str | None = None,
     ) -> tuple[RouterOperation, bool]:
         """Commit the receipt, release and usage together, preserving an unknown outcome for reconciliation."""
@@ -630,10 +637,21 @@ class BillingService:
             operation = await RouterOperation.for_settlement(company_id, operation_id)
             if operation is None:
                 raise ValueError("Router operation not found")
-            if operation.network_path != expected_path:
+            # A replacement can commit between owner lookup and acquiring the operation lock.
+            if operation.network_path is None:
+                if validate_path is not None or receipt.proxy_attempt is not None:
+                    raise RouterConflictError(operation_id, changed=True)
+            elif validate_path is None:
                 raise RouterConflictError(operation_id, changed=True)
+            else:
+                validate_path(operation.network_path)
             if operation.receipt is not None:
-                if RouterReceipt.model_validate(operation.receipt, context="stored") != receipt:
+                # Internal cancellation has no wire. Compare exact bytes when both deliveries have one.
+                recorded = operation.receipt_wire_digest
+                if (
+                    (wire_digest is not None and recorded is not None and recorded != wire_digest)
+                    or RouterReceipt.model_validate(operation.receipt, context="stored") != receipt
+                ):
                     raise RouterConflictError(operation_id, changed=True)
                 return operation, False
             # A timeout only flags a missing receipt. A late first receipt still
@@ -642,10 +660,11 @@ class BillingService:
                 operation.state == "reconciliation" and operation.review_stage > 0
             ):
                 raise RouterConflictError(operation_id, changed=True)
-            if operation.pending_receipt is not None and RouterReceipt.from_wire(
-                operation.pending_receipt.encode(),
-            ) != receipt:
-                raise RouterConflictError(operation_id, changed=True)
+            if operation.pending_receipt is not None:
+                # The queue binds the proof to the original bytes, including JSON formatting.
+                queued = RouterDelivery.from_wire(operation.pending_receipt.encode())
+                if queued != RouterDelivery(receipt, wire_digest):
+                    raise RouterConflictError(operation_id, changed=True)
             operation.receipt = evidence
             operation.receipt_wire_digest = wire_digest
             await self._apply_router_outcome(company, operation, receipt)
@@ -703,66 +722,48 @@ class BillingService:
         self, company: Company, operation: RouterOperation, receipt: RouterReceipt,
         *, decision: RouterReconciliation | None = None,
     ) -> None:
+        action, charge = receipt.settlement(
+            operation.cost_origin, operation.endpoint, operation.held_rub, operation.tariff,
+        )
         operation.state = "reconciliation"
-        if receipt.outcome == "rejected":
+        if action == "release":
             operation.state = "rejected"
             operation.held_rub = Decimal(0)
             return
-        if receipt.outcome != "completed":
+        if action == "quarantine":
+            provider = operation.tariff.get("provider") if operation.tariff else None
+            if not isinstance(provider, str) or receipt.usage is None:
+                raise ValueError("Missing Free provider evidence")
+            await AIModelRecord.quarantine_charged_model(provider, operation.model_id)
+            logger.error(
+                "router.free_unexpected_charge", provider=provider, operation_id=operation.operation_id,
+                model=operation.model_id, cost_usd=receipt.usage.cost,
+            )
             return
-        if operation.tariff and operation.tariff.get("source") == PROVIDER_INFERENCE:
-            price = RouterUnitPrice.from_snapshot(operation.tariff, receipt.inference_units)
-            if price is None or price.total != operation.held_rub:
-                return
-            if operation.cost_origin == COST_ORIGIN_COMPANY:
-                if price.total == 0:
-                    await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_COMPANY, decision)
-                return
-            if price.unit_rub == 0:
-                await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_PLATFORM, decision)
-                return
-            await self._confirm_router_charge(company, operation, price.total, decision)
+        if action == "review":
             return
-        if receipt.usage is None:
-            return
-        if isinstance(receipt.usage, RouterImageUsage) and operation.endpoint not in ("images/generations", "images/edits"):
-            return
-        if operation.cost_origin == COST_ORIGIN_COMPANY:
-            await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_COMPANY, decision)
-        elif operation.cost_origin == COST_ORIGIN_PLATFORM and operation.tariff is not None:
-            if operation.tariff.get("source") == "platform_free":
-                # Preserve actual provider evidence even when the platform owes
-                # no customer charge. Unknown spend must never be reported as zero.
-                provider = operation.tariff.get("provider")
-                cost = receipt.usage.cost
-                # A private replica has no upstream invoice. Keep requiring the
-                # actual token receipt and preserve any unexpected positive cost.
-                if provider == PROVIDER_INFERENCE and cost is None:
-                    cost = Decimal(0)
-                if cost is None or not isinstance(provider, str):
-                    return
-                if cost > 0:
-                    await AIModelRecord.quarantine_charged_model(provider, operation.model_id)
-                    logger.error(
-                        "router.free_unexpected_charge", provider=provider, operation_id=operation.operation_id,
-                        model=operation.model_id, cost_usd=cost,
-                    )
-                    return
-                await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_PLATFORM, decision)
+        origin = operation.cost_origin
+        if charge is None or origin not in ("company", "platform"):
+            raise ValueError("Invalid Router settlement")
+        if action == "charge":
+            if company.monthly_budget > 0 and remaining_rub(company.monthly_budget, company.current_month_spent) < charge:
                 return
-            charge = captured_charge(operation.tariff, receipt.usage)
-            if charge is None or charge > operation.held_rub:
+            if self._enforces_balance(company.company_id) and await self.available_balance(company) < 0:
                 return
-            await self._confirm_router_charge(company, operation, charge, decision)
 
-    async def _confirm_router_charge(
-        self, company: Company, operation: RouterOperation, charge: Decimal, decision: RouterReconciliation | None,
-    ) -> None:
-        within_budget = company.monthly_budget <= 0 or (
-            Decimal(str(company.current_month_spent)) + charge <= Decimal(str(company.monthly_budget))
-        )
-        if within_budget and (not self._enforces_balance(company.company_id) or await self.available_balance(company) >= 0):
-            await self._settle_router_charge(company, operation, charge, COST_ORIGIN_PLATFORM, decision)
+        async def record(cost: Decimal, session_id: str | None) -> str:
+            return await operation.insert_usage(cost, session_id, decision.decision if decision else None)
+
+        try:
+            operation.usage_id = await self._record_locked_usage(
+                company, operation.user_id, charge, origin, record,
+            )
+            operation.state = "settled"
+            operation.held_rub = Decimal(0)
+            operation.charged_rub = charge
+        except UsagePrecisionError:
+            # No write was attempted. Retain the original evidence and full hold for review.
+            logger.error("router.usage_precision_review", operation_id=operation.operation_id)
 
     async def _inference_price(self, company: Company, request: RouterAdmission) -> tuple[str, Decimal]:
         resource = {
@@ -782,41 +783,6 @@ class BillingService:
         if not unit.is_finite() or unit < 0:
             raise ValueError("Invalid inference price")
         return resource, unit
-
-    async def _settle_router_charge(
-        self, company: Company, operation: RouterOperation, charge: Decimal, origin: BillingCostOrigin,
-        decision: RouterReconciliation | None,
-    ) -> None:
-        if not await User.exists_by_id(operation.user_id):
-            raise ValueError("Router billing principal not found")
-        usage_type = {
-            "embeddings": UsageType.EMBEDDING_REQUEST,
-            "rerank": UsageType.RERANK_REQUEST,
-        }.get(operation.endpoint, UsageType.LLM_REQUEST)
-        resource, quantity = "router:inference", 1
-        if operation.tariff and operation.tariff.get("source") == PROVIDER_INFERENCE:
-            resource = str(operation.tariff["resource"])
-            units = operation.tariff["units"]
-            if not isinstance(units, int):
-                raise ValueError("Missing local quantity")
-            quantity = units
-            if operation.endpoint.startswith("audio/"):
-                usage_type = UsageType.TOOL_CALL
-        # The locked operation already guards replay. A conflicting usage row must
-        # abort settlement instead of accepting a charge from another operation.
-        operation.usage_id = await self._record_locked_usage(
-            user_id=operation.user_id, company=company, resource_name=resource, usage_type=usage_type, quantity=quantity,
-            cost=charge, cost_origin=origin, span_id=operation.operation_id, rule_id="router:inference",
-            metadata={
-                "operation_id": operation.operation_id, "project_id": operation.project_id,
-                "model": operation.model_id, "endpoint": operation.endpoint,
-                "tariff": operation.tariff, "receipt": operation.receipt, "charge_rub": str(charge),
-                "reconciliation": decision.decision if decision is not None else None,
-            },
-        )
-        operation.state = "settled"
-        operation.held_rub = Decimal(0)
-        operation.charged_rub = charge
 
     async def get_effective_resource_base_prices(self) -> dict[str, dict[str, float]]:
         merged = copy.deepcopy(self._resource_base_prices_static)
@@ -977,14 +943,20 @@ class BillingService:
             if settled is not None:
                 return settled.usage_id
 
+        async def record(effective_cost: Decimal, session_id: str | None) -> str:
+            usage = UsageRecord(
+                usage_id=str(uuid.uuid4()), user_id=user.user_id, company_id=company.company_id,
+                session_id=session_id, usage_type=usage_type, resource_name=resource_name,
+                cost=effective_cost, quantity=quantity, metadata={**(metadata or {}), "cost_origin": cost_origin},
+                span_id=span_id, rule_id=rule_id,
+            )
+            await usage.insert_usage()
+            return usage.usage_id
+
         try:
             async with atomic(using="shared"):
                 current = await Company.lock_by_id(company.company_id)
-                usage_id = await self._record_locked_usage(
-                    user_id=user.user_id, company=current, resource_name=resource_name, cost=cost,
-                    usage_type=usage_type, quantity=quantity, metadata=metadata,
-                    cost_origin=cost_origin, span_id=span_id, rule_id=rule_id,
-                )
+                usage_id = await self._record_locked_usage(current, user.user_id, cost, cost_origin, record)
         except UniqueViolationError:
             if span_id is None or rule_id is None:
                 raise
@@ -1001,9 +973,8 @@ class BillingService:
 
     @staticmethod
     async def _record_locked_usage(
-        *, user_id: str, company: Company, resource_name: str, cost: Decimal | float, usage_type: UsageType,
-        quantity: int, metadata: JsonObject | None, cost_origin: BillingCostOrigin,
-        span_id: str | None, rule_id: str | None,
+        company: Company, user_id: str, cost: Decimal | float, cost_origin: BillingCostOrigin,
+        record: Callable[[Decimal, str | None], Awaitable[str]],
     ) -> str:
         """Write once in the caller's shared transaction with the company already locked."""
         context = get_context()
@@ -1014,38 +985,20 @@ class BillingService:
         if not effective_cost.is_finite() or effective_cost < 0:
             raise ValueError("Invalid usage cost")
 
-        record_metadata: JsonObject = dict(metadata) if metadata is not None else {}
-        record_metadata["cost_origin"] = cost_origin
-
-        usage_record = UsageRecord(
-            usage_id=str(uuid.uuid4()),
-            user_id=user_id,
-            company_id=company.company_id,
-            session_id=session_id,
-            usage_type=usage_type,
-            resource_name=resource_name,
-            cost=effective_cost,
-            quantity=quantity,
-            metadata=record_metadata,
-            span_id=span_id,
-            rule_id=rule_id,
-        )
-
-        _ = await UsageRecord.set(usage_record)
+        if effective_cost and not can_post_usage(
+            str(company.balance), str(company.current_month_spent), str(effective_cost),
+        ):
+            raise UsagePrecisionError("Usage would exceed ledger precision")
+        usage_id = await record(effective_cost, session_id)
         if effective_cost != 0:
             await company.post_locked_balance_delta(
-                -effective_cost, kind="usage", reference=usage_record.usage_id, actor_id=user_id,
+                effective_cost.copy_negate(), kind="usage", reference=usage_id, actor_id=user_id,
             )
 
         logger.info(
-            "billing.usage_id.cost_origin",
-            usage_id=usage_record.usage_id,
-            usage_type=usage_type.value,
-            effective_cost=effective_cost,
-            cost_origin=cost_origin,
+            "billing.usage_id.cost_origin", usage_id=usage_id, effective_cost=effective_cost, cost_origin=cost_origin,
         )
-
-        return usage_record.usage_id
+        return usage_id
 
     async def settle_span_rule_charge(
         self,

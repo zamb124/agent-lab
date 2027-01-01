@@ -8797,6 +8797,7 @@
       "additionalProperties": false,
       "properties": {
         "publication_id": {
+          "description": "Publication ID from the memory catalog.",
           "maxLength": 100,
           "minLength": 1,
           "title": "Publication Id",
@@ -8813,6 +8814,7 @@
             }
           ],
           "default": null,
+          "description": "Specific publication revision to search, if selected.",
           "title": "Revision"
         },
         "as_of": {
@@ -8826,9 +8828,11 @@
             }
           ],
           "default": null,
+          "description": "Calendar date for the memory query, in YYYY-MM-DD format.",
           "title": "As Of"
         },
         "query": {
+          "description": "Question or search text for this publication.",
           "maxLength": 16000,
           "minLength": 1,
           "title": "Query",
@@ -8836,6 +8840,7 @@
         },
         "max_tokens": {
           "default": 2048,
+          "description": "Token limit for the returned memory context.",
           "maximum": 16384,
           "minimum": 128,
           "title": "Max Tokens",
@@ -8843,6 +8848,7 @@
         },
         "budget": {
           "default": "standard",
+          "description": "Retrieval breadth. Use narrow for focused lookup, standard for normal queries or wide for exploration.",
           "pattern": "^(narrow|standard|wide)$",
           "title": "Budget",
           "type": "string"

@@ -7,6 +7,7 @@ import html
 
 from fastapi.responses import HTMLResponse
 
+from core.frontend.standalone import STANDALONE_CONTROLS
 from core.i18n import t
 from core.models.i18n_models import Language
 from core.types import JsonValue
@@ -36,7 +37,7 @@ def build_company_access_error_html(
         <section>
           <h2>{label("archive")}</h2>
           <p>{label("description")}</p>
-          <a class="download" href="/frontend/api/companies/documents?limit=50" download>{label("download")}</a>
+          <a class="btn download" href="/frontend/api/companies/documents?limit=50" download>{label("download")}</a>
         </section>
         <a class="support" href="/support">{label("support")}</a>"""
     return f"""<!DOCTYPE html>
@@ -62,6 +63,7 @@ def build_company_access_error_html(
   }})();
   </script>
   <style>
+  {STANDALONE_CONTROLS}
   :root, [data-theme="dark"] {{
     --page-bg: #0a0a0c;
     --page-text: #e8e8ef;
@@ -92,7 +94,7 @@ def build_company_access_error_html(
   section {{ margin: 1.5rem 0 .75rem; border-radius: var(--radius-lg, 16px); background: color-mix(in srgb, currentColor 6%, transparent); padding: 1rem; }}
   section p {{ font-size: .925rem; color: var(--page-muted); }}
   a {{ color: inherit; display: block; padding: .8rem .5rem; text-align: center; font-weight: 600; font-size: .95rem; text-underline-offset: .22em; }}
-  .download {{ background: var(--page-text); color: var(--page-bg); border-radius: var(--control-radius, 10px); margin-top: 1rem; text-decoration: none; }}
+  .download {{ width: 100%; padding-block: .5rem; background: var(--page-text); color: var(--page-bg); margin-top: 1rem; text-decoration: none; }}
   a:focus-visible {{ outline: 3px solid #8277ef; outline-offset: 3px; }}
   .code {{
     font-size: 0.75rem;

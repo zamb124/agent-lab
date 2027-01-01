@@ -6,6 +6,7 @@
  * для родителя — никакой логики о роутах/модалках внутри не знает.
  */
 
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -88,13 +89,7 @@ export class DashboardQuickActionCard extends PlatformElement {
                 button:active .qa-surface { transform: none; }
             }
             .icon {
-                width: 44px;
-                height: 44px;
-                flex-shrink: 0;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-md);
+                ${iconTile(44)}
                 background: color-mix(in srgb, var(--card-tone) 18%, transparent);
                 color: var(--card-tone);
             }

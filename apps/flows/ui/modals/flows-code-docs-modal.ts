@@ -2,6 +2,7 @@
  * Документация inline-кода: Markdown с API, слева оглавление и поиск в шапке сайдбара.
  */
 
+import { codeBlock, inlineCode } from '@platform/lib/styles/shared/code.styles.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
@@ -181,24 +182,17 @@ export class FlowsCodeDocsModal extends PlatformModal {
             .docs-md a:hover {
                 text-decoration: underline;
             }
-            .docs-md code {
-                font-family: var(--font-mono);
-                font-size: 0.9em;
+            .docs-md code:not(pre code) {
+                ${inlineCode}
                 background: var(--glass-tint-medium);
-                padding: 0.1em 0.35em;
-                border-radius: var(--radius-inset);
             }
             .docs-md pre {
+                ${codeBlock}
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-md);
                 padding: var(--space-3);
                 overflow: auto;
                 font-size: var(--text-xs);
-            }
-            .docs-md pre code {
-                background: none;
-                padding: 0;
             }
             .docs-md table {
                 display: block;

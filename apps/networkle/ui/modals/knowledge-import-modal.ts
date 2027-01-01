@@ -21,7 +21,12 @@
  *     при смене пространства и при открытии модалки.
  */
 
-import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { cardStack, cardSurface } from '@platform/lib/styles/shared/glass.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { countBadge } from '@platform/lib/styles/shared/badge.styles.js';
+import { metricCaption, metricSurface } from '@platform/lib/styles/shared/metric.styles.js';
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
+import { FileDropZone, fileDropZoneStyles } from '@platform/lib/components/file-drop-zone.js';
 import { html, css } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
@@ -30,6 +35,7 @@ import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { resolveFileIconKey } from '@platform/lib/utils/file-icons.js';
 import { buildPlatformAuxiliaryFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-spinner.js';
@@ -52,13 +58,6 @@ function anyRecord(value: unknown): Record<string, unknown> | null {
     const row: Record<string, unknown> = {};
     for (const [key, field] of Object.entries(value)) row[key] = field;
     return row;
-}
-
-function dragEvent(event: Event): DragEvent {
-    if (!(event instanceof DragEvent)) {
-        throw new Error('knowledge-import-modal: drag event required');
-    }
-    return event;
 }
 
 const MAX_INLINE_TEXT = 100000;
@@ -90,7 +89,6 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
         _chunkMaxChars: { state: true },
         _uploading: { state: true },
         _starting: { state: true },
-        _dropzoneActive: { state: true },
     };
     declare _step: number;
     declare _mode: string;
@@ -101,10 +99,10 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
     declare _chunkMaxChars: number;
     declare _uploading: boolean;
     declare _starting: boolean;
-    declare _dropzoneActive: boolean;
 
     static override styles: CSSResultGroup = [
         ...(PlatformModal.styles ? [PlatformModal.styles] : []),
+        fileDropZoneStyles,
         css`
             .ki-steps {
                 display: flex; flex-wrap: wrap; gap: var(--space-2);
@@ -126,11 +124,8 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
             }
             .ki-step-pill.done { color: var(--text-secondary); }
             .ki-step-num {
-                display: inline-flex; align-items: center; justify-content: center;
-                width: 18px; height: 18px; font-weight: 700;
-                border-radius: 50%;
+                ${countBadge}
                 background: var(--glass-tint-medium);
-                color: inherit;
             }
             .ki-step-body { display: flex; flex-direction: column; gap: var(--space-4); }
             .ki-step-desc { color: var(--text-secondary); font-size: var(--text-sm); margin: 0; }
@@ -138,13 +133,11 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
 
             .ki-mode-grid {
                 display: grid; gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+                ${responsiveColumns('auto-fit', 220)}
             }
             .ki-mode-card {
-                display: flex; flex-direction: column; gap: 6px;
-                padding: var(--space-4);
-                border-radius: var(--radius-lg);
-                border: 1px solid var(--glass-border-subtle);
+                ${cardStack}
+                gap: 6px;
                 background: var(--glass-solid-subtle);
                 color: var(--text-primary);
                 text-align: left; cursor: pointer;
@@ -159,14 +152,12 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
 
             .ki-types-grid {
                 display: grid; gap: var(--space-2);
-                grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+                ${responsiveColumns('auto-fit', 180)}
             }
             .ki-type-card {
+                ${cardSurface}
                 display: inline-flex; align-items: center; gap: var(--space-2);
                 padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-lg);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
                 color: var(--text-primary);
                 cursor: pointer; text-align: left;
             }
@@ -182,22 +173,6 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
             }
             .ki-type-name { font-size: var(--text-sm); }
 
-            .ki-dropzone {
-                width: 100%; font: inherit;
-                display: flex; flex-direction: column; align-items: center; gap: 6px;
-                padding: var(--space-6);
-                border-radius: var(--radius-lg);
-                border: 2px dashed var(--glass-border-medium);
-                background: var(--glass-solid-subtle);
-                color: var(--text-secondary);
-                cursor: pointer; position: relative;
-            }
-            .ki-dropzone.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-            .ki-dropzone:focus-visible { outline: var(--focus-outline); }
-            .ki-dropzone:hover { border-color: var(--accent); }
-            .ki-dropzone-label { font-weight: 600; color: var(--text-primary); }
-            .ki-dropzone-hint { font-size: var(--text-xs); color: var(--text-tertiary); }
-
             .ki-uploading {
                 font-size: var(--text-xs); color: var(--text-tertiary);
                 text-align: center;
@@ -212,15 +187,7 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
                 color: var(--text-primary);
             }
             .ki-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
-            .ki-file-remove {
-                display: inline-flex; align-items: center; justify-content: center;
-                width: var(--inline-action-size); height: var(--inline-action-size);
-                background: transparent; color: var(--text-tertiary);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full);
-                cursor: pointer;
-            }
-            .ki-file-remove:hover { color: var(--text-primary); }
+            .ki-file-remove { ${compactIconAction} }
 
             .ki-label { font-weight: 600; font-size: var(--text-sm); color: var(--text-primary); }
             .ki-textarea {
@@ -258,46 +225,38 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
             .ki-row-title { font-weight: 600; font-size: var(--text-sm); color: var(--text-primary); }
             .ki-row-desc { font-size: var(--text-xs); color: var(--text-tertiary); }
 
+            .ki-summary { container: summary / inline-size; }
             .ki-summary-grid {
-                display: grid; gap: var(--space-3);
-                grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            }
-            .ki-summary-card {
-                padding: var(--space-3);
-                border-radius: var(--radius-md);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-                display: flex; flex-direction: column; gap: 4px;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                gap: var(--space-3);
+                margin: 0;
             }
             .ki-summary-card--wide { grid-column: 1 / -1; }
-            .ki-summary-label { font-size: var(--text-xs); color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; }
-            .ki-summary-value { font-size: var(--text-sm); color: var(--text-primary); word-break: break-word; }
+            @container summary (min-width: 17rem) {
+                .ki-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            }
+            @container summary (min-width: 51rem) {
+                .ki-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+                .ki-summary-card--half { grid-column: span 2; }
+            }
+            .ki-summary-card {
+                ${metricSurface}
+                display: flex;
+                flex-direction: column;
+                gap: var(--space-1);
+            }
+            .ki-summary-label { ${metricCaption} }
+            .ki-summary-value { margin: auto 0 0; font-size: var(--text-sm); color: var(--text-primary); }
 
             .ki-footer-row {
-                display: flex; align-items: center; gap: var(--space-3);
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: var(--space-2);
                 width: 100%;
             }
-            .ki-footer-spacer { flex: 1; }
-            .ki-btn {
-                display: inline-flex; align-items: center; gap: 6px;
-                font: inherit; font-weight: 600; font-size: var(--text-sm);
-                padding: 8px var(--space-4);
-                border-radius: var(--control-radius);
-                cursor: pointer;
-            }
-            .ki-btn:disabled { opacity: var(--opacity-disabled); cursor: not-allowed; }
-            .ki-btn--ghost {
-                background: transparent;
-                color: var(--text-secondary);
-                border: 1px solid var(--glass-border-subtle);
-            }
-            .ki-btn--ghost:hover:not(:disabled) { color: var(--text-primary); }
-            .ki-btn--primary {
-                background: var(--accent);
-                color: var(--text-on-accent);
-                border: 1px solid var(--accent);
-            }
-            .ki-btn--primary:hover:not(:disabled) { filter: brightness(1.05); }
+            .ki-footer-row > :only-child { margin-inline-start: auto; }
         `,
     ];
 
@@ -318,7 +277,6 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
         this._chunkMaxChars = CHUNK_DEFAULT;
         this._uploading = false;
         this._starting = false;
-        this._dropzoneActive = false;
 
         this._entityTypes = this.useResource('networkle/entity_types', { autoload: false });
         this._fileUpload = this.useOp('platform/file_create');
@@ -395,88 +353,36 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
         this._mode = mode;
     }
 
-    async _onFileInputChange(ev: Event): Promise<void> {
-        const input = ev.target;
-        if (!(input instanceof HTMLInputElement)) {
-            throw new Error('knowledge-import-modal: file input required');
-        }
-        const files = input.files === null ? [] : Array.from(input.files);
-        input.value = '';
-        await this._uploadFilesArray(files);
-    }
+    private readonly sourceFiles = new FileDropZone({ onFiles: files => void this._uploadFiles(Array.from(files)) });
 
-    async _uploadFilesArray(rawFiles: unknown): Promise<void> {
-        if (!Array.isArray(rawFiles) || rawFiles.length === 0) {
-            return;
-        }
+    private async _uploadFiles(files: File[]): Promise<void> {
+        if (this._uploading) return;
         this._uploading = true;
-        const next = [...this._files];
-        for (const file of rawFiles) {
-            if (!(file instanceof File)) {
-                throw new Error('knowledge-import-modal: file required');
-            }
+        try {
             const spec = buildPlatformAuxiliaryFileCreateSpecJson({
                 retentionKind: 'networkle_knowledge_import',
             });
-            const result = anyRecord(await this._fileUpload.run({ file, spec }));
-            if (!result || typeof result.file_id !== 'string') {
-                this._uploading = false;
-                throw new Error('NetworkleKnowledgeImportModal: upload returned no file_id');
+            for (const file of files) {
+                const result = anyRecord(await this._fileUpload.run({ file, spec }));
+                if (!result || typeof result.file_id !== 'string') {
+                    throw new Error('NetworkleKnowledgeImportModal: upload returned no file_id');
+                }
+                this._files = [...this._files, {
+                    file_id: result.file_id,
+                    original_name: typeof result.original_name === 'string' && result.original_name
+                        ? result.original_name : file.name || result.file_id,
+                    content_type: typeof result.content_type === 'string' ? result.content_type : file.type,
+                }];
             }
-            next.push({
-                file_id: result.file_id,
-                original_name: typeof result.original_name === 'string' && result.original_name.length > 0
-                    ? result.original_name
-                    : (typeof file.name === 'string' && file.name.length > 0 ? file.name : result.file_id),
-                content_type: typeof result.content_type === 'string'
-                    ? result.content_type
-                    : (typeof file.type === 'string' ? file.type : ''),
-            });
+        } finally {
+            this._uploading = false;
         }
-        this._files = next;
-        this._uploading = false;
     }
 
     _removeFile(index: number): void {
         const next = [...this._files];
         next.splice(index, 1);
         this._files = next;
-    }
-
-    _onDragEnter(ev: Event) {
-        ev.preventDefault();
-        this._dropzoneActive = true;
-    }
-
-    _onDragOver(ev: Event) {
-        ev.preventDefault();
-        const dt = dragEvent(ev).dataTransfer;
-        if (dt !== null) {
-            dt.dropEffect = 'copy';
-        }
-    }
-
-    _onDragLeave(ev: Event) {
-        ev.preventDefault();
-        const zone = ev.currentTarget;
-        const rel = dragEvent(ev).relatedTarget;
-        if (rel instanceof Node && zone instanceof HTMLElement && zone.contains(rel)) return;
-        this._dropzoneActive = false;
-    }
-
-    async _onDrop(ev: Event): Promise<void> {
-        ev.preventDefault();
-        this._dropzoneActive = false;
-        const dt = dragEvent(ev).dataTransfer;
-        const raw = dt === null ? [] : Array.from(dt.files);
-        await this._uploadFilesArray(raw);
-    }
-
-    _openFilePicker() {
-        const input = this.shadowRoot?.querySelector('input[type="file"]');
-        if (input instanceof HTMLInputElement) {
-            input.click();
-        }
     }
 
     _onPasteTextFieldChange(e: CustomEvent) {
@@ -630,22 +536,12 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
         return html`
             <div class="ki-step-body">
                 <p class="ki-step-desc">${this.t('knowledge_import_modal.step_source_desc')}</p>
-                <button type="button"
-                    class="ki-dropzone ${this._dropzoneActive ? 'active' : ''}"
-                    @click=${() => this._openFilePicker()}
-                    @dragenter=${this._onDragEnter}
-                    @dragover=${this._onDragOver}
-                    @dragleave=${this._onDragLeave}
-                    @drop=${this._onDrop}
-                >
-                <platform-icon name="cloud" size="28"></platform-icon>
-                    <span class="ki-dropzone-label">${this.t('knowledge_import_modal.dropzone_label')}</span>
-                    <span class="ki-dropzone-hint">${this.t('knowledge_import_modal.dropzone_hint')}</span>
-                </button>
-                ${renderFileInput({
-                    multiple: true,
-                    onChange: this._onFileInputChange,
+                ${this.sourceFiles.renderButton({
+                    label: this.t('knowledge_import_modal.dropzone_label'),
+                    hint: this.t('knowledge_import_modal.dropzone_hint'),
+                    disabled: this._uploading,
                 })}
+                ${this.sourceFiles.renderInput(this._uploading)}
 
                 ${this._uploading
                     ? html`<div class="ki-uploading"><platform-spinner size="sm"></platform-spinner>${this.t('knowledge_import_modal.uploading')}</div>`
@@ -666,9 +562,10 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
                                         type="button"
                                         class="ki-file-remove"
                                         title=${this.t('knowledge_import_modal.remove_file')}
+                                        aria-label=${`${this.t('knowledge_import_modal.remove_file')} ${f.original_name}`}
                                         @click=${() => this._removeFile(idx)}
                                     >
-                                        <platform-icon name="x" size="14"></platform-icon>
+                                        <platform-icon name="close" size="14"></platform-icon>
                                     </button>
                                 </div>
                             `)}
@@ -746,38 +643,24 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
         const modeLabel = this._mode === 'graph'
             ? this.t('knowledge_import_modal.mode_graph_title')
             : this.t('knowledge_import_modal.mode_notes_title');
+        const entry = (label: string, value: unknown, span?: 'half' | 'wide') => html`
+            <div class="ki-summary-card ${span ? 'ki-summary-card--' + span : ''}">
+                <dt class="ki-summary-label">${label}</dt>
+                <dd class="ki-summary-value">${value}</dd>
+            </div>
+        `;
+        const yesNo = (enabled: boolean) => this.t(enabled ? 'knowledge_import_modal.yes' : 'knowledge_import_modal.no');
         return html`
-            <div class="ki-step-body">
-                <div class="ki-summary-grid">
-                    <div class="ki-summary-card">
-                        <div class="ki-summary-label">${this.t('knowledge_import_modal.summary_namespace')}</div>
-                        <div class="ki-summary-value">${namespace}</div>
-                    </div>
-                    <div class="ki-summary-card">
-                        <div class="ki-summary-label">${this.t('knowledge_import_modal.summary_mode')}</div>
-                        <div class="ki-summary-value">${modeLabel}</div>
-                    </div>
-                    <div class="ki-summary-card ki-summary-card--wide">
-                        <div class="ki-summary-label">${this.t('knowledge_import_modal.summary_types')}</div>
-                        <div class="ki-summary-value">${typeLabels}</div>
-                    </div>
-                    <div class="ki-summary-card">
-                        <div class="ki-summary-label">${this.t('knowledge_import_modal.summary_files')}</div>
-                        <div class="ki-summary-value">${this._files.length}</div>
-                    </div>
-                    <div class="ki-summary-card">
-                        <div class="ki-summary-label">${this.t('knowledge_import_modal.summary_text')}</div>
-                        <div class="ki-summary-value">${this._pasteText.trim().length > 0 ? this.t('knowledge_import_modal.yes') : this.t('knowledge_import_modal.no')}</div>
-                    </div>
-                    <div class="ki-summary-card">
-                        <div class="ki-summary-label">${this.t('knowledge_import_modal.summary_split')}</div>
-                        <div class="ki-summary-value">${this._splitByHeadings ? this.t('knowledge_import_modal.yes') : this.t('knowledge_import_modal.no')}</div>
-                    </div>
-                    <div class="ki-summary-card">
-                        <div class="ki-summary-label">${this.t('knowledge_import_modal.summary_chunk')}</div>
-                        <div class="ki-summary-value">${this._chunkMaxChars}</div>
-                    </div>
-                </div>
+            <div class="ki-summary">
+                <dl class="ki-summary-grid">
+                    ${entry(this.t('knowledge_import_modal.summary_namespace'), namespace, 'half')}
+                    ${entry(this.t('knowledge_import_modal.summary_mode'), modeLabel, 'half')}
+                    ${entry(this.t('knowledge_import_modal.summary_types'), typeLabels, 'wide')}
+                    ${entry(this.t('knowledge_import_modal.summary_files'), this._files.length)}
+                    ${entry(this.t('knowledge_import_modal.summary_text'), yesNo(this._pasteText.trim().length > 0))}
+                    ${entry(this.t('knowledge_import_modal.summary_split'), yesNo(this._splitByHeadings))}
+                    ${entry(this.t('knowledge_import_modal.summary_chunk'), this._chunkMaxChars)}
+                </dl>
             </div>
         `;
     }
@@ -821,52 +704,32 @@ export class NetworkleKnowledgeImportModal extends PlatformModal {
         if (!this._hasNamespace()) {
             return html`
                 <div class="ki-footer-row">
-                    <div class="ki-footer-spacer"></div>
-                    <button type="button" class="ki-btn ki-btn--ghost" @click=${() => this.close()}>
+                    <platform-button density="compact" variant="secondary" @click=${() => this.close()}>
                         ${this.t('knowledge_import_modal.close')}
-                    </button>
+                    </platform-button>
                 </div>
             `;
         }
         const isLast = this._step === STEP_KEYS.length - 1;
-        const canProceed = this._canProceed();
+        const starting = this._starting || this._startImport.busy;
         return html`
             <div class="ki-footer-row">
-                <button
-                    type="button"
-                    class="ki-btn ki-btn--ghost"
-                    ?disabled=${this._step === 0}
-                    @click=${() => this._stepBack()}
-                >
+                <platform-button density="compact" variant="secondary" ?disabled=${this._step === 0}
+                    @click=${() => this._stepBack()}>
                     <platform-icon name="arrow-left" size="14"></platform-icon>
                     ${this.t('knowledge_import_modal.back')}
-                </button>
-                <div class="ki-footer-spacer"></div>
-                ${isLast
-                    ? html`
-                        <button
-                            type="button"
-                            class="ki-btn ki-btn--primary"
-                            ?disabled=${this._starting || this._startImport.busy || !this._hasNamespace()}
-                            @click=${() => this._start()}
-                        >
-                            <platform-icon name="play" size="14"></platform-icon>
-                            ${this._starting || this._startImport.busy
-                                ? this.t('knowledge_import_modal.starting')
-                                : this.t('knowledge_import_modal.start')}
-                        </button>
-                    `
-                    : html`
-                        <button
-                            type="button"
-                            class="ki-btn ki-btn--primary"
-                            ?disabled=${!canProceed}
-                            @click=${() => this._stepNext()}
-                        >
-                            ${this.t('knowledge_import_modal.next')}
-                            <platform-icon name="arrow-right" size="14"></platform-icon>
-                        </button>
-                    `}
+                </platform-button>
+                ${isLast ? html`
+                    <platform-button density="compact" ?disabled=${starting} @click=${() => this._start()}>
+                        <platform-icon name="play" size="14"></platform-icon>
+                        ${this.t(starting ? 'knowledge_import_modal.starting' : 'knowledge_import_modal.start')}
+                    </platform-button>
+                ` : html`
+                    <platform-button density="compact" ?disabled=${!this._canProceed()} @click=${() => this._stepNext()}>
+                        ${this.t('knowledge_import_modal.next')}
+                        <platform-icon name="arrow-right" size="14"></platform-icon>
+                    </platform-button>
+                `}
             </div>
         `;
     }

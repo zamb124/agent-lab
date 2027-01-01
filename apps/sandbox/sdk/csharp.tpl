@@ -77,6 +77,39 @@ public sealed partial class UserCode
         }
     }
 
+    static object Failure(Exception error, int depth = 0)
+    {
+        var frames = new List<object>();
+        foreach (var frame in new System.Diagnostics.StackTrace(error, true).GetFrames())
+        {
+            var method = frame.GetMethod();
+            var owner = method?.DeclaringType;
+            if (owner?.Assembly != typeof(UserCode).Assembly) continue;
+            var function = method!.Name;
+            if (function == "MoveNext" && owner.DeclaringType is Type parent)
+            {
+                foreach (var candidate in parent.GetMethods(System.Reflection.BindingFlags.DeclaredOnly |
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static))
+                {
+                    if (Attribute.GetCustomAttribute(candidate, typeof(System.Runtime.CompilerServices.AsyncStateMachineAttribute))
+                        is System.Runtime.CompilerServices.AsyncStateMachineAttribute a && a.StateMachineType == owner)
+                    { function = candidate.Name; break; }
+                }
+            }
+            if (function == nameof(InvokeSDK) || function == nameof(Main) || function == nameof(ResolveSDK)) continue;
+            var line = frame.GetFileName() == "Main.cs" ? frame.GetFileLineNumber() : 0;
+            frames.Add(new { function, line });
+            if (frames.Count >= 65) break;
+        }
+        var causes = new List<object>();
+        if (depth < 4 && error.InnerException != null) causes.Add(Failure(error.InnerException, depth+1));
+        var text = error.Message;
+        return new { kind="exception", exception_type=error.GetType().Name,
+            message=text.Length>4096 ? text.Substring(0,4096) : text, frames, causes,
+            truncated=depth==4 && error.InnerException!=null };
+    }
+
     static void FinishSDK(Dictionary<string, object?> body)
     {
         var frame = "result " + JsonSerializer.Serialize(body, Wire);
@@ -120,8 +153,7 @@ public sealed partial class UserCode
         }
         catch (Exception error)
         {
-            var failure = new {message = error.Message, exception_type = error.GetType().Name, traceback = error.ToString()};
-            FinishSDK(new() { ["failure"] = failure });
+            FinishSDK(new() { ["failure"] = Failure(error) });
         }
     }
 }

@@ -13,6 +13,7 @@
  * Заголовок, контекст и команды принадлежат общему page-header во всех раскладках.
  */
 
+import { renderScopeStamp, scopeStampStyles } from '../components/scope-stamp.js';
 import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { centeredPageState } from '../styles/networkle-shared.styles.js';
 import { html, css, nothing } from 'lit';
@@ -130,6 +131,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
+        scopeStampStyles,
         css`
             :host {
                 display: flex;
@@ -214,22 +216,6 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
-            }
-            .scope-pill {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
-                font-size: 11px;
-                border: 1px solid var(--glass-border-subtle);
-                color: var(--text-secondary);
-            }
-            .scope-pill-user {
-                border-color: var(--warning, orange);
-            }
-            .scope-pill-session {
-                border-color: var(--info, blue);
             }
             .tabs {
                 flex: none;
@@ -320,19 +306,6 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                 color: var(--text-tertiary);
                 font-style: italic;
                 font-size: var(--text-sm);
-            }
-            .tags {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 6px;
-            }
-            .tag {
-                display: inline-flex;
-                padding: 2px 8px;
-                border-radius: var(--radius-full);
-                background: var(--selection-bg);
-                color: var(--text-secondary);
-                font-size: var(--text-xs);
             }
             .attrs {
                 display: grid;
@@ -671,26 +644,6 @@ export class NetworkleEntityDetailPage extends PlatformPage {
         return typeof typeId === 'string' ? typeId : '';
     }
 
-    _scopeStamp(entity: Record<string, unknown>) {
-        const attrs = entity.attributes;
-        if (!isPlainRecord(attrs)) {
-            return null;
-        }
-        const scope = attrs.scope;
-        if (typeof scope !== 'string' || !['agent', 'user', 'session'].includes(scope)) {
-            return null;
-        }
-        const details: string[] = [];
-        if (scope === 'user' && typeof attrs.subject_user_id === 'string' && attrs.subject_user_id.length > 0) {
-            details.push(attrs.subject_user_id);
-        }
-        if (scope === 'session' && typeof attrs.session_id === 'string' && attrs.session_id.length > 0) {
-            details.push(attrs.session_id);
-        }
-        const icon = scope === 'user' ? 'user' : scope === 'session' ? 'clock' : 'users';
-        return { scope, icon, details: details.join(' · ') };
-    }
-
     override render(): TemplateResult {
         if (typeof this.itemId !== 'string' || this.itemId.length === 0) {
             if (this.embedded) {
@@ -746,19 +699,7 @@ export class NetworkleEntityDetailPage extends PlatformPage {
                         subtitle=${headerSubtitle}
                     >
                         ${this._renderDetailHeaderActions(entity, isBusy)}
-                            ${(() => {
-                                const stamp = this._scopeStamp(entity);
-                                return stamp !== null
-                                    ? html`<span
-                                        slot="actions" class="scope-pill scope-pill-${stamp.scope}"
-                                        data-scope-stamp=${stamp.scope}
-                                        title=${stamp.details.length > 0 ? stamp.details : this.t(`entity_detail_page.scope_${stamp.scope}`)}
-                                    >
-                                        <platform-icon name=${stamp.icon} size="12"></platform-icon>
-                                        ${this.t(`entity_detail_page.scope_${stamp.scope}`)}
-                                    </span>`
-                                    : nothing;
-                            })()}
+                        ${renderScopeStamp(entity.attributes, scope => this.t(`entity_detail_page.scope_${scope}`), 'actions')}
                     </page-header>
                     ${renderWorkItemLink('networkle', entity.entity_type === 'task' ? entity.work_item_id : null)}
                 </div>

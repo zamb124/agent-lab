@@ -2174,12 +2174,12 @@ class PlatformFreePoolConfig(BaseModel):
         default=None, strict=True, ge=0, description="Предельный срок хранения данных. Ноль запрещает хранение.",
     )
     cache_ttl_seconds: int = Field(
-        default=3540,
+        default=300,
         ge=60,
         description="TTL Redis-кэша verified free-моделей.",
     )
     refresh_interval_seconds: int = Field(
-        default=3300,
+        default=240,
         ge=60,
         description="Интервал scheduler-задачи обновления verified free-моделей.",
     )
@@ -2193,7 +2193,7 @@ class PlatformFreePoolConfig(BaseModel):
         ge=0.0,
         description="Redis TTL cooldown модели после отказа до первого чанка; 429 берёт Retry-After.",
     )
-    max_candidates_per_provider: int = Field(default=20, ge=1, le=100)
+    max_candidates_per_provider: int = Field(default=0, ge=0, description="0 — все проверенные модели.")
     max_candidates_total: int = Field(default=50, ge=1, le=200)
     include_provider_router_as_last_free_fallback: bool = Field(default=True)
 

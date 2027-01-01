@@ -1,3 +1,8 @@
+import { labelBadge } from '../styles/shared/badge.styles.js';
+import { selectedSegment, segmentGroup, segmentButton } from '../styles/shared/control.styles.js';
+import { chipLabel, chipRemove, removableChip } from '../styles/shared/chip.styles.js';
+import { compactIconAction } from '../styles/shared/button.styles.js';
+import { menuItem, menuList, suggestionItem, suggestionList } from '../styles/shared/action-menu.styles.js';
 import { renderTimeChoice, timeChoiceStyles } from '../utils/time-choice.js';
 import { before, calendarDay, calendarInterval, dayBoundary, instantMilliseconds, lastCalendarDay, localMinute, moveInterval, parseDateInputLocal, resolveMinute, utcFromMilliseconds } from '../utils/instant.js';
 import { MOBILE_MAX_WIDTH_PX, MOBILE_SHELL_MQ } from '../utils/viewport-breakpoints.js';
@@ -603,34 +608,15 @@ export class PlatformCalendar extends PlatformElement {
             }
 
             .view-segment {
-                box-sizing: border-box;
-                display: inline-flex;
-                align-items: stretch;
-                padding: 2px;
-                background: var(--glass-solid-subtle);
+                ${segmentGroup}
                 height: var(--calendar-toolbar-control-size);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full);
-                overflow: hidden;
-                flex-shrink: 0;
+                border-color: var(--glass-border-subtle);
             }
 
             .view-segment button {
-                box-sizing: border-box;
-                border: none;
-                border-radius: inherit;
-                background: transparent;
-                color: var(--text-secondary);
-                margin: 0;
-                padding: 0 12px;
-                height: 100%;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                font-size: var(--text-sm);
+                ${segmentButton}
+                min-height: 0;
                 line-height: 1;
-                font-weight: var(--font-medium);
-                cursor: pointer;
             }
 
             .view-segment button:focus-visible {
@@ -638,11 +624,7 @@ export class PlatformCalendar extends PlatformElement {
                 outline-offset: -2px;
             }
 
-            .view-segment button[aria-pressed="true"] {
-                background: var(--accent-subtle);
-                box-shadow: var(--platform-btn-edge);
-                color: var(--accent);
-            }
+            .view-segment button[aria-pressed="true"] { ${selectedSegment} }
 
             .calendar-panel {
                 border: none;
@@ -1028,7 +1010,6 @@ export class PlatformCalendar extends PlatformElement {
             .day-loading {
                 height: var(--control-height);
                 margin: var(--space-5);
-                border-radius: var(--radius-md);
                 background: var(--bg-primary);
             }
             .day-empty {
@@ -1388,20 +1369,11 @@ export class PlatformCalendar extends PlatformElement {
             }
 
             .event-badge {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                min-height: 16px;
-                padding: 0 6px;
-                border-radius: var(--radius-full);
+                ${labelBadge}
                 border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
                 color: var(--text-secondary);
-                font-size: 10px;
-                flex-shrink: 0;
                 font-weight: var(--font-medium);
-                line-height: 1;
-                white-space: nowrap;
             }
 
             .event-badge[data-source] {
@@ -1414,10 +1386,6 @@ export class PlatformCalendar extends PlatformElement {
             .event-badge[data-source='sync'],
             .event-badge[data-source='google'] { color: var(--text-blue); }
             .event-badge[data-source='yandex'] { color: var(--error); }
-
-            .event-badge-sync {
-                gap: 4px;
-            }
 
             .event-sync-logo-inline {
                 width: 14px;
@@ -1620,29 +1588,10 @@ export class PlatformCalendar extends PlatformElement {
                 max-height: calc(100dvh - 5rem - var(--platform-safe-top) - var(--platform-safe-bottom));
                 overflow: auto;
                 min-width: min(240px, 75vw);
-                border: 1px solid var(--glass-border-medium);
-                border-radius: var(--radius-lg);
-                background: var(--glass-solid-strong);
-                box-shadow: var(--glass-shadow-medium);
-                padding: var(--space-1);
-                display: grid;
-                gap: 2px;
+                ${menuList}
             }
 
-            .dropdown-item {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: 8px 12px;
-                border: none;
-                background: transparent;
-                color: var(--text-primary);
-                font-size: var(--text-sm);
-                cursor: pointer;
-                border-radius: var(--radius-sm);
-                text-align: left;
-                width: 100%;
-            }
+            .dropdown-item { ${menuItem} }
 
             .dropdown-item:hover {
                 background: var(--glass-tint-medium);
@@ -1712,31 +1661,7 @@ export class PlatformCalendar extends PlatformElement {
                 flex-wrap: wrap;
             }
 
-            .event-dialog-header-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: 10px;
-            }
-
-            .event-dialog-icon-btn {
-                box-sizing: border-box;
-                width: var(--dense-action-size);
-                height: var(--dense-action-size);
-                padding: 0;
-                border-radius: var(--radius-full);
-                border: none;
-                background: transparent;
-                color: var(--text-tertiary);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                cursor: pointer;
-            }
-
-            .event-dialog-icon-btn:hover {
-                background: var(--glass-solid-medium);
-                color: var(--text-primary);
-            }
+            .event-dialog-icon-btn { ${compactIconAction} }
 
             .event-compose {
                 min-height: 0;
@@ -1776,16 +1701,11 @@ export class PlatformCalendar extends PlatformElement {
                 flex-wrap: wrap;
             }
 
+            .event-compose-attachment, .attendee-tag { ${removableChip} }
             .event-compose-attachment {
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                min-height: 36px;
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full);
                 background: var(--glass-solid-subtle);
-                padding: 4px 8px;
-                max-width: 320px;
+                max-width: min(320px, 100%);
             }
 
             .event-compose-attachment-icon {
@@ -1800,34 +1720,14 @@ export class PlatformCalendar extends PlatformElement {
                 color: var(--text-primary);
                 font-size: var(--text-sm);
                 text-decoration: none;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
+                ${chipLabel}
                 max-width: 220px;
                 cursor: pointer;
                 font-family: inherit;
                 text-align: left;
             }
 
-            .event-compose-attachment-remove {
-                border: none;
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                font-size: 12px;
-                line-height: 1;
-                width: var(--inline-action-size);
-                height: var(--inline-action-size);
-                border-radius: var(--radius-full);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-            }
-
-            .event-compose-attachment-remove:hover {
-                color: var(--error);
-                background: color-mix(in srgb, var(--error) 12%, transparent);
-            }
+            .event-compose-attachment-remove, .attendee-tag-remove { ${chipRemove} }
 
             @media (pointer: coarse), (hover: none) {
                 .event-dialog { --button-height: var(--control-min-tap-target); }
@@ -1888,42 +1788,10 @@ export class PlatformCalendar extends PlatformElement {
             }
 
             .attendee-tag {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                max-width: 100%;
-                border-radius: var(--radius-full);
                 background: color-mix(in srgb, var(--accent) 16%, var(--glass-solid-subtle));
                 color: var(--text-primary);
-                padding: 4px 8px;
-                font-size: var(--text-xs);
             }
-
-            .attendee-tag-label {
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                max-width: 260px;
-            }
-
-            .attendee-tag-remove {
-                border: none;
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                font-size: 12px;
-                width: var(--inline-action-size);
-                height: var(--inline-action-size);
-                border-radius: var(--radius-full);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-            }
-
-            .attendee-tag-remove:hover {
-                color: var(--error);
-                background: color-mix(in srgb, var(--error) 12%, transparent);
-            }
+            .attendee-tag-label { ${chipLabel} max-width: 260px; }
 
             .attendees-input {
                 flex: 1;
@@ -1941,36 +1809,15 @@ export class PlatformCalendar extends PlatformElement {
             }
 
             .attendees-dropdown {
+                ${suggestionList}
                 position: absolute;
-                top: calc(100% + 4px);
+                top: calc(100% + var(--toolbar-action-gap));
                 left: 0;
                 right: 0;
-                max-height: 200px;
-                overflow: auto;
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                background: var(--glass-solid-strong);
                 z-index: 10;
-                box-shadow: var(--glass-shadow-medium);
-                padding: 4px;
-                display: grid;
-                gap: 2px;
             }
 
-            .attendee-option {
-                border: none;
-                background: transparent;
-                border-radius: var(--radius-sm);
-                text-align: left;
-                padding: 6px 8px;
-                cursor: pointer;
-                display: grid;
-                gap: 2px;
-            }
-
-            .attendee-option:hover {
-                background: var(--glass-solid-medium);
-            }
+            .attendee-option { ${suggestionItem} }
 
             .attendee-option-name {
                 font-size: var(--text-sm);
@@ -2145,7 +1992,6 @@ export class PlatformCalendar extends PlatformElement {
             }
 
             @media (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
-                .dropdown-item { min-height: var(--control-height); }
                 .event-dialog-overlay { padding: var(--space-2); }
                 .event-dialog {
                     width: 100%;
@@ -3777,8 +3623,9 @@ export class PlatformCalendar extends PlatformElement {
                                             type="button"
                                             @click=${() => this._removeAttachment(attachment.file_id)}
                                             title=${c('remove_file')}
+                                            aria-label=${`${c('remove_file')} ${attachment.name}`}
                                         >
-                                            ×
+                                            <platform-icon name="close" size="14"></platform-icon>
                                         </button>
                                     </div>
                                 `)}
@@ -3804,18 +3651,23 @@ export class PlatformCalendar extends PlatformElement {
                 <div class="event-compose-row">
                     <label class="event-compose-label">${c('label_attendees')}</label>
                     <div class="event-compose-control">
-                        <div class="attendees-picker">
+                        <div class="attendees-picker" @focusout=${(event: FocusEvent) => {
+                            if (event.currentTarget instanceof Element && event.relatedTarget instanceof Node
+                                && event.currentTarget.contains(event.relatedTarget)) return;
+                            this._attendeeDropdownOpen = false;
+                        }}>
                             <div class="attendees-tags">
                                 ${this._attendeeTags().map((attendee) => html`
                                     <span class="attendee-tag">
-                                        <span class="attendee-tag-label">${attendee.display_name} (${attendee.email})</span>
+                                        <span class="attendee-tag-label" title=${attendee.email}>${attendee.display_name} (${attendee.email})</span>
                                         <button
                                             class="attendee-tag-remove"
                                             type="button"
                                             title=${c('remove_attendee')}
+                                            aria-label=${`${c('remove_attendee')} ${attendee.email}`}
                                             @click=${() => this._removeAttendee(attendee.email)}
                                         >
-                                            ×
+                                            <platform-icon name="close" size="14"></platform-icon>
                                         </button>
                                     </span>
                                 `)}
@@ -3823,11 +3675,6 @@ export class PlatformCalendar extends PlatformElement {
                                     class="attendees-input"
                                     .value=${this._attendeeDraft}
                                     @focus=${() => { this._attendeeDropdownOpen = true; }}
-                                    @blur=${() => {
-                                        setTimeout(() => {
-                                            this._attendeeDropdownOpen = false;
-                                        }, 120);
-                                    }}
                                     @input=${(event: Event) => {
                                         this._attendeeDraft = formControlValue(event);
                                         this._attendeeDropdownOpen = true;
@@ -3841,7 +3688,7 @@ export class PlatformCalendar extends PlatformElement {
                                     ${this._attendeeSuggestions().map((member) => html`
                                         <button class="attendee-option" type="button" @mousedown=${(event: Event) => event.preventDefault()} @click=${() => this._addTeamMemberAsAttendee(member)}>
                                             <span class="attendee-option-name">${member.name || member.email}</span>
-                                            <span class="attendee-option-email">${member.email}</span>
+                                            ${member.name && member.name !== member.email ? html`<span class="attendee-option-email">${member.email}</span>` : nothing}
                                         </button>
                                     `)}
                                 </div>
@@ -4217,7 +4064,7 @@ export class PlatformCalendar extends PlatformElement {
                                     <span class="event-badge" data-source=${this._sourceKey(this._selectedEventSource)}>${this._sourceLabel(this._selectedEventSource)}</span>
                                     <span class="event-badge">${this._kindLabel(this._selectedEventKind)}</span>
                                     ${eventMetadataHasSyncMeeting(this._eventMetadata) ? html`
-                                        <span class="event-badge event-badge-sync" data-source="sync">
+                                        <span class="event-badge" data-source="sync">
                                             <img class="event-sync-logo-inline" src=${SYNC_LOGO_SRC} alt="" />
                                             ${this._calT('tag_sync')}
                                         </span>
@@ -4226,11 +4073,9 @@ export class PlatformCalendar extends PlatformElement {
                                 </div>
                             ` : ''}
                         </div>
-                        <div class="event-dialog-header-actions">
-                            <button class="event-dialog-icon-btn" type="button" aria-label=${this._calT('sheet_close')} @click=${() => this._closeEventDialog()}>
-                                <platform-icon name="close" size="20"></platform-icon>
-                            </button>
-                        </div>
+                        <button class="event-dialog-icon-btn" type="button" aria-label=${this._calT('sheet_close')} @click=${() => this._closeEventDialog()}>
+                            <platform-icon name="close" size="20"></platform-icon>
+                        </button>
                     </div>
                     ${this._renderEventForm()}
                 </section>

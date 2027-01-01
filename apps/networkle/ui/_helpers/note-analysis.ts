@@ -1,3 +1,4 @@
+import { inlineWarning } from '@platform/lib/styles/shared/records.styles.js';
 import { css, html, nothing } from 'lit';
 import { providerSettingsPath } from '@platform/lib/components/llm/model-choice.js';
 import { renderContextProgress } from '@platform/lib/components/llm/context-progress.js';
@@ -36,21 +37,9 @@ export function renderAnalysisProgress(task: Record<string, unknown> | null, t: 
 
 export const analysisNoticeStyles = css`
     .analysis-notice {
-        display: flex;
-        align-items: flex-start;
+        ${inlineWarning}
         grid-column: 1 / -1;
-        gap: var(--space-2);
-        padding: var(--space-3);
-        min-width: 0;
-        border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
-        border-radius: var(--radius-md);
-        background: color-mix(in srgb, var(--warning) 8%, transparent);
-        color: var(--text-secondary);
-        font-size: var(--text-sm);
-        line-height: 1.5;
-        overflow-wrap: anywhere;
     }
-    .analysis-notice platform-icon { flex: none; margin-block-start: 2px; color: var(--warning); }
     .analysis-notice strong { color: var(--text-primary); font-weight: var(--font-semibold); }
     .analysis-notice.compact {
         display: inline-flex;

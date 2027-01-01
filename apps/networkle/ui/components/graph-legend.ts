@@ -5,6 +5,7 @@
  * Чисто-презентационный компонент: только props и render, без emit/dispatch.
  */
 
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { graphSurface } from '../styles/graph-controls.styles.js';
 import { compactGraphPanel } from '../styles/networkle-shared.styles.js';
 import { html, css } from 'lit';
@@ -61,12 +62,7 @@ export class NetworkleGraphLegend extends PlatformElement {
                 color: var(--text-secondary);
             }
 
-            .dot {
-                width: 10px;
-                height: 10px;
-                border-radius: 50%;
-                flex-shrink: 0;
-            }
+            .dot { ${statusDot} }
 
             .hint-pill,
             .node-pill {

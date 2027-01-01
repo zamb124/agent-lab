@@ -4,6 +4,19 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+// Shared Lit controls consume these tokens directly inside the widget's shadow tree.
+// Resolve them from the same palette as Flow UI, even on a page without tokens.css.
+const controlTokens = new Set([
+    '--dense-action-size', '--inline-action-size', '--inline-action-target', '--toolbar-action-height', '--toolbar-action-gap',
+    '--control-min-tap-target', '--control-border', '--switch-thumb', '--badge-min-height', '--badge-overlay-size',
+    '--accent', '--accent-subtle', '--text-on-accent', '--text-secondary', '--text-tertiary',
+    '--border-subtle', '--glass-solid-subtle', '--glass-solid-medium', '--glass-shadow-subtle',
+    '--glass-border-medium', '--platform-btn-edge', '--platform-btn-edge-pressed',
+    '--error', '--error-bg', '--warning', '--focus-outline', '--opacity-disabled',
+    '--text-xs', '--text-sm', '--font-medium', '--font-semibold', '--leading-normal',
+    '--motion-duration-micro', '--motion-ease-standard', '--motion-transition-colors',
+]);
+
 function declarations(source: string, selector: string): Map<string, string> {
     const result = new Map<string, string>();
     const blocks = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@import[^;]+;/g, '').split('}');
@@ -40,6 +53,11 @@ export function flowTheme(root: string): { css: string; watchFiles: string[] } {
             if (name === '--font-sans' || name === '--font-mono') {
                 output.set(name, `var(--flow-ui-embed-${name.slice('--font-'.length)}, ${resolve(name)})`);
             } else if (name.startsWith('--flow-ui-') || name === '--font-feature-sans' || name === '--tracking-normal') {
+                output.set(name, resolve(name));
+            }
+        }
+        for (const name of tokens.keys()) {
+            if (controlTokens.has(name) || /^--(?:space-\d+|radius-[\w-]+|control-(?:height|radius)(?:-[\w-]+)?)$/.test(name)) {
                 output.set(name, resolve(name));
             }
         }

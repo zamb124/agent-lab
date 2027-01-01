@@ -196,6 +196,8 @@ function buildOptions({ entries, outDir }: UiApp): esbuild.BuildOptions & { meta
         format: 'esm',
         platform: 'browser',
         target: 'es2022',
+        // Module scripts are UTF-8. Keep translated labels as text instead of expanding Cyrillic to escape sequences.
+        charset: 'utf8',
         outdir: outDir,
         entryNames: '[name]',
         chunkNames: 'chunks/[name]-[hash]',

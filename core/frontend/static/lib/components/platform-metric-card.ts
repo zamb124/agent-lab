@@ -2,6 +2,8 @@
  * platform-metric-card — метрика с анимированным значением.
  */
 
+import { metricCaption, metricSurface } from '../styles/shared/metric.styles.js';
+import { statusDot } from '../styles/shared/badge.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -33,17 +35,22 @@ export class PlatformMetricCard extends PlatformElement {
                 min-width: 0;
             }
             .card {
+                ${metricSurface}
                 position: relative;
-                box-sizing: border-box;
                 height: 100%;
                 display: flex;
                 flex-direction: column;
-                padding: var(--space-3);
-                background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-md);
                 overflow: hidden;
             }
+            /* The grid reserves only as much space as the tallest label in this row. */
+            :host([grouped]), :host([grouped]) .card {
+                display: grid;
+                grid-template-rows: subgrid;
+                grid-row: span 3;
+                row-gap: 0;
+                height: auto;
+            }
+            :host([grouped]) .label { min-height: 0; align-self: start; }
             .card.tone-accent {
                 border-color: color-mix(in srgb, var(--accent) 40%, transparent);
             }
@@ -56,13 +63,7 @@ export class PlatformMetricCard extends PlatformElement {
             .label {
                 flex: 0 0 auto;
                 min-height: calc(1.35em * 2);
-                font-size: var(--text-xs);
-                line-height: 1.35;
-                color: var(--text-tertiary);
-                text-transform: uppercase;
-                letter-spacing: var(--tracking-wide);
-                overflow-wrap: anywhere;
-                text-wrap: balance;
+                ${metricCaption}
             }
             @media (max-width: 480px) {
                 .label { text-transform: none; letter-spacing: normal; }
@@ -77,8 +78,10 @@ export class PlatformMetricCard extends PlatformElement {
                 color: var(--text-secondary);
                 font-weight: var(--font-medium);
             }
-            :host([density="compact"]) .value-row { margin-top: var(--space-1); }
-            :host([density="compact"]) ::slotted(*) { margin-block-start: var(--space-1); }
+            :host(:is([grouped], [density="compact"])) .value-row,
+            :host(:is([grouped], [density="compact"])) ::slotted(:not([slot])) { margin-block-start: var(--space-1); }
+            :host([grouped][density="compact"]) .card { padding: var(--space-2); }
+            :host([grouped][density="compact"]) .value { font-size: var(--text-lg); }
             .value-row {
                 flex: 0 0 auto;
                 display: flex;
@@ -97,12 +100,10 @@ export class PlatformMetricCard extends PlatformElement {
                 color: var(--text-primary);
             }
             .refresh-indicator {
+                ${statusDot}
                 position: absolute;
                 top: var(--space-3);
                 right: var(--space-3);
-                width: var(--space-2);
-                height: var(--space-2);
-                border-radius: var(--radius-full);
                 background: var(--accent);
                 opacity: 0;
                 transform: scale(0.8);

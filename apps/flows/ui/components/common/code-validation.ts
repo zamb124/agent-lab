@@ -1,4 +1,5 @@
-import { css, html } from 'lit';
+import type { ExecutionIssues } from '../../_helpers/node-test-run-registry.js';
+import { css, html, nothing } from 'lit';
 import '@platform/lib/components/fields/platform-field.js';
 import { isPlainObject } from '../../_helpers/flows-resolvers.js';
 import type { PlatformElement } from '@platform/lib/platform-element/index.js';
@@ -13,6 +14,7 @@ export class CodeValidation {
     private readonly host: PlatformElement;
     private generation = 0;
     private timer = 0;
+    issues: ExecutionIssues | null = null;
     status: CodeValidationState = 'idle';
     message = '';
 
@@ -30,6 +32,7 @@ export class CodeValidation {
         this.generation++;
         window.clearTimeout(this.timer);
         this.timer = 0;
+        this.issues = null;
         this.status = 'idle';
         this.message = '';
     }
@@ -46,12 +49,16 @@ export class CodeValidation {
 
     async run(payload: Record<string, unknown>) {
         const generation = ++this.generation;
+        this.issues = {};
         this.status = 'pending';
         this.message = '';
         this.host.requestUpdate();
         try {
             const result = await this.op.run(payload);
             if (generation !== this.generation) return;
+            if (result?.execution_error?.diagnostic) {
+                this.issues = {failures: [{error: result.execution_error}], failure_count: 1};
+            }
             if (isPlainObject(result) && result.valid === true) {
                 this.status = 'valid';
             } else {
@@ -83,20 +90,21 @@ export function codeField(host: PlatformElement, field: {
     label: string;
     language: string;
     code: string;
-    status: CodeValidationState;
-    message: string;
+    validation: CodeValidation;
     setLanguage: (value: string) => void;
     setCode: (value: string) => void;
 }) {
     return html`
         <div class="code-field-caption">
             <span>${field.label}</span>
-            ${validationStatus(host, field.status, field.message)}
+            ${field.validation.issues?.failures?.length ? nothing
+                : validationStatus(host, field.validation.status, field.validation.message)}
         </div>
         <flows-code-editor
             line-wrapping
             .language=${field.language}
             .value=${field.code}
+            .issues=${field.validation.issues ?? undefined}
             aria-label=${field.label}
             @change=${(event: CustomEvent<{ value: string }>) => field.setCode(event.detail.value)}
         >

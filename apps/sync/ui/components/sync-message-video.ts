@@ -1,5 +1,5 @@
-import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
-import '@platform/lib/components/platform-price-chip.js';
+import { transcriptionAction, transcriptionActionStyles } from '@platform/lib/components/transcription-action.js';
+import { actionRow, toolbarIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import {css, html, nothing} from 'lit';
 import {PlatformElement} from '@platform/lib/platform-element/index.js';
 import {formatDurationSeconds} from '@platform/lib/utils/format-duration.js';
@@ -27,7 +27,7 @@ export class SyncMessageVideo extends PlatformElement {
     declare _failed: boolean;
 
     static override styles = css`
-        ${priceActionStyles}
+        ${transcriptionActionStyles}
         :host {
             display: grid;
             position: relative;
@@ -93,7 +93,7 @@ export class SyncMessageVideo extends PlatformElement {
             position: absolute;
             top: 0;
             right: var(--space-2);
-            display: flex;
+            ${actionRow}
             isolation: isolate;
             transition: opacity var(--motion-duration-micro);
         }
@@ -105,12 +105,9 @@ export class SyncMessageVideo extends PlatformElement {
         }
         /* Native controls also occupy the top edge when paused in WebKit. */
         video[controls] ~ .tools { display: none; }
-        .tools :is(button, a) {
-            width: 48px;
-            height: 48px;
-        }
-        .tools > a { border-radius: var(--radius-full); }
+        .tools > a { ${toolbarIconAction} }
         .tools .price-action {
+            --price-target: var(--toolbar-action-height);
             color: inherit;
             background: transparent;
             box-shadow: none;
@@ -120,7 +117,6 @@ export class SyncMessageVideo extends PlatformElement {
         @media (hover: hover) and (pointer: fine) {
             .tools { top: var(--space-2); }
             .tools::before { inset: 0; }
-            .tools :is(button, a) { width: 36px; height: 36px; }
             :host(:not(:hover):not(:focus-within)) .tools:not(:has(:disabled)) {
                 opacity: 0;
                 pointer-events: none;
@@ -205,14 +201,9 @@ export class SyncMessageVideo extends PlatformElement {
                 ${stamp === nothing ? nothing : html`<span class="stamp">${stamp}</span>`}
             `}
             <div class="tools">
-                ${!this.canTranscribe || this.file.transcription_status === 'done' ? nothing : html`
-                    <span class="price-action">
-                        <button type="button" title=${transcribe} aria-label=${transcribe} ?disabled=${busy}
-                            @click=${() => this.emit('request-transcription', {})}>
-                            <platform-icon name=${busy ? 'hourglass-top' : 'text-fields'} size="18"></platform-icon>
-                        </button>
-                        <platform-price-chip action="stt" compact></platform-price-chip>
-                    </span>`}
+                ${!this.canTranscribe || this.file.transcription_status === 'done' ? nothing : transcriptionAction(
+                    transcribe, () => this.emit('request-transcription', {}), busy,
+                )}
                 <a href=${this.src} download=${name} title=${download} aria-label=${download + ' ' + name}>
                     <platform-icon name="download" size="18"></platform-icon>
                 </a>

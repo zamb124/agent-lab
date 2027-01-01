@@ -21,6 +21,7 @@ from apps.flows.realtime.operations import (
     op_flows_metadata_update,
     op_flows_nodes_bulk_delete,
     op_flows_preview_share,
+    op_flows_refresh_programs,
     op_flows_reload_from_bundle,
     op_flows_remove,
     op_flows_revise_assistant,
@@ -44,6 +45,7 @@ from apps.flows.src.models.flow_api import (
     FlowMetadataResponse,
     FlowPreviewShareRequest,
     FlowPreviewShareResponse,
+    FlowProgramRefresh,
     FlowReloadFromBundleRequest,
     FlowResponse,
     FlowStoreBundleResponse,
@@ -272,6 +274,15 @@ async def get_version(
     di: Di,
 ) -> FlowResponse:
     return await op_flows_version_item(
+        FlowsFlowVersionPayload(flow_id=flow_id, version=version),
+        user=require_context().user,
+        di=di,
+    )
+
+
+@router.post("/{flow_id}/versions/{version}/refresh-programs", response_model=FlowProgramRefresh)
+async def refresh_programs(flow_id: str, version: str, di: Di) -> FlowProgramRefresh:
+    return await op_flows_refresh_programs(
         FlowsFlowVersionPayload(flow_id=flow_id, version=version),
         user=require_context().user,
         di=di,

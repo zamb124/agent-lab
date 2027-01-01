@@ -1,3 +1,4 @@
+import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { css } from 'lit';
 
 export const aiRouterStyles = css`
@@ -67,10 +68,7 @@ export const aiRouterStyles = css`
     .count span { display: flex; align-items: center; }
     .count strong { white-space: nowrap; }
     .line span i {
-        flex-shrink: 0;
-        width: var(--space-2);
-        height: var(--space-2);
-        border-radius: var(--radius-full);
+        ${statusDot}
         margin-inline-end: var(--space-2);
     }
     .new { background: var(--marketing-cosmic-violet); }

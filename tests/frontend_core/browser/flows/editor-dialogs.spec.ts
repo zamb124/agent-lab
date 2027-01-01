@@ -306,7 +306,9 @@ describe('Editing steps and inspecting results', () => {
 
     it('keeps all five tool languages visible at 320px and sends one change per tap', async () => {
         const initial = { width: window.innerWidth, height: window.innerHeight };
-        const restoreApi = mockApiFetch(async () => new Response(null, { status: 503 }));
+        const restoreApi = mockApiFetch(async () => new Response(null, { status: 403 }));
+        const notices: unknown[] = [];
+        const unsubscribe = getPlatformBus().subscribeType(CoreEvents.UI_TOAST_SHOW, event => notices.push(event.payload));
         try {
             await ensureTokensLoaded();
             await setViewport({ width: 320, height: 600 });
@@ -357,8 +359,16 @@ describe('Editing steps and inspecting results', () => {
             expect(editor.matches(':popover-open')).to.equal(false);
             expect(dialog.open).to.equal(true);
             expect(editor.value).to.equal(source);
-            await waitUntil(() => !!shadow(editor).querySelector('.lsp-status platform-button'), 'reconnect action');
+            await waitUntil(() => !!shadow(editor).querySelector('[data-lsp-reconnect]'), 'reconnect action');
+            expect(notices).to.have.length(1);
+            expect(notices[0]).to.include({type: 'error', i18n_key: 'flows:code_editor.lsp_access'});
+            expect(editor._lspRestartTimer).to.equal(0);
+            expect(header.scrollWidth).to.equal(header.clientWidth);
+            expect(expand.getBoundingClientRect().top).to.be.closeTo(target.y, 0.5);
+            expect(qs(shadow(editor), '.cm-editor').getBoundingClientRect().top)
+                .to.be.closeTo(header.getBoundingClientRect().bottom, 1);
         } finally {
+            unsubscribe();
             restoreApi();
             await setViewport(initial);
         }

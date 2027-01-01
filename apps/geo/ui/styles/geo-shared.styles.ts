@@ -1,3 +1,4 @@
+import { cardSurface } from '@platform/lib/styles/shared/glass.styles.js';
 import { css } from 'lit';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 
@@ -15,11 +16,8 @@ export const geoDirectoryStyles = css`
     :host { container-type: inline-size; display: flex; flex-direction: column; height: 100%; min-width: 0; overflow-y: auto; }
     .breadcrumbs-wrap { flex-shrink: 0; margin-bottom: var(--space-3); }
     .card {
-        min-width: 0;
+        ${cardSurface}
         padding: var(--space-5);
-        background: var(--glass-solid-subtle);
-        border: 1px solid var(--glass-border-subtle);
-        border-radius: var(--radius-lg);
     }
     table { width: 100%; font-size: var(--text-sm); }
     td { color: var(--text-primary); }

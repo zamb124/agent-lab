@@ -6,7 +6,7 @@
  * ссылка; необязательное окно показа по времени суток.
  */
 
-import { renderFileInput } from '@platform/lib/components/file-input.js';
+import { photoPickerStyles, renderPhotoPicker } from '@platform/lib/components/photo-picker.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
@@ -98,16 +98,7 @@ export class ShopBannerModal extends PlatformModal {
         css`
             .body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
             .top { display: grid; grid-template-columns: 160px 1fr; gap: var(--space-4); align-items: start; }
-            .photo-box {
-                width: 160px; height: 100px; border-radius: var(--radius-lg);
-                border: 1px dashed var(--glass-border-subtle);
-                background: color-mix(in srgb, var(--text-primary) 4%, transparent);
-                cursor: pointer; overflow: hidden; position: relative;
-                display: flex; flex-direction: column; align-items: center; justify-content: center;
-                gap: var(--space-1); color: var(--text-tertiary); font-size: var(--text-xs);
-            }
-            .photo-box:hover { border-color: var(--accent); color: var(--accent); }
-            .photo-box img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+            ${photoPickerStyles}
             .fields { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
             .grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
             .sec-title { ${sectionCaption} }
@@ -117,7 +108,6 @@ export class ShopBannerModal extends PlatformModal {
             .actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
             @media (max-width: 560px) {
                 .top { grid-template-columns: 1fr; }
-                .photo-box { width: 100%; height: 120px; }
             }
         `,
     ];
@@ -318,16 +308,9 @@ export class ShopBannerModal extends PlatformModal {
         return html`
             <div class="body">
                 <div class="top">
-                    <button class="photo-box" ?disabled=${this._uploadOp.busy}
-                        @click=${() => this.renderRoot.querySelector<HTMLInputElement>('#banner-input')?.click()}>
-                        ${this._imagePreview === ''
-                            ? html`<platform-icon name="image" size="24"></platform-icon><span>${this.t('feed.banner_photo')}</span>`
-                            : html`<img src=${this._imagePreview} alt="">`}
-                    </button>
-                    ${renderFileInput({
-                        id: 'banner-input',
-                        accept: 'image/*',
-                        onChange: this._uploadImage,
+                    ${renderPhotoPicker({
+                        layout: 'banner', id: 'banner-input', label: this.t('feed.banner_photo'),
+                        preview: this._imagePreview, busy: this._uploadOp.busy, onChange: this._uploadImage,
                     })}
                     <div class="fields">
                         <platform-field type="string" mode="edit" pill-density="compact" label=${this.t('feed.field_title')} .value=${this._title}

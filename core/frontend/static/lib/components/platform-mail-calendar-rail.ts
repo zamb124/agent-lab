@@ -2,11 +2,12 @@
  * Общий левый rail почты и календаря: аватары ящиков, switcher Mail/Calendar, settings.
  * В компактном меню календаря inline размещает переключатель и ящики в строку.
  */
+import { roundTile } from '../styles/shared/icon-tile.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
-import { surfaceActionStyles } from '../styles/shared/button.styles.js';
+import { regularIconAction, surfaceActionStyles } from '../styles/shared/button.styles.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { MAIL_EVENTS } from '../events/reducers/mail.js';
 import type { MailBindingRecord, MailState } from '../events/reducers/mail.js';
@@ -69,19 +70,13 @@ export class PlatformMailCalendarRail extends PlatformElement {
             }
             :host([inline]) .rail-spacer { display: none; }
             .rail-btn {
-                width: var(--control-height);
-                height: var(--control-height);
-                border-radius: var(--radius-full);
+                ${regularIconAction}
                 border: 1px solid transparent;
                 background: transparent;
                 color: var(--text-primary);
-                cursor: pointer;
-                display: grid;
-                place-items: center;
                 position: relative;
                 font-size: 0.75rem;
                 font-weight: 600;
-                flex-shrink: 0;
                 transition: var(--motion-transition-colors);
                 --_surface-hover: var(--glass-tint-medium);
             }
@@ -93,11 +88,7 @@ export class PlatformMailCalendarRail extends PlatformElement {
                 border-color: var(--accent);
             }
             .rail-avatar {
-                width: 36px;
-                height: 36px;
-                border-radius: 50%;
-                display: grid;
-                place-items: center;
+                ${roundTile(36)}
                 color: var(--text-primary);
                 background: color-mix(in srgb, var(--mailbox-color) 24%, var(--bg-surface));
                 font-size: 0.7rem;

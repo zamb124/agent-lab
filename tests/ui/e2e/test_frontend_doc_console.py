@@ -1040,7 +1040,7 @@ async def test_frontend_access_explorer(
     await member_row.click()
     grant_row = access_page.locator(".grant-row").filter(has_text=namespace)
     await expect(grant_row).to_be_visible(timeout=30000)
-    type_chip = access_page.locator(".summary .chip").filter(
+    type_chip = access_page.locator(".summary .filter-tag").filter(
         has_text=re.compile("(Workspace|Пространство)\\s*·")
     )
     await expect(type_chip).to_be_visible(timeout=30000)

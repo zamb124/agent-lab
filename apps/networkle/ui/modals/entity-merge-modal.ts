@@ -25,6 +25,7 @@
  *      и сами рефрешат данные.
  */
 
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { emptyBlock, sectionDivider } from '../styles/networkle-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import '@platform/lib/components/fields/platform-field.js';
@@ -122,14 +123,8 @@ export class NetworkleEntityMergeModal extends PlatformModal {
                 font-size: var(--text-sm);
             }
             .warning {
-                display: flex;
-                align-items: flex-start;
-                gap: var(--space-3);
-                padding: var(--space-3) var(--space-4);
-                border-radius: var(--radius-md);
-                background: color-mix(in srgb, var(--error) 8%, transparent);
-                border: 1px solid color-mix(in srgb, var(--error) 25%, transparent);
-                color: var(--error);
+                ${inlineAlert}
+                border: 1px solid var(--error-border);
             }
             .warning .text { display: grid; gap: 2px; }
             .warning .title { font-weight: 600; font-size: var(--text-sm); }

@@ -7,6 +7,10 @@
  * Поле `lastSecret` живёт в том же slice (extraReducer ресурса) и показывается в
  * баннере до явного `dismissSecret()`.
  */
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { mutedBadge, statusDot } from '@platform/lib/styles/shared/badge.styles.js';
+import { progressStyles, renderMeter } from '@platform/lib/components/progress.js';
+import { codeBlock } from '@platform/lib/styles/shared/code.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { PROVIDER_SETTINGS_PATH, providerSettingsPath } from '@platform/lib/components/llm/model-choice.js';
 import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
@@ -20,7 +24,7 @@ import '@platform/lib/components/platform-segmented-control.js';
 import examples from '../../../../../core/ai/router_quickstart.json' with { type: 'json' };
 import '@platform/lib/components/platform-filter-bar.js';
 import { iconOnlyShape } from '@platform/lib/styles/shared/button.styles.js';
-import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
+import { infoBanner, responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { consumeMemoryEntry } from '@platform/lib/utils/memory-entry.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -90,6 +94,7 @@ export class FrontendApiKeysPage extends PlatformPage {
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
         responsiveTableStyles,
+        progressStyles,
         css`
             :host { display: block; container-type: inline-size; color: var(--text-primary); }
 
@@ -100,7 +105,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             .workspace [aria-current] { box-shadow: inset 0 0 0 1px var(--glass-border-medium); }
             .key-modes {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+                ${responsiveColumns('auto-fit', 20, 'rem')}
                 gap: var(--space-4);
                 margin-block: var(--space-4);
             }
@@ -174,7 +179,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             .receipt-head strong { font-size: var(--text-base); }
             .receipt-state { display: inline-flex; align-items: center; gap: var(--space-1);
                 font-weight: var(--font-medium); color: var(--text-secondary); }
-            .receipt-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+            .receipt-state::before { ${statusDot} content: ''; background: currentColor; }
             .receipt-state[data-state=settled] { color: var(--success); }
             .receipt-state[data-state=reconciliation] { color: var(--warning); }
             .receipt-state[data-state=rejected] { color: var(--error); }
@@ -194,8 +199,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             .price dl > div:last-child :is(dt, dd) { font-weight: 600; color: var(--text-primary); }
             .receipt-id { display: flex; align-items: center; gap: var(--space-1); justify-content: space-between; }
             .receipt-id small { min-width: 0; font-size: var(--text-xs); overflow-wrap: anywhere; }
-            .receipt-usage progress { display: block; width: 100%; height: var(--space-2);
-                margin-block: var(--space-1) var(--space-2); accent-color: var(--accent); }
+            .receipt-usage .progress-track { margin-block: var(--space-1) var(--space-2); }
             .cache-writes span { display: inline-block; max-width: 100%; }
             .cache-comparison { margin-top: var(--space-2); padding-inline-start: var(--space-2); border-inline-start: 2px solid var(--glass-border-subtle); }
             .cache-comparison[data-effect=saving] { border-color: var(--accent); }
@@ -216,18 +220,8 @@ export class FrontendApiKeysPage extends PlatformPage {
             .projects h2, .key-modes h2 { color: var(--text-primary); margin: 0; font-size: var(--text-lg); }
             .key-modes p { margin: 0; flex: 1; color: var(--text-secondary); line-height: 1.5; }
             .key-modes a { display: inline-flex; align-items: center; min-height: 48px; color: var(--text-primary); }
-            .info-banner {
-                display: flex; gap: var(--space-3);
-                padding: var(--space-3) var(--space-4);
-                background: var(--glass-solid-medium);
-                border: 1px solid var(--glass-border-subtle);
-                border-left: 3px solid var(--info);
-                border-radius: var(--radius-md);
-                margin-bottom: var(--space-4);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-            }
-            .info-banner strong { color: var(--text-primary); margin-right: var(--space-1); }
+            .info-banner { ${infoBanner} }
+            .info-banner strong { color: var(--text-primary); margin-inline-end: var(--space-1); }
 
             .secret-banner {
                 display: grid; grid-template-columns: minmax(0, 1fr);
@@ -277,8 +271,11 @@ export class FrontendApiKeysPage extends PlatformPage {
             .quickstart { margin-block-start: var(--space-5); overflow-wrap: anywhere; }
             .quickstart p { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.55; margin: var(--space-1) 0 var(--space-3); }
             .quickstart .tools { align-items: center; justify-content: space-between; }
-            .quickstart pre { margin: var(--space-2) 0 0; padding: var(--space-3); background: var(--glass-solid-medium);
-                font: var(--text-xs)/1.6 var(--font-mono); border-radius: var(--radius-md); white-space: pre-wrap; }
+            .quickstart pre {
+                ${codeBlock}
+                margin: var(--space-2) 0 0; padding: var(--space-3); background: var(--glass-solid-medium);
+                font: var(--text-xs)/1.6 var(--font-mono); white-space: pre-wrap;
+            }
 
             [data-field=key-search] { display: block; margin-bottom: var(--space-3); }
             .records-table td { font-size: var(--text-sm); }
@@ -297,9 +294,15 @@ export class FrontendApiKeysPage extends PlatformPage {
             .record-actions:has([data-action=key-activity]) {
                 display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch;
             }
-            .record-actions .btn { min-height: var(--control-height); padding-inline: var(--space-2); white-space: normal; }
+            .record-actions .btn {
+                min-height: var(--control-height);
+                padding-inline: var(--space-2);
+                font-size: var(--text-sm);
+                white-space: normal;
+                word-break: normal;
+            }
             @container (min-width: 768px) {
-                .records-table th:last-child { width: 17rem; }
+                .records-table th:last-child { width: 19rem; }
             }
             @container (max-width: 18rem) {
                 .record-actions:has([data-action=key-activity]) { grid-template-columns: 1fr; }
@@ -347,11 +350,8 @@ export class FrontendApiKeysPage extends PlatformPage {
             .router-access small, .records-table td > small { display: block; color: var(--text-secondary); }
             .scopes-cell { display: flex; flex-wrap: wrap; gap: var(--space-1); }
             .scope-tag {
-                padding: 2px 8px;
-                background: var(--glass-solid-medium);
+                ${mutedBadge}
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-full);
-                font-size: var(--text-xs); color: var(--text-secondary);
             }
         `,
     ];
@@ -574,7 +574,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             ${complete ? html`
                 <small data-unit="cache-share">${share}<b>${formatPlatformNumber(read / input, this.platformLocale,
                     { style: 'percent', maximumFractionDigits: 1 })}</b></small>
-                <progress max=${input} value=${read} aria-label=${share}></progress>
+                ${renderMeter(share, { value: read, max: input })}
             ` : nothing}
             <small>${this.t('router_console.tokens')} <b>${row.prompt_tokens ?? '—'} / ${row.completion_tokens ?? '—'}</b></small>
             ${row.reasoning_tokens !== null ? html`<small data-unit="reasoning">${this.t('router_console.reasoning_in_output')} <b>${row.reasoning_tokens}</b></small>` : nothing}

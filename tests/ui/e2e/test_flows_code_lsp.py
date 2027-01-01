@@ -2,20 +2,26 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from time import perf_counter
 from typing import cast
 
 import pytest
-from playwright.async_api import Page, Request, expect
+from playwright.async_api import Locator, Page, Request, expect
 
 from tests.sandbox.debug_samples import (
     DEBUG_SOURCES,
+    EXCEPTION_SOURCES,
     FIRST_START_SECONDS,
     PAGED_SOURCE,
     REPEAT_START_SECONDS,
     fresh_source,
     record_latency,
 )
+from tests.timing.measure import timing_directory, timing_enabled
 from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     flows_api_create_flow,
@@ -66,13 +72,15 @@ async def _open_code_canvas(
     flows_ui: AppUI,
     auth_token_system: str,
     unique_id: str,
+    *,
+    node_type: str = "code",
 ) -> str:
     flow_id = flows_doc_flow_id("code_lsp", unique_id)
-    _ = await flows_api_create_flow(
-        flows_ui.origin,
-        auth_token_system,
-        flows_code_echo_payload(flow_id, name=GREEN_GARDEN_AGENT_NAME),
-    )
+    payload = flows_code_echo_payload(flow_id, name=GREEN_GARDEN_AGENT_NAME)
+    if node_type == "map":
+        payload["nodes"]["echo"]["node_type"] = "map"
+        payload["nodes"]["echo"]["input_mapping"] = {"items": [0]}
+    _ = await flows_api_create_flow(flows_ui.origin, auth_token_system, payload)
     await flows_open_editor(page, flows_ui, flow_id)
     await expect(page.locator("flows-node-types-sidebar .node-item").first).to_be_visible(
         timeout=30_000
@@ -81,13 +89,47 @@ async def _open_code_canvas(
     return flow_id
 
 
+@asynccontextmanager
+async def _clipboard_editor(page: Page, flows_ui: AppUI, token: str, unique_id: str) -> AsyncGenerator[Locator]:
+    # Chromium grants the real Clipboard API only on a trusted origin.
+    app = AppUI(replace(flows_ui.spec, secure_context=True))
+    flow_id = await _open_code_workbench(page, app, token, unique_id)
+    editor = page.locator("flows-code-workbench flows-code-editor").first
+    try:
+        yield editor
+    finally:
+        try:
+            # A failed assertion must not occupy a sandbox slot until the pause expires.
+            stop = editor.locator('[data-debug="stop"]')
+            if not page.is_closed() and await stop.is_visible():
+                await stop.click(timeout=2500)
+        finally:
+            await flows_api_delete_flow(app.origin, token, flow_id)
+
+
+async def _copy_debug_field(page: Page, row: Locator, field: str, confirmation: str) -> str:
+    bounds = await row.bounding_box()
+    assert bounds is not None
+    await row.locator(f".{field}").hover()
+    button = row.locator(f'[data-copy="{field}"]')
+    await expect(button).to_have_css("opacity", "1")
+    assert await row.bounding_box() == bounds
+    await button.click()
+    await expect(page.locator("glass-toast").filter(has_text=confirmation).last).to_be_visible(timeout=5000)
+    text = cast("object", await page.evaluate("navigator.clipboard.readText()"))
+    assert isinstance(text, str)
+    return text
+
+
 async def _open_code_workbench(
     page: Page,
     flows_ui: AppUI,
     auth_token_system: str,
     unique_id: str,
+    *,
+    node_type: str = "code",
 ) -> str:
-    flow_id = await _open_code_canvas(page, flows_ui, auth_token_system, unique_id)
+    flow_id = await _open_code_canvas(page, flows_ui, auth_token_system, unique_id, node_type=node_type)
     _ = await flows_open_node_editor(page, "echo")
     await expect(
         page.locator("flows-floating-panel[show-backdrop] flows-code-node-editor").first
@@ -431,23 +473,41 @@ async def test_reconnect_restores_suggestions_without_losing_source(
         editor = page.locator("flows-code-workbench flows-code-editor").first
         await flows_set_code_node_source(page, _PYTHON_FILES_PREFIX)
         urls: set[str] = set()
+        retry = editor.locator("[data-lsp-reconnect]")
+        toast = page.locator("glass-toast").filter(has_text="Подсказки кода недоступны")
+        surface = editor.locator(".cm-editor")
+        original = await surface.bounding_box()
+        assert original
         for attempt in range(4):
             url = cast("object", await editor.evaluate("el => el._lspSocket.url"))
             assert isinstance(url, str) and url
             urls.add(url)
-            await editor.evaluate("el => el._lspSocket.close()")
-            status = editor.locator(".lsp-status")
+            await editor.evaluate("""el => new Promise(resolve => {
+                const socket = el._lspSocket;
+                socket.addEventListener('close', () => requestAnimationFrame(() => resolve(true)), {once:true});
+                socket.close();
+            })""")
+            assert await surface.bounding_box() == original
             if attempt == 3:
-                await expect(status).to_contain_text("Подсказки кода недоступны")
+                await expect(toast.locator(".icon.error")).to_be_visible(timeout=2500)
+                await expect(toast).to_have_count(1)
+                await expect(retry).to_be_visible()
                 assert await editor.evaluate("el => !el._lspRestartTimer && !el._lspSocket")
+                assert await surface.bounding_box() == original
+                if timing_enabled():
+                    _ = await page.screenshot(path=timing_directory() / "editor" / "lsp-error.png")
                 break
-            await expect(status).to_contain_text("Восстанавливаем подсказки кода")
+            await expect(toast).to_have_count(0)
+            await expect(retry).to_have_count(0)
+            assert await editor.evaluate("el => Boolean(el._lspRestartTimer)")
             await flows_code_wait_lsp_ready(page, language="python")
             await flows_code_assert_lsp_connected(page)
+            assert await surface.bounding_box() == original
         assert len(urls) == 4
-        await editor.locator(".lsp-status button").click()
+        await retry.click()
         await flows_code_wait_lsp_ready(page, language="python")
         await flows_code_assert_lsp_connected(page)
+        assert await surface.bounding_box() == original
         await expect(await flows_code_editor_content(page)).to_contain_text("created = files.")
         await flows_code_caret_after(page, "files.")
         await flows_code_editor_trigger_completion(page)
@@ -465,15 +525,13 @@ async def test_debug_breakpoint_and_step(
     language: str, source: str,
 ) -> None:
     page = ui_page_system
-    flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
-    try:
+    async with _clipboard_editor(page, flows_ui, auth_token_system, unique_id) as editor:
         if language != "python":
             await flows_switch_code_language(page, language)
         source = fresh_source(language, source, unique_id)
         await flows_set_code_node_source(page, source)
         await flows_code_wait_lsp_ready(page, language=language)
         last = next(i for i, line in enumerate(source.splitlines(), 1) if "return" in line)
-        editor = page.locator("flows-code-workbench flows-code-editor").first
         gutter = editor.locator(".cm-lineNumbers")
         await gutter.get_by_text(str(last), exact=True).click()
         await expect(gutter).to_contain_text(f"● {last}")
@@ -494,7 +552,8 @@ async def test_debug_breakpoint_and_step(
         await expect(hover.locator(".note")).to_have_text("Значения ещё нет")
         if language == "python":
             await editor.evaluate("el => el._lspSocket.close()")
-            await expect(editor.locator(".lsp-status")).to_be_visible()
+            await expect(editor.locator('[data-lsp-reconnect]')).to_have_count(0)
+            await expect(page.locator("glass-toast").filter(has_text="Подсказки кода недоступны")).to_have_count(0)
         begin = perf_counter()
         await editor.locator('[data-debug="over"]').click()
         await expect(editor.locator(".cm-debug-hint")).to_contain_text("total = 20", timeout=2000)
@@ -503,13 +562,21 @@ async def test_debug_breakpoint_and_step(
         step_visible = perf_counter() - begin
         begin = perf_counter()
         await flows_code_point_at_token(page, "total", active=True)
-        await expect(hover.locator(".value")).to_have_text("20", timeout=1500)
+        try:
+            await expect(hover.locator(".value")).to_have_text("20", timeout=1500)
+        except AssertionError:
+            if timing_enabled():
+                _ = await page.screenshot(path=timing_directory() / "editor" / f"hover-{language}.png")
+            raise
         hover_visible = perf_counter() - begin
         assert step_visible < 2 and hover_visible < 1.5, (
             language, start_visible, step_visible, hover_visible,
         )
+        assert await _copy_debug_field(page, current, "name", "Имя скопировано") == "total"
+        assert await _copy_debug_field(page, current, "value", "Значение скопировано") == "20"
         await editor.locator('[data-debug="continue"]').click()
         await expect(current.locator(".value")).to_have_text("21")
+        assert await _copy_debug_field(page, current, "value", "Значение скопировано") == "21"
         await page.keyboard.press("F5")
         await expect(start).to_be_visible()
         await expect(editor.locator(".cm-debug-hint, .debug-state")).to_have_count(0)
@@ -517,7 +584,8 @@ async def test_debug_breakpoint_and_step(
         repeat_visible = await launch(REPEAT_START_SECONDS)
         await expect(gutter).to_contain_text(f"● {last}")
         await expect(current.locator(".note")).to_have_text("Значения ещё нет")
-        await expect(current.locator(".value")).to_have_count(0)
+        await expect(current.locator(".value, [data-copy=value]")).to_have_count(0)
+        await expect(current.locator('[data-copy="name"]')).to_have_count(1)
         await editor.locator('[data-debug="stop"]').click()
         await expect(start).to_be_visible()
         await expect(active).to_have_count(0)
@@ -525,8 +593,6 @@ async def test_debug_breakpoint_and_step(
             language, start_visible=start_visible, repeat_visible=repeat_visible,
             step_visible=step_visible, hover_visible=hover_visible,
         )
-    finally:
-        await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
 
 
 @pytest.mark.asyncio
@@ -557,9 +623,20 @@ async def run(args, state):
         active = editor.locator(".cm-debug-line")
         stack = editor.locator(".debug-stack")
         start = controls.get_by_role("button", name="Запустить отладку")
+        header = editor.locator(".editor-header")
+        expand = header.locator(".editor-header-trailing")
+        before = await expand.bounding_box()
+        assert before is not None
+        await expect(header).to_have_count(1)
         await start.click()
         await expect(active).to_contain_text("double(7)", timeout=FIRST_START_SECONDS * 1000)
+        await expect(field).to_be_hidden()
+        await expect(editor.locator(".language-picker")).to_be_hidden()
         await expect(controls.get_by_role("button")).to_have_count(5)
+        paused = await expand.bounding_box()
+        assert paused is not None
+        assert abs(paused["x"] - before["x"]) <= 1, (before, paused)
+        assert abs(paused["y"] - before["y"]) <= 1, (before, paused)
         into = controls.get_by_role("button", name="Шаг внутрь")
         await into.hover()
         await expect(controls.get_by_role("tooltip").filter(has_text="Шаг внутрь")).to_contain_text("F11")
@@ -583,6 +660,9 @@ async def run(args, state):
         await expect(start).to_be_visible()
         await expect(active).to_have_count(0)
         await expect(editor.locator(".debug-message")).to_have_text("Остановлено")
+        await expect(field).to_be_visible()
+        await expect(field).to_have_value("run")
+        await expect(editor.locator(".language-picker")).to_be_visible()
     finally:
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
 
@@ -628,9 +708,7 @@ async def test_debug_hover_loads_nested_pages_without_exposing_secrets(
 ) -> None:
     """Follow three pages and a nested key through the production WebSocket command."""
     page = ui_page_system
-    flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id)
-    try:
-        editor = page.locator("flows-code-workbench flows-code-editor").first
+    async with _clipboard_editor(page, flows_ui, auth_token_system, unique_id) as editor:
         await flows_set_code_node_source(page, PAGED_SOURCE)
         await editor.locator(".cm-lineNumbers").get_by_text("4", exact=True).click()
         await editor.locator('[data-debug="start"]').click()
@@ -647,11 +725,119 @@ async def test_debug_hover_loads_nested_pages_without_exposing_secrets(
         await page.keyboard.press("Escape")
         await expect(hover).to_have_count(0)
         await expect(active).to_contain_text("return len(rows)")
-        await editor.locator(".debug-state summary").filter(has_text="rows").click(timeout=2500)
+        rows = editor.locator(".debug-state summary").filter(has_text="rows")
+        raw = await _copy_debug_field(page, rows, "value", "Скопирован доступный фрагмент значения")
+        assert "never-transmit" not in raw
+        assert json.loads(raw) == [
+            {"active": False, "secret": "•••"} if i == 155 else "x" * 230 + str(i) for i in range(210)
+        ]
+        await expect(editor.locator(".debug-state .children")).to_have_count(0)
+        await rows.click(timeout=2500)
         await expect(editor.locator(".debug-state .children .line")).to_have_count(12)
         await editor.locator(".debug-state platform-button.more").click()
         await expect(editor.locator(".debug-state .children .line")).to_have_count(24)
         await editor.locator('[data-debug="continue"]').click()
         await expect(editor.locator(".debug-state")).to_have_count(0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(240)
+@pytest.mark.parametrize("node_type", ["code", "map"])
+@pytest.mark.parametrize("language", EXCEPTION_SOURCES)
+async def test_code_exception_navigation(
+    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str, language: str,
+    node_type: str,
+) -> None:
+    page = ui_page_system
+    flow_id = await _open_code_workbench(page, flows_ui, auth_token_system, unique_id, node_type=node_type)
+    try:
+        if language != "python":
+            await flows_switch_code_language(page, language)
+        code, lines = EXCEPTION_SOURCES[language]
+        await flows_set_code_node_source(page, code)
+        panel = page.locator("flows-floating-panel[show-backdrop]")
+        bench = panel.locator("flows-code-workbench").first
+        editor = bench.locator("flows-code-editor").first
+        picker = bench.locator(".entrypoint").first
+        field = picker.get_by_role("combobox")
+        await field.click()
+        await picker.get_by_role("option", name="run", exact=True).click()
+        await expect(field).to_have_value("run")
+        play = panel.locator("flows-node-run-control platform-button").first
+        await play.click()
+        stack = editor.locator("flows-exception-inspector")
+        failure = editor.locator(".cm-exception-line")
+        await expect(stack).to_be_visible(timeout=FIRST_START_SECONDS * 1000)
+        if node_type == "map":
+            await expect(stack.locator(".actions")).to_contain_text("Элемент 1 · 1/1")
+        await expect(failure).to_contain_text(code.splitlines()[lines[0] - 1].strip())
+        await expect(editor.locator(".cm-lineNumbers")).to_contain_text(f"⊗ {lines[0]}")
+        origin = stack.locator('[data-frame="0"]')
+        await expect(origin).to_contain_text("inner")
+        await expect(origin).to_have_attribute("aria-current", "true")
+        await expect(stack.locator('[data-frame="1"]')).to_contain_text("run")
+        assert await stack.locator(".origin-point").evaluate(
+            "el => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1"
+        )
+        if language == "python":
+            if timing_enabled():
+                _ = await bench.screenshot(path=timing_directory() / "editor" / f"exception-{node_type}.png")
+            await expect(editor.locator(".cm-exception-line-range")).to_have_text("12 / 0")
+        start = perf_counter()
+        await stack.locator('[data-frame="1"]').click()
+        await expect(editor.locator(".cm-caller-line")).to_contain_text("return inner", timeout=2000)
+        navigation = perf_counter() - start
+        assert navigation < 2
+        record_latency(language, exception_navigation=navigation)
+        await expect(failure).to_be_visible()
+        await stack.get_by_role("button", name="К месту ошибки").click()
+        await expect(editor.locator(".cm-caller-line")).to_have_count(0)
+        await stack.locator('[icon="x"]').click()
+        await expect(stack).to_have_count(0)
+        await editor.locator("[data-show-stack]").click()
+        await expect(failure).to_be_visible()
+        toggle = bench.locator("[data-break-exception]")
+        await expect(toggle).to_be_visible(timeout=5000)
+        await toggle.click()
+        await expect(toggle).to_have_attribute("aria-pressed", "true")
+        await editor.locator('[data-debug="start"]').click()
+        await expect(editor.locator(".cm-debug-line")).to_be_visible(timeout=FIRST_START_SECONDS * 1000)
+        await expect(stack).to_have_count(0)
+        await editor.locator('[data-debug="continue"]').click()
+        await expect(editor.locator('[data-debug="finish"]')).to_be_visible(timeout=5000)
+        await expect(editor.locator('[data-debug="over"], flows-debug-inspector, .cm-debug-hint')).to_have_count(0)
+        await expect(failure).to_be_visible()
+        if language == "typescript":
+            await page.keyboard.press("F5")
+        else:
+            await editor.locator('[data-debug="finish"]').click()
+        await expect(editor.locator('[data-debug="start"]')).to_be_visible()
+        await expect(failure).to_be_visible()
+        if language == "python":
+            await stack.get_by_role("button", name="Обсудить с Lara").click()
+            draft = panel.locator('flows-node-ai-helper textarea[data-canon="composer"]')
+            await expect(draft).to_be_visible(timeout=15000)
+            prompt = await draft.input_value()
+            assert "ZeroDivisionError" in prompt and "inner  6:26" in prompt and "12 / 0" not in prompt
+        await flows_set_code_node_source(page, code + ("# edit" if language == "python" else "// edit"))
+        await expect(failure).to_have_count(0)
+        await expect(stack.locator(".stale")).to_be_visible()
+        await expect(origin.locator("button")).to_be_disabled()
+        await stack.locator("[data-review-source]").click()
+        revision = editor.locator("#review")
+        await expect(revision.locator(".cm-content")).to_have_attribute("contenteditable", "false")
+        await expect(revision.locator(".cm-content")).not_to_contain_text("edit")
+        await expect(failure).to_contain_text(code.splitlines()[lines[0] - 1].strip())
+        await stack.locator('[data-frame="1"]').click()
+        await expect(revision.locator(".cm-caller-line")).to_contain_text(code.splitlines()[lines[1] - 1].strip())
+        back = editor.locator("[data-return-draft]")
+        await expect(back).to_be_visible()
+        assert await editor.locator(".revision").evaluate("el => el.scrollWidth <= el.clientWidth")
+        await back.click()
+        await expect(revision).to_have_count(0)
+        await expect(editor.locator(".cm-content")).to_contain_text("edit")
+        await expect(editor.locator(".cm-content")).to_be_focused()
+        await expect(failure).to_have_count(0)
     finally:
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

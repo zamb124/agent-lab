@@ -19,6 +19,11 @@
  *     (delivery=None), не UI push: список обновляется после локальных мутаций.
  */
 
+import { cardStack } from '@platform/lib/styles/shared/glass.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { renderSemanticIndex, semanticIndexIconStyles } from '../components/semantic-index-indicator.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { countBadge, labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { recordRoute } from '../_helpers/entity-type-ids.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { ENTITY_RETRIEVAL_STAGES, SEARCH_MODES } from '../_helpers/entity-query.js';
@@ -26,12 +31,13 @@ import '@platform/lib/components/platform-modal-search-field.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import { PlatformFilterBar } from '@platform/lib/components/platform-filter-bar.js';
-import { surfaceActionStyles } from '@platform/lib/styles/shared/button.styles.js';
+import { inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
+import { filterGroupStyles, renderFilterTag } from '@platform/lib/components/filter-tag.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-menu.js';
 import type { PlatformMenu, PlatformMenuItem } from '@platform/lib/components/platform-menu.js';
 import '@platform/lib/components/platform-popover.js';
-import { networklePageHeaderStyles, scoreBadge, scoreBar } from '../styles/networkle-shared.styles.js';
+import { scoreBadge, scoreBar } from '../styles/networkle-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { styleMap } from 'lit/directives/style-map.js';
@@ -189,8 +195,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
 
     static override styles: CSSResultGroup = [
         NetworkleNamespacePage.styles,
-        networklePageHeaderStyles,
-        surfaceActionStyles,
+        filterGroupStyles,
         css`
             :host {
                 display: flex;
@@ -229,46 +234,12 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 gap: var(--space-2);
                 min-width: 0;
             }
-            .filters-row {
-                display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: var(--space-2);
-                min-width: 0;
-            }
-
-            .filter-chip {
-                --_surface-hover: var(--networkle-surface);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                gap: var(--space-1);
-                min-height: var(--control-height-dense);
-                padding: var(--space-1) var(--space-3);
-                border-radius: var(--radius-full);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--networkle-surface-muted);
-                box-shadow: var(--platform-btn-edge);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                font-weight: var(--font-medium);
-                cursor: pointer;
-                transition: var(--motion-transition-colors);
-                max-width: 100%;
-                overflow-wrap: anywhere;
-            }
-            .filter-chip[aria-pressed="true"] {
-                --_surface-hover: var(--selection-bg);
-                background: var(--selection-bg);
-                border-color: var(--selection-stroke);
-                color: var(--selection-text);
-            }
-
             .filter-chip-group {
                 display: contents;
             }
 
             .filter-divider {
+                align-self: center;
                 width: 1px;
                 height: 20px;
                 background: var(--networkle-stroke);
@@ -278,23 +249,13 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
             .bulk-actions {
                 flex-shrink: 0;
                 padding: var(--space-1) var(--space-2);
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                margin-left: auto;
+                ${inlineActionRow}
+                margin-inline-start: auto;
             }
             .bulk-badge {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                min-width: 22px;
-                height: 22px;
-                padding: 0 6px;
-                border-radius: var(--radius-full);
+                ${countBadge}
                 background: var(--accent);
                 color: var(--text-on-accent);
-                font-size: 11px;
-                font-weight: 700;
             }
             .layout {
                 display: grid;
@@ -334,7 +295,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
 
             .cards-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+                ${responsiveColumns('auto-fill', 280)}
                 gap: var(--space-3);
                 align-content: start;
                 width: 100%;
@@ -403,19 +364,13 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 min-width: 0;
             }
 
-            .card-type-icon, .table-type-icon, .card-type-badge, .table-type-badge {
+            .card-type-icon, .table-type-icon, .entity-type-badge {
                 background: color-mix(in srgb, var(--entity-type-color) 14%, transparent);
                 color: color-mix(in srgb, var(--entity-type-color) 28%, var(--text-primary));
             }
 
-            .table-type-icon {
-                width: 44px;
-                height: 44px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-full);
-                flex-shrink: 0;
+            .card-type-icon, .table-type-icon {
+                ${iconTile(36)}
             }
 
             .table-name {
@@ -441,19 +396,10 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 color: var(--text-secondary);
             }
 
-            .table-type-badge {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                min-height: 26px;
-                max-width: 100%;
-                padding: 0 12px;
-                border-radius: var(--radius-full);
-                font-size: 12px;
-                font-weight: 500;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
+            .entity-type-badge {
+                ${labelBadge}
+                min-width: 0;
+                font-weight: var(--font-medium);
             }
 
             .table-date {
@@ -495,17 +441,9 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
             .card-score .match-type-badge { ${scoreBadge} }
 
             .entity-card-item {
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--bg-surface);
-                border-radius: var(--radius-lg);
-                padding: var(--space-4);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
+                ${cardStack}
                 min-height: 150px;
-                min-width: 0;
                 max-width: 100%;
-                box-sizing: border-box;
                 box-shadow: var(--platform-btn-edge);
                 transition: var(--motion-transition-colors);
             }
@@ -582,15 +520,6 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 flex-direction: column;
                 gap: 6px;
             }
-            .card-type-icon {
-                width: 36px;
-                height: 36px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-lg);
-                flex-shrink: 0;
-            }
             .card-title {
                 font-size: var(--text-base);
                 line-height: 1.35;
@@ -598,22 +527,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 color: var(--text-primary);
                 margin: 0;
             }
-            .semantic-index-icon {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex-shrink: 0;
-                width: 32px;
-                height: 32px;
-                border-radius: var(--radius-md);
-                color: var(--text-tertiary);
-            }
-            .semantic-index-icon--pending_embedding {
-                color: color-mix(in srgb, var(--warning) 90%, var(--text-primary));
-            }
-            .semantic-index-icon--absent {
-                opacity: 0.85;
-            }
+            ${semanticIndexIconStyles}
             .card-description {
                 margin: 0;
                 color: var(--text-secondary);
@@ -637,25 +551,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 margin-top: auto;
                 min-width: 0;
             }
-            .card-type-badge {
-                display: inline-flex;
-                align-items: center;
-                gap: 4px;
-                padding: 0 10px;
-                min-height: 22px;
-                min-width: 0;
-                font-size: 11px;
-                border-radius: var(--radius-full);
-                font-weight: 500;
-                border: none;
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                background: var(--networkle-surface-tint);
-                color: var(--text-secondary);
-                flex: 0 1 auto;
-            }
-            .card-meta { color: var(--text-tertiary); font-size: 11px; }
+            .card-meta { flex: none; color: var(--text-tertiary); font-size: 11px; }
             platform-empty-state { min-height: 200px; }
             .detail-panel {
                 display: flex;
@@ -753,7 +649,8 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                     padding: var(--space-2) 0 var(--space-1);
                     box-sizing: border-box;
                 }
-                .filter-divider { display: none; }
+                .filter-divider {
+                align-self: center; display: none; }
                 .quick-filters { align-items: flex-start; }
                 .quick-filters > platform-button { flex: none; }
                 .list-panel, .detail-panel { display: none; }
@@ -1443,36 +1340,23 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
         const chipGroups = this._entityTypeChipGroups();
         return html`
             <div class="quick-filters">
-                <div class="filters-row">
+                <div class="filter-group">
                     ${chipGroups.map((group) => html`
                         <div class="filter-chip-group" role="group">
-                            ${group.members.map((type: Record<string, unknown>) => html`
-                                <button
-                                    type="button"
-                                    class="filter-chip surface-action"
-                                    aria-pressed=${String(this._isEntityTypeChipActive(type))}
-                                    @click=${() => this._onEntityTypeChipToggle(type)}
-                                >
-                                    <platform-icon name="${this._resolveIconName(type.icon)}" size="14"></platform-icon>
-                                    ${type.name}
-                                </button>
-                            `)}
+                            ${group.members.map((type: Record<string, unknown>) => renderFilterTag(
+                                html`<platform-icon name=${this._resolveIconName(type.icon)} size="14"></platform-icon>${type.name}`,
+                                this._isEntityTypeChipActive(type),
+                                () => this._onEntityTypeChipToggle(type),
+                            ))}
                         </div>
                     `)}
                     ${chipGroups.length > 0 ? html`<div class="filter-divider"></div>` : nothing}
-                    ${STATUS_FILTERS.map((s) => html`
-                        <button
-                            class="filter-chip surface-action"
-                            aria-pressed=${String(this._selectedStatus === s)}
-                            type="button"
-                            @click=${() => this._onStatusSelect(s)}
-                        >
-                            ${this.t(`entities_page.status_${s}`)}
-                        </button>
-                    `)}
+                    ${STATUS_FILTERS.map(status => renderFilterTag(
+                        this.t(`entities_page.status_${status}`), this._selectedStatus === status, () => this._onStatusSelect(status),
+                    ))}
                 </div>
                 ${this._hasActiveFilters() ? html`
-                    <platform-button class="clear-filters-btn" density="compact" variant="ghost" icon="x"
+                    <platform-button class="clear-filters-btn" toolbar density="compact" variant="ghost" icon="x"
                         ?icon-only=${this._isMobile} aria-label=${this.t('entity_filters.reset')}
                         @click=${this._onClearFilters}
                     >${this._isMobile ? nothing : this.t('entity_filters.reset')}</platform-button>
@@ -1487,16 +1371,16 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
         return html`
             <div class="bulk-actions">
                 <span class="bulk-badge">${this._selectedIds.size}</span>
-                <platform-button class="bulk-status" density="compact" icon-only icon="edit"
+                <platform-button class="bulk-status" toolbar density="compact" icon-only icon="edit"
                     aria-label=${this.t('entities.bulk.change_status')} .loading=${this._bulkUpdate.busy}
                     aria-expanded=${String(this._listMenu?.entityId === null)} ?disabled=${this._bulkBusy}
                     @click=${(event: MouseEvent) => this._toggleListMenu(event, null)}
                 ></platform-button>
-                <platform-button density="compact" icon-only ghost danger icon="trash"
+                <platform-button toolbar density="compact" icon-only ghost danger icon="trash"
                     .loading=${this._bulkDelete.busy} ?disabled=${this._bulkBusy} aria-label=${this.t('entities.bulk.delete')}
                     @click=${this._onBulkDelete}
                 ></platform-button>
-                <platform-button density="compact" icon-only ghost icon="close" ?disabled=${this._bulkBusy}
+                <platform-button toolbar density="compact" icon-only ghost icon="close" ?disabled=${this._bulkBusy}
                     aria-label=${this.t('entities.bulk.cancel')} @click=${this._onBulkClear}
                 ></platform-button>
             </div>
@@ -1588,25 +1472,6 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
         `;
     }
 
-    _semanticIndexListIcon(entity: EntityResponse): TemplateResult | typeof nothing {
-        const st = entity?.semantic_text_index_status;
-        if (st !== 'pending_embedding' && st !== 'absent') return nothing;
-        const shortKey = st === 'pending_embedding'
-            ? 'entity_card.semantic_text_index_pending_short'
-            : 'entity_card.semantic_text_index_absent_short';
-        const tipKey = `${shortKey}_tooltip`;
-        return html`
-            <span
-                class="semantic-index-icon semantic-index-icon--${st}"
-                role="img"
-                title=${this.t(tipKey)}
-                aria-label=${this.t(tipKey)}
-            >
-                <platform-icon name="zap" size="18" ?filled=${true}></platform-icon>
-            </span>
-        `;
-    }
-
     _entityRowClasses(id: string) {
         return [
             this._currentEntityId === id ? 'active' : '',
@@ -1650,7 +1515,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                         })()}
                         <h3 class="card-title">${entity.name}</h3>
                     </div>
-                    ${this._semanticIndexListIcon(entity)}
+                    ${renderSemanticIndex(entity?.semantic_text_index_status, key => this.t(key), 'list')}
                     ${this._renderRowCommands(entity)}
                 </div>
                 ${this._renderRowMeta(entity)}
@@ -1665,9 +1530,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                     : nothing}
 
                 <div class="card-footer">
-                    <span class="card-type-badge">
-                        ${typeConfig.label}
-                    </span>
+                    <span class="entity-type-badge">${typeConfig.label}</span>
                     <span class="card-meta">${this._formatDate(entity.created_at)}</span>
                 </div>
             </article>
@@ -1692,22 +1555,20 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 <td>
                     <div class="table-name-cell">
                         <span class="table-type-icon">
-                            <platform-icon name="${typeConfig.icon}" size="20"></platform-icon>
+                            <platform-icon name="${typeConfig.icon}" size="18"></platform-icon>
                         </span>
                         <div class="table-name">
                             <span class="row-title">${entity.name}</span>
                             ${this._renderRowMeta(entity)}
                         </div>
-                        ${this._semanticIndexListIcon(entity)}
+                        ${renderSemanticIndex(entity?.semantic_text_index_status, key => this.t(key), 'list')}
                     </div>
                 </td>
                 <td>
                     <div class="table-description">${entity.description ? this._getLimitedText(entity.description, 120) : ''}</div>
                 </td>
                 <td>
-                    <span class="table-type-badge">
-                        ${typeConfig.label}
-                    </span>
+                    <span class="entity-type-badge">${typeConfig.label}</span>
                 </td>
                 <td><span class="table-date">${this._formatDate(entity.created_at)}</span></td>
             </tr>

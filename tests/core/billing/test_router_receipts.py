@@ -57,6 +57,10 @@ def test_corrupt_usage_rejected(invalid: JsonObject) -> None:
     {"proxy_connect_us": 100, "proxy_connect_failed": True},
     {"proxy_connect_failed": False}, {"proxy_connect_failed": 1},
     {"network_path": {}}, {"reservation_id": "wrong"},
+    {"proxy_attempt": "not_sent"},
+    {"outcome": "completed", "proxy_attempt": "not_sent", "usage": {"prompt_tokens": 3, "completion_tokens": 1}},
+    {"outcome": "rejected", "proxy_attempt": "not_sent", "provider_retry_after": 10},
+    {"outcome": "rejected", "proxy_attempt": "not_sent", "proxy_connect_us": 0},
 ])
 def test_untrusted_receipt_rejected(invalid: JsonObject) -> None:
     with pytest.raises(ValidationError):
@@ -66,7 +70,7 @@ def test_untrusted_receipt_rejected(invalid: JsonObject) -> None:
 
 
 @pytest.mark.parametrize("invalid", [
-    {"outcome": "unknown"}, {"proxy_connect_us": 10}, {"proxy_connect_failed": True}
+    {"outcome": "unknown"}, {"proxy_connect_us": 10}, {"proxy_connect_failed": True}, {"proxy_attempt": "not_sent"},
 ])
 def test_audit_requires_conclusive_evidence_without_network_metrics(invalid: JsonObject) -> None:
     receipt = RouterReceipt.model_validate({
@@ -122,6 +126,18 @@ def test_cache_lifetime_tariffs(short: int | None, long: int | None, expected: i
         },
     })
     assert captured_charge(snapshot(prices), usage) == expected
+
+
+def test_cache_saving_retains_all_digits_of_the_frozen_price() -> None:
+    baseline = Decimal("1.1234567890123456789012345678")
+    prices = snapshot(TokenTariff(TariffPlan.BASIC, baseline, Decimal(1), Decimal(0), Decimal(1)))
+    usage = RouterUsage.model_validate({
+        "prompt_tokens": 1, "completion_tokens": 0, "total_tokens": 1,
+        "prompt_tokens_details": {"cached_tokens": 1, "cache_write_tokens": 0},
+    })
+    price = settled_pricing(prices, usage, Decimal(0))
+    assert isinstance(price, RouterTokenPrice) and price.comparison
+    assert price.comparison.effect == "saving" and price.comparison.difference_rub == baseline
 
 
 @pytest.mark.parametrize(("read", "write", "amount", "effect"), [

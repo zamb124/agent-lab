@@ -192,6 +192,7 @@ async def test_invalid_result_retries_pure_function(sandbox_client, mock_llm_red
     body = require_json_object(response.result, "codegen.result")
     assert body["result"] == 42
     assert body["attempts"] == 3
+    assert "ValueError at 2:" in str(body["trace"])
     assert "PRIVATE_TEST_VALUE" not in str(body["trace"])
     assert "wrong" not in str(body["trace"])
 

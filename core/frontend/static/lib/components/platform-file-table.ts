@@ -5,6 +5,7 @@
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
+import { cardSurface } from '../styles/shared/glass.styles.js';
 import { fileTableLayout } from '../styles/shared/file-table.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
@@ -53,12 +54,10 @@ export class PlatformFileTable extends PlatformElement {
                 container: file-list / inline-size;
                 display: flex;
                 flex-direction: column;
-                flex: 1;
-                min-height: 0;
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                overflow: visible;
-                background: var(--glass-solid-subtle);
+                /* Keep the complete list in the outer scroller while clipping corner paint. */
+                flex: 1 0 auto;
+                ${cardSurface}
+                overflow: clip;
             }
             .head-row {
                 min-height: 2.5rem;

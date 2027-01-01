@@ -19,6 +19,7 @@
  * top-level поля ресурса (name, description, tags, permission) или config (от слота).
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
@@ -57,16 +58,15 @@ export class FlowsBaseResourceEditor extends PlatformElement {
                 min-width: 0;
             }
             .badge {
-                padding: 2px 8px; font-size: var(--text-xs);
-                border-radius: var(--radius-full);
-                background: var(--accent-subtle); color: var(--accent);
+                ${labelBadge}
+                background: var(--accent-subtle);
+                color: var(--accent);
                 white-space: nowrap;
             }
             .id {
-                padding: 2px 8px; font-size: var(--text-xs);
+                ${labelBadge}
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-sm);
                 color: var(--text-secondary);
                 font-family: var(--font-mono);
             }

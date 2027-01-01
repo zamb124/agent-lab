@@ -1,3 +1,5 @@
+import messages from '../../../../core/i18n/translations/ru/flow_ui.json' with { type: 'json' };
+import english from '../../../../core/i18n/translations/en/flow_ui.json' with { type: 'json' };
 import { renderFlowVoicePrice } from '@platform/lib/components/platform-price-chip.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { signIn, voicePrices } from '../helpers/company-prices.js';
@@ -75,9 +77,9 @@ describe('Модель и контекст в общем чате', function () 
         expect(ui.querySelector(selector)).to.equal(null);
     });
 
-    async function chat(picker = true) {
+    async function chat(picker = true, locale = 'ru') {
         const host = new PlatformFlowUI();
-        host.locale = 'ru';
+        host.locale = locale;
         host.modelPicker = picker;
         const { store } = host;
         const client = new FlowUIClient({ baseUrl: '/flows', flowId: 'chat', store });
@@ -117,6 +119,176 @@ describe('Модель и контекст в общем чате', function () 
         return { ui, root, host, store, live, start, chunk, done, update, compaction };
     }
 
+    for (const [width, locale, theme] of [[320, 'ru', 'light'], [390, 'en', 'dark']] as const) {
+        it(`показывает старое и новое название вместе с обеими кнопками, ${width}px`, async () => {
+            const page = document.documentElement;
+            const previous = page.dataset.theme;
+            try {
+                const height = 560;
+                await setViewport({ width: width + 16, height: height + 16 });
+                page.dataset.theme = theme;
+                const { root, ui, update } = await chat(false, locale);
+                const ru = locale === 'ru';
+                Object.assign(root.style, {
+                    width: `${width}px`, height: `${height}px`, fontFamily: 'var(--font-sans)',
+                    background: 'var(--flow-ui-page-background)',
+                });
+                const oldName = ru ? 'Журнал' : 'Log';
+                const newName = ru ? 'Отчёт по складу' : 'Warehouse report';
+                const buttons = [
+                    ['apply_pending_action', 'primary', ru ? 'Применить' : 'Apply'],
+                    ['reject_pending_action', 'secondary', ru ? 'Отклонить' : 'Decline'],
+                ].map(([name, variant, label]) => ({
+                    type: 'button', block_id: name, variant, label, action: { name, payload: { pending_action_id: 'p7' } },
+                }));
+                await update({ task: {
+                    id: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_COMPLETED' },
+                    history: [{ role: 'ROLE_USER', taskId: 'turn', parts: [{ text: ru ? 'Переименуй агента' : 'Rename the agent' }] }],
+                    artifacts: [{ artifactId: 'ui', name: 'ui', parts: [{
+                        mediaType: 'application/vnd.platform.ui+json',
+                        data: { kind: 'render', slot_id: 'conversation', blocks: [
+                            { type: 'action_preview', block_id: 'preview', title: ru ? 'Настройки агента' : 'Agent settings',
+                                summary: ru ? 'Проверьте изменения перед сохранением.' : 'Review the changes before saving.',
+                                parameters: { pending_action_id: 'p7', flow_changes: { name: newName }, previous: { name: oldName } } },
+                            ...buttons,
+                        ] },
+                    }] }],
+                } });
+                const feed = qs(ui, '.task-feed');
+                expect(qs(feed, 'dt').textContent).to.equal(ru ? 'Название' : 'Name');
+                expect(qs(feed, 'del').textContent).to.equal(oldName);
+                expect(qs(feed, 'ins').textContent).to.equal(newName);
+                expect(feed.textContent).not.to.contain('pending_action_id');
+                const apply = qs(feed, '[data-action=apply_pending_action]').getBoundingClientRect();
+                const reject = qs(feed, '[data-action=reject_pending_action]').getBoundingClientRect();
+                expect(Math.abs(apply.top - reject.top)).to.be.lessThan(2);
+                expect(apply.right).to.be.lessThan(reject.left);
+                expect(Math.min(apply.height, reject.height)).to.be.at.least(36);
+                expect(reject.right).to.be.at.most(feed.getBoundingClientRect().right);
+                expect(feed.scrollWidth).to.be.at.most(feed.clientWidth + 1);
+                await executeServerCommand('review-screenshot', {
+                    path: `artifacts/review/inline-decision-${theme}.png`, x: 8, y: 8, width, height,
+                });
+            } finally {
+                if (previous === undefined) delete page.dataset.theme;
+                else page.dataset.theme = previous;
+            }
+        });
+    }
+
+    // The catalog gate enforces exact equality with builtin_tools() for both languages.
+    const tools = Object.keys(messages).filter(key => key.startsWith('tool_title_'))
+        .map(key => key.slice('tool_title_'.length)).sort();
+    const actions = tools.filter(tool => tool !== 'ask_user');
+    const pageSize = 14;
+    const batch = (tools: string[], outcomes: string[]) => tools.flatMap((tool, i) => {
+        const tool_call_id = 'step-' + i;
+        const outcome = outcomes[i % outcomes.length];
+        return [
+            { artifactId: 'call-' + i, name: 'tool_call:' + tool_call_id,
+                parts: [{ data: { tool, tool_call_id, args: {} } }] },
+            ...(!outcome ? [] : [{ artifactId: 'result-' + i, name: 'tool_result:' + tool_call_id,
+                parts: [{ data: { tool, tool_call_id, outcome, result: 'private-test-output' } }] }]),
+        ];
+    });
+
+    for (const [locale, theme] of [['ru', 'light'], ['en', 'dark']] as const) {
+        for (let offset = 0; offset < actions.length; offset += pageSize) {
+            const names = actions.slice(offset, offset + pageSize);
+            it(`история действий · ${locale} · ${names[0]} — ${names.at(-1)}`, async () => {
+                const previous = document.documentElement.dataset.theme;
+                try {
+                    const width = 390, height = 1020;
+                    await setViewport({ width: width + 16, height: height + 16 });
+                    document.documentElement.dataset.theme = theme;
+                    const { root, ui, update } = await chat(false, locale);
+                    root.style.cssText += `;width:${width}px;height:${height}px;background:var(--flow-ui-page-background);font-family:var(--font-sans)`;
+                    const question = locale === 'ru' ? 'Покажи историю действий' : 'Show my activity history';
+                    const answer = locale === 'ru' ? 'Вот список действий за этот сеанс.' : 'Here is the activity for this session.';
+                    const show = async (outcomes: string[]) => {
+                        await update({ task: {
+                            id: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_COMPLETED' },
+                            history: [{ role: 'ROLE_USER', taskId: 'turn', parts: [{ text: question }] }],
+                            artifacts: [...batch(names, outcomes),
+                                { artifactId: 'answer', name: 'response', parts: [{ text: answer }] }],
+                        } });
+                        const details = qs<HTMLDetailsElement>(ui, '.fu-activity');
+                        if (!details.open) qs(details, 'summary').click();
+                        await new Promise(resolve => requestAnimationFrame(resolve));
+                        const chips = Array.from(details.querySelectorAll<HTMLElement>('.fu-chip'));
+                        expect(chips).to.have.length(names.length);
+                        const dict = locale === 'ru' ? messages : english;
+                        for (const [i, chip] of chips.entries()) {
+                            const name = names[i]!;
+                            const status = outcomes[i % outcomes.length];
+                            const caption = dict[('tool_title_' + name) as keyof typeof dict];
+                            expect(chip.textContent, name).to.contain(caption);
+                            expect(chip.dataset.status, name).to.equal(status === 'ok' ? 'done' : status);
+                            expect(chip.scrollWidth, name).to.be.at.most(chip.clientWidth + 1);
+                            expect(chip.getBoundingClientRect().height, name).to.be.at.least(24);
+                            if (status !== 'ok') expect(chip.textContent).to.contain(dict[('tool_status_' + status) as keyof typeof dict]);
+                        }
+                        expect(details.textContent).not.to.contain('private-test-output');
+                        expect(ui.textContent).to.contain(answer);
+                        return details;
+                    };
+                    const capture = async (group: HTMLDetailsElement, name: string) => {
+                        const bounds = group.getBoundingClientRect();
+                        expect(bounds.top).to.be.at.least(root.getBoundingClientRect().top - 1);
+                        expect(bounds.bottom).to.be.at.most(qs(ui, '.composer').getBoundingClientRect().top + 1);
+                        await executeServerCommand('review-screenshot', {
+                            path: `artifacts/review/tools-${name}-${offset}.png`,
+                            x: Math.floor(bounds.x), y: Math.floor(bounds.y),
+                            width: Math.ceil(bounds.width), height: Math.ceil(bounds.height),
+                        });
+                    };
+                    await capture(await show(['ok']), locale);
+                    // In three passes each action takes each outcome, next to other, different outcomes.
+                    const states = ['error', 'rejected', 'cancelled'];
+                    for (let shift = 0; shift < states.length; shift++) {
+                        const group = await show([...states.slice(shift), ...states.slice(0, shift)]);
+                        expect(group.hasAttribute('data-error')).to.equal(true);
+                        if (!shift && locale === 'ru') await capture(group, 'statuses');
+                        const summary = qs(group, 'summary');
+                        summary.click();
+                        expect(group.open).to.equal(false);
+                        expect(summary.textContent).to.contain((locale === 'ru' ? messages : english).tool_status_error);
+                        expect(summary.scrollWidth).to.be.at.most(summary.clientWidth + 1);
+                    }
+                } finally {
+                    if (previous === undefined) delete document.documentElement.dataset.theme;
+                    else document.documentElement.dataset.theme = previous;
+                }
+            });
+        }
+    }
+
+    it('показывает вопрос и ответ вместо технической записи ask_user', async () => {
+        expect(tools).to.include('ask_user');
+        const { ui, root, update } = await chat(false);
+        root.style.background = 'var(--flow-ui-page-background)';
+        root.style.fontFamily = 'var(--font-sans)';
+        await update({ task: {
+            id: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_COMPLETED' },
+            history: [
+                { role: 'ROLE_USER', taskId: 'turn', parts: [{ text: 'Найди отчёт' }] },
+                { role: 'ROLE_AGENT', taskId: 'turn', parts: [{ text: '' }], metadata: {
+                    tool_calls: [{ id: 'step-0', name: 'ask_user', arguments: { question: 'За какой месяц?' } }],
+                } },
+                { role: 'ROLE_AGENT', taskId: 'turn', parts: [{ text: 'За май' }], metadata: { tool_call_id: 'step-0' } },
+            ],
+            artifacts: [...batch(['ask_user'], ['ok']), { artifactId: 'answer', name: 'response', parts: [{ text: 'Нашла отчёт за май.' }] }],
+        } });
+        const feed = qs(ui, '.task-feed');
+        expect(feed.textContent).to.contain('За какой месяц?');
+        expect(feed.textContent).to.contain('За май');
+        expect(feed.textContent).not.to.contain('ask_user');
+        expect(feed.querySelectorAll('.fu-chip')).to.have.length(0);
+        await executeServerCommand('review-screenshot', {
+            path: 'artifacts/review/tools-question.png', x: 8, y: 8, width: 320, height: 520,
+        });
+    });
+
     for (const [width, height, theme] of [[840, 640, 'dark'], [390, 740, 'light']] as const) {
         it(`не повторяет имя основного агента и сохраняет модель и действия, ${width}px`, async () => {
             const page = document.documentElement;
@@ -139,9 +311,9 @@ describe('Модель и контекст в общем чате', function () 
                         history: [{ role: 'ROLE_USER', taskId: id, parts: [{ text: question }] }],
                         artifacts: [
                             { artifactId: 'tool', name: 'tool_result:search',
-                                parts: [{ data: { tool: 'search', tool_call_id: 'search', result: 'План запуска' } }] },
+                                parts: [{ data: { tool: 'search', tool_call_id: 'search', outcome: 'ok', result: 'План запуска' } }] },
                             { artifactId: 'read', name: 'tool_result:read',
-                                parts: [{ data: { tool: 'read_file', tool_call_id: 'read', result: '15 апреля' } }] },
+                                parts: [{ data: { tool: 'read_file', tool_call_id: 'read', outcome: 'ok', result: '15 апреля' } }] },
                             { artifactId: 'answer', name: 'response', parts: [{ text: answer }],
                                 metadata: { provider: 'openai', model: id === 'first' ? 'gpt-mini' : 'gpt-pro',
                                     author: { flow_id: 'chat', kind: 'agent', name: '' } } },

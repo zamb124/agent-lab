@@ -9,6 +9,7 @@
 
 import { html, css } from 'lit';
 import type { PropertyDeclarations, TemplateResult } from 'lit';
+import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-icon.js';
@@ -109,20 +110,9 @@ export class ShopHoursEditor extends PlatformElement {
             }
             platform-switch { grid-area: toggle; }
             .copy-day {
+                ${compactIconAction}
                 grid-area: copy;
-                border: 0;
-                background: transparent;
-                color: var(--text-tertiary);
-                cursor: pointer;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: var(--dense-action-size);
-                height: var(--dense-action-size);
-                border-radius: var(--radius-full);
-                padding: 0;
             }
-            .copy-day:hover { color: var(--accent); }
             @media (max-width: 640px) {
                 .day {
                     grid-template-columns: 1fr auto;
@@ -225,7 +215,7 @@ export class ShopHoursEditor extends PlatformElement {
                             title=${this.t('settings.day_toggle')}
                             @change=${(e: CustomEvent<{ value?: unknown }>) => this._onToggle(index, e)}
                         ></platform-switch>
-                        <button class="copy-day" title=${this.t('settings.copy_all')} @click=${() => this._copyToAll(index)}>
+                        <button type="button" class="copy-day" title=${this.t('settings.copy_all')} @click=${() => this._copyToAll(index)}>
                             <platform-icon name="copy" size="15"></platform-icon>
                         </button>
                     </div>

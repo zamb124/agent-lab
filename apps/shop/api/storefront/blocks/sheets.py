@@ -11,8 +11,6 @@ CSS: str = """.sheet{position:fixed;inset:0;background:var(--overlay);backdrop-f
 .grab{width:38px;height:5px;border-radius:var(--radius-full);background:var(--line);margin:0 auto 12px;touch-action:none}
 @keyframes up{from{transform:translateX(-50%) translateY(40px)}}
 .panel h2{font-size:21px;margin-bottom:16px;letter-spacing:-.01em}
-.pshare{position:absolute;top:14px;right:14px;width:38px;height:38px;border-radius:var(--radius-full);background:rgba(18,18,20,.55);backdrop-filter:blur(8px);color:#fff;display:grid;place-items:center;z-index:2}
-.pshare svg{width:18px;height:18px;fill:currentColor}
 .toast{position:fixed;left:50%;transform:translateX(-50%) translateY(12px);bottom:calc(90px + env(safe-area-inset-bottom));background:#1c1c20;color:#fff;padding:10px 18px;border-radius:var(--radius-xl);border:1px solid rgba(255,255,255,.08);font-size:13.5px;opacity:0;pointer-events:none;transition:.25s ease;z-index:90;box-shadow:0 8px 24px rgba(0,0,0,.3)}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}"""
 

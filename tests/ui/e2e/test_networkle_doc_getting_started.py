@@ -80,7 +80,7 @@ async def test_networkle_first_entity(
     modal = page.locator("networkle-namespace-modal")
     await expect(modal).to_be_visible(timeout=15_000)
 
-    sales_template = modal.locator(".template-card", has_text="B2B")
+    sales_template = modal.locator(".picker-grid platform-picker-card button", has_text="B2B")
     await expect(sales_template).to_be_visible(timeout=15_000)
     await sales_template.click()
     name_field = modal.locator("platform-field").first

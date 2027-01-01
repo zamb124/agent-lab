@@ -459,21 +459,21 @@ async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("language", "code", "frame"), [
-    ("python", "async def run(args, state):\n    raise ValueError('boom from sdk')\n", "ValueError: boom from sdk"),
-    ("javascript", "async function run() { throw new Error('boom from sdk'); }", "Error: boom from sdk"),
-    ("typescript", "async function run(): Promise<never> { throw new Error('boom from sdk'); }", "Error: boom from sdk"),
-    ("go", 'package main\nfunc Run(args, state map[string]any) (any, error) { panic("boom from sdk") }', "main.Run"),
+@pytest.mark.parametrize(("language", "code", "line"), [
+    ("python", "async def run(args, state):\n    raise ValueError('boom from sdk')\n", 2),
+    ("javascript", "async function run() { throw new Error('boom from sdk'); }", 1),
+    ("typescript", "async function run(): Promise<never> { throw new Error('boom from sdk'); }", 1),
+    ("go", 'package main\nfunc Run(args, state map[string]any) (any, error) { panic("boom from sdk") }', 2),
     (
         "csharp",
         'using System;\nusing System.Collections.Generic;\nusing System.Threading.Tasks;\n'
         'Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, object?> state) '
         '{ throw new Exception("boom from sdk"); }',
-        "Exception: boom from sdk",
+        4,
     ),
 ])
-async def test_runner_failure_contains_traceback_and_correlation_ids(
-    sdk_actor: SandboxActor, service_clients: ServiceClients, language: CapabilityLanguage, code: str, frame: str,
+async def test_runner_failure_contains_positions_and_correlation_ids(
+    sdk_actor: SandboxActor, service_clients: ServiceClients, language: CapabilityLanguage, code: str, line: int,
 ) -> None:
     body = await _execute(service_clients, sdk_actor, language, code)
     assert body.status == "failed"
@@ -482,8 +482,74 @@ async def test_runner_failure_contains_traceback_and_correlation_ids(
     assert body.error.message == "boom from sdk"
     assert body.error.request_id == sdk_actor.request_id
     assert body.error.trace_id == sdk_actor.trace_id
-    assert body.error.traceback is not None
-    assert frame in body.error.traceback
+    diagnostic = body.error.diagnostic
+    assert diagnostic is not None
+    assert diagnostic.source.language == language
+    frame = next(f for f in diagnostic.frames if f.scope == "user")
+    assert frame.function.lower() == "run"
+    pos = frame.location
+    assert pos.kind != "unavailable", diagnostic
+    assert (pos.line if pos.kind == "line" else pos.start[0]) == line, diagnostic
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("language", "code", "kind"), [
+    ("javascript", "function run() { throw 'plain'; }", "thrown_value"),
+    ("typescript", "function run(): never { throw {message:'not an Error'}; }", "thrown_value"),
+    ("go", 'import "errors"\nfunc Run(args, state map[string]any) (any,error) { return nil,errors.New("ordinary") }',
+     "returned_error"),
+])
+async def test_failure_without_native_stack_never_invents_a_line(
+    sdk_actor: SandboxActor, service_clients: ServiceClients, language: CapabilityLanguage, code: str, kind: str,
+) -> None:
+    result = await _execute(service_clients, sdk_actor, language, code)
+    assert result.error and result.error.stage == "user", result
+    diagnostic = result.error.diagnostic
+    assert diagnostic and diagnostic.kind == kind
+    assert diagnostic.reason == "no_stack" and not diagnostic.frames
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("language", "code", "cause_line"), [
+    ("python", "def run(args, state):\n    try:\n        raise ValueError('token=hidden')\n"
+               "    except Exception as exc:\n        raise RuntimeError('outer') from exc", 3),
+    ("javascript", "function run() {\n  const cause = new TypeError('token=hidden');\n"
+                   "  throw new Error('outer', {cause});\n}", 2),
+    ("typescript", "function run(): never {\n  const cause = new TypeError('token=hidden');\n"
+                   "  throw new Error('outer', {cause});\n}", 2),
+    ("csharp", "using System;\nusing System.Collections.Generic;\nusing System.Threading.Tasks;\n"
+               "Task<object?> Run(Dictionary<string,object?> args, Dictionary<string,object?> state) {\n"
+               "    try { throw new ArgumentException(\"token=hidden\"); }\n"
+               "    catch (Exception ex) { throw new Exception(\"outer\", ex); }\n}", 5),
+])
+async def test_nested_exception_keeps_distinct_frames_without_secret_values(
+    sdk_actor: SandboxActor, service_clients: ServiceClients, language: CapabilityLanguage, code: str, cause_line: int,
+) -> None:
+    result = await _execute(service_clients, sdk_actor, language, code)
+    assert result.error and result.error.message == "outer", result
+    diag = result.error.diagnostic
+    assert diag and len(diag.causes) == 1 and not diag.truncated
+    assert diag.causes[0].parent is None and diag.causes[0].message == "•••"
+    assert "hidden" not in result.model_dump_json()
+    assert diag.frames[0].location != diag.causes[0].frames[0].location
+    loc = diag.causes[0].frames[0].location
+    assert loc.kind != "unavailable"
+    assert (loc.line if loc.kind == "line" else loc.start[0]) == cause_line
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", ["javascript", "typescript"])
+async def test_module_evaluation_precedes_invocation_and_has_a_location(
+    sdk_actor: SandboxActor, service_clients: ServiceClients, language: CapabilityLanguage,
+) -> None:
+    code = "const flag = true;\nif (flag) throw new Error('module');\nfunction run() { return 42; }"
+    result = await _execute(service_clients, sdk_actor, language, code)
+    assert result.error and result.error.message == "module", result
+    diag = result.error.diagnostic
+    assert diag and diag.frames[0].scope == "user"
+    loc = diag.frames[0].location
+    assert loc.kind != "unavailable"
+    assert (loc.line if loc.kind == "line" else loc.start[0]) == 2
 
 
 _CALCULATOR_CASES = [

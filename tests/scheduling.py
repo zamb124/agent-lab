@@ -97,7 +97,7 @@ def _resource(item: pytest.Item) -> str:
         return "geo_import"
     if "geo_directory_ready" in fixtures:
         return "geo_read"
-    if item.get_closest_marker("catalog_writer"):
+    if "openai_chat_deployment" in fixtures or item.get_closest_marker("catalog_writer"):
         return "catalog_writer"
     # Different test companies still point to the same two IMAP accounts.
     # Reserve the pair through teardown, including remote marker cleanup.

@@ -3,9 +3,10 @@
  * Стили для элементов sidebar - классы, без :host
  * :host стили находятся в platform-sidebar.js
  */
+import { countBadge } from './badge.styles.js';
 import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { css } from 'lit';
-import { surfacePressStyles } from './button.styles.js';
+import { actionRow, inlineIconAction, surfacePressStyles, toolbarIconAction } from './button.styles.js';
 
 /**
  * Стили для platform-sidebar компонента (с :host)
@@ -281,18 +282,10 @@ export const sidebarStyles = css`
     }
 
     .collapse-btn {
-        width: var(--toolbar-action-height);
-        height: var(--toolbar-action-height);
-        box-sizing: border-box;
-        padding: 0;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: var(--radius-full);
+        ${toolbarIconAction}
         color: var(--text-secondary);
         background: transparent;
         border: 1px solid transparent;
-        cursor: pointer;
         transition: var(--motion-transition-colors);
     }
 `;
@@ -396,17 +389,9 @@ export const sidebarNavItemStyles = css`
     }
 
     .nav-badge {
-        flex-shrink: 0;
-        font-size: var(--text-xs);
-        font-weight: var(--font-semibold);
+        ${countBadge}
         color: var(--text-on-accent);
-        padding: 0 var(--space-1);
-        line-height: 1.5;
-        min-width: 1.5em;
-        box-sizing: border-box;
-        text-align: center;
         background: var(--accent);
-        border-radius: var(--radius-full);
     }
 
     :host([collapsed]) .nav-item { position: relative; }
@@ -415,11 +400,12 @@ export const sidebarNavItemStyles = css`
         inset-block-start: 0;
         inset-inline-end: 0;
         min-width: 0;
+        min-height: 0;
         width: var(--space-2);
         height: var(--space-2);
         overflow: hidden;
         padding: 0;
-        text-indent: 100%;
+        font-size: 0;
         border: 1px solid var(--bg-surface);
     }
 
@@ -469,26 +455,14 @@ export const sidebarSectionStyles = css`
         gap: var(--space-2);
     }
 
-    .section-actions {
-        display: flex;
-        gap: var(--space-1);
-    }
+    .section-actions { ${actionRow} }
 
     .section-action-btn {
-        width: var(--inline-action-size);
-        height: var(--inline-action-size);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: var(--radius-full);
-        color: var(--text-tertiary);
+        ${inlineIconAction}
         background: var(--glass-solid-subtle);
-        border: none;
-        cursor: pointer;
-        transition: var(--motion-transition-interactive);
     }
 
-    .section-action-btn:hover {
+    .section-action-btn:enabled:hover {
         background: var(--accent-subtle);
         color: var(--accent);
     }

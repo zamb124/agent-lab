@@ -2,12 +2,14 @@
 
 import asyncio
 from base64 import b64encode
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager, nullcontext
 from hashlib import file_digest
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from asyncpg.exceptions import InsufficientPrivilegeError
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.datastructures import UploadFile
@@ -21,13 +23,21 @@ from core.billing.router import (
     RouterProjectQuotaExceeded,
 )
 from core.config.models import InferenceInfraConfig, InferenceTextModelEntry
+from core.db.postgres_service_databases import open_postgres_connection
 from core.http.router_egress import NetworkPath
 from core.types import JsonObject, parse_json_object, require_json_object
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_gateway import catalog_router as catalog_router
 from tests.fixtures.router_gateway import control as control
+from tests.fixtures.router_gateway import openai_chat_deployment as openai_chat_deployment
 from tests.fixtures.router_gateway import router_executable as router_executable
-from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, router_identity_env
+from tests.fixtures.shared_setup import SharedSetup
+from tests.fixtures.test_database_env import (
+    TEST_DATABASE_ENV,
+    TEST_POSTGRES_PORT,
+    TEST_ROUTER_CONTROL_TOKEN,
+    router_identity_env,
+)
 from tests.router.application import CONTROL
 from tests.router.client import Router, running_router
 from tests.router.media import PNG, REFERENCE_PNG, WAV
@@ -37,6 +47,7 @@ from tests.router.provider_events import (
     install_messages_provider,
     response_events,
 )
+from tests.timing.contention import resource_lock
 
 
 @pytest.fixture(scope="session")
@@ -143,16 +154,17 @@ async def router_control_url(
                 return JSONResponse({}, status_code=403)
             if key == "Bearer unavailable":
                 return JSONResponse({}, status_code=503)
-            byok = key not in {"Bearer managed", "Bearer managed-openrouter", "Bearer missing-hold"}
+            managed = key in {"Bearer managed", "Bearer managed-openrouter", "Bearer managed-free"}
+            byok = not managed and key != "Bearer missing-hold"
             egress: JsonObject = {"kind": "direct"}
-            reservation = "reserved" if key in {
-                "Bearer managed", "Bearer managed-openrouter", "Bearer byok-hold"
-            } else None
+            reservation = "reserved" if managed or key == "Bearer byok-hold" else None
             endpoint = url + "/v1"
             binding = billing_bindings.get(key)
             if binding is not None:
                 try:
-                    path, egress = await control.egress.select(url, approved_proxy_routes.get(key))
+                    proxies = approved_proxy_routes.get(key)
+                    route = await control.egress.plan(url, "proxy" if proxies is not None else "direct", proxies or [])
+                    path, egress = route.path, route.egress
                     approved = call.bind(binding, selection_digest=call.request_digest if call.chain else None)
                     operation, _ = await control.admit(binding.company_id, path, lambda _: (approved, None))
                 except RouterConflictError as exc:
@@ -165,7 +177,8 @@ async def router_control_url(
                 reservation = operation.reservation_id
                 byok = operation.cost_origin == "company"
             elif key in approved_proxy_routes:
-                path, egress = await control.egress.select(url, approved_proxy_routes[key])
+                route = await control.egress.plan(url, "proxy", approved_proxy_routes[key])
+                path, egress = route.path, route.egress
                 grants[str(call.operation_id)] = path
             if key == "Bearer invalid-path":
                 egress = {"kind": "proxy", "url": "invalid"}
@@ -179,6 +192,8 @@ async def router_control_url(
                 "credential": {"kind": "authorization", "value": f"Bearer {secret}"},
                 "reservation_id": reservation,
             }
+            if key == "Bearer managed-free":
+                grant["free_pool"] = True
             if call.chain and call.model.startswith("limited/"):
                 grant["credential"] = {"kind": "authorization", "value": "Bearer limited-pool-key"}
             if body["endpoint"] == "messages":
@@ -433,12 +448,67 @@ async def router_url(router_executable: Path, router_control_url: Router) -> Asy
         yield address, sends, receipts
 
 
+@pytest.fixture
+async def receipt_dsn(setup_database_before_tests: None, shared_setup: SharedSetup) -> AsyncIterator[str]:
+    _ = setup_database_before_tests
+    async with _receipt_login(shared_setup) as dsn:
+        yield dsn
+
+
+@asynccontextmanager
+async def _receipt_login(shared_setup: SharedSetup) -> AsyncGenerator[str]:
+    # Claims are intentionally global. Other test workers have different control servers.
+    async with (
+        resource_lock(shared_setup.directory / "router-receipt-worker.lock", timeout=45),
+        _delivery_role() as dsn,
+    ):
+        yield dsn
+
+
+@asynccontextmanager
+async def _delivery_role() -> AsyncGenerator[str]:
+    role, password = f"receipt_{uuid4().hex}", uuid4().hex
+    owner = await open_postgres_connection(TEST_DATABASE_ENV["DATABASE__SHARED_URL"], command_timeout=8)
+    dsn = f"postgresql://{role}:{password}@127.0.0.1:{TEST_POSTGRES_PORT}/platform_shared"
+    try:
+        _ = await owner.execute(f"CREATE ROLE {role} LOGIN PASSWORD '{password}'")
+        grants = Path("deploy/scripts/router_receipts.sql").read_text().split("BEGIN;", 1)[1]
+        _ = await owner.execute("BEGIN;" + grants.replace(':"receipt_role"', role))
+        client = await open_postgres_connection(dsn, command_timeout=8)
+        try:
+            for sql in (
+                "SELECT * FROM router_operations", "UPDATE companies SET balance=0 WHERE false",
+                "SELECT * FROM usage", "SELECT public.router_add_usage(NULL,NULL,NULL,NULL,NULL)",
+            ):
+                with pytest.raises(InsufficientPrivilegeError):
+                    _ = await client.execute(sql)
+        finally:
+            await client.close()
+        yield dsn + "?sslmode=disable"
+    finally:
+        try:
+            _ = await owner.execute(f"DROP OWNED BY {role}; DROP ROLE {role}")
+        finally:
+            await owner.close()
+
+
+@asynccontextmanager
+async def _application_gateway(
+    binary: Path, emulator: EmulatorServer, app: FastAPI, *, release: str | None = None, dsn: str | None = None,
+) -> AsyncGenerator[str]:
+    env = router_identity_env()
+    if release is not None:
+        env = {**env, "ROUTER_CATALOG_REVISION": release}
+    with emulator.serve(app, strip_prefix=True) as origin:
+        async with running_router(binary, origin + CONTROL, identity=env, receipt_dsn=dsn) as (url, _):
+            yield url
+
+
 @pytest.fixture(scope="session")
 async def application_url(router_executable: Path, emulator_server: EmulatorServer, frontend_app: FastAPI) -> AsyncIterator[str]:
     """One gateway per frontend. Each application still owns its keys and provider routes."""
-    with emulator_server.serve(frontend_app, strip_prefix=True) as origin:
-        async with running_router(router_executable, origin + CONTROL, identity=router_identity_env()) as (url, _):
-            yield url
+    async with _application_gateway(router_executable, emulator_server, frontend_app) as url:
+        yield url
 
 
 @pytest.fixture
@@ -450,10 +520,22 @@ def publication_release() -> str:
 async def planned_url(
     router_executable: Path, emulator_server: EmulatorServer, frontend_app: FastAPI, publication_release: str,
 ) -> AsyncIterator[str]:
-    with emulator_server.serve(frontend_app, strip_prefix=True) as origin:
-        env = {**router_identity_env(), "ROUTER_CATALOG_REVISION": publication_release}
-        async with running_router(router_executable, origin + CONTROL, identity=env) as (url, _):
-            yield url
+    async with _application_gateway(router_executable, emulator_server, frontend_app, release=publication_release) as url:
+        yield url
+
+
+@pytest.fixture
+async def probe_url(
+    router_executable: Path, emulator_server: EmulatorServer, frontend_app: FastAPI, publication_release: str,
+    delivery: str, shared_setup: SharedSetup, setup_database_before_tests: None,
+) -> AsyncIterator[str]:
+    _ = setup_database_before_tests
+    release = None if delivery == "dynamic" else publication_release
+    async with (
+        _receipt_login(shared_setup) if delivery == "direct" else nullcontext(None) as dsn,
+        _application_gateway(router_executable, emulator_server, frontend_app, release=release, dsn=dsn) as url,
+    ):
+        yield url
 
 
 @pytest.fixture

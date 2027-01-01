@@ -53,6 +53,7 @@ from apps.flows.src.models.code_api import (
     ValidateResponse,
 )
 from apps.flows.src.models.node_config import GraphNodeConfig
+from apps.flows.src.runners.diagnostics import ExecutionDiagnostics, active_diagnostics
 from apps.flows.src.runners.remote import active_debug
 from apps.flows.src.runtime.exceptions import RemoteTaskParked
 from apps.flows.src.runtime.flow_interface_context import flow_interface_scope
@@ -735,6 +736,7 @@ async def op_flows_code_validate(
             )
         return ValidateResponse(
             valid=False,
+            execution_error=validation_error,
             error=validation_error.message,
             warnings=validation.warnings,
             stage=validation_error.stage,
@@ -755,7 +757,7 @@ async def op_flows_code_debug(payload: DebugCommand, *, user: User, di: Di) -> D
         return await channel.control(payload)
     except StaleDebugCommand:
         current = await channel.control(DebugCommand(session_id=payload.session_id))
-        return DebugStatus(stale=True, pause=current.pause)
+        return DebugStatus(stale=True, pause=current.pause, exception=current.exception)
 
 
 async def op_flows_code_execute(
@@ -768,6 +770,7 @@ async def op_flows_code_execute(
     request = payload
     if request.flow_id is not None and request.flow_id.strip():
         _ = await require_view_flow(di, request.flow_id)
+    issues = ExecutionDiagnostics()
     input_state_raw = request.state
     start_time = time.time()
 
@@ -808,11 +811,13 @@ async def op_flows_code_execute(
                 node_config["failure_policy"] = "fail_fast"
             channel = _debug_channel(di, user, request.debug.session_id)
             await channel.start()
+        diagnostics_token = active_diagnostics.set(issues)
         token = active_debug.set(request.debug)
         try:
             output_state = await _execute_node(node_config, state, di, flow_id=flow_id, interface=interface)
         finally:
             active_debug.reset(token)
+            active_diagnostics.reset(diagnostics_token)
             if channel:
                 await channel.close()
 
@@ -824,10 +829,14 @@ async def op_flows_code_execute(
             input_state=input_state_raw,
             output_state=output_state,
             diff=diff,
+            failures=issues.failures,
+            failure_count=issues.count,
             duration_ms=duration_ms,
         )
 
     except CodeExecutionRuntimeError as e:
+        if not issues.count:
+            issues.capture(e)
         duration_ms = int((time.time() - start_time) * 1000)
         error_text = str(e)
         exception_type = e.payload.get("exception_type")
@@ -838,6 +847,8 @@ async def op_flows_code_execute(
             input_state=input_state_raw,
             error=error_text,
             error_payload=e.payload,
+            failures=issues.failures,
+            failure_count=issues.count,
             duration_ms=duration_ms,
         )
     except Exception as e:

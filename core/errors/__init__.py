@@ -5,7 +5,12 @@
 и конвертации в A2A error format.
 """
 
+from typing import TYPE_CHECKING
+
 from core.types import JsonArray, JsonObject
+
+if TYPE_CHECKING:
+    from core.capabilities.diagnostic import CodeExecutionErrorEnvelope
 
 
 class ImanBaseError(Exception):
@@ -408,42 +413,20 @@ class CodeExecutionRuntimeError(ExecutionError):
     code: str = "CODE_EXECUTION_RUNTIME_ERROR"
     message: str = "Ошибка исполнения пользовательского кода"
 
-    def __init__(
-        self,
-        *,
-        language: str,
-        service: str,
-        stage: str,
-        message: str,
-        exception_type: str,
-        traceback: str | None = None,
-        stdout: str | None = None,
-        stderr: str | None = None,
-        request_id: str | None = None,
-        trace_id: str | None = None,
-        code: str | None = None,
-    ) -> None:
+    def __init__(self, *, language: str, envelope: "CodeExecutionErrorEnvelope") -> None:
+        # Keep structured frames out of public A2A exception data.
+        self.envelope: CodeExecutionErrorEnvelope = envelope
         payload: JsonObject = {
             "language": language,
-            "service": service,
-            "stage": stage,
-            "exception_type": exception_type,
+            "service": envelope.service,
+            "stage": envelope.stage,
+            "exception_type": envelope.exception_type,
         }
-        if traceback:
-            payload["traceback"] = traceback
-        if stdout:
-            payload["stdout"] = stdout
-        if stderr:
-            payload["stderr"] = stderr
-        if request_id:
-            payload["request_id"] = request_id
-        if trace_id:
-            payload["trace_id"] = trace_id
-        super().__init__(
-            message=f"{service}/{language}/{stage}: {message}",
-            code=code,
-            payload=payload,
-        )
+        if envelope.request_id:
+            payload["request_id"] = envelope.request_id
+        if envelope.trace_id:
+            payload["trace_id"] = envelope.trace_id
+        super().__init__(message=envelope.message, payload=payload)
 
 
 class FrozenStateFieldError(SafeEvalError):

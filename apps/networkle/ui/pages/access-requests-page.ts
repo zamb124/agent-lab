@@ -18,6 +18,7 @@
  *   - WS `networkle/access_request/created` (если backend публикует) → reload.
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -149,11 +150,7 @@ export class NetworkleAccessRequestsPage extends PlatformPage {
             }
 
             .status-badge {
-                display: inline-flex;
-                align-items: center;
-                padding: 2px 8px;
-                font-size: var(--text-xs);
-                border-radius: var(--radius-full);
+                ${labelBadge}
             }
             .status-badge.pending { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning); }
             .status-badge.approved { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }

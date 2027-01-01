@@ -1,3 +1,4 @@
+import { actionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { formatPlatformDate, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
 import '@platform/lib/components/layout/page-header.js';
 /**
@@ -105,10 +106,8 @@ export class SyncChatList extends PlatformElement {
             }
 
             .header-actions {
-                display: flex;
-                align-items: center;
+                ${actionRow}
                 justify-content: flex-end;
-                gap: var(--space-1);
                 padding: 0 var(--space-1);
             }
 

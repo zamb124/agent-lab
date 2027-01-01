@@ -50,6 +50,7 @@ export class FlowsNodeRunControl extends PlatformElement {
             .summary li { overflow-wrap: anywhere; white-space: pre-wrap; }
             .duration { font-size: var(--text-xs); color: var(--text-secondary); }
             .ok { color: var(--success); }
+            .partial { color: var(--warning); }
             .error { color: var(--error); }
         `,
     ];
@@ -74,6 +75,7 @@ export class FlowsNodeRunControl extends PlatformElement {
 
     private _renderResult(vm: Record<string, unknown>) {
         const success = vm.kind === 'ok';
+        const icon = success ? 'check-circle' : vm.kind === 'partial' ? 'alert-triangle' : 'alert-circle';
         const lines = Array.isArray(vm.lines) ? vm.lines : [];
         const payload = vm.fullPayload;
         return html`
@@ -81,7 +83,7 @@ export class FlowsNodeRunControl extends PlatformElement {
                 .anchor=${this.renderRoot.querySelector('platform-button')}
                 @popover-dismiss=${() => { this._bubbleOpen = false; }}>
                 <div class="flows-node-run-bubble">
-                    <platform-icon class=${success ? 'ok' : 'error'} name=${success ? 'check-circle' : 'alert-circle'}
+                    <platform-icon class=${vm.kind} name=${icon}
                         size="18" aria-hidden="true"></platform-icon>
                     <div class="summary">
                         ${typeof vm.durationMs === 'number' ? html`

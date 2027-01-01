@@ -63,16 +63,17 @@ class TestEntityMerge:
         assert x_resp.status_code == 200
         x_id = _entity_id(x_resp)
 
-        rel_resp = await networkle_client.post(
-            "/networkle/api/v1/relationships",
-            json={
-                "source_entity_id": b_id,
-                "target_entity_id": x_id,
-                "relationship_type": "mentions",
-            },
-            headers=auth_headers_system,
-        )
-        assert rel_resp.status_code == 200
+        for owner_id in (a_id, b_id):
+            rel_resp = await networkle_client.post(
+                "/networkle/api/v1/relationships",
+                json={
+                    "source_entity_id": owner_id,
+                    "target_entity_id": x_id,
+                    "relationship_type": "mentions",
+                },
+                headers=auth_headers_system,
+            )
+            assert rel_resp.status_code == 200
 
         merge_resp = await networkle_client.post(
             "/networkle/api/v1/entities/merge",
@@ -108,6 +109,8 @@ class TestEntityMerge:
                     object_str(rel_row.get("target_entity_id"), field="target_entity_id")
                 )
         assert x_id in targets_from_a
+        assert sum(row.get("target_entity_id") == x_id and row.get("relationship_type") == "mentions"
+                   for row in rel_list) == 1
 
     @pytest.mark.asyncio
     async def test_merge_allows_different_entity_type_survivor_type_kept(

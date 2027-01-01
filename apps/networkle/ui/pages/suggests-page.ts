@@ -7,6 +7,12 @@
  *   - useResource('networkle/entities') — lazy-названия целевых сущностей.
  */
 
+import { outlinedBadge } from '@platform/lib/styles/shared/badge.styles.js';
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { filterGroupStyles, renderFilterTag } from '@platform/lib/components/filter-tag.js';
+import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { compactControl } from '@platform/lib/styles/shared/control.styles.js';
 import { NOTE_ROOT_ENTITY_TYPE_ID, recordRoute } from '../_helpers/entity-type-ids.js';
 import { html, css, nothing } from 'lit';
 import { NetworkleNamespacePage } from './networkle-namespace-page.js';
@@ -84,6 +90,7 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
 
     static override styles: CSSResultGroup = [
         NetworkleNamespacePage.styles,
+        filterGroupStyles,
         css`
             :host {
                 display: flex;
@@ -106,22 +113,6 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
                 gap: var(--space-3);
             }
 
-            .toolbar {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-3);
-                flex-wrap: wrap;
-            }
-
-            .filters {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                flex-wrap: wrap;
-            }
-
-            .filter-chip,
             .action-btn,
             .target-chip {
                 display: inline-flex;
@@ -139,15 +130,6 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
                     color var(--motion-duration-micro);
             }
 
-            .filter-chip {
-                min-height: 34px;
-                padding: 0 var(--space-3);
-                border-radius: var(--radius-full);
-                font-size: var(--text-sm);
-                font-weight: 500;
-            }
-
-            .filter-chip:hover,
             .target-chip:hover,
             .action-btn:hover:not(:disabled) {
                 background: var(--networkle-surface);
@@ -155,14 +137,8 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
                 border-color: var(--selection-stroke);
             }
 
-            .filter-chip.active {
-                background: var(--selection-bg);
-                color: var(--selection-text);
-                border-color: var(--selection-stroke);
-            }
-
             .action-btn:disabled {
-                opacity: 0.55;
+                opacity: var(--opacity-disabled);
                 cursor: not-allowed;
             }
 
@@ -177,17 +153,16 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
 
             .list {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+                ${responsiveColumns('auto-fit', 420)}
                 gap: var(--space-3);
             }
 
             .suggest-card {
+                ${cardFrame}
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-3);
-                min-width: 0;
                 border: 1px solid var(--networkle-stroke);
-                border-radius: var(--radius-lg);
                 background: var(--networkle-surface);
                 padding: var(--space-4);
             }
@@ -207,16 +182,10 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
             }
 
             .suggest-icon {
-                width: 34px;
-                height: 34px;
-                border-radius: var(--radius-md);
+                ${iconTile(32)}
                 border: 1px solid var(--networkle-stroke);
                 background: var(--networkle-surface-muted);
                 color: var(--text-secondary);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex-shrink: 0;
             }
 
             .suggest-title-text {
@@ -243,17 +212,8 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
             }
 
             .status-pill {
-                display: inline-flex;
-                align-items: center;
-                gap: 6px;
-                border-radius: var(--radius-full);
-                border: 1px solid var(--glass-border-subtle);
-                background: var(--glass-solid-subtle);
-                color: var(--text-secondary);
-                padding: 3px var(--space-2);
-                font-size: var(--text-xs);
+                ${outlinedBadge}
                 font-weight: var(--font-semibold);
-                white-space: nowrap;
             }
 
             .status-pill.pending {
@@ -308,7 +268,7 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
             .target-chip {
                 min-width: 0;
                 max-width: 100%;
-                min-height: 30px;
+                min-height: var(--dense-action-size);
                 padding: 0 var(--space-2);
                 border-radius: var(--radius-full);
                 font-size: var(--text-xs);
@@ -340,9 +300,8 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
             }
 
             .action-btn {
-                min-height: 34px;
+                ${compactControl}
                 padding: 0 var(--space-3);
-                border-radius: var(--control-radius-compact);
                 font-size: var(--text-sm);
                 font-weight: 500;
             }
@@ -388,15 +347,7 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
             }
 
             @media (max-width: 767px) {
-                .toolbar {
-                    align-items: stretch;
-                }
-
-                .filters {
-                    width: 100%;
-                }
-
-                .filter-chip {
+                .filter-tag {
                     flex: 1 1 auto;
                 }
 
@@ -655,7 +606,7 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
         return html`
             <button
                 type="button"
-                class="target-chip"
+                class="target-chip surface-action"
                 title=${entityId}
                 @click=${() => this.navigate(route, { itemId: entityId })}
             >
@@ -844,18 +795,10 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
         const items = this._pageItems();
 
         return html`
-            <div class="toolbar">
-                <div class="filters">
-                    ${STATUS_FILTERS.map((filter) => html`
-                        <button
-                            type="button"
-                            class="filter-chip ${this._status === filter.status ? 'active' : ''}"
-                            @click=${() => this._setStatus(filter.status)}
-                        >
-                            ${this.t(filter.labelKey)}
-                        </button>
-                    `)}
-                </div>
+            <div class="filter-group">
+                ${STATUS_FILTERS.map(filter => renderFilterTag(
+                    this.t(filter.labelKey), this._status === filter.status, () => this._setStatus(filter.status),
+                ))}
             </div>
 
             <div class="namespace-line">

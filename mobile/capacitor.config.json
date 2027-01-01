@@ -37,6 +37,8 @@
     "LinnexShell": {
       "origin": "https://linnex.io",
       "retryTitle": "Повторить",
+      "retryMinHeight": 54,
+      "retryIconGap": 8,
       "loadingTitle": "Подключаемся…",
       "slowTitle": "Загрузка затянулась",
       "slowHint": "Можно подождать или попробовать снова.",

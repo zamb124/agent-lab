@@ -6,6 +6,8 @@
  * Клик по строке — правка карточки.
  */
 
+import { mutedBadge } from '@platform/lib/styles/shared/badge.styles.js';
+import { thumbnail } from '@platform/lib/styles/shared/thumbnail.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
@@ -33,18 +35,15 @@ export class StockProductsPage extends PlatformPage {
             tbody tr { cursor: pointer; }
             tbody tr.off td { opacity: 0.45; }
             .ptag {
-                display: inline-flex; align-items: center; gap: 3px; margin-left: var(--space-2);
-                padding: 1px var(--space-2); border-radius: var(--radius-full);
-                background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-                color: var(--text-secondary); font-size: 10px; font-weight: var(--font-bold);
+                ${mutedBadge}
+                margin-inline-start: var(--space-2);
                 vertical-align: middle;
             }
-            .ptag platform-icon { color: var(--text-secondary); }
             .pimg, .pimg-ph {
-                width: 28px; height: 28px; border-radius: var(--radius-sm);
+                ${thumbnail(28)}
                 background: var(--bg-tertiary);
             }
-            .pimg { object-fit: cover; display: block; }
+            .pimg { display: block; }
             .pimg-ph {
                 display: flex; align-items: center; justify-content: center;
                 color: var(--text-tertiary);

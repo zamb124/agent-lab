@@ -5,9 +5,11 @@
  * Company variables — shared platform-company-variables-panel (secrets API).
  */
 
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
+import { inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import type { OpController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
-import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
+import { inlineNotice, responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
@@ -84,29 +86,19 @@ export class FlowsVariablesModal extends PlatformModal {
                 margin: 0 0 var(--space-2) 0;
             }
             .flows-vars-hint {
-                padding: var(--space-2) var(--space-3);
+                ${inlineNotice}
                 margin-bottom: var(--space-3);
-                background: var(--accent-subtle);
-                border: 1px dashed var(--accent);
-                border-radius: var(--radius-sm);
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                line-height: 1.4;
             }
             :host {
                 --modal-width: min(96vw, 1100px);
             }
             .flows-vars-actions {
-                display: inline-flex;
-                align-items: center;
+                ${inlineActionRow}
                 justify-content: flex-end;
-                gap: var(--space-1);
             }
             .flows-vars-badge {
-                font-size: var(--text-xs);
-                padding: 2px 6px;
+                ${labelBadge}
                 border: 1px solid var(--border-subtle);
-                border-radius: var(--radius-full);
                 color: var(--text-tertiary);
             }
             .flows-vars-badge.flow { color: var(--accent); border-color: var(--accent); }

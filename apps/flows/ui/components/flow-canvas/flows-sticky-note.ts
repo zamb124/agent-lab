@@ -17,6 +17,7 @@
  * accent_secondary_subtle`.
  */
 
+import { actionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -105,9 +106,7 @@ export class FlowsStickyNote extends PlatformElement {
                 pointer-events: none;
             }
             .header-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--toolbar-action-gap);
+                ${actionRow}
                 flex-shrink: 0;
             }
             .header-actions platform-button[data-active] {

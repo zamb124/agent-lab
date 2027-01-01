@@ -2,6 +2,7 @@
  * flows-tool-create-modal — создание inline tool.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { CodeEntrypoint } from '../components/common/code-entrypoint.js';
 import { CodeValidation, codeField, codeFieldStyles } from '../components/common/code-validation.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
@@ -51,7 +52,7 @@ export class FlowsToolCreateModal extends PlatformFormModal {
         css`
             .tool-identity {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+                ${responsiveColumns('auto-fit', 8, 'rem')}
                 gap: var(--space-3);
                 align-items: end;
                 margin-bottom: var(--space-3);
@@ -152,8 +153,7 @@ export class FlowsToolCreateModal extends PlatformFormModal {
                     label: this.t('tool_create_modal.field_code'),
                     language: this._language,
                     code: this._code,
-                    status: this._validation.status,
-                    message: this._validation.message,
+                    validation: this._validation,
                     setLanguage: value => this._setLanguage(value),
                     setCode: value => { this._code = value; this.isDirty = true; },
                 })}

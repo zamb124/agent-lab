@@ -1,6 +1,7 @@
 /** Common confirmation for a local action. The host supplies the decision channel. */
 import { css, html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
+import { changeLineStyles } from '../styles/shared/code.styles.js';
 import { flowUIText } from '../flow-ui/utils/text.js';
 import type { ApprovalRequest } from '../utils/desktop-ipc/ApprovalRequest.js';
 import type { ApprovalDecision } from '../utils/desktop-ipc/ApprovalDecision.js';
@@ -37,6 +38,11 @@ export const localApprovalStyles = css`
             max-height: 32dvh; overflow: auto; background: var(--bg-secondary); font-family: var(--font-mono); font-size: var(--text-xs);
             white-space: pre-wrap; overflow-wrap: anywhere;
         }
+        ${changeLineStyles}
+        .card .diff { padding-inline: 0; line-height: 1.55; }
+        .card .diff .line {
+            display: block; padding-inline: var(--space-3); border-inline-start: 3px solid transparent;
+        }
         .row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4); }
         .row button { flex: 1 1 120px; min-height: var(--control-min-tap-target); border-radius: var(--control-radius); padding: var(--space-2); cursor: pointer; }
         .allow { border: none; background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-semibold); }
@@ -55,6 +61,16 @@ const titles = new Map([
     ['local_list_dir', 'approval_list'], ['local_glob', 'approval_search'], ['local_grep', 'approval_search'],
 ]);
 
+/** The device owns the exact comparison. Keep headers and unchanged context in the preview. */
+function localDiff(diff: string) {
+    let inHunk = false;
+    return html`<pre class="diff" dir="ltr" tabindex="0">${diff.split(/(?<=\n)/).map(line => {
+        if (line.startsWith('@@ ')) inHunk = true;
+        const kind = !inHunk ? 'same' : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : 'same';
+        return html`<span class="line" data-kind=${kind}>${line}</span>`;
+    })}</pre>`;
+}
+
 export function renderLocalApproval(request: ApprovalRequest, locale: string, agent: string | undefined,
     decide: (decision: ApprovalDecision) => void, stopTask?: () => void) {
     const { arguments: args, name, preview, origin } = request;
@@ -64,7 +80,7 @@ export function renderLocalApproval(request: ApprovalRequest, locale: string, ag
         : titles.get(name) ?? 'approval_title';
     const path = preview?.path ?? args.path ?? args.workdir;
     const target = name === 'local_move' ? html`<bdi>${args.from}</bdi> → <bdi>${args.to}</bdi>` : path;
-    const content = preview?.unified_diff ?? args.command ?? args.pattern;
+    const content = args.command ?? args.pattern;
     const source = name === 'local_download_file' ? args.file_id : null;
     return keyed(request.approval_id, html`<dialog class="approval" aria-labelledby="local-approval-title"
         @cancel=${(event: Event) => { event.preventDefault(); decide('reject'); }}>
@@ -73,7 +89,7 @@ export function renderLocalApproval(request: ApprovalRequest, locale: string, ag
             ${target ? html`<strong class="target" dir="auto">${target}</strong>` : nothing}
             ${upload ? html`<div class="tool">${flowUIText(locale, 'approval_upload')}</div>` : nothing}
             ${name === 'local_shell' ? html`<div class="tool">${flowUIText(locale, 'approval_command_hint')}</div>` : nothing}
-            ${content ? html`<pre dir="ltr" tabindex="0">${content}</pre>` : nothing}
+            ${preview?.unified_diff ? localDiff(preview.unified_diff) : content ? html`<pre dir="ltr" tabindex="0">${content}</pre>` : nothing}
             <div class="origin">
                 ${origin ? html`
                     <strong>${agent ? html`<bdi>${agent}</bdi> · ` : nothing}<bdi>${origin.server}</bdi></strong>

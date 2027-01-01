@@ -4,6 +4,7 @@
  * Сервис с `featured: true` идёт первым hero-плиткой во всю ширину сетки.
  */
 
+import { responsiveColumns } from '../styles/shared/grid.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -68,7 +69,6 @@ export class PlatformServicesLauncher extends PlatformElement {
             .catalog-info, .description { display: none; }
             @container services (min-width: 34rem) {
                 :host([layout="catalog"]) .grid {
-                    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
                     gap: var(--space-3);
                 }
                 .catalog-item .tile {
@@ -259,8 +259,9 @@ export class PlatformServicesLauncher extends PlatformElement {
                 .tile:not(.hero-tile) { gap: var(--space-1); }
             }
             @container services (min-width: 34rem) {
+                :host([layout="catalog"]) .grid,
                 :host([layout="page"]) .grid {
-                    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+                    ${responsiveColumns('auto-fit', 16, 'rem')}
                 }
                 :host([layout="page"]) .tile:not(.hero-tile) {
                     display: grid;

@@ -4,6 +4,7 @@
  * kind: 'office.catalog_picker'
  */
 
+import { choiceRow, menuStack } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css } from 'lit';
 import { PlatformBottomSheet } from '@platform/lib/components/layout/platform-bottom-sheet.js';
 import { registerBottomSheetKind } from '@platform/lib/utils/bottom-sheet-registry.js';
@@ -24,36 +25,8 @@ export class OfficeCatalogPickerSheet extends PlatformBottomSheet {
     static override styles: CSSResultGroup = [
         PlatformBottomSheet.styles,
         css`
-            .list {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-2);
-            }
-            .item {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-3);
-                padding: var(--space-3) var(--space-4);
-                background: var(--glass-tint-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                color: var(--text-primary);
-                font: inherit;
-                font-size: var(--text-sm);
-                text-align: left;
-                cursor: pointer;
-            }
-            .item.active {
-                background: var(--documents-selected-bg);
-                border-color: var(--accent);
-                color: var(--accent);
-                font-weight: 600;
-            }
-            .count {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
-            }
+            .list { ${menuStack} }
+            .item { ${choiceRow} }
         `,
     ];
 
@@ -104,7 +77,8 @@ export class OfficeCatalogPickerSheet extends PlatformBottomSheet {
         return html`
             <div class="list">
                 <button
-                    class="item ${activeId.length === 0 ? 'active' : ''}"
+                    class="item"
+                    aria-current=${activeId.length === 0 ? 'true' : 'false'}
                     type="button"
                     @click=${() => this._selectRoot()}
                 >
@@ -112,12 +86,13 @@ export class OfficeCatalogPickerSheet extends PlatformBottomSheet {
                 </button>
                 ${items.map((catalog: Record<string, unknown>) => html`
                     <button
-                        class="item ${catalog.catalog_id === activeId ? 'active' : ''}"
+                        class="item"
+                        aria-current=${catalog.catalog_id === activeId ? 'true' : 'false'}
                         type="button"
                         @click=${() => this._select(catalog.catalog_id === undefined || catalog.catalog_id === null ? '' : String(catalog.catalog_id))}
                     >
                         <span>${catalog.title}</span>
-                        <span class="count">${typeof catalog.file_count === 'number' ? catalog.file_count : 0}</span>
+                        <span class="choice-count">${typeof catalog.file_count === 'number' ? catalog.file_count : 0}</span>
                     </button>
                 `)}
             </div>

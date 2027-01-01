@@ -1,14 +1,60 @@
 /** Единые состояния действий в кнопке, ссылке и нативной форме. */
 import { css } from 'lit';
 
+/** Группа соседних команд. Перенос и размещение группы задаёт контейнер. */
+const actionAlignment = css`
+    align-items: center;
+    gap: var(--toolbar-action-gap);
+`;
+
+export const actionRow = css`
+    display: flex;
+    ${actionAlignment}
+`;
+
+export const inlineActionRow = css`
+    display: inline-flex;
+    ${actionAlignment}
+`;
+
 /** A labelled platform-button becomes an icon-only command in a constrained toolbar. */
-export const iconCommandStyles = css`
-    --platform-button-icon-size: var(--control-height);
-    --button-height: var(--control-height);
+const hideCommandLabel = css`
     --platform-command-label: none;
     --platform-command-padding: 0;
     --platform-command-width: 100%;
     --btn-radius: var(--radius-full);
+`;
+
+export const iconCommandStyles = css`
+    ${hideCommandLabel}
+    --platform-button-icon-size: var(--control-height);
+    --button-height: var(--control-height);
+`;
+
+export const toolbarIconCommand = css`
+    ${hideCommandLabel}
+    --platform-button-icon-size: var(--toolbar-action-height);
+    --button-height: var(--toolbar-action-height);
+    width: var(--toolbar-action-height);
+`;
+
+/** Native controls use the same outer dimensions as platform-button inside page-header. */
+export const pageHeaderActionFrame = css`
+    box-sizing: border-box;
+    min-height: var(--page-header-action-size);
+    border-radius: var(--radius-full);
+`;
+
+/** Both direct and wrapped header commands follow the same container size. */
+export const pageHeaderCommand = css`
+    --platform-button-icon-size: var(--page-header-action-size);
+    --button-height: var(--page-header-action-size);
+    --btn-radius: var(--radius-full);
+`;
+
+export const pageHeaderIconCommand = css`
+    ${hideCommandLabel}
+    width: var(--page-header-action-size);
 `;
 
 export const surfacePressStyles = css`
@@ -68,34 +114,6 @@ export const surfaceActionStyles = css`
     }
 `;
 
-export const filterGroupStyles = [surfaceActionStyles, css`
-    .filter-group {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-2);
-        margin-bottom: var(--space-3);
-    }
-    .filter-tag {
-        font: inherit;
-        font-size: var(--text-sm);
-        font-weight: var(--font-medium);
-        padding: var(--space-2) var(--space-3);
-        min-height: var(--control-height-compact);
-        border: 1px solid var(--glass-border-subtle);
-        border-radius: var(--radius-full);
-        background: var(--glass-solid-subtle);
-        color: var(--text-secondary);
-        overflow-wrap: anywhere;
-        cursor: pointer;
-        transition: var(--motion-transition-colors);
-    }
-    .filter-tag[aria-pressed="true"] {
-        background: var(--accent-subtle);
-        border-color: var(--accent);
-        color: var(--accent);
-    }
-`];
-
 export const buttonFeedbackStyles = css`
     .btn {
         -webkit-tap-highlight-color: transparent;
@@ -150,12 +168,12 @@ export const buttonFeedbackStyles = css`
 
     .btn:is(.ghost, .btn-ghost) {
         color: var(--text-secondary);
-        background: transparent;
+        background: var(--platform-btn-ghost-bg, transparent);
     }
 
     .btn.ghost-danger, .btn:where(.btn-ghost).btn-danger {
         color: var(--error);
-        background: transparent;
+        background: var(--platform-btn-ghost-bg, transparent);
         --_edge: none;
         --_pressed-edge: none;
         --_hover: var(--error-bg);
@@ -217,19 +235,35 @@ export const iconOnlyShape = css`
     border-radius: var(--radius-full);
 `;
 
-/** Independent row command, for native buttons and links alike. */
-export const compactIconAction = css`
+const iconActionLayout = css`
     ${iconOnlyShape}
-    --button-height: var(--dense-action-size);
     box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    cursor: pointer;
+`;
+
+/** Full-size standalone controls, including chat and search actions. */
+export const regularIconAction = css`
+    ${iconActionLayout}
+    --button-height: var(--regular-action-size);
+`;
+
+/** Native toolbar commands follow platform-button[toolbar][density=compact]. */
+export const toolbarIconAction = css`
+    ${iconActionLayout}
+    --button-height: var(--toolbar-action-height);
+`;
+
+/** Independent row command, for native buttons and links alike. */
+export const compactIconAction = css`
+    ${iconActionLayout}
+    --button-height: var(--dense-action-size);
     border: 0;
     background: transparent;
     color: var(--text-tertiary);
     text-decoration: none;
-    cursor: pointer;
     transition: var(--motion-transition-colors);
 
     &:focus-visible {
@@ -245,6 +279,13 @@ export const compactIconAction = css`
     }
     &:is(:enabled, a[href]):active { ${surfacePressStyles} }
     &:disabled { cursor: not-allowed; opacity: var(--opacity-disabled); }
+`;
+
+/** Auxiliary actions within a label or tree row keep a full hit target on touch. */
+export const inlineIconAction = css`
+    ${compactIconAction}
+    --button-height: var(--inline-action-target);
+    &:focus-visible { outline-offset: -2px; }
 `;
 
 export const buttonStyles = css`
@@ -305,16 +346,11 @@ export const buttonStyles = css`
 
 export const iconButtonStyles = css`
     .btn-icon {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        ${iconOnlyShape}
+        ${iconActionLayout}
         --button-height: var(--control-height-compact);
-        box-sizing: border-box;
         border: 1px solid var(--border-default);
         color: var(--text-secondary);
         background: var(--glass-tint-subtle);
-        cursor: pointer;
         transition: var(--motion-transition-colors);
     }
 

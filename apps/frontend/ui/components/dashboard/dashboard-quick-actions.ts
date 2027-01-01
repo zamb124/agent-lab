@@ -6,6 +6,7 @@
  * к событию `activate`.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { canTopup, topupOptions } from '../../app/billing-access.js';
@@ -36,7 +37,7 @@ export class DashboardQuickActions extends PlatformElement {
             }
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+                ${responsiveColumns('auto-fit', 240)}
                 gap: var(--space-4);
             }
         `,

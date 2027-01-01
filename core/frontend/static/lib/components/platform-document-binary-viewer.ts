@@ -1,6 +1,7 @@
 /**
  * platform-document-binary-viewer — Lit viewer для binary handler (без iframe).
  */
+import { cardStack } from '../styles/shared/glass.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -38,17 +39,11 @@ export class PlatformDocumentBinaryViewer extends PlatformElement {
                 background: var(--bg-secondary);
             }
             .panel {
-                display: flex;
-                flex-direction: column;
+                ${cardStack}
                 align-items: center;
-                gap: var(--space-3);
                 padding: var(--space-6);
-                border-radius: var(--radius-lg);
-                border: 1px solid var(--glass-border-subtle);
                 background: var(--glass-solid-medium);
-                box-sizing: border-box;
                 max-width: min(480px, 100%);
-                overflow-wrap: anywhere;
                 text-align: center;
             }
             .name {

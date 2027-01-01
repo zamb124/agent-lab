@@ -443,7 +443,7 @@ impl Engine {
                     if self.settings.speculative_warmup {
                         let refill = Worker {
                             seconds: self.settings.build_seconds,
-                            ..worker
+                            ..worker.clone()
                         };
                         self.warmups.request(refill, &record.manifest_digest)?;
                     }
@@ -470,9 +470,13 @@ impl Engine {
             }
             if !record.is_function {
                 output = json!({"status":"completed","result":output});
-            } else if obj.get("failure").is_none()
-                && (!matches!(output["status"].as_str(), Some("completed" | "interrupted"))
-                    || !output["error"].is_null())
+            } else if let Some(raw) = obj.remove("failure") {
+                let report =
+                    crate::diagnostic::resolve(worker.store.clone(), record.manifest_digest, raw)
+                        .await?;
+                output = json!({"failure":report});
+            } else if !matches!(output["status"].as_str(), Some("completed" | "interrupted"))
+                || !output["error"].is_null()
             {
                 bail!("invalid SDK result")
             }

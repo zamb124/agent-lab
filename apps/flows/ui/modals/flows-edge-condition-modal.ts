@@ -17,6 +17,8 @@
  * `edges[edgeIndex].condition` + `setDirty: true`.
  */
 
+import { inlineNotice } from '@platform/lib/styles/shared/records.styles.js';
+import { codeBlock } from '@platform/lib/styles/shared/code.styles.js';
 import { CodeValidation, codeField, codeFieldStyles } from '../components/common/code-validation.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -140,23 +142,19 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
                 letter-spacing: 0.05em;
             }
             .preview-code {
-                font-family: var(--font-mono);
+                ${codeBlock}
                 font-size: var(--text-sm);
                 color: var(--accent);
                 padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-sm);
+                overflow-wrap: anywhere;
             }
             .preview-code.empty { color: var(--text-tertiary); font-style: italic; }
 
             .skip-condition { margin-top: var(--space-3); text-align: center; }
             .variables-hint {
-                overflow-wrap: anywhere;
+                ${inlineNotice}
+                display: block;
                 margin-top: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                background: var(--glass-tint-subtle);
-                border-radius: var(--radius-sm);
-                font-size: var(--text-xs);
-                color: var(--text-secondary);
             }
             .variables-hint strong { color: var(--text-primary); }
         `,
@@ -536,8 +534,7 @@ export class FlowsEdgeConditionModal extends PlatformFormModal {
                     label: this.t('edge_condition_modal.field_condition'),
                     language: this._codeLanguage,
                     code: this._conditionCode,
-                    status: this._validation.status,
-                    message: this._validation.message,
+                    validation: this._validation,
                     setLanguage: value => this._setCodeLanguage(value),
                     setCode: value => { this._conditionCode = value; this.isDirty = true; },
                 })}

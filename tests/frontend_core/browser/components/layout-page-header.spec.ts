@@ -21,12 +21,23 @@ describe('page-header', function () {
         await ensureTokensLoaded();
         const el = await fixture<TestEl>(html`
             <page-header title="Задачи" style="width:1100px">
+                <button slot="actions">Печать</button>
                 <platform-button slot="actions" icon="plus" aria-label="Создать"></platform-button>
                 <platform-button slot="actions" icon-only density="compact" icon="list" aria-label="Список"></platform-button>
+                <a slot="actions" href="#back">Назад</a>
             </page-header>
         `);
         await nextFrame();
-        expectToolbarGeometry([...el.querySelectorAll('platform-button')].map(btn => qs(shadow(btn), 'button')));
+        expectToolbarGeometry([
+            qs(el, 'a'), qs(el, 'button'),
+            ...Array.from(el.querySelectorAll('platform-button'), btn => qs(shadow(btn), 'button')),
+        ]);
+        el.style.width = '320px';
+        await waitUntil(() => qs(el, 'a').slot === 'overflow', 'link moved into menu');
+        expect(getComputedStyle(qs(el, 'a')).borderRadius).to.equal('8px');
+        el.style.width = '1100px';
+        await waitUntil(() => qs(el, 'a').slot === 'actions', 'link restored');
+        expect(getComputedStyle(qs(el, 'a')).borderRadius).to.equal('9999px');
     });
 
     it('aligns header, subtitle and content to a single inset at each width', async () => {

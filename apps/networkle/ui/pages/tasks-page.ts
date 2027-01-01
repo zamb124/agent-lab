@@ -2,6 +2,7 @@
  * NetworkleTasksPage — first-class workspace задач namespace (WorkItem kind=networkle_activity).
  */
 
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
 import { dismissTaskPanel } from '@platform/lib/components/work-item-notes.js';
 import { html, css, nothing } from 'lit';
 import { NetworkleNamespacePage } from './networkle-namespace-page.js';
@@ -67,9 +68,9 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
                 overflow: auto;
             }
             .panel {
+                ${cardFrame}
                 min-height: 0;
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
                 overflow: hidden;
                 background: var(--bg-elevated);
             }

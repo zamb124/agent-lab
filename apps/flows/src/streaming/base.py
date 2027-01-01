@@ -29,6 +29,7 @@ from apps.flows.src.runtime.message_author import build_flow_message_author
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import InterruptKind
 from core.a2a import make_task_status
+from core.a2a.client_tools import ClientToolOutcome
 from core.a2a.codec import struct_from_mapping
 from core.llm_context import LLMContextUsage
 from core.types import JsonObject, JsonValue
@@ -271,11 +272,12 @@ class BaseEmitter(ABC):
         self._closed_artifact_streams.add(stream_name)
 
     async def emit_tool_result(
-
         self,
         tool_name: str,
         result: JsonValue,
         tool_call_id: str,
+        *,
+        outcome: ClientToolOutcome,
     ) -> None:
         """Публикует результат выполнения инструмента."""
         if tool_call_id.strip() == "":
@@ -287,6 +289,7 @@ class BaseEmitter(ABC):
             parts=[_data_part({
                 "tool": tool_name,
                 "result": result,
+                "outcome": str(outcome),
                 "tool_call_id": tool_call_id,
             })],
         )

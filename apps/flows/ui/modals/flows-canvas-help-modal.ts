@@ -42,19 +42,6 @@ export class FlowsCanvasHelpModal extends PlatformModal {
                 align-items: center;
                 font-size: var(--text-sm);
             }
-            kbd {
-                display: inline-block;
-                max-width: 100%;
-                box-sizing: border-box;
-                padding: var(--space-1) var(--space-2);
-                border-radius: var(--radius-sm);
-                background: var(--glass-solid-medium);
-                border: 1px solid var(--border-subtle);
-                font-family: var(--font-mono);
-                font-size: var(--text-xs);
-                color: var(--text-primary);
-                white-space: normal;
-            }
             .feature {
                 display: flex; flex-direction: column; gap: var(--space-1);
                 padding: var(--space-2) var(--space-3);

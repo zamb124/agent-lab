@@ -5,7 +5,11 @@ from typing import override
 from core.ai.adapters.catalog_base import BaseModelCatalogAdapter
 from core.ai.models import AIModelRecord
 from core.ai.platform_config import AiPlatformConfig
-from core.ai.providers import OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS, PUBLIC_MODEL_CATALOGS
+from core.ai.providers import (
+    KEY_SCOPED_MODEL_CATALOGS,
+    OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS,
+    PUBLIC_MODEL_CATALOGS,
+)
 from core.config.llm_openai_compat import ConfiguredLLMProvider
 from core.config.models import GoogleLLMProviderConfig
 from core.logging import get_logger
@@ -38,7 +42,7 @@ class OpenAICompatibleModelCatalogAdapter(BaseModelCatalogAdapter):
         if provider not in OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS:
             raise ValueError(f"unknown OpenAI-compatible model catalog provider: {provider!r}")
         self.provider = provider
-        self.authoritative_catalog: bool = provider == "requesty"
+        self.authoritative_catalog: bool = provider in KEY_SCOPED_MODEL_CATALOGS
         super().__init__(settings)
 
     @override

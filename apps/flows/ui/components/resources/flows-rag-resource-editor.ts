@@ -5,6 +5,8 @@
  * field-pill (suffix +), без отдельной громоздкой формы.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import '@platform/lib/components/platform-price-chip.js';
 import { renderRagSearchHit, searchPassageStyles } from '@platform/lib/components/search-passage.js';
 import { RagDocuments, ragDocumentStyles } from '@platform/lib/components/rag/rag-documents.js';
@@ -89,15 +91,13 @@ export class FlowsRagResourceEditor extends PlatformElement {
             }
             .ns-card { ${editorSummary} }
             .enum-suffix-actions {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${inlineActionRow}
                 flex: 0 0 auto;
                 padding-right: var(--space-1);
             }
             .grid-2 {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+                ${responsiveColumns('auto-fill', 160)}
                 gap: var(--space-2);
             }
             .docs-toolbar {

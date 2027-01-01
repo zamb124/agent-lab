@@ -2,7 +2,9 @@
 
 [Заявка №823](https://github.com/agentclientprotocol/registry/pull/823) открыта 30 ноября 2026 года. [Редакция от 21 декабря](https://github.com/zamb124/registry/commit/ef8543f75dc21c62344a620e13df87dbb231aa6e) содержала версию 0.4.0. [Обновление от 31 декабря](https://github.com/zamb124/registry/commit/ff991e824e92e8eec9a87fecbcec42c7d6bb9c27) переводит ту же заявку на 0.6.4. Перед повторной подачей проверь эту заявку и [сам реестр](https://github.com/agentclientprotocol/registry).
 
-31 декабря у №823 статус `OPEN`, GitHub показывает `mergeable_state=blocked`. Комментариев и ревью нет. Публикация в реестре не подтверждена. Следующий шаг — сверить решение по текущему PR и запись в реестре. [Архивы агента](https://github.com/zamb124/linnex-plugins/releases/tag/acp-v0.6.4) уже доступны.
+1 января 2027 года у №823 статус OPEN и BLOCKED. [Build Registry](https://github.com/agentclientprotocol/registry/actions/runs/53033355346) для текущего коммита требует действия сопровождающего. В 10:47 UTC оставили [один комментарий](https://github.com/agentclientprotocol/registry/pull/823#issuecomment-8279238351) с просьбой проверить 0.6.4 и разрешить запуск либо назвать необходимые правки. На момент проверки ответа и ревью нет. Другие причины блокировки неизвестны.
+
+Проверены [основной индекс](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json), [JetBrains](https://cdn.agentclientprotocol.com/registry/v1/latest/registry-for-jetbrains.json), [Preview](https://cdn.agentclientprotocol.com/registry/v1/latest/registry-for-jetbrains-preview.json) и [Air](https://cdn.agentclientprotocol.com/registry/v1/latest/registry-for-jetbrains-air.json). Все четыре вернули JSON без Linnex. [Архивы агента](https://github.com/zamb124/linnex-plugins/releases/tag/acp-v0.6.4) доступны. 11 января сверить ответ и индексы без повторной подачи.
 
 [Дистрибутив 0.6.4](https://github.com/zamb124/linnex-plugins/releases/tag/acp-v0.6.4) содержит пять архивов из одного релиза Desktop. Один универсальный бинарник покрывает обе архитектуры macOS. Для Linux и Windows есть отдельные архивы x86-64 и ARM64. Все ссылки в манифесте публичны и закреплены по SHA-256.
 

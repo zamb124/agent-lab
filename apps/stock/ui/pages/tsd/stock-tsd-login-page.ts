@@ -7,6 +7,7 @@
  * уже с настоящей сессией сотрудника.
  */
 
+import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { manualScanStyles } from '../../styles/scanner.styles.js';
 import { html, css } from 'lit';
 import type { TemplateResult } from 'lit';
@@ -75,11 +76,9 @@ export class StockTsdLoginPage extends PlatformPage {
             .manual-input { text-align: center; }
             .feedback { display: grid; place-items: center; min-height: var(--tsd-touch-min); }
             .error {
-                display: flex;
+                ${inlineAlert}
                 align-items: center;
-                gap: var(--space-2);
                 padding: var(--space-3) var(--space-5);
-                border-radius: var(--radius-xl);
                 background: var(--tsd-error-subtle);
                 color: var(--tsd-error);
                 font-size: var(--tsd-text-body);
@@ -129,7 +128,7 @@ export class StockTsdLoginPage extends PlatformPage {
                 })}
                 <div class="feedback" role="status">
                     ${checking ? html`<platform-spinner></platform-spinner>` : this._login.error ? html`
-                        <div class="error">
+                        <div class="error" role="alert">
                             <platform-icon name="close" size="20"></platform-icon>${this.t('login.badge_rejected')}
                         </div>
                     ` : ''}

@@ -4,6 +4,7 @@
  * Участники добавляются из `state.team.members` (поиск по имени/email), не по raw user_id.
  */
 
+import { memberDirectoryStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { isSupportQueue, queueMemberUserIds } from '@platform/lib/utils/work-item-state.js';
@@ -37,50 +38,18 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         worktrackerSurfacesStyles,
+        memberDirectoryStyles,
         css`
             :host { display: flex; flex-direction: column; min-height: 0; flex: 1; width: 100%; }
             .sections { display: flex; flex-direction: column; gap: var(--space-6); }
-            .members { display: flex; flex-direction: column; gap: var(--space-2); }
-            .member-row {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                background: var(--glass-tint-subtle);
-            }
             .add-block {
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-2);
                 margin-bottom: var(--space-3);
             }
-            .candidates {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
-                max-height: 16rem;
-                overflow-y: auto;
-            }
-            .candidate-row {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                border: none;
-                border-radius: var(--radius-md);
-                background: var(--bg-primary);
-                cursor: pointer;
-                text-align: left;
-                width: 100%;
-                color: inherit;
-            }
-            .candidate-row:hover {
-                background: var(--glass-tint-subtle);
-            }
-            .member-row platform-user-chip { min-width: 0; }
+            .candidate-list { max-height: 16rem; }
+            .member-row, .candidate-row { justify-content: space-between; }
             .hint { font-size: var(--text-sm); color: var(--text-secondary); margin: 0; }
         `,
     ];
@@ -196,7 +165,7 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
             return html`<platform-empty-state icon="users" title=${this.t('queue_detail_page.empty_members')}></platform-empty-state>`;
         }
         return html`
-            <div class="members">
+            <div class="members-list">
                 ${members.map((userId) => html`
                     <div class="member-row">
                         <platform-user-chip user-id=${userId} size="sm"></platform-user-chip>
@@ -227,7 +196,7 @@ export class WorktrackerQueueDetailPage extends PlatformPage {
             return html`<p class="hint">${this.t('queue_detail_page.no_candidates')}</p>`;
         }
         return html`
-            <div class="candidates">
+            <div class="candidate-list">
                 ${candidates.map(m => html`
                     <button
                         type="button"

@@ -2,6 +2,8 @@
  * Progressive-disclosure explainer for Agent Skills (Index → Body → Tools/Refs).
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { stepNumberBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -47,7 +49,7 @@ export class FlowsAgentSkillsHowItWorks extends PlatformElement {
             }
             .steps {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+                ${responsiveColumns('auto-fit', 11, 'rem')}
                 gap: var(--space-3);
             }
             .step {
@@ -61,17 +63,7 @@ export class FlowsAgentSkillsHowItWorks extends PlatformElement {
                 min-width: 0;
             }
             .step-num {
-                display: inline-flex;
-                flex-shrink: 0;
-                align-items: center;
-                justify-content: center;
-                width: 28px;
-                height: 28px;
-                border-radius: var(--radius-full);
-                background: var(--accent-subtle);
-                color: var(--accent);
-                font-size: var(--text-xs);
-                font-weight: 700;
+                ${stepNumberBadge}
             }
             .step-title {
                 margin: 0;

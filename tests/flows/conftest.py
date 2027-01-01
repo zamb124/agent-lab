@@ -96,9 +96,10 @@ async def lara_networkle_search(
 @pytest.fixture
 def lara_as_owner(
     lara_workspace: Principal, di: FlowsDi, mock_llm_with_queue: MockLLMQueue, unique_id: str,
+    request: pytest.FixtureRequest,
 ) -> LaraTurn:
     return LaraTurn(
-        di, mock_llm_with_queue, unique_id, lara_workspace.user_id,
+        di, mock_llm_with_queue, request, unique_id, lara_workspace.user_id,
         context=partial(service_client_asgi_auth_context, lara_workspace.headers),
     )
 
@@ -106,7 +107,7 @@ def lara_as_owner(
 @pytest.fixture
 async def lara_employee(
     lara_workspace: Principal, frontend_di: FrontendDi, unique_id: str,
-    di: FlowsDi, mock_llm_with_queue: MockLLMQueue,
+    di: FlowsDi, mock_llm_with_queue: MockLLMQueue, request: pytest.FixtureRequest,
 ) -> LaraTurn:
     company_id = lara_workspace.company_id
     company = await Company.get(company_id)
@@ -119,7 +120,7 @@ async def lara_employee(
     assert employee.user_id == flow_employee_user_id(flow_id)
     namespace = await seed_namespace_via_repo(frontend_di, company_id, flow_id)
     return LaraTurn(
-        di, mock_llm_with_queue, unique_id, employee.user_id,
+        di, mock_llm_with_queue, request, unique_id, employee.user_id,
         context=partial(employee_context, employee, company, namespace=namespace),
         namespace=namespace,
     )

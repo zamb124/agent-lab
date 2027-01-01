@@ -67,6 +67,11 @@ describe('flows library picker code templates', () => {
         await waitUntil(() => tags()?.querySelectorAll('.tag-label').length === 2, 'code example tags');
         expect(Array.from(tags()!.querySelectorAll('.tag-label'), tag => tag.textContent?.trim())).to.deep.equal(['Math', 'SQL']);
         expect(tags()!.querySelector('button, input')).to.equal(null);
+        const categories = modal.shadowRoot!.querySelectorAll<HTMLButtonElement>('.examples-categories button');
+        expect(categories[0]!.getAttribute('aria-pressed')).to.equal('true');
+        categories[1]!.click();
+        await waitUntil(() => categories[1]!.getAttribute('aria-pressed') === 'true', 'category selected');
+        expect(categories[0]!.getAttribute('aria-pressed')).to.equal('false');
     });
 
     it('commits catalog code template with inferred parameters_schema', async () => {

@@ -233,7 +233,7 @@ describe('desktop auth page', function () {
                     return Response.json({ company_id: 'c-1', name: 'Lab', redirect_url: '#dashboard' });
                 }
                 if (String(input).endsWith('/api/companies/me')) {
-                    return Response.json({ items: firstLogin ? [] : [{ company_id: 'c-1', name: 'Lab' }] });
+                    return Response.json({ items: firstLogin ? [] : [{ company_id: 'c-1', name: 'LongCompanyName'.repeat(12) }] });
                 }
                 return realFetch(input, init);
             };
@@ -278,6 +278,13 @@ describe('desktop auth page', function () {
                 expect(location.hash).to.equal('');
             } else {
                 await waitUntil(() => shadow(picker).querySelector('.company-card') !== null, 'company choice');
+                const card = shadow(picker).querySelector<HTMLElement>('.company-card')!;
+                const grid = card.parentElement!;
+                grid.style.width = '180px';
+                expect(card.offsetWidth).to.equal(180);
+                expect(card.scrollWidth).to.equal(card.clientWidth);
+                expect(card.scrollHeight).to.equal(card.clientHeight);
+                grid.style.removeProperty('width');
                 expect(bus.getState().modals.stack).to.have.length(0);
                 bus.dispatch(CoreEvents.AUTH_VALIDATED, { user: { user_id: 'u-1', company_id: 'c-1' } }, { source: 'system' });
             }

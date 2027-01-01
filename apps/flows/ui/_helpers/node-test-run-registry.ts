@@ -3,7 +3,7 @@
  * Не фабрика: без slice и транспорта.
  */
 
-import type { DebugSession } from '@platform/lib/events/wire/flows.gen.js';
+import type { DebugSession, ExecuteResponse } from '@platform/lib/events/wire/flows.gen.js';
 import type { FactoryNameOfKind } from '@platform/lib/events/factory-registry.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { RagNodeTestSlice } from '../events/editor.types.js';
@@ -43,7 +43,13 @@ export interface DebugRun {
     execution?: Promise<DebugOutcome | void>;
 }
 
+export type ExecutionIssues = Pick<ExecuteResponse, "failures" | "failure_count"> & {
+    /** Editor-local reference to the immutable text sent for this run. */
+    executedSource?: string | undefined;
+};
+
 export interface RunRequest<Host = RunHost, Target = TestTarget & ResourceContext> {
+    report?: (issues: ExecutionIssues) => void;
     debug?: DebugSession | undefined;
     host: Host;
     op: { run(payload: Record<string, unknown>): Promise<unknown> };

@@ -1,3 +1,4 @@
+import type { ExecuteResponse } from '@platform/lib/events/wire/flows.gen.js';
 import { utcNow } from '@platform/lib/utils/instant.js';
 import type { DebugOutcome, NodeTestHandler, RunHost, RunRequest } from './node-test-run-registry.js';
 import { executionBranchId, isPlainObject } from './flows-resolvers.js';
@@ -18,7 +19,7 @@ export const codeExecuteTestRunHandler = {
         opError: op.error,
         lastResult: op.lastResult,
     }),
-    run: async ({ debug, host, op, requestClientId, matchCtx }: RunRequest<Omit<RunHost, "_ragNodeTest" | "nodeConfig">, { nodeType: string; resourceType: string | null }>): Promise<DebugOutcome | void> => {
+    run: async ({ debug, report, host, op, requestClientId, matchCtx }: RunRequest<Omit<RunHost, "_ragNodeTest" | "nodeConfig">, { nodeType: string; resourceType: string | null }>): Promise<DebugOutcome | void> => {
         if (!host || typeof host._stateValue !== 'function') {
             throw new Error('codeExecuteTestRunHandler: host._stateValue required');
         }
@@ -59,6 +60,8 @@ export const codeExecuteTestRunHandler = {
         }
         if (!host.branchId) throw new Error('codeExecuteTestRunHandler: branchId required');
         setTestRunRequestClientId(requestClientId);
+        const executedSource = typeof nodeConfig.code === "string" ? nodeConfig.code : undefined;
+        report?.({});
         const result = await op.run({
             ...(debug ? { debug } : {}),
             node_type: nodeType,
@@ -66,8 +69,9 @@ export const codeExecuteTestRunHandler = {
             state,
             flow_id: host.flowId,
             branch_id: executionBranchId(host.branchId),
-        });
-        if (isPlainObject(result) && result.success === true) {
+        }) as ExecuteResponse | null;
+        if (result?.failures?.length) report?.({failures: result.failures, failure_count: result.failure_count, executedSource});
+        if (result?.success === true) {
             if (isPlainObject(result.output_state)) {
                 host._flowEditor.setPreviewExecutionState({ snapshot: result.output_state });
             }

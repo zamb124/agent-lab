@@ -22,6 +22,15 @@ describe('embed theme isolation', () => {
         expect(HOST_STYLES).toContain('--flow-ui-action-height:var(--flow-ui-tap);');
     });
 
+    it('supplies shared controls without relying on the embedding page', () => {
+        expect(HOST_STYLES).toContain('--radius-full:9999px;');
+        expect(HOST_STYLES).toContain('--inline-action-size:24px;');
+        expect(HOST_STYLES).toContain('--dense-action-size:32px;');
+        expect(HOST_STYLES).toContain('--dense-action-size:48px;');
+        expect(HOST_STYLES).toContain('--toolbar-action-gap:0.25rem;');
+        expect(HOST_STYLES).toContain('--flow-ui-space-1:0.25rem;');
+    });
+
     it('resolves auto to dark when the host page has no data-theme', () => {
         const doc = {
             documentElement: {

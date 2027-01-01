@@ -1,0 +1,257 @@
+"""Operations requiring an explicitly configured agent. Never give these grants to default Lara."""
+
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from httpx2 import AsyncClient
+from playwright.async_api import Page, expect
+
+from apps.flows.di import FlowsDi
+from core.models.identity_models import Company, User
+from core.types import JsonObject
+from tests.capabilities.requests_factory import assert_meeting_schedule, meeting_window
+from tests.core.mail.accounts import connect_greenmail
+from tests.core.mail.greenmail import (
+    GREENMAIL_IMAP_HOST,
+    GREENMAIL_IMAP_PORT,
+    GREENMAIL_MAIL_DOMAIN,
+    GREENMAIL_SMTP_HOST,
+    GREENMAIL_SMTP_PORT,
+    greenmail_create_user,
+)
+from tests.fixtures.llm_runtime import SeedMockLLM
+from tests.flows.agent_skills_harness import employee_context, text_response, tool_rows
+from tests.networkle.memory_test_helpers import SUBJECT, ensure_memory_namespace, upload_evidence
+from tests.office.access_helpers import create_private_catalog
+from tests.ui.e2e.flows_e2e_helpers import (
+    flows_api_create_flow,
+    flows_api_delete_flow,
+    flows_chat_wait_ready,
+    flows_llm_payload,
+    flows_open_chat_page,
+)
+from tests.ui.e2e.lara_e2e_helpers import LaraChat
+from tests.ui.e2e.lara_e2e_helpers import colleague as colleague
+from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_owner_user_id
+from tests.ui.harness import AppUI
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(200),
+              pytest.mark.usefixtures("taskiq_worker", "flows_service")]
+
+_CHAT = "flows-chat-page platform-flow-ui"
+
+
+@pytest.fixture
+async def agent(
+    request: pytest.FixtureRequest, unique_id: str, flows_ui: AppUI, ui_page_system: Page,
+    mock_llm_redis: SeedMockLLM, auth_token_system: str, tmp_path: Path,
+) -> AsyncIterator[LaraChat]:
+    grants = request.param
+    assert isinstance(grants, str)
+    flow_id = f"builtin_{unique_id}"
+    graph = flows_llm_payload(flow_id, name="Помощник отдела", prompt="Следуй запросам пользователя.",
+                              tools=[{"tool_id": name} for name in grants.split()])
+    if "ui_navigate" in grants.split():
+        graph["interface"] = {
+            "start_page_id": "main",
+            "pages": [
+                {"page_id": "main", "blocks": [{"type": "conversation", "block_id": "conversation"}]},
+                {"page_id": "details", "blocks": [
+                    {"type": "text", "block_id": "label", "markdown": "Сведения о поставке"},
+                    {"type": "conversation", "block_id": "dialogue"},
+                ]},
+            ],
+        }
+    _ = await flows_api_create_flow(flows_ui.origin, auth_token_system, graph)
+    try:
+        await flows_open_chat_page(ui_page_system, flows_ui, flow_id)
+        await flows_chat_wait_ready(ui_page_system)
+        yield LaraChat(ui_page_system, mock_llm_redis, tmp_path, request, selector=_CHAT)
+    finally:
+        _ = await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
+
+
+@pytest.mark.parametrize("agent", [pytest.param(
+    "tables_create tables_list tables_schema tables_insert tables_query tables_update tables_delete_rows delete_file", id="rows",
+)], indirect=True)
+async def test_builtin_table(agent: LaraChat, unique_id: str) -> None:
+    created = await agent(
+        (), "Создай таблицу с колонкой товара.", "Подготовила таблицу товаров.",
+        tables_create={"name": f"sales_{unique_id}", "scope": "flow_session", "table_name": "data",
+                       "columns": [{"name": "product", "column_type": "text"}]},
+    )
+    ref: JsonObject = {"file_id": created["tables_create"]["file_id"]}
+    table: JsonObject = {**ref, "table_name": "data"}
+    query: JsonObject = {**ref, "sql": "SELECT product FROM data"}
+    added = await agent(
+        (), "Проверь схему и добавь в таблицу яблоко.", "Добавила строку и проверила её.",
+        tables_list=ref, tables_schema=ref, tables_insert={**table, "rows": [{"product": "яблоко"}]}, tables_query=query,
+    )
+    assert added["tables_schema"] == created["tables_create"]["schema"]
+    assert "data" in str(added["tables_list"]) and added["tables_query"]["rows"] == [["яблоко"]]
+    ids = added["tables_insert"]["row_ids"]
+    assert isinstance(ids, list) and len(ids) == 1
+    edited = await agent(
+        (), "Замени яблоко на грушу.", "В таблице теперь груша.",
+        tables_update={**table, "values": {"product": "груша"}, "row_id": ids[0]}, tables_query=query,
+    )
+    assert edited["tables_query"]["rows"] == [["груша"]]
+    removed = await agent(
+        (), "Удали строку и тестовый файл.", "Проверила пустую таблицу и удалила файл.",
+        tables_delete_rows={**table, "row_ids": ids}, tables_query=query, delete_file=ref,
+    )
+    assert removed["tables_query"]["rows"] == [] and removed["delete_file"]["deleted"] is True
+
+
+@pytest.mark.parametrize("agent", [pytest.param("flows_create_assistant flows_revise_assistant flows_inspect flows_list flows_run_assistant", id="create")], indirect=True)
+async def test_builtin_assistant(agent: LaraChat, flows_ui: AppUI, auth_token_system: str, unique_id: str) -> None:
+    created = await agent(
+        (), "Создай помощника по срокам доставки и проверь список агентов.", "Добавила помощника по доставке.",
+        flows_create_assistant={"name": f"Доставка {unique_id}", "instructions": "Проверь статус доставки."}, flows_list={},
+    )
+    flow = created["flows_create_assistant"]
+    key = flow["flow_id"]
+    assert isinstance(key, str)
+    try:
+        ref: JsonObject = {"flow_id": key, "version": flow["version"]}
+        revised = await agent(
+            (), "Проверь структуру и добавь вопрос про накладную.", "Инструкция обновлена.",
+            flows_inspect=ref, flows_revise_assistant={**ref, "instructions": "Уточни номер накладной."},
+        )
+        version = revised["flows_revise_assistant"]["version"]
+        assert revised["flows_inspect"]["flow_id"] == key and version != ref["version"]
+        started = await agent(
+            (), "Выполни обновлённого агента для проверки доставки.", "Проверочный запуск создан.",
+            (text_response("Проверочный запуск создан."),),
+            flows_run_assistant={"flow_id": key, "version": version, "message": "Отправлено?"},
+        )
+        assert started["flows_run_assistant"]["task_id"] and started["flows_run_assistant"]["version"] == version
+    finally:
+        _ = await flows_api_delete_flow(flows_ui.origin, auth_token_system, key)
+
+
+@pytest.mark.parametrize("agent", [pytest.param("calendar_list sandbox_codegen state_set", id="session")], indirect=True)
+async def test_builtin_session(agent: LaraChat) -> None:
+    result = await agent(
+        (), "Проверь встречи, вычисли 6 × 7 на Python и запиши сумму в состояние.",
+        "Проверила встречи. В состоянии заказа записано 42.",
+        calendar_list=meeting_window(),
+        sandbox_codegen={"code": "async def run(args, state):\n    return {'amount': 6 * 7}", "language": "python"},
+        state_set={"path": "order.total", "value": 42},
+    )
+    assert_meeting_schedule(result["calendar_list"])
+    assert result["sandbox_codegen"]["result"] == {"amount": 42}
+    assert result["state_set"] == {"path": "order.total", "value": 42}
+
+
+@pytest.mark.parametrize("agent", [pytest.param("reason final_answer finish", id="answer")], indirect=True)
+async def test_builtin_conclusion(agent: LaraChat) -> None:
+    answer = "В заказе семь позиций."
+    result = await agent(
+        (), "Зафиксируй итог проверки заказа.", answer,
+        reason={"observation": "7", "analysis": "Итог сверки", "plan": "Записать итог", "next_action": "Ответить"},
+        final_answer={"answer": answer, "justification": "Сверено", "confidence": 0.9}, finish={"answer": answer},
+    )
+    assert result["final_answer"]["answer"] == answer == result["finish"]["text"]
+
+
+@pytest.mark.parametrize("agent", ["ui_navigate"], indirect=True)
+async def test_builtin_navigation(agent: LaraChat) -> None:
+    result = await agent((), "Открой сведения о поставке.", "Открыла страницу.", ui_navigate={"page_id": "details"})
+    assert result["ui_navigate"]["page_id"] == "details"
+    await expect(agent.page.locator(_CHAT).get_by_text("Сведения о поставке", exact=True)).to_be_visible()
+
+
+@pytest.mark.parametrize("agent", [pytest.param(
+    "mail_create_mailbox mail_add_member mail_list_members mail_remove_member mail_patch_binding", id="team",
+)], indirect=True)
+async def test_builtin_mailbox(agent: LaraChat, di: FlowsDi, unique_id: str, colleague: str) -> None:
+    owner = await User.get(ui_e2e_owner_user_id())
+    company = await Company.get(ui_e2e_company_id())
+    assert owner is not None and company is not None
+    with employee_context(owner, company):
+        _ = await connect_greenmail(di, company, owner, local_part=f"owner{unique_id}")
+    created = await agent(
+        (), "Создай общий тестовый ящик отдела.", "Ящик создан.",
+        mail_create_mailbox={"kind": "role", "local_part": f"team{unique_id}", "provision": False},
+    )
+    ref: JsonObject = {"mailbox_binding_id": created["mail_create_mailbox"]["mailbox_binding_id"]}
+    member: JsonObject = {**ref, "user_id": colleague}
+    initial = await agent(
+        (), "Отключи синхронизацию, добавь коллегу в ящик и проверь участников.", "На чтение добавлен коллега.",
+        mail_patch_binding={**ref, "sync_enabled": False}, mail_add_member={**member, "role": "member"}, mail_list_members=ref,
+    )
+    assert initial["mail_patch_binding"]["sync_enabled"] is False
+    assert colleague in str(initial["mail_list_members"]["items"])
+    final = await agent(
+        (), "Отзови доступ и проверь состав.", "Коллега удалён из списка участников.",
+        mail_remove_member=member, mail_list_members=ref,
+    )
+    assert colleague not in str(final["mail_list_members"]["items"])
+
+
+@pytest.mark.parametrize("agent", ["mail_connect_personal"], indirect=True)
+async def test_builtin_personal_mail(agent: LaraChat, unique_id: str) -> None:
+    email = f"p{unique_id}@{GREENMAIL_MAIL_DOMAIN}"
+    password = uuid4().hex
+    await greenmail_create_user(email, password)
+    connected = await agent(
+        (), "Проверь подключение личного тестового ящика.", "Подключение установлено.",
+        mail_connect_personal={"email_address": email, "password": password, "imap_host": GREENMAIL_IMAP_HOST,
+                               "smtp_host": GREENMAIL_SMTP_HOST, "imap_port": GREENMAIL_IMAP_PORT,
+                               "smtp_port": GREENMAIL_SMTP_PORT, "use_ssl": False},
+    )
+    assert connected["mail_connect_personal"]["mailbox_binding_id"]
+    await expect(agent.page.locator(_CHAT)).not_to_contain_text(password)
+
+
+@pytest.mark.parametrize("agent", [pytest.param(
+    "networkle_memory_catalog networkle_memory_read networkle_memory_retain networkle_memory_import networkle_memory_reflect",
+    id="facts",
+)], indirect=True)
+async def test_builtin_publication(
+    agent: LaraChat, unique_id: str, networkle_client_http: AsyncClient, office_client_http: AsyncClient,
+    auth_headers_system: dict[str, str],
+) -> None:
+    bank = f"facts-{unique_id}"
+    await ensure_memory_namespace(networkle_client_http, auth_headers_system, bank)
+    root = "/networkle/api/v1/memory"
+    ref: JsonObject = {"publication_id": f"terms-{unique_id}", "revision": 1}
+    title = f"Договор {unique_id}"
+    text = f"Payment for order {unique_id} is due in ten days."
+    draft = {**ref, "title": title, "description": "Сроки",
+             "manifest": {"articles": [{"title": "Orders", "text": text, "source_url": "https://example.org/orders"}]}}
+    published = await networkle_client_http.post(f"{root}/publish", json=draft, headers=auth_headers_system)
+    assert published.status_code == 200
+    try:
+        articles = await agent(
+            (), "Найди условия в публикации и запомни название.", "Прочитала условия и сохранила название.",
+            networkle_memory_catalog={}, networkle_memory_read={**ref, "query": SUBJECT},
+            networkle_memory_retain={"namespace": bank, "content": title, "idempotency_key": unique_id},
+        )
+        assert title in str(articles["networkle_memory_catalog"]["publications"])
+        assert tool_rows(articles["networkle_memory_read"]["items"])[0]["content"] == text
+        assert articles["networkle_memory_retain"]["created"] is True
+    finally:
+        deleted = await networkle_client_http.post(f"{root}/withdraw", json=ref, headers=auth_headers_system)
+        assert deleted.status_code == 200
+    catalog = await create_private_catalog(office_client_http, auth_headers_system, unique_id)
+    source = await upload_evidence(office_client_http, auth_headers_system, catalog, "terms", text)
+    args: JsonObject = {"namespace": bank, "selections": [source]}
+    first = await agent((), "Подготовь импорт.", "Предпросмотр готов.", networkle_memory_import=args)
+    digest = first["networkle_memory_import"]["preview_digest"]
+    confirmed = await agent(
+        (), "Подтверждаю выбор.", "Данные загружены.", networkle_memory_import={**args, "preview_digest": digest},
+    )
+    item = tool_rows(confirmed["networkle_memory_import"]["items"])[0]
+    reflection = {"answer": "Десять дней.", "confidence": 0.9, "insufficient_evidence": False,
+                  "citations": [{"entity_id": item["fact_id"], "quote": text}]}
+    result = await agent(
+        (), "Каков срок оплаты?", "Срок оплаты составляет десять дней.", (text_response(json.dumps(reflection)),),
+        networkle_memory_reflect={"namespace": bank, "read_scope": "bank", "query": SUBJECT},
+    )
+    citation = tool_rows(result["networkle_memory_reflect"]["citations"])[0]
+    assert citation["file_evidence"] == [item["evidence"]]

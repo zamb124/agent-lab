@@ -8,6 +8,8 @@
  * курсора редактора и закрывает модалку.
  */
 
+import { categoryStrip, filterGroupStyles, renderFilterTag } from '@platform/lib/components/filter-tag.js';
+import { countBadge, labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -148,6 +150,7 @@ export class FlowsCodeExamplesModal extends PlatformModal {
     static override styles: CSSResultGroup = [
         PlatformModal.styles,
         panelShellStyles,
+        filterGroupStyles,
         css`
             .examples-layout {
                 display: grid;
@@ -157,52 +160,12 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                 height: min(80dvh, 860px);
             }
             .examples-categories {
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-1);
                 padding: var(--space-3) var(--space-2);
                 border-radius: var(--radius-md) 0 0 var(--radius-md);
-                overflow: auto;
-            }
-            .examples-category {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: var(--space-2);
-                width: 100%;
-                padding: var(--space-2) var(--space-3);
-                border: none;
-                border-radius: var(--radius-md);
-                background: transparent;
-                color: var(--text-secondary);
-                font-size: var(--text-sm);
-                cursor: pointer;
-                user-select: none;
-                transition: background var(--motion-duration-micro), color var(--motion-duration-micro);
-            }
-            .examples-category:hover {
-                background: var(--glass-tint-medium);
-                color: var(--text-primary);
-            }
-            .examples-category[data-active='true'] {
-                background: var(--accent-soft, var(--glass-tint-medium));
-                color: var(--accent);
-                font-weight: var(--font-semibold);
-            }
-            .examples-category:focus-visible {
-                outline: 2px solid var(--accent);
-                outline-offset: -2px;
             }
             .examples-category-count {
-                font-size: var(--text-xs);
-                color: var(--text-tertiary);
+                ${countBadge}
                 background: var(--glass-tint-medium);
-                border-radius: var(--radius-full);
-                padding: 0 var(--space-2);
-                line-height: 1.6;
-            }
-            .examples-category[data-active='true'] .examples-category-count {
-                color: var(--accent);
             }
             .examples-list-col {
                 display: flex;
@@ -311,14 +274,9 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                 min-width: 0;
             }
             .examples-popular-badge {
-                display: inline-flex;
-                align-items: center;
-                gap: var(--space-1);
-                font-size: var(--text-xs);
+                ${labelBadge}
                 color: var(--accent);
                 background: var(--accent-soft, var(--glass-tint-medium));
-                border-radius: var(--radius-full);
-                padding: var(--space-1) var(--space-2);
                 flex-shrink: 0;
             }
             .examples-detail-description {
@@ -427,15 +385,9 @@ export class FlowsCodeExamplesModal extends PlatformModal {
                     height: auto;
                 }
                 .examples-categories {
-                    flex-direction: row;
+                    ${categoryStrip}
                     padding: var(--space-1);
                     border-radius: var(--radius-md);
-                }
-                .examples-category {
-                    border-radius: var(--radius-full);
-                    flex: none;
-                    width: auto;
-                    min-height: var(--platform-bottom-nav-tap-target);
                 }
                 .examples-list-col,
                 .examples-detail {
@@ -593,26 +545,12 @@ export class FlowsCodeExamplesModal extends PlatformModal {
             : [...new Set(templates.map((template) => template.category))].map((id) => ({ id, title: id }));
         const ids = [{ id: 'all', title: this.t('code_examples_modal.category_all') }, ...baseIds];
         return html`
-            <nav class="examples-categories content-panel" aria-label=${this.t('code_examples_modal.categories_aria')}>
-                ${ids.map(({ id, title }) => html`
-                    <div
-                        class="examples-category"
-                        role="button"
-                        tabindex="0"
-                        data-active=${id === active && this._search.trim().length === 0 ? 'true' : 'false'}
-                        title=${title}
-                        @click=${() => this._selectCategory(id)}
-                        @keydown=${(event: KeyboardEvent) => {
-                            if (event.key === 'Enter' || event.key === ' ') {
-                                event.preventDefault();
-                                this._selectCategory(id);
-                            }
-                        }}
-                    >
-                        <span>${title}</span>
-                        <span class="examples-category-count">${this._categoryCount(id)}</span>
-                    </div>
-                `)}
+            <nav class="examples-categories content-panel category-list" aria-label=${this.t('code_examples_modal.categories_aria')}>
+                ${ids.map(({ id, title }) => renderFilterTag(
+                    html`<span>${title}</span><span class="examples-category-count">${this._categoryCount(id)}</span>`,
+                    id === active && this._search.trim().length === 0,
+                    () => this._selectCategory(id),
+                ))}
             </nav>
         `;
     }

@@ -4,6 +4,7 @@
  * Каталог: `itemKind=catalog`, цветная folder file-icon, обязательный `sizeLabel`.
  */
 
+import { cardStack } from '../styles/shared/glass.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { fileSelectionStyles } from '../styles/shared/file-table.styles.js';
@@ -45,16 +46,11 @@ export class PlatformFileCard extends PlatformElement {
                 min-width: 0;
             }
             .card {
-                min-width: 0;
+                ${cardStack}
                 position: relative;
-                display: flex;
-                flex-direction: column;
                 gap: var(--space-2);
-                padding: var(--space-4);
                 min-height: 9rem;
                 background: var(--glass-solid-subtle);
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
             }
             :host(:not([action='preview'])) .card {
                 box-shadow: var(--platform-btn-edge);

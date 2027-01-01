@@ -69,6 +69,9 @@ pub fn fields(data: &Value) -> Option<Vec<&String>> {
                 | "cache_scope"
                 | "can_replace_proxy"
                 | "direct_backup"
+                | "alternate"
+                | "replacement_proof"
+                | "effective_mode"
                 | "proxy_attempt"
                 | "endpoint"
                 | "reservation_id"
@@ -91,6 +94,7 @@ pub struct Route {
     pub headers: HeaderMap,
     pub egress: Egress,
     pub needs_usd: bool,
+    pub free_pool: bool,
     pub can_replace_proxy: bool,
     pub direct_backup: bool,
 }
@@ -131,7 +135,8 @@ impl Route {
             data,
         )?;
         if grant.zero_price_only {
-            if !grant.free_pool || !matches!(grant.adapter, Adapter::Openrouter)
+            if !grant.free_pool
+                || !matches!(grant.adapter, Adapter::Openrouter)
                 || grant.endpoint != "https://openrouter.ai/api/v1"
             {
                 return None;
@@ -144,6 +149,7 @@ impl Route {
             headers,
             egress: grant.egress,
             needs_usd,
+            free_pool: grant.free_pool,
             can_replace_proxy: grant.can_replace_proxy,
             direct_backup: grant.direct_backup,
         })
@@ -249,6 +255,20 @@ mod tests {
     }
 
     #[test]
+    fn client_cannot_select_or_claim_an_alternate() {
+        for name in [
+            "alternate",
+            "replacement_proof",
+            "effective_mode",
+            "direct_backup",
+            "can_replace_proxy",
+            "proxy_attempt",
+        ] {
+            assert!(fields(&json!({(name): null})).is_none());
+        }
+    }
+
+    #[test]
     fn only_control_can_approve_zero_price_chat_without_dollar_usage() {
         assert!(fields(&json!({"free_pool":true})).is_none());
         let path = "chat/completions";
@@ -264,6 +284,30 @@ mod tests {
             assert_eq!(route.needs_usd, !free);
         }
         permission["reservation_id"] = Value::Null;
+        assert!(Route::bind(permission, &op, path, &mut input).is_none());
+    }
+
+    #[test]
+    fn zero_price_grant_binds_only_the_authorized_text_model_on_the_verified_origin() {
+        let path = "chat/completions";
+        let mut input = json!({"model":"alias", "messages":[{"role":"user","content":"test"}]});
+        let (op, _) = Operation::parse(path, &HeaderMap::new(), &mut input, true).unwrap();
+        let mut permission = grant("authorization");
+        permission["adapter"] = json!("openrouter");
+        permission["cost_origin"] = json!("platform");
+        permission["reservation_id"] = json!("operation");
+        permission["free_pool"] = json!(true);
+        permission["zero_price_only"] = json!(true);
+        permission["provider_model"] = json!("vendor/text:free");
+        assert!(Route::bind(permission.clone(), &op, path, &mut input.clone()).is_none());
+        permission["endpoint"] = json!("https://openrouter.ai/api/v1");
+        let mut body = input.clone();
+        let route = Route::bind(permission.clone(), &op, path, &mut body).unwrap();
+        assert!(route.free_pool);
+        assert_eq!(body["model"], "vendor/text:free");
+        assert_eq!(body["provider"]["max_price"]["completion"], 0);
+        assert_eq!(body["provider"]["allow_fallbacks"], false);
+        permission["provider_model"] = json!("vendor/text");
         assert!(Route::bind(permission, &op, path, &mut input).is_none());
     }
 

@@ -362,8 +362,6 @@ async def _setup_flow_validate(ctx: LiveCtx) -> JsonObject:
 async def _setup_version(ctx: LiveCtx) -> JsonObject:
     created = await _create_flow(ctx)
     flow_id = str_field(created, "flow_id")
-    update = await _setup_flow_update(ctx) if False else None
-    _ = update
     current = await _get_flow(ctx, flow_id)
     put = await ctx.client.put(
         f"{_API}/flows/{flow_id}",
@@ -1515,6 +1513,9 @@ _CASES: dict[str, OpCase[LiveCtx]] = {
     ),
     "flows/flows/version_item_requested": _op(
         "GET", f"{_API}/flows/{{flow_id}}/versions/{{version}}", "none", _setup_version, same=True,
+    ),
+    "flows/flows/refresh_programs_requested": _op(
+        "POST", f"{_API}/flows/{{flow_id}}/versions/{{version}}/refresh-programs", "none", _setup_version, same=True,
     ),
     "flows/flows/version_rollback_requested": _op(
         "POST",

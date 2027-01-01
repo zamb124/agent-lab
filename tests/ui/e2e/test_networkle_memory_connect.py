@@ -3,7 +3,7 @@
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from playwright.async_api import Page, expect
+from playwright.async_api import Locator, Page, expect
 
 from tests.networkle.memory_test_helpers import memory_json_items
 from tests.ui.e2e.memory_connection_helpers import inspect_memory_examples
@@ -14,6 +14,14 @@ from tests.ui.e2e.networkle_activity_tasks_helpers import (
 )
 from tests.ui.e2e.ui_gallery import OUT
 from tests.ui.harness import AppUI, ui_form_submit, ui_set_platform_field
+
+
+async def _search_allowance(scope: Locator) -> tuple[Locator, int]:
+    meters = scope.locator("networkle-memory-allowance [role=meter]")
+    await expect(meters).to_have_count(3, timeout=30_000)
+    value = await meters.first.get_attribute("aria-valuenow")
+    assert value is not None
+    return meters.first, int(value)
 
 
 @pytest.mark.no_test_doubles
@@ -65,9 +73,7 @@ async def test_networkle_memory_connect(
     await expect(command).to_contain_text(f'"namespace":"{bank}"')
     await expect(command).to_contain_text('"read_scope":"bank"')
     await expect(command).to_contain_text("PLATFORM_TOKEN")
-    meters = section.locator("networkle-memory-allowance progress")
-    await expect(meters).to_have_count(3, timeout=30_000)
-    before = int(await meters.first.evaluate("progress => progress.value"))
+    searches, before = await _search_allowance(section)
     entity_id = await networkle_api_create_entity(
         networkle_ui.origin, auth_token_system, namespace=bank, entity_type="fact", attributes={"kind": "world"},
         name="Отгрузка витрин", description="Согласована отгрузка витрин на 19 марта.",
@@ -79,7 +85,7 @@ async def test_networkle_memory_connect(
     item = connect.locator(".probe-item").filter(has_text="Отгрузка витрин").first
     await expect(item).to_be_visible(timeout=20_000)
     await expect(item.locator(".probe-channel").first).to_be_visible()
-    await expect(meters.first).to_have_js_property("value", before + 1, timeout=20_000)
+    await expect(searches).to_have_attribute("aria-valuenow", str(before + 1), timeout=20_000)
     reuse = connect.locator("details.reuse")
     curl, payload = await inspect_memory_examples(reuse, "recall")
     assert payload == {
@@ -90,7 +96,7 @@ async def test_networkle_memory_connect(
     # Chromium exposes the read API on localhost, the HTTP subdomain uses native copy.
     if await page.evaluate("window.isSecureContext"):
         assert await page.evaluate("navigator.clipboard.readText()") == curl
-    await expect(meters.first).to_have_js_property("value", before + 1)
+    await expect(searches).to_have_attribute("aria-valuenow", str(before + 1))
     # Replay only the local API path with the same worker/company as the browser.
     async with _networkle_client(networkle_ui.origin, auth_token_system) as client:
         response = await client.post(f"{NETWORKLE_API_PREFIX}/memory/recall", json=payload)
@@ -153,9 +159,7 @@ async def test_standalone_memory_catalog(
     await expect(bank).to_contain_text("Только чтение")
     await expect(library.locator("[data-bank-add]")).to_have_count(0)
     await expect(library.locator("networkle-memory-connect")).to_have_count(0)
-    meters = library.locator("networkle-memory-allowance progress")
-    await expect(meters).to_have_count(3)
-    before = await meters.first.evaluate("meter => meter.value")
+    searches, before = await _search_allowance(library)
     await bank.locator("[data-bank-connect]").click()
     await expect(library.locator("networkle-memory-connect")).to_have_count(1)
     probe = bank.locator("networkle-memory-probe")
@@ -165,7 +169,7 @@ async def test_standalone_memory_catalog(
     await expect(result.locator("a")).to_have_attribute(
         "href", "http://publication.pravo.gov.ru/document/0001202504250031", timeout=30_000,
     )
-    await expect(meters.first).to_have_js_property("value", before + 1, timeout=20_000)
+    await expect(searches).to_have_attribute("aria-valuenow", str(before + 1), timeout=20_000)
     await result.scroll_into_view_if_needed()
     await page.screenshot(path=OUT / "networkle" / "memory-catalog.png")
     curl, args = await inspect_memory_examples(probe.locator("details.reuse"), "read")
@@ -185,7 +189,7 @@ async def test_standalone_memory_catalog(
     await search.fill("ru-civil-2")
     await expect(library.locator("networkle-memory-connect")).to_have_count(0)
     await expect(library.locator(".probe-item")).to_have_count(0)
-    await expect(meters.first).to_have_js_property("value", before + 1)
+    await expect(searches).to_have_attribute("aria-valuenow", str(before + 1))
     _ = await page.goto(f"{networkle_ui.origin}/networkle/namespaces", wait_until="domcontentloaded")
     await page.locator('networkle-namespaces-page page-header platform-button[icon="book-open"]').click()
     await expect(library).to_be_visible(timeout=30_000)

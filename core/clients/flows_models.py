@@ -42,7 +42,9 @@ type PublicationId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
 
 
 class AssistantBinding(AssistantVersion):
-    publication_id: PublicationId | None = Field(default=None, exclude_if=is_none)
+    publication_id: PublicationId | None = Field(
+        default=None, exclude_if=is_none, description="Publication ID from the selected assistant binding, when present.",
+    )
 
 
 class AssistantAudience(AssistantBinding):

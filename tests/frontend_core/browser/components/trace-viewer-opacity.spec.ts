@@ -266,12 +266,15 @@ describe('platform trace viewer disabled opacity', function () {
         const errorTitle = errorRow.querySelector('.title');
         if (!(errorTitle instanceof HTMLElement) || errorTitle.textContent === null) throw new Error('error title required');
         expect(errorTitle.textContent.trim()).to.equal('Сбой инструмента');
-        const running = shadow(live).querySelector('.badge--running');
-        if (!(running instanceof HTMLElement) || running.textContent === null) throw new Error('running badge required');
-        expect(running.textContent.trim()).to.equal('RUNNING');
-        const pulse = shadow(live).querySelector('.bar-fill--running');
+        const running = shadow(live).querySelector('.dur.running');
+        if (!(running instanceof HTMLElement) || running.textContent === null) throw new Error('running status required');
+        expect(running.textContent.trim()).to.equal(platformRu.trace_viewer.running);
+        expect(running.scrollWidth).to.equal(running.clientWidth);
+        const pulse = shadow(live).querySelector('.bar-cell.running .progress-track');
         if (!(pulse instanceof HTMLElement)) throw new Error('running bar required');
-        expect(getComputedStyle(pulse).animationName).to.equal('traceRunningPulse');
+        expect(getComputedStyle(pulse).height).to.equal('6px');
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        expect(getComputedStyle(pulse).animationName).to.equal(reduced ? 'none' : 'traceRunningPulse');
 
         const liveToggles = toggles(live);
         const rootToggle = liveToggles[0];

@@ -1,4 +1,5 @@
 import { css, html, nothing, type LitElement } from 'lit';
+import { actionRow, toolbarIconAction } from '../styles/shared/button.styles.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { flowUIGlyph } from '../flow-ui/utils/glyph.js';
 import { flowUIText } from '../flow-ui/utils/text.js';
@@ -14,9 +15,9 @@ const repositoryStyles = css`
         max-height: 32dvh; margin: var(--space-2) 0; overflow: auto; background: var(--bg-secondary);
         padding: var(--space-3); border-radius: var(--radius-md); font: var(--text-sm)/1.55 var(--font-mono);
     }
-    .repo-heading, .repo-tools, .repo-file summary { display: flex; align-items: center; gap: var(--space-2); }
-    .repo-tools { gap: var(--space-1); }
-    .repository button { flex: none; inline-size: 34px; block-size: 34px; padding: 0; justify-content: center; border-radius: var(--radius-full); }
+    .repo-heading, .repo-file summary { display: flex; align-items: center; gap: var(--space-2); }
+    .repo-tools { ${actionRow} }
+    .repository button { ${toolbarIconAction} }
     .repo-path { color: var(--text-secondary); flex: 1; min-width: 0; }
     .repository [data-action=repo-confirm], .repository [data-action=repo-change] {
         background: var(--accent-subtle); color: var(--accent);
@@ -32,23 +33,22 @@ const repositoryStyles = css`
     .repository .repo-confirm p { flex-basis: 100%; }
     .repo-confirm .repo-tools { margin-inline-start: auto; }
     .repo-confirm .repo-tools button {
-        inline-size: auto; block-size: auto; min-height: var(--control-height-compact);
+        inline-size: auto; block-size: auto; min-height: var(--toolbar-action-height);
         max-width: 100%; padding: var(--space-2) var(--space-3);
     }
-    .repo-file { position: relative; border-block-start: 1px solid var(--border-subtle); }
-    .repo-file .file-tools { position: absolute; inset-inline-end: 0; top: 2px; }
-    .repo-file summary { border-radius: var(--radius-md); min-height: 38px; padding-block: 0; color: var(--text-primary); font-weight: var(--font-medium); }
-    .repo-file:has(.file-tools) summary { margin-inline-end: 40px; }
-    .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: 80px; }
-    @media (pointer: coarse), (max-width: 560px) {
-        .repository .repo-tools button { min-height: var(--control-min-tap-target); }
-        .repository button { inline-size: var(--platform-bottom-nav-tap-target); block-size: var(--platform-bottom-nav-tap-target); }
-        .repo-file summary { min-height: 48px; }
-        .repo-file:has(.file-tools) summary { margin-inline-end: 48px; }
-        .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: 96px; }
+    .repo-file {
+        --_action-space: calc(var(--toolbar-action-height) + var(--toolbar-action-gap));
+        position: relative; border-block-start: 1px solid var(--border-subtle);
     }
+    .repo-file .file-tools { position: absolute; inset-inline-end: 0; top: 0; }
+    .repo-file summary {
+        border-radius: var(--radius-md); min-height: var(--toolbar-action-height); padding-block: 0;
+        color: var(--text-primary); font-weight: var(--font-medium);
+    }
+    .repo-file:has(.file-tools) summary { margin-inline-end: var(--_action-space); }
+    .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: calc(2 * var(--_action-space)); }
     .repo-file summary:hover { background: var(--bg-secondary); }
-    .repo-file summary span:first-child { flex: 1; min-width: 0; }
+    .repo-file summary span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
     .repo-file summary span:not(:first-child) { font: var(--text-sm) var(--font-mono); }
     .repository .added, .repo-done { color: var(--success); }
     .repository .removed { color: var(--error); }
@@ -65,7 +65,7 @@ const repositoryStyles = css`
     .repo-tools.hunk-tools code { flex: 1; min-width: 0; padding-inline: var(--space-2); }
     @media (max-width: 520px) {
         .repo-tools.hunk-tools code { flex-basis: 100%; padding-block-start: var(--space-2); }
-        .repo-tools.hunk-tools button { flex: 1; min-width: 0; block-size: auto; }
+        .repo-tools.hunk-tools button { flex: 1; min-width: 0; block-size: auto; min-height: var(--toolbar-action-height); }
     }
     .repo-form { display: grid; gap: var(--space-2); padding-block: var(--space-3); }
     .repo-form platform-field, .repo-form p { min-width: 0; }

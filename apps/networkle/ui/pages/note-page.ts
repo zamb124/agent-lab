@@ -22,6 +22,7 @@
  *   - `entity-open` { entityId} → открытие заметки или карточки по типу записи.
  */
 
+import { toolbarIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { activeNoteAnalysis, analysisStartError } from '../_helpers/note-analysis.js';
 import { recordRoute } from '../_helpers/entity-type-ids.js';
 import { centeredPageState } from '../styles/networkle-shared.styles.js';
@@ -123,17 +124,10 @@ export class NetworkleNotePage extends NetworkleNamespacePage {
                 display: none;
             }
             .note-mobile-header-btn {
-                width: var(--toolbar-action-height);
-                height: var(--toolbar-action-height);
+                ${toolbarIconAction}
                 border: none;
-                border-radius: var(--radius-full);
                 background: var(--glass-tint-subtle);
                 color: var(--text-primary);
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                padding: 0;
-                cursor: pointer;
             }
             .note-mobile-header-btn.active {
                 background: var(--accent);

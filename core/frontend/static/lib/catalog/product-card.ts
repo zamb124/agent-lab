@@ -5,6 +5,7 @@
  * компактно вне списка фасета.
  */
 
+import { thumbnail, thumbnailImage } from '../styles/shared/thumbnail.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -37,12 +38,11 @@ export class PlatformCatalogProductCard extends PlatformElement {
                 border-radius: var(--radius-md);
             }
             .thumb {
-                width: 40px; height: 40px; flex-shrink: 0;
-                border-radius: var(--radius-sm); overflow: hidden;
+                ${thumbnail(40)}
                 background: var(--bg-tertiary); color: var(--text-tertiary);
                 display: flex; align-items: center; justify-content: center;
             }
-            .thumb img { width: 100%; height: 100%; object-fit: cover; }
+            .thumb img { ${thumbnailImage} }
             .info { min-width: 0; flex: 1; }
             .name {
                 font-size: var(--text-sm); font-weight: var(--font-medium);

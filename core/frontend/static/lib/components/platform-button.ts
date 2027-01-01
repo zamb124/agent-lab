@@ -153,6 +153,7 @@ export class PlatformButton extends PlatformElement {
         
         :host([toolbar]) { border-radius: var(--radius-full); }
         :host([toolbar]) button.btn { border-radius: inherit; }
+        :host([toolbar]) button.btn:focus-visible { outline-offset: -2px; }
         :host([toolbar][icon-only]) { --platform-button-icon-size: var(--button-height); }
 
         /* The header moves the same command between the row and its action list. */
@@ -165,11 +166,8 @@ export class PlatformButton extends PlatformElement {
             box-shadow: none;
             height: auto;
             min-width: 0;
-            min-height: max(var(--control-height), var(--page-header-action-size, var(--control-min-tap-target)));
             justify-content: flex-start;
             white-space: normal;
-            overflow-wrap: anywhere;
-            line-height: var(--leading-normal);
         }
         :host(:is([slot="more"], [slot="overflow"])) .command-label {
             display: block;
@@ -179,7 +177,7 @@ export class PlatformButton extends PlatformElement {
         :host(:is([slot="more"], [slot="overflow"])[icon-only]) button::after {
             content: attr(aria-label);
         }
-        :host(:is([slot="more"], [slot="overflow"])[danger]) button.btn {
+        :host(:is([slot="more"], [slot="overflow"], [menu-item])[danger]) button.btn {
             color: var(--error);
             --_hover: var(--error-bg);
         }
@@ -188,7 +186,28 @@ export class PlatformButton extends PlatformElement {
             -webkit-text-fill-color: currentColor;
         }
 
-        :host([toolbar][density="compact"]) { --button-height: var(--toolbar-action-height); }
+        :host([toolbar][density="compact"]) {
+            --button-height: var(--toolbar-action-height);
+            --control-min-tap-target: var(--toolbar-action-height);
+        }
+        :host([toolbar]) button > platform-icon,
+        :host([toolbar]) ::slotted(platform-icon) {
+            max-width: var(--toolbar-icon-limit, none);
+            max-height: var(--toolbar-icon-limit, none);
+        }
+        /* Reserve room on both sides so expanded hit areas never overlap. */
+        @media (pointer: coarse), (hover: none) {
+            :host([toolbar][density="compact"]) {
+                --_toolbar-hit-inline: var(--toolbar-hit-extension, 0px);
+                margin-inline: var(--_toolbar-hit-inline);
+            }
+        }
+        :host([toolbar][density="compact"]) button::before {
+            content: '';
+            position: absolute;
+            inset-inline: calc(-1 * var(--_toolbar-hit-inline, 0px));
+            inset-block: calc(-1 * var(--toolbar-hit-extension, 0px));
+        }
         @media (max-width: 767px) {
             :host([icon-only][density="default"]) {
                 --platform-button-icon-size: var(--control-height);
@@ -213,6 +232,7 @@ export class PlatformButton extends PlatformElement {
         block: { type: Boolean, reflect: true },
         ariaLabel: { type: String, attribute: 'aria-label' },
         keyShortcuts: { type: String, attribute: 'aria-keyshortcuts' },
+        popupType: { type: String, attribute: 'aria-haspopup' },
         expandedState: { type: String, attribute: 'aria-expanded' },
         pressedState: { type: String, attribute: 'aria-pressed' },
         primary: { type: Boolean, reflect: true },
@@ -232,6 +252,7 @@ export class PlatformButton extends PlatformElement {
     declare block: boolean;
     declare ariaLabel: string;
     declare keyShortcuts: string | null;
+    declare popupType: string | null;
     declare expandedState: string | null;
     declare pressedState: string | null;
     declare primary: boolean;
@@ -252,6 +273,7 @@ export class PlatformButton extends PlatformElement {
         this.block = false;
         this.ariaLabel = '';
         this.keyShortcuts = null;
+        this.popupType = null;
         this.expandedState = null;
         this.pressedState = null;
         this.primary = false;
@@ -332,6 +354,7 @@ export class PlatformButton extends PlatformElement {
                 aria-busy=${this.loading ? 'true' : nothing}
                 aria-label=${label.length > 0 ? label : nothing}
                 aria-keyshortcuts=${this.keyShortcuts || nothing}
+                aria-haspopup=${this.popupType || nothing}
                 aria-expanded=${this.expandedState === null ? nothing : this.expandedState}
                 aria-pressed=${this.pressedState === null ? nothing : this.pressedState}
                 title=${label && this.parentElement?.localName !== 'platform-help-hint' ? label : nothing}

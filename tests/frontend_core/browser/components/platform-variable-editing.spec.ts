@@ -121,6 +121,13 @@ describe('platform variable-editing', function () {
         expect(changes).to.have.length(3);
         expect(changes[2]).to.deep.equal({ value_kind: 'static', value: 'literal', expression: 'fixed' });
         expect(qs(shadow(el), 'platform-field').value).to.equal('literal');
+        el.readonly = true;
+        await elementUpdated(el);
+        const disabled = qsa(shadow(el), 'button.filter-tag:disabled');
+        expect(disabled).to.have.length(2);
+        expect(qs(shadow(el), '[aria-pressed=true]').textContent).to.equal(tabs[0]!.textContent);
+        disabled[1]!.click();
+        expect(changes).to.have.length(3);
     });
 
     it('keeps the draft with its key on a neighbor update and forgets it on access loss', async () => {

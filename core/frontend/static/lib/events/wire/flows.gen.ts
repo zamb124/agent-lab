@@ -257,6 +257,9 @@ export interface AssistantAudience {
      * Current version from flows.inspect. Stale versions fail.
      */
     "version": string;
+    /**
+     * Publication ID from the selected assistant binding, when present.
+     */
     "publication_id"?: PublicationId | null | undefined;
     "group_name"?: string | null | undefined;
     [key: string]: unknown;
@@ -274,6 +277,9 @@ export interface AssistantChoice {
      * Current version from flows.inspect. Stale versions fail.
      */
     "version": string;
+    /**
+     * Publication ID from the selected assistant binding, when present.
+     */
     "publication_id"?: PublicationId | null | undefined;
     "group_name"?: string | null | undefined;
     "name": string;
@@ -383,6 +389,9 @@ export interface AssistantTrialRequest {
      * Current version from flows.inspect. Stale versions fail.
      */
     "version": string;
+    /**
+     * Publication ID from the selected assistant binding, when present.
+     */
     "publication_id"?: PublicationId | null | undefined;
     /**
      * One message for the assistant.
@@ -1164,6 +1173,19 @@ export interface CodeContractAnalyzeResponse {
 }
 
 /**
+ * CodeDiagnostic
+ */
+export interface CodeDiagnostic {
+    "kind": "exception" | "thrown_value" | "panic" | "returned_error" | "build";
+    "source": SourceRevision;
+    "frames": ExecutionFrame[];
+    "causes": ExceptionCause[];
+    "truncated": boolean;
+    "reason"?: "no_stack" | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * CodeDocumentationPayload
  */
 export interface CodeDocumentationPayload {
@@ -1207,6 +1229,20 @@ export interface CodeEdgeCondition {
 export interface CodeEditorStatePayload {
     "flow_id": string;
     "branch_id"?: string | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * CodeExecutionErrorEnvelope
+ */
+export interface CodeExecutionErrorEnvelope {
+    "service": string;
+    "stage": string;
+    "message": string;
+    "exception_type": string;
+    "diagnostic"?: CodeDiagnostic | null | undefined;
+    "request_id"?: string | null | undefined;
+    "trace_id"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1935,7 +1971,7 @@ export interface DatasourceTestResult {
     [key: string]: unknown;
 }
 
-export type DebugAction = "into" | "over" | "out" | "continue" | "stop";
+export type DebugAction = "into" | "over" | "out" | "continue" | "stop" | "finish";
 
 /**
  * DebugCommand
@@ -1945,6 +1981,17 @@ export interface DebugCommand {
     "pause_id"?: string | null | undefined;
     "action"?: DebugAction | null | undefined;
     "cursor"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * DebugException
+ */
+export interface DebugException {
+    "error": CodeExecutionErrorEnvelope;
+    "call_id": string;
+    "remaining_ms": number;
+    "pause_id": string;
     [key: string]: unknown;
 }
 
@@ -1991,6 +2038,7 @@ export interface DebugPause {
  */
 export interface DebugSession {
     "session_id": string;
+    "break_on_exception"?: boolean | undefined;
     "breakpoints"?: Line[] | undefined;
     [key: string]: unknown;
 }
@@ -2001,6 +2049,7 @@ export interface DebugSession {
 export interface DebugStatus {
     "stale"?: boolean | undefined;
     "pause"?: DebugPause | null | undefined;
+    "exception"?: DebugException | null | undefined;
     "page"?: DebugPage | null | undefined;
     [key: string]: unknown;
 }
@@ -3576,6 +3625,17 @@ export interface EvaluationTurn {
 export type ExceptionAbsorbAllowName = "ValueError" | "TypeError" | "RuntimeError" | "KeyError" | "AttributeError" | "AssertionError" | "LookupError" | "IndexError" | "ZeroDivisionError" | "ImportError" | "ModuleNotFoundError" | "NotImplementedError" | "OSError" | "FileNotFoundError" | "PermissionError" | "ConnectionError" | "TimeoutError" | "JSONDecodeError" | "ToolExecutionError" | "SafeEvalError" | "NodeExecutionError" | "ExternalAPIError" | "MaxRetriesExceededError";
 
 /**
+ * ExceptionCause
+ */
+export interface ExceptionCause {
+    "parent": number | null;
+    "exception_type": string;
+    "message": string;
+    "frames": ExecutionFrame[];
+    [key: string]: unknown;
+}
+
+/**
  * ExecuteRequest
  */
 export interface ExecuteRequest {
@@ -3595,6 +3655,8 @@ export interface ExecuteRequest {
  * ExecuteResponse
  */
 export interface ExecuteResponse {
+    "failures"?: ExecutionFailure[] | undefined;
+    "failure_count"?: number | undefined;
     "success": boolean;
     "input_state"?: Record<string, JsonValue> | null | undefined;
     "output_state"?: Record<string, JsonValue> | null | undefined;
@@ -3638,6 +3700,26 @@ export interface ExecutionExceptionRecord {
      * ID tool_call при source=tool
      */
     "tool_call_id"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * ExecutionFailure
+ */
+export interface ExecutionFailure {
+    "error": CodeExecutionErrorEnvelope;
+    "item_index"?: number | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * ExecutionFrame
+ */
+export interface ExecutionFrame {
+    "function": string;
+    "scope": "user" | "library";
+    "role": "origin" | "creation" | "caller";
+    "location": SourceRange | SourcePoint | SourceLine | MissingLocation;
     [key: string]: unknown;
 }
 
@@ -4298,6 +4380,18 @@ export interface FlowPreviewShareRequest {
  */
 export interface FlowPreviewShareResponse {
     "share_url": string;
+    [key: string]: unknown;
+}
+
+/**
+ * Only version and binding counts leave the service, never a copy of the saved graph.
+ */
+export interface FlowProgramRefresh {
+    "flow_id": string;
+    "previous_version": string;
+    "version": string;
+    "checked": number;
+    "changed": number;
     [key: string]: unknown;
 }
 
@@ -6725,6 +6819,15 @@ export type MCPTransportType = "http" | "sse";
 export type MergeMode = "merge" | "replace";
 
 /**
+ * MissingLocation
+ */
+export interface MissingLocation {
+    "kind": "unavailable";
+    "reason": "external" | "unsupported_location";
+    [key: string]: unknown;
+}
+
+/**
  * MoveChat
  */
 export interface MoveChat {
@@ -8203,12 +8306,50 @@ export interface SimpleEdgeCondition {
 }
 
 /**
+ * SourceLine
+ */
+export interface SourceLine {
+    "kind": "line";
+    "line": number;
+    [key: string]: unknown;
+}
+
+/**
+ * SourcePoint
+ */
+export interface SourcePoint {
+    "kind": "point";
+    "start": number[];
+    [key: string]: unknown;
+}
+
+/**
+ * SourceRange
+ */
+export interface SourceRange {
+    "kind": "range";
+    "start": number[];
+    "end": number[];
+    [key: string]: unknown;
+}
+
+/**
  * SourceResponse
  */
 export interface SourceResponse {
     "path": string;
     "source": string | null;
     "error"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * SourceRevision
+ */
+export interface SourceRevision {
+    "language": "python" | "javascript" | "typescript" | "go" | "csharp";
+    "entrypoint": string;
+    "revision": string;
     [key: string]: unknown;
 }
 
@@ -8937,6 +9078,7 @@ export interface ValidateRequest {
  * ValidateResponse
  */
 export interface ValidateResponse {
+    "execution_error"?: CodeExecutionErrorEnvelope | null | undefined;
     "valid": boolean;
     "program_id"?: string | null | undefined;
     "error"?: string | null | undefined;
@@ -9262,6 +9404,7 @@ export interface FlowsCommandMap {
     "flows/flows/metadata_update_requested": { payload: FlowMetadataRequest; result: FlowMetadataResponse },
     "flows/flows/nodes_bulk_delete_requested": { payload: BulkDeleteNodesRequest; result: BulkDeleteNodesResponse },
     "flows/flows/preview_share_requested": { payload: FlowPreviewShareRequest; result: FlowPreviewShareResponse },
+    "flows/flows/refresh_programs_requested": { payload: FlowsFlowVersionPayload; result: FlowProgramRefresh },
     "flows/flows/reload_from_bundle_requested": { payload: FlowReloadFromBundleRequest; result: ReloadFlowFromBundleResponse },
     "flows/flows/remove_requested": { payload: FlowsFlowIdPayload; result: FlowDeletedResponse },
     "flows/flows/revise_assistant_requested": { payload: AssistantRevisionRequest; result: AssistantRevisionResult },
@@ -9778,6 +9921,9 @@ export interface FlowsEventMap {
     "flows/flows/preview_share_failed": PlatformCommandEventPayload,
     "flows/flows/preview_share_requested": PlatformCommandEventPayload,
     "flows/flows/preview_share_succeeded": PlatformCommandEventPayload,
+    "flows/flows/refresh_programs_failed": PlatformCommandEventPayload,
+    "flows/flows/refresh_programs_requested": PlatformCommandEventPayload,
+    "flows/flows/refresh_programs_succeeded": PlatformCommandEventPayload,
     "flows/flows/reload_from_bundle_failed": PlatformCommandEventPayload,
     "flows/flows/reload_from_bundle_requested": PlatformCommandEventPayload,
     "flows/flows/reload_from_bundle_succeeded": PlatformCommandEventPayload,

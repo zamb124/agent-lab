@@ -11,9 +11,12 @@ CSS: str = """.cl{display:flex;justify-content:space-between;align-items:center;
 .cl .s{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .mg{margin:16px 0}
 .mg.nest{margin:12px 0 4px 14px;padding-left:12px;border-left:2px solid var(--line)}
-.pfav{right:60px}
-.pfav.on{color:var(--accent)}
-.pfav svg{width:18px;height:18px;fill:currentColor}
+.product-head{position:relative;display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--toolbar-group-gap);margin-bottom:var(--space-4)}
+.product-head h2{flex:1 1 11rem;min-width:0;margin:0;overflow-wrap:anywhere}
+.product-actions{display:flex;margin-inline-start:auto;align-items:center;gap:var(--toolbar-group-gap)}
+.product-actions .fav{position:static}
+.product-head.with-photo{display:block}
+.with-photo .product-actions{position:absolute;top:var(--space-2);right:var(--space-2)}
 .mg-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:10px}
 .mg-h b{font-size:15px}
 .mg-r{font-size:12px;color:var(--warn);white-space:nowrap}
@@ -126,9 +129,11 @@ function renderCust(){if(!cust)return;const p=byId(cust.pid);if(!p)return;
   const ok=selValid(p);const u=unitPrice(p,cust.sel);
   const unavailable=p.is_available===false;
   document.getElementById('cpanel').innerHTML=
-    `<button class="pshare" onclick="shareProduct('${p.id}')" aria-label="Поделиться">${SHARE_ICON}</button>`+
-    (FAV_ON?`<button class="pshare pfav${FAVS.has(p.id)?' on':''}" data-fav="${p.id}" onclick="toggleFav('${p.id}')" aria-label="В избранное">${ic('heart')}</button>`:'')+
-    `${photo(p.photo_file_id,'phero','lg')}<h2>${esc(p.name)}${tags(p)}${portionOf(p)}</h2>`+
+    `<div class="product-head${p.photo_file_id?' with-photo':''}">${photo(p.photo_file_id,'phero','lg')}
+       <h2>${esc(p.name)}${tags(p)}${portionOf(p)}</h2>
+       <div class="product-actions">${favBtn(p)}
+         <button class="store-action pshare" onclick="shareProduct('${p.id}')" aria-label="Поделиться">${SHARE_ICON}</button>
+       </div></div>`+
     `${p.description?`<p class="pdesc">${esc(p.description)}</p>`:''}`+
     compositionHtml(p)+
     nutriHtml(p,cust.sel)+

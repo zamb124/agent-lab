@@ -233,7 +233,7 @@ class FlowsClient:
                 "branch_id": resolved_branch_id,
                 "node_id": node_id,
             },
-            apply_label="Применить изменение",
+            apply_label="Применить",
         )
         return {
             "success": True,
@@ -316,15 +316,17 @@ class FlowsClient:
             state=state,
             idempotency_key=idempotency_key,
         )
+        before = require_json_object(action.preview["flow_before"], "flow_before")
+        previous = {field: before[field] for field in ("name", "description") if field in patch and before.get(field)}
         _ = show_action_preview(
             state,
             card_id=f"flows-flow-preview-{action.pending_action_id}",
-            title=f"Настройки агента «{flow_id}»",
+            title="Настройки агента",
             summary="Проверьте изменения перед сохранением.",
-            parameters={"flow_changes": patch},
+            parameters={"flow_changes": patch, "previous": previous},
             apply_action="apply_pending_action",
             apply_payload={"pending_action_id": action.pending_action_id, "flow_id": flow_id},
-            apply_label="Применить изменение",
+            apply_label="Применить",
         )
         return {
             "success": True,

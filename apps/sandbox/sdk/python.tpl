@@ -1,11 +1,13 @@
 import __future__
 import asyncio
+import linecache
 import traceback
 import importlib.util
 import inspect
 import json
 import os
 import sys
+from collections import deque
 from functools import partial
 from types import ModuleType
 
@@ -58,6 +60,48 @@ async def dispatch(root, methods, method, /, **kwargs):
     return await capability("tools." + method if root == "tools" else methods[method], **kwargs)
 
 
+def failure(exc, seen, depth=0):
+    seen.add(id(exc))
+    rows = deque(maxlen=65)
+    tb = exc.__traceback__
+    while tb:
+        module = tb.tb_frame.f_globals
+        if module is not globals() and (rows or module.get("__name__") == "user"):
+            rows.append(tb)
+        tb = tb.tb_next
+    frames = []
+    for tb in reversed(rows):
+        code = tb.tb_frame.f_code
+        site = {"function": code.co_name[:128], "line": tb.tb_lineno}
+        if tb.tb_frame.f_globals.get("__name__") != "user":
+            site["external"] = True
+        else:
+            location = traceback.extract_tb(tb, limit=1)[0]
+            if location.colno is not None and location.end_colno is not None:
+                def column(line, offset):
+                    prefix = linecache.getline(code.co_filename, line).encode("utf-8")[:offset]
+                    return len(prefix.decode("utf-8").encode("utf-16-le")) // 2 + 1
+                site["column"] = column(tb.tb_lineno, location.colno)
+                site["end"] = [location.end_lineno, column(location.end_lineno, location.end_colno)]
+        frames.append(site)
+    try:
+        message = str(exc)[:4096]
+    except Exception:
+        message = type(exc).__name__
+    report = {"message": message, "exception_type": type(exc).__name__, "kind": "exception", "frames": frames}
+    related = exc.__cause__
+    if related is None and not exc.__suppress_context__:
+        related = exc.__context__
+    causes = exc.exceptions if isinstance(exc, BaseExceptionGroup) else ([related] if related is not None else [])
+    report["causes"] = []
+    for child in causes:
+        if depth == 4 or len(seen) >= 9 or id(child) in seen:
+            report["truncated"] = True
+            break
+        report["causes"].append(failure(child, seen, depth + 1))
+    return report
+
+
 async def main():
     spec = importlib.util.spec_from_file_location("user", "user.py")
     user = importlib.util.module_from_spec(spec)
@@ -92,6 +136,5 @@ except FlowInterrupt as exc:
 except Interrupt as exc:
     response = {"status": "interrupted", "interrupt": exc.args[0]}
 except Exception as exc:
-    response = {"failure": {"message": str(exc) or type(exc).__name__, "exception_type": type(exc).__name__,
-                            "traceback": traceback.format_exc()}}
+    response = {"failure": failure(exc, set())}
 print("result", json.dumps({**response, "state": state}, ensure_ascii=False, allow_nan=False), file=calls, flush=True)

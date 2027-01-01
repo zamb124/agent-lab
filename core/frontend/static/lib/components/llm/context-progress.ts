@@ -1,5 +1,5 @@
 import { css, html, nothing } from 'lit';
-import { progressStyles, renderProgress } from '../progress.js';
+import { compactProgressTrack, progressStyles, renderProgress } from '../progress.js';
 import { contextMark } from './context-mark.js';
 
 /** One stable live region. Only the progressbar exposes changing values to assistive technology. */
@@ -18,6 +18,7 @@ export function renderContextProgress(label: string, percent?: number) {
 export const contextProgressStyles = css`
     ${progressStyles}
     .context-progress {
+        --progress-fill: currentColor;
         --context-paper: var(--bg-primary);
         display: flex; align-items: center; gap: var(--space-3);
         width: 22rem; max-width: 100%; box-sizing: border-box;
@@ -35,8 +36,7 @@ export const contextProgressStyles = css`
     }
     .summary-label [role=status] { color: var(--text-primary); }
     .summary-label [aria-hidden] { font-variant-numeric: tabular-nums; font-size: var(--text-xs); }
-    .context-progress .progress-track { block-size: 3px; background: color-mix(in srgb, currentColor 15%, transparent); }
-    .context-progress .progress-track > span { border-radius: inherit; background: currentColor; }
+    .context-progress .progress-track { ${compactProgressTrack} }
     @media (prefers-reduced-motion: no-preference) {
         .context-progress { --cycle: calc(var(--motion-duration-loading) * 2); }
         .context-progress .snippet, .context-progress .note, .context-progress .glint {

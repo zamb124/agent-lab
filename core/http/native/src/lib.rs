@@ -1,4 +1,5 @@
 //! Shared transport policy. The Python and Rust executors pass measurements, never credentials.
+use sha2::{Digest, Sha256};
 use url::Url;
 
 fn endpoint(url: &Url) -> Option<(&str, &str, u16)> {
@@ -67,6 +68,12 @@ impl ProxyAddress {
             return None;
         }
         Some(Self { url, connect_only })
+    }
+
+    /// One opaque id for preference data, admission and a guarded second connection.
+    pub fn route_id(&self) -> Option<String> {
+        let origin = canonical_origin(&self.url)?;
+        Some(format!("{:x}", Sha256::digest(origin.as_bytes())))
     }
 
     pub fn permits_destination(&self, secure: bool, authenticated: bool) -> bool {
@@ -162,6 +169,15 @@ mod tests {
         }
         assert!(!trusted_url("http://proxy.test"));
     }
+    #[test]
+    fn route_id_matches_stored_connection_history() {
+        let id = |raw| ProxyAddress::parse(raw, false).unwrap().route_id().unwrap();
+        let stored = "ebf58578d4d1e0cfd8142d09341a8a20b17b3064da899ad12a97b10c949f6435";
+        assert_eq!(id("https://proxy.test"), stored);
+        assert_eq!(id("https://PROXY.test.:443/"), stored);
+        assert_ne!(id("https://proxy.test:8443"), stored);
+    }
+
     #[test]
     fn proxy_approval_and_transport_obey_the_same_destination_policy() {
         for raw in [

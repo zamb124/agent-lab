@@ -10,6 +10,7 @@ mod permit;
 mod plan;
 mod recovery;
 mod response;
+mod settlement;
 mod storage;
 
 use crate::{
@@ -364,16 +365,17 @@ async fn dispatch(
         }
         let mut receipt = Receipt::new(g.clone(), context.clone(), op.to_owned(), &shape);
         let local_chat = admission.get("local").is_some() && call.get("inference_digest").is_some();
-        let bound = if expected.is_some_and(|grant| !grant.accepts(&mut admission)) {
-            None
+        let bound = if let Some(plan) = expected {
+            plan.bind(admission, &shape, path, &mut data, &mut receipt)
         } else if local_chat {
             g.replica
                 .as_ref()
                 .and_then(|replica| replica.chat_route(turn.as_ref()?, &call, &admission))
+                .map(|route| (route, None))
         } else {
-            Route::bind(admission, &shape, path, &mut data)
+            Route::bind(admission, &shape, path, &mut data).map(|route| (route, None))
         };
-        let Some(route) = bound else {
+        let Some((route, backup)) = bound else {
             receipt.finish(Outcome::Rejected).await?;
             return Err(UNAVAILABLE);
         };
@@ -383,6 +385,7 @@ async fn dispatch(
         receipt.needs_usd = route.needs_usd;
         let delivery = attempts::Delivery {
             route: &route,
+            backup,
             data: &data,
             upload: upload.as_ref(),
             deadline,

@@ -97,7 +97,8 @@ class HandoffOrchestratorService:
                 + "(dependency flow is not installed in the company; for bundle agents — "
                 + "reload-from-bundle of the parent with depends_on_flow_ids)"
             )
-        return body.model_copy(update={"target_name": flow_config.name})
+        question = body.question.replace(f"«{body.target_flow_id}»", f"«{flow_config.name}»", 1)
+        return body.model_copy(update={"target_name": flow_config.name, "question": question})
 
     def assert_handoff_depth_allowed(self, parent_state: ExecutionState) -> int:
         child_depth = parent_state.handoff_depth + 1
@@ -205,6 +206,24 @@ class HandoffOrchestratorService:
                 span_id=span_id,
             ),
         )
+
+    async def show_child_prompt(self, child: ExecutionState, prompt: str) -> None:
+        """The initial child task has no browser subscriber. Keep replies routed through the parent."""
+        if not child.handoff_parent_session_id or not prompt.strip():
+            return
+        parent = await self._workflow_runtime.get_state(child.handoff_parent_session_id)
+        if not parent or not parent.interrupt or not isinstance(parent.interrupt.body, HandoffInterrupt):
+            return
+        current = await self.require_handoff_child(parent)
+        if current.session_id != child.session_id or current.task_id != child.task_id:
+            return
+        company = require_context().active_company
+        if company is None:
+            raise ValueError("Handoff requires an active company")
+        # Only the public prompt crosses the session boundary. Never relay child metadata or variables.
+        body = parent.interrupt.body.model_copy(update={"question": prompt})
+        emitter = Emitter(self._a2a_projection, parent, company_id=company.company_id)
+        await emitter.emit_interrupt(parent.interrupt.model_copy(update={"body": body}))
 
     async def kickoff_child_flow(
         self,

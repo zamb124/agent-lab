@@ -206,12 +206,13 @@ async def test_requesty_key_scoped_free_pool(
             failed = await service.refresh_free_pool()
             assert failed["catalog_failures"] == ["requesty"]
             assert "test-requesty" not in str(failed)
-            assert await cache.read_records(llm) == [selected]
+            assert await cache.read_records(llm) == []
             rows[:] = [{**free, "output_price": 1}]
             assert await service.sync_models_by_provider("requesty") == 1
             assert await cache.read_records(llm) == []
             rows[:] = [free]
             assert await service.sync_models_by_provider("requesty") == 1
+            assert (await cache.rescore())["providers"] == ["requesty"]
             assert await cache.read_records(llm) == [selected]
             rows.clear()
             assert await service.sync_models_by_provider("requesty") == 0

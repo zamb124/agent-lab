@@ -302,6 +302,22 @@ describe('Sync call overlay', () => {
         });
     }
 
+    it('keeps screen sharing actions square and separated on narrow screens', async () => {
+        await setViewport({width: 320, height: 568});
+        const el = await overlay();
+        el._screenOn = true;
+        await elementUpdated(el);
+        const row = qs(shadow(el), '.local-share-pip-actions');
+        const stop = qs(row, 'button:first-child').getBoundingClientRect();
+        const hide = qs(row, 'button:last-child').getBoundingClientRect();
+        expect(stop.height).to.be.at.least(44);
+        expect(stop.width).to.equal(stop.height);
+        expect(hide.width).to.equal(stop.width);
+        expect(hide.top).to.equal(stop.top);
+        expect(hide.left - stop.right).to.be.at.least(4);
+        expect(row.scrollWidth).to.equal(row.clientWidth);
+    });
+
     it('shows live participation, prices a pinned note as STT and restricts guests', async () => {
         await setViewport({width: 320, height: 568});
         platformWs.request = async () => prices('Альфа', '0');

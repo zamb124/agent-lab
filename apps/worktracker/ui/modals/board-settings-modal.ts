@@ -2,6 +2,7 @@
  * BoardSettingsModal — название доски, колонки и маппинг на статусы WorkItem.
  */
 
+import { actionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { sectionCaption } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
@@ -162,9 +163,7 @@ export class WorktrackerBoardSettingsModal extends PlatformFormModal {
             }
             .column-index { ${sectionCaption} }
             .column-actions {
-                display: flex;
-                align-items: center;
-                gap: var(--space-1);
+                ${actionRow}
             }
             .column-fields {
                 display: grid;

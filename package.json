@@ -42,6 +42,7 @@
     "@codemirror/view": "^6.44.4",
     "@js-temporal/polyfill": "0.5.1",
     "@lezer/common": "^1.5.4",
+    "@noble/hashes": "2.5.1",
     "@open-wc/testing": "^5.0.0",
     "@tauri-apps/cli": "2.13.1",
     "@types/mocha": "^10.0.10",

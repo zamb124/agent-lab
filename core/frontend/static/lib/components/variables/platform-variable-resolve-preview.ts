@@ -2,6 +2,7 @@
  * Resolve preview — effective variable values for executor context.
  */
 
+import { responsiveColumns } from '../../styles/shared/grid.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -92,7 +93,7 @@ export class PlatformVariableResolvePreview extends PlatformElement {
         :host { display: block; }
         .grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            ${responsiveColumns('auto-fit', 160)}
             gap: var(--space-2);
             margin-bottom: var(--space-3);
         }

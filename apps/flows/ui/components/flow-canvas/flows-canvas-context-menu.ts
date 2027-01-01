@@ -12,9 +12,10 @@
  * Закрытие — `this.emit('close')`.
  */
 
-import { menuItem, menuSurface } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { menuList } from '@platform/lib/styles/shared/action-menu.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 
@@ -101,18 +102,14 @@ export class FlowsCanvasContextMenu extends PlatformElement {
                 left: 0;
                 top: 0;
                 z-index: 50;
-                min-width: 220px;
-                ${menuSurface}
+                min-width: min(220px, calc(100vw - var(--space-4)));
+                max-width: calc(100vw - var(--space-4));
+                max-height: calc(100dvh - var(--space-4));
+                overflow: auto;
+                ${menuList}
                 color: var(--text-primary);
                 user-select: none;
             }
-            .item {
-                ${menuItem}
-                transition: background var(--motion-duration-micro);
-            }
-            .item:hover { background: var(--glass-solid-medium); }
-            .item[data-danger] { color: var(--error); }
-            .item[data-danger]:hover { background: var(--error-bg); }
             .separator {
                 height: 1px;
                 margin: var(--space-1) 0;
@@ -191,14 +188,13 @@ export class FlowsCanvasContextMenu extends PlatformElement {
             ${this._items().map((item) => item.kind === 'separator'
                 ? html`<div class="separator"></div>`
                 : html`
-                    <div
-                        class="item"
-                        ?data-danger=${'danger' in item && item.danger === true}
+                    <platform-button menu-item block variant="ghost" class="item"
+                        ?danger=${'danger' in item && item.danger === true}
                         @click=${() => this._activate(item)}
                     >
                         <platform-icon name=${item.icon} size="14"></platform-icon>
                         <span class="label">${this._label(item.kind)}</span>
-                    </div>
+                    </platform-button>
                 `)}
         `;
     }

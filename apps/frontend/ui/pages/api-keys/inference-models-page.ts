@@ -6,6 +6,9 @@
  * фабрикам — только через helpers `PlatformPage`.
  */
 
+import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
+import { labelBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { html, css, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
@@ -47,15 +50,15 @@ export class LinnexLocalModelsPage extends PlatformPage {
                 min-height: 0;
             }
             .add-card, .model-card {
+                ${cardFrame}
                 background: var(--glass-solid-medium);
                 border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
                 box-shadow: var(--glass-shadow-subtle);
                 padding: var(--space-4);
             }
             .add-card {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+                ${responsiveColumns('auto-fit', 180)}
                 gap: var(--space-3);
                 align-items: end;
             }
@@ -64,7 +67,7 @@ export class LinnexLocalModelsPage extends PlatformPage {
             .token-limits {
                 grid-column: 1 / -1;
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+                ${responsiveColumns('auto-fit', 220)}
                 gap: var(--space-3);
                 align-items: center;
                 padding: var(--space-3);
@@ -78,7 +81,7 @@ export class LinnexLocalModelsPage extends PlatformPage {
             }
             .models-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+                ${responsiveColumns('auto-fill', 320)}
                 gap: var(--space-3);
             }
             .model-card {
@@ -94,15 +97,8 @@ export class LinnexLocalModelsPage extends PlatformPage {
                 justify-content: space-between;
                 gap: var(--space-2);
             }
-            .badge {
-                flex-shrink: 0;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                border-radius: var(--radius-full);
-                padding: 0 var(--space-3);
-                height: 26px;
-                font-size: var(--text-xs);
+            .status-badge {
+                ${labelBadge}
                 font-weight: var(--font-semibold);
                 border: 1px solid var(--border-subtle);
                 color: var(--text-primary);
@@ -453,7 +449,7 @@ export class LinnexLocalModelsPage extends PlatformPage {
             <article class="model-card">
                 <div class="model-header">
                     <h3 class="model-title">${name}</h3>
-                    <span class="badge status-${item.status}">${this.t(`models.status_${item.status}`)}</span>
+                    <span class="status-badge status-${item.status}">${this.t(`models.status_${item.status}`)}</span>
                 </div>
 
                 <div class="meta-row">
@@ -503,7 +499,7 @@ export class LinnexLocalModelsPage extends PlatformPage {
                 ${item.candidate_status && item.candidate_status !== 'idle' ? html`
                     <div role="status" class="meta-value">
                         ${this.t('models.replacement')} · ${item.candidate_source}
-                        <span class="badge status-${item.candidate_status}">${this.t(`models.status_${item.candidate_status}`)}</span>
+                        <span class="status-badge status-${item.candidate_status}">${this.t(`models.status_${item.candidate_status}`)}</span>
                         ${item.candidate_id && item.status === 'ready' ? html`
                             <platform-button variant="ghost" ?disabled=${this._cancel.busy}
                                 @click=${() => this._cancel.run({ model_id: id, candidate_id: item.candidate_id })}>

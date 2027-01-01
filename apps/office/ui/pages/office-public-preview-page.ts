@@ -2,6 +2,7 @@
  * OfficePublicPreviewPage — anonymous preview по /documents/p/:token.
  */
 
+import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { pageTitleStyles } from '@platform/lib/styles/shared/page-title.styles.js';
@@ -116,7 +117,7 @@ export class OfficePublicPreviewPage extends PlatformPage {
             }
             .catalog-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+                ${responsiveColumns('auto-fill', 220)}
                 gap: var(--space-3);
                 padding: var(--island-page-inset);
             }

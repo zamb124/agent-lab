@@ -18,6 +18,7 @@
  * i18n namespace: 'platform'.
  */
 
+import { countBadge } from '../styles/shared/badge.styles.js';
 import { html, css } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
@@ -25,7 +26,7 @@ import { TEAM_EVENTS } from '../events/reducers/team.js';
 import type { TeamState } from '../events/reducers/team.js';
 import type { AuthState } from '../events/reducers/auth.js';
 import type { SelectController } from '../events/select-controller.js';
-import { UserAvatar } from './user-avatar.js';
+import { avatarFrame, UserAvatar } from './user-avatar.js';
 import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import { isPlainRecord } from '../events/payload.js';
 
@@ -103,6 +104,7 @@ export class PlatformUserChip extends PlatformElement {
             }
 
             .chip {
+                box-sizing: border-box;
                 display: inline-flex;
                 align-items: center;
                 gap: var(--space-2);
@@ -127,25 +129,11 @@ export class PlatformUserChip extends PlatformElement {
             }
 
             .avatar {
-                flex-shrink: 0;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 24px;
-                height: 24px;
-                border-radius: 50%;
+                ${avatarFrame(24)}
                 background: var(--accent-subtle);
                 color: var(--accent);
                 font-size: var(--text-xs);
                 font-weight: var(--font-semibold);
-                overflow: hidden;
-            }
-
-            .avatar img {
-                width: 100%;
-                height: 100%;
-                object-fit: cover;
-                border-radius: 50%;
             }
 
             .body {
@@ -155,21 +143,22 @@ export class PlatformUserChip extends PlatformElement {
                 line-height: 1.2;
             }
 
+            .name, .email {
+                white-space: var(--user-chip-white-space, nowrap);
+                overflow-wrap: anywhere;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+
             .name {
                 color: var(--text-primary);
                 font-size: var(--text-sm);
                 font-weight: var(--font-medium);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
             }
 
             .email {
                 color: var(--text-tertiary);
                 font-size: var(--text-xs);
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
             }
 
             .unknown .name {
@@ -178,26 +167,15 @@ export class PlatformUserChip extends PlatformElement {
             }
 
             :host([size="md"]) .avatar {
-                width: 32px;
-                height: 32px;
+                ${avatarFrame(32)}
                 font-size: var(--text-sm);
             }
 
             .work-count {
-                flex-shrink: 0;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
+                ${countBadge}
                 text-decoration: none;
-                box-sizing: border-box;
-                min-width: 20px;
-                height: 20px;
-                padding: 0 6px;
-                border-radius: var(--radius-full);
                 background: var(--accent);
                 color: var(--text-on-accent);
-                font-size: var(--text-xs);
-                font-weight: var(--font-semibold);
                 border: none;
                 cursor: pointer;
             }
@@ -322,22 +300,19 @@ export class PlatformUserChip extends PlatformElement {
                 </span>
             `;
         }
-        const interactive = this.interactive;
         const showEmail = this.size === 'md' && user.email;
+        const content = html`
+            <span class="avatar" aria-hidden="true">${this.avatar.render(user)}</span>
+            <span class="body">
+                <span class="name">${user.name}</span>
+                ${showEmail ? html`<span class="email">${user.email}</span>` : null}
+            </span>
+        `;
         return html`
-            <button
-                type="button"
-                class=${interactive ? 'chip interactive surface-action' : 'chip'}
-                ?disabled=${!interactive}
-                title=${user.name}
-                @click=${this._onClick}
-            >
-                <span class="avatar" aria-hidden="true">${this.avatar.render(user)}</span>
-                <span class="body">
-                    <span class="name">${user.name}</span>
-                    ${showEmail ? html`<span class="email">${user.email}</span>` : null}
-                </span>
-            </button>
+            ${this.interactive
+                ? html`<button type="button" class="chip interactive surface-action" title=${user.name}
+                      @click=${this._onClick}>${content}</button>`
+                : html`<span class="chip" title=${user.name}>${content}</span>`}
             ${this._renderWorkCountBadge(user)}
         `;
     }

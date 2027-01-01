@@ -1,9 +1,12 @@
 //! Bind application admission to one immutable selection before any reservation.
 //! The publisher resolves deployment priorities. A request can only narrow its output.
+use super::settlement::Direct;
 use super::{DENIED, Failure, UNAVAILABLE};
+use crate::{admission::Route, providers::Operation, transport::Egress};
 use linnex_billing_core::admission::{
     Selection, destination_digest, scope_digest, selection_digest,
 };
+use linnex_http_core::order::Order;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -20,6 +23,8 @@ pub(super) struct Plan<'a> {
     publication_id: &'a str,
     scope_digest: String,
     selection_digest: Option<String>,
+    #[serde(rename = "settlement_digest", skip_serializing_if = "Option::is_none")]
+    direct: Option<Direct>,
     targets: Vec<Target<'a>>,
     #[serde(skip)]
     selected: usize,
@@ -27,13 +32,24 @@ pub(super) struct Plan<'a> {
     origin: &'static str,
     #[serde(skip)]
     destination: &'a str,
+    #[serde(skip)]
+    order: Order,
 }
 
 pub(super) struct Expected {
+    authority: super::identity::Authority,
     origin: &'static str,
     destination: String,
     connection: String,
     scope: String,
+    order: Order,
+    direct: Option<Direct>,
+}
+
+pub(super) struct Backup {
+    pub authority: super::identity::Authority,
+    pub egress: Egress,
+    pub proof: String,
 }
 
 fn text(field: &Value) -> Result<&str, Failure> {
@@ -154,27 +170,83 @@ impl<'a> Plan<'a> {
                 request.retry,
                 attempt,
             ),
+            direct: None,
             selection_digest: (!terms.is_empty()).then(|| selection_digest(&terms)),
             targets,
             selected: attempt,
             origin,
             destination: destination.ok_or(UNAVAILABLE)?,
+            order: Order::from_policy(text(&choices[aliases[attempt]]["effective_mode"])?)
+                .ok_or(UNAVAILABLE)?,
         })
     }
 
-    pub(super) fn expected(self) -> Expected {
+    pub(super) fn authorize_receipt(
+        &mut self,
+        store: &super::recovery::Recovery,
+        id: &str,
+        endpoint: &str,
+    ) {
+        if self.origin == "company" && self.order.primary == linnex_http_core::order::Route::Direct
+        {
+            self.direct = Some(store.direct_grant(id, endpoint));
+        }
+    }
+
+    pub(super) fn expected(self, authority: super::identity::Authority) -> Expected {
         Expected {
+            authority,
             origin: self.origin,
             destination: self.destination.to_owned(),
             connection: self.targets[self.selected].connection_revision.to_owned(),
             scope: self.scope_digest,
+            direct: self.direct,
+            order: self.order,
         }
     }
 }
 
 impl Expected {
-    // Remove only the two private fields. Route::bind still rejects any unknown grant fields.
-    pub(super) fn accepts(self, grant: &mut Value) -> bool {
+    pub(super) fn bind(
+        self,
+        mut grant: Value,
+        operation: &Operation,
+        path: &str,
+        data: &mut Value,
+        receipt: &mut super::Receipt,
+    ) -> Option<(Route, Option<Backup>)> {
+        if !self.accepts(&mut grant) {
+            return None;
+        }
+        let backup = if grant["can_replace_proxy"] == true {
+            let fields = grant.as_object_mut()?;
+            Some(Backup {
+                authority: self.authority,
+                egress: serde_json::from_value(fields.remove("alternate")?).ok()?,
+                proof: digest(&fields.remove("replacement_proof")?)
+                    .ok()?
+                    .to_owned(),
+            })
+        } else {
+            None
+        };
+        let route = Route::bind(grant, operation, path, data)?;
+        // A missing second proxy may narrow an order. It may never change the first hop.
+        if self.order.primary != route.egress.kind()
+            || backup.as_ref().is_some_and(|b| {
+                self.order.alternate != Some(b.egress.kind())
+                    || !b.egress.can_replace(&route.egress, route.direct_backup)
+            })
+        {
+            return None;
+        }
+        if backup.is_none() {
+            receipt.direct = self.direct;
+        }
+        Some((route, backup))
+    }
+
+    fn accepts(&self, grant: &mut Value) -> bool {
         let Some(fields) = grant.as_object_mut() else {
             return false;
         };

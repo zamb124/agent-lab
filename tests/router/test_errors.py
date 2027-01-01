@@ -48,6 +48,25 @@ async def test_provider_failure(router_url: Router, status: int, public: int, co
     assert sends == ["Bearer provider-key"] and len(receipts) == 1
     assert receipts[0]["operation_id"] == result.headers["x-request-id"]
     assert receipts[0]["outcome"] == ("unknown" if status >= 500 or status == 408 else "rejected")
+    assert "provider_retry_after" not in receipts[0]
+
+
+@pytest.mark.parametrize(("status", "delay", "expected"), [
+    (429, "12", 12), (402, "34", 34), (429, "bad value", 60), (429, "0", 1),
+    (429, "999999999", 60), (404, "9", None),
+])
+async def test_free_pause_is_bounded_and_only_for_exhausted_accounts(
+    router_url: Router, status: int, delay: str, expected: int | None,
+) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        result = await client.post("chat/completions", headers={"authorization": "Bearer managed-free"}, json={
+            "model": "test/chat", "messages": [{"role": "user", "content": "test"}],
+            "fixture_status": status, "fixture_delay": delay,
+        })
+    assert result.status_code == status and len(sends) == len(receipts) == 1
+    assert receipts[0]["outcome"] == "rejected"
+    assert receipts[0].get("provider_retry_after") == expected
 
 
 async def test_input_failures_before_admission(router_url: Router) -> None:

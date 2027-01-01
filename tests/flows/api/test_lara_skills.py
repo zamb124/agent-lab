@@ -104,6 +104,8 @@ async def test_lara_every_effective_branch_keeps_full_roots(
         "worktracker",
         "docs",
         "node_helper",
+        "code_helper",
+        "stock",
     } <= set(branches)
     assert "inference" not in branches
     docs_branch = branches["docs"]
