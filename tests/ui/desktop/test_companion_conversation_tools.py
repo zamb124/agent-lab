@@ -39,6 +39,9 @@ async def test_lara_local_files(desktop: DesktopBridge, tmp_path: Path, request:
             await expect(card).to_contain_text(name, timeout=40_000)
             if name in {"local_delete", "local_upload_file"}:
                 await expect(card.locator(".always")).to_have_count(0)
+            if name == "local_shell":
+                await expect(card.locator("pre")).to_have_text(str(commands[name]["command"]))
+                await expect(card.locator(".tool")).to_be_visible()
             choice = "allow" if allow else "deny"
             _ = await card.screenshot(path=tmp_path / f"device-{name}-{choice}.png", animations="disabled")
             await card.locator(f"button.{choice}").click()
@@ -70,13 +73,17 @@ async def test_lara_local_files(desktop: DesktopBridge, tmp_path: Path, request:
 
     original = "documents/отчёт.txt"
     data = await turn(
-        "Найди отчёт и заметки, проверь продажи и остатки.", "В отчёте рост на 12%. Нашла заметку и остатки.",
+        "Найди отчёт и заметки, проверь продажи.", "В отчёте рост на 12%. Нашла заметку.",
         local_list_dir={"path": "."}, local_glob={"pattern": "**/*"},
         local_grep={"pattern": "поставщику", "path": "documents"}, local_read={"path": original},
-        local_shell={"command": "cat data.csv", "timeout_seconds": 10},
     )
     assert "documents" in data["local_list_dir"] and original in data["local_glob"]
-    assert "notes.md" in data["local_grep"] and "12%" in data["local_read"] and "A-1;10" in data["local_shell"]
+    assert "notes.md" in data["local_grep"] and "12%" in data["local_read"]
+    stock = await turn(
+        "Прочитай остатки из data.csv командой cat.", "На складе 10 штук A-1.",
+        decisions=(("local_shell", True),), local_shell={"command": "cat data.csv", "timeout_seconds": 10},
+    )
+    assert "A-1;10" in stock["local_shell"]
     source, target = "сводка.txt", "Архив/итог.txt"
     _ = await turn(
         "Создай сводку и папку архива.", "Сводка и папка готовы.",

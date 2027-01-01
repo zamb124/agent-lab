@@ -960,7 +960,7 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
         return renderAccessGrantRow({
             icon: grantIconName(typeof grant.grant_type === 'string' ? grant.grant_type : ''),
             target,
-            role: this.t(`namespace_modal.grants_role_${typeof grant.role === 'string' ? grant.role : ''}`),
+            role: this.t(`grant_picker.role_${typeof grant.role === 'string' ? grant.role : ''}`),
             revokeLabel: this.t('namespace_modal.grants_revoke'),
             busy: this._grantRevokeOp.busy,
             onRevoke: () => {
@@ -975,7 +975,7 @@ export class NetworkleNamespaceModal extends PlatformFormModal {
 
     _renderGrantForm() {
         const busy = this._grantCreateOp.busy;
-        const t = (key: string) => this.t(`namespace_modal.grants_${key}`);
+        const t = this.t.bind(this);
         return html`
             <div class="grant-form">
                 <div class="field-label">${this.t('namespace_modal.grants_add_title')}</div>

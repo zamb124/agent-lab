@@ -7,6 +7,7 @@ from playwright.async_api import Page, expect
 
 from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.flows.agent_skills_harness import text_response, tool_call
+from tests.sandbox.evidence import observe
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_api_delete_flow,
@@ -32,7 +33,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.usefixtures("tas
 @pytest.mark.timeout(140)
 async def test_builtin_handoff_question_returns_to_parent(
     flows_ui: AppUI, ui_page_system: Page, mock_llm_redis: SeedMockLLM,
-    auth_token_system: str, unique_id: str, tmp_path: Path,
+    auth_token_system: str, unique_id: str, tmp_path: Path, request: pytest.FixtureRequest,
 ) -> None:
     page = ui_page_system
     parent, child = f"orders_{unique_id}", f"returns_{unique_id}"
@@ -59,6 +60,7 @@ async def test_builtin_handoff_question_returns_to_parent(
         await expect(chat.get_by_text(question, exact=True)).to_be_visible(timeout=30_000)
         await expect(chat).not_to_contain_text(child)
         _ = await chat.screenshot(path=tmp_path / "drawer-handoff.png", animations="disabled")
+        observe(request, "configured", "handoff_to_flow", "drawer-handoff")
         await flows_chat_send_message(page, "521")
         await expect(chat.get_by_text("Заявка на возврат принята.", exact=True)).to_be_visible(timeout=20_000)
         await mock_llm_redis([text_response(answer)])
@@ -66,6 +68,7 @@ async def test_builtin_handoff_question_returns_to_parent(
         await expect(chat.get_by_text(answer, exact=True)).to_be_visible(timeout=30_000)
         await expect(chat.locator(".typing")).to_have_count(0, timeout=15_000)
         _ = await chat.screenshot(path=tmp_path / "drawer-handback.png", animations="disabled")
+        observe(request, "configured", "handback_to_parent", "drawer-handback")
     finally:
         for flow_id in reversed(created):
             await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
@@ -76,7 +79,7 @@ async def test_builtin_handoff_question_returns_to_parent(
 @pytest.mark.usefixtures("hitl_demo_ready")
 async def test_builtin_operator_reply_survives_reopen(
     flows_ui: AppUI, ui_page_system: Page, mock_llm_redis: SeedMockLLM,
-    auth_token_system: str, tmp_path: Path,
+    auth_token_system: str, tmp_path: Path, request: pytest.FixtureRequest,
 ) -> None:
     page = ui_page_system
     await mock_llm_redis([tool_call(
@@ -98,3 +101,4 @@ async def test_builtin_operator_reply_survives_reopen(
     await expect(chat.get_by_text(reply, exact=True)).to_be_visible(timeout=30_000)
     await expect(chat.locator(".input-required-banner")).to_have_count(0)
     _ = await chat.screenshot(path=tmp_path / "drawer-operator-answer.png", animations="disabled")
+    observe(request, "configured", "hitl_operator_task", "drawer-operator-answer")

@@ -14,6 +14,7 @@ from core.types import JsonObject
 from tests.fixtures.auth import seed_principal
 from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.flows.agent_skills_harness import (
+    ToolReceipt,
     load_skills,
     text_response,
     tool_call,
@@ -33,7 +34,10 @@ from tests.ui.harness import AppUI
 LARA_CHAT = 'flow-ui-drawer platform-flow-ui[flow-id="lara"]'
 
 
-async def check_reply(page: Page, names: tuple[str, ...], answer: str, screenshot: Path, *, selector: str = LARA_CHAT) -> None:
+async def check_reply(
+    page: Page, names: tuple[str, ...], answer: str, screenshot: Path,
+    request: FunctionRequest, *, selector: str = LARA_CHAT,
+) -> dict[str, ToolReceipt]:
     chat = page.locator(selector)
     await expect(chat.locator(".typing")).to_have_count(0, timeout=20_000)
     turn = chat.locator("article.task").last
@@ -54,6 +58,23 @@ async def check_reply(page: Page, names: tuple[str, ...], answer: str, screensho
     for chip in await steps.all():
         await expect(chip).to_be_in_viewport()
     _ = await chat.screenshot(path=screenshot, animations="disabled")
+    task_id = await turn.get_attribute("data-task-id")
+    assert task_id
+    receipts = await tool_receipts(ui_e2e_company_id(), task_id)
+    scope = "browser" if selector == LARA_CHAT else "configured"
+    operations: dict[str, ToolReceipt] = {}
+    for receipt in receipts.values():
+        name = receipt.name
+        assert receipt.status == "ok", name
+        if name == "load_agent_skill":
+            if "read_agent_skill_reference" in names:
+                observe(request, scope, name, screenshot.stem)
+            continue
+        assert name not in operations
+        operations[name] = receipt
+        observe(request, scope, name, screenshot.stem)
+    assert operations.keys() == set(names)
+    return operations
 
 
 @dataclass
@@ -78,28 +99,17 @@ class LaraChat:
         ])
         await flows_chat_send_message(self.page, prompt, chat_selector=self.selector)
         _ = await flows_chat_wait_reply(chat, answer, timeout=60_000)
-        await check_reply(self.page, tuple(commands), answer, self.folder / f"{stem}.png", selector=self.selector)
-        task_id = await chat.locator("article.task").last.get_attribute("data-task-id")
-        assert task_id
-        receipts = await tool_receipts(ui_e2e_company_id(), task_id)
+        receipts = await check_reply(
+            self.page, tuple(commands), answer, self.folder / f"{stem}.png", self.request, selector=self.selector,
+        )
         results: dict[str, JsonObject] = {}
-        scope = "browser" if self.selector == LARA_CHAT else "configured"
-        for receipt in receipts.values():
-            name = receipt.name
-            assert receipt.status == "ok", name
-            if name == "load_agent_skill":
-                if "read_agent_skill_reference" in commands:
-                    observe(self.request, scope, name, stem)
-                continue
-            assert name not in results
+        for name, receipt in receipts.items():
             if name in {"reason", "finish"}:
                 result: JsonObject = {"text": receipt.result}
             else:
                 result = tool_json(receipt.result)
             assert result.get("success") is not False and not result.get("error"), name
             results[name] = result
-            observe(self.request, scope, name, stem)
-        assert commands.keys() == results.keys()
         return results
 
 

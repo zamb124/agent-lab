@@ -1,5 +1,6 @@
 """Lara end-to-end decisions, linked records, warehouse receipts and file tools."""
 
+import json
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
@@ -36,6 +37,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_delete_flow,
     flows_api_get_flow,
     flows_dataflow_broken_payload,
+    flows_open_editor,
 )
 from tests.ui.e2e.lara_e2e_helpers import LARA_CHAT, LaraChat
 from tests.ui.e2e.lara_e2e_helpers import chat as chat
@@ -49,18 +51,19 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(240),
 async def decide(chat: LaraChat, kind: str, text: str, decision: str, tmp_path: Path) -> None:
     page = chat.page
     drawer = page.locator(LARA_CHAT)
-    card = drawer.locator('[data-card="action_preview"]')
+    turn = drawer.locator("article.task").last
+    card = turn.locator('[data-card="action_preview"]')
     await expect(card).to_have_count(1)
     await expect(card).to_contain_text(text)
     await expect(card).not_to_contain_text("pending_action_id")
-    button = drawer.locator(f'button[data-action="{decision}_pending_action"]')
+    button = turn.locator(f'button[data-action="{decision}_pending_action"]')
     await expect(card.locator("dt").first).to_have_text("Название")
     await expect(card.locator("ins").first).to_be_visible()
-    if kind == "title":
+    if kind.startswith("title"):
         await expect(card.locator("del")).to_have_count(1)
     await button.scroll_into_view_if_needed()
-    apply = await drawer.locator('button[data-action="apply_pending_action"]').bounding_box()
-    reject = await drawer.locator('button[data-action="reject_pending_action"]').bounding_box()
+    apply = await turn.locator('button[data-action="apply_pending_action"]').bounding_box()
+    reject = await turn.locator('button[data-action="reject_pending_action"]').bounding_box()
     assert apply and reject and abs(apply["y"] - reject["y"]) <= 2
     await expect(button).to_be_in_viewport()
     _ = await drawer.screenshot(path=tmp_path / f"decision-{kind}-{decision}.png", animations="disabled")
@@ -298,6 +301,18 @@ async def test_lara_agent_title(
         assert result["flows_patch_flow"]["pending_action_id"] and await name() == original
         await decide(chat, "title", title, decision, tmp_path)
         assert await name() == (title if decision == "apply" else original)
+        if decision == "apply":
+            reverse = await chat(
+                skills, "Верни прежнее название агента.", "Проверьте возврат прежнего названия.",
+                flows_patch_flow={"flow_id": flow_id, "patch_json": json.dumps({"name": original})},
+            )
+            assert reverse["flows_patch_flow"]["pending_action_id"] and await name() == title
+            await decide(chat, "title-restore", original, "apply", tmp_path)
+            assert await name() == original
+        await flows_open_editor(chat.page, flows_ui, flow_id)
+        header = chat.page.locator("flows-editor-header")
+        await expect(header.locator(".flow-name-field")).to_have_js_property("value", original)
+        _ = await header.screenshot(path=tmp_path / f"decision-title-{decision}-reopened.png", animations="disabled")
     finally:
         _ = await flows_api_delete_flow(origin, auth_token_system, flow_id)
 

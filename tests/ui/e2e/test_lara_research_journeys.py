@@ -3,7 +3,11 @@
 import pytest
 from playwright.async_api import expect
 
+from core.clients.pravo import PravoClient
+from core.clients.rag_client import RagClient
+from core.clients.service_client import ServiceClient
 from core.types import JsonObject, require_json_object
+from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.flows.agent_skills_harness import text_response, tool_rows
 from tests.networkle.analysis_helpers import note_analysis_responses
 from tests.ui.e2e.lara_e2e_helpers import LARA_CHAT, LaraChat
@@ -44,6 +48,7 @@ async def test_lara_web_read(chat: LaraChat) -> None:
         _WEB, "Сохрани снимок статьи о коде агента и проверь текст.", "Снимок готов. В статье есть пример на Python.",
         browser_page_markdown=args, browser_page_snapshot=args,
     )
+    await expect(chat.page.locator(f"{LARA_CHAT} .fu-preview")).to_have_count(0)
     for name, field in (("browser_page_markdown", "markdown"), ("browser_page_snapshot", "text")):
         content = result[name][field]
         assert isinstance(content, str) and "Sandbox" in content and "Python" in content
@@ -58,13 +63,14 @@ async def test_lara_web_search(chat: LaraChat) -> None:
         browser_duckduckgo_links={"query": "Python documentation", "per_query_limit": 2},
         browser_duckduckgo_links_batch={"queries": ["Python documentation", "Go documentation"], "per_query_limit": 2},
     )
+    await expect(chat.page.locator(f"{LARA_CHAT} .fu-preview")).to_have_count(0)
     for listing in result.values():
         urls = listing["urls"]
         assert isinstance(urls, list) and urls and all(str(url).startswith(("https://", "http://")) for url in urls)
 
 
 @pytest.mark.network
-async def test_lara_catalog_search(chat: LaraChat, unique_id: str) -> None:
+async def test_lara_catalog_search(chat: LaraChat, unique_id: str, auth_headers_system: dict[str, str]) -> None:
     namespace = f"ips_{unique_id}"
     skills = ("business-services", "regional-sources", "documents-platform", "knowledge-rag")
     catalog = await chat(
@@ -74,13 +80,24 @@ async def test_lara_catalog_search(chat: LaraChat, unique_id: str) -> None:
         rag_create_namespace={"name": namespace, "description": "Поиск по документу"},
     )
     act = tool_rows(catalog["pravo_catalog_search"]["items"])[0]
+    # Exercise the live catalogue and the indexed route independently of the
+    # large remote full-text download. Index the actual title returned above.
+    title, digest = act["title"], act["document_hash"]
+    assert isinstance(title, str) and isinstance(digest, str)
+    doc_id = PravoClient.rag_document_id(digest)
+    with service_client_asgi_auth_context(auth_headers_system):
+        _ = await RagClient(ServiceClient()).ingest_text(
+            namespace, title, document_name="act", document_id=doc_id,
+            metadata={"collection_id": "acts", "document_id": doc_id},
+        )
     result = await chat(
-        skills, "Найди фрагмент первого документа по названию.", "Нашла фрагмент документа.",
+        skills, "Найди в индексе название первого документа.", "Нашла фрагмент документа.",
         pravo_document_rag_search={"namespace_id": namespace, "collection_id": "acts", "document_ref": act["document_hash"],
                                    "query": act["title"], "limit": 3},
     )
     found = result["pravo_document_rag_search"]
-    assert found["pravo_document_hash"] == act["document_hash"] and tool_rows(found["results"])[0]["content"]
+    assert found["document_ingested"] is False and found["pravo_document_hash"] == digest
+    assert title in str(tool_rows(found["results"])[0]["content"])
 
 
 async def test_lara_analysis(chat: LaraChat, unique_id: str) -> None:

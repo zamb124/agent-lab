@@ -393,7 +393,7 @@ export class NetworkleShareModal extends PlatformModal {
         return renderAccessGrantRow({
             icon: grantIconName(grantType),
             target,
-            role: this.t(`share_modal.role_${role}`),
+            role: this.t(`grant_picker.role_${role}`),
             revokeLabel: this.t('share_modal.revoke'),
             busy: this._grantRevokeOp.busy,
             onRevoke: () => this._onRevoke(grantId),
@@ -417,7 +417,7 @@ export class NetworkleShareModal extends PlatformModal {
     }
 
     _renderForm() {
-        const t = (key: string) => this.t(`share_modal.${key}`);
+        const t = this.t.bind(this);
         return html`
             <div class="section-title">${this.t('share_modal.add_grant')}</div>
             <div class="form-grid">

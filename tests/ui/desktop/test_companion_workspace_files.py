@@ -137,10 +137,11 @@ async def test_interrupted_shell_never_repeats_effect(
         previous = target.read_bytes()
         if interrupt == "revoke":
             panel = shell.locator("flow-ui-workspace")
-            await panel.locator(".access").click()
+            access = panel.get_by_role("button", name="Доступ к папке")
+            await access.click()
             await panel.locator(".revoke").click()
             await expect(panel.locator(".folder")).to_have_text("Выбрать папку")
-            await expect(panel.locator(".access")).to_have_count(0)
+            await expect(access).to_have_count(0)
             assert desktop.permission_mode == "ask"
             reply = require_json_object(await asyncio.wait_for(running, 5))
             assert await desktop.driver.call({"op": "workspace", "project_id": None}) is None

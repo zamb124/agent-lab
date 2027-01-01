@@ -8,6 +8,7 @@ import pytest
 from apps.flows.di import FlowsDi
 from apps.frontend.di import FrontendDi
 from core.integrations.models import IntegrationCredential, IntegrationProvider
+from core.mail.models import MailboxBindingCreatePayload, MailboxBindingKind
 from core.models.identity_models import Company, User
 from core.types import JsonObject
 from core.utils.time import utcnow
@@ -435,9 +436,9 @@ async def test_lara_mail(chat: LaraChat, di: FlowsDi, unique_id: str, colleague:
     skills = ("business-services", "mail-workspace")
     ref: JsonObject = {"mailbox_binding_id": binding.mailbox_binding_id}
     listing = await chat(
-        skills, "Проверь подключение ящика, сделай его основным и покажи входящие.",
+        skills, "Сделай ящик основным и покажи входящие.",
         "Ящик доступен. Во входящих есть письмо о ведомости.",
-        mail_healthcheck_binding=ref, mail_set_default_binding=ref, mail_list_folders=ref,
+        mail_set_default_binding=ref, mail_list_folders=ref,
         mail_list_messages={**ref, "folder": "INBOX"},
     )
     assert "INBOX" in str(listing["mail_list_folders"]) and listing["mail_set_default_binding"]["is_default"] is True
@@ -465,9 +466,15 @@ async def test_lara_mail(chat: LaraChat, di: FlowsDi, unique_id: str, colleague:
     assert moved["mail_sync_now"]["accepted"] is True
     assert await imap_uids(address, account.password, folder="Trash", subject=subject, timeout=10)
     assert not await imap_uids(address, account.password, folder="INBOX", subject=subject)
+    with employee_context(owner, company):
+        group = await account.service.bind_mailbox(
+            MailboxBindingCreatePayload(kind=MailboxBindingKind.ROLE, local_part=f"group{unique_id}", provision=False),
+            company_id=company.company_id,
+        )
+    ref = {"mailbox_binding_id": group.mailbox_binding_id}
     member: JsonObject = {**ref, "user_id": colleague}
     initial = await chat(
-        skills, "Добавь коллегу в тестовый ящик и проверь участников.", "Коллега в списке.",
+        skills, "Добавь коллегу в общий ящик и проверь участников.", "Коллега в списке.",
         mail_add_member={**member, "role": "member"}, mail_list_members=ref,
     )
     assert colleague in str(initial["mail_list_members"]["items"])

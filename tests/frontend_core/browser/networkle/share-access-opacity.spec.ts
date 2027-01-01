@@ -188,6 +188,8 @@ describe('share access opacity', function () {
         await shoot(panel, READY_SHOT);
         const subjects = [...shadow(root).querySelectorAll<HTMLButtonElement>('.subject-card')];
         expect(subjects).to.have.length(3);
+        expect(shadow(root).querySelector('.subject-cards')?.getAttribute('aria-label')).to.equal('Кому выдать');
+        expect(shadow(root).querySelector('.grant-roles')?.getAttribute('aria-label')).to.equal('Роль');
         expect(subjects.map(button => button.getAttribute('aria-pressed'))).to.deep.equal(['false', 'true', 'false']);
         for (const button of subjects) {
             expect(getComputedStyle(button).borderRadius).to.equal('16px');

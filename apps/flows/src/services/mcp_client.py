@@ -444,13 +444,12 @@ class MCPClient:
                     "arguments": args,
                 },
             )
-        except Exception as exc:
+        except Exception:
             await emit_browser_preview_mcp_event(
                 config=self.config,
                 tool_name=tool_name,
                 arguments=args,
                 phase="failed",
-                error=str(exc),
             )
             raise
 

@@ -83,6 +83,8 @@
 
 ## Проверка 1 января 2027 года
 
+В 15:00 UTC проверен [пример для DevKG](../kit/devkg-mcp-draft.md). На https://linnex.io/mcp без токена получили HTTP 200 для `initialize`, 202 для `notifications/initialized`, 200 для `tools/list` и 401 при вызове `linnex_help` через `tools/call`. В списке 33 разных имени. По этому тесту нельзя установить, на каком шаге Toolpulse получил 401 в декабре.
+
 На основном адресе и действующем поддомене initialize и tools/list без авторизации вернули HTTP 200. На каждом адресе доступно по 33 схемы. Среди них rag_search, networkle_memory_recall и wiki_search. Данные клиентов не запрашивали.
 
 В GitVerse у [сервера №36](https://gitverse.ru/marketplace/mcp/pulls/36) и [навыка №25](https://gitverse.ru/marketplace/skills/pulls/25) по 0 из 1 необходимых одобрений. В чате NeuralDeep ответа на обращение по двум заявкам пока нет. В картах TopMCP, RusMcp, MCPHive, MCPishka, mcp-katalog.ru, NeuralDeep и SkillFoxx адресов Linnex не найдено. Отсутствие URL не означает отказа. По GitHub API сверены 53 обращения и PR. 46 открыты, четыре PR приняты, три обращения закрыты, включая выполненный запрос AM. [Ever Works №299](https://github.com/ever-works/awesome-mcp-servers-data/pull/299) входит в число принятых.

@@ -13,6 +13,7 @@ from core.types import JsonObject, require_json_array, require_json_object
 from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.flows.agent_skills_harness import text_response, tool_call
 from tests.flows.fixtures.editor_nodes import editor_scenario, seed_editor
+from tests.sandbox.evidence import observe
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_api_delete_flow,
@@ -49,7 +50,7 @@ def _is_lara_message(request: Request) -> bool:
 async def test_lara_node_change_requires_review(
     mock_llm_redis: SeedMockLLM,
     flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
-    kind: str, unpublished: bool, tmp_path: Path,
+    kind: str, unpublished: bool, tmp_path: Path, request: pytest.FixtureRequest,
 ) -> None:
     page = ui_page_system
     flow_id = f"review_{unique_id}"
@@ -117,7 +118,9 @@ async def test_lara_node_change_requires_review(
             header = panel.locator(".editor-header.proposal")
             initial = await header.bounding_box()
             assert initial
-            _ = await page.screenshot(path=tmp_path / "lara-node-review.png", animations="disabled")
+        prefix = "lara-node" if kind == "code" and not unpublished else f"lara-node-{kind}"
+        _ = await page.screenshot(path=tmp_path / f"{prefix}-review.png", animations="disabled")
+        observe(request, "browser", "flows_get_node", f"{prefix}-review")
         assert await saved_node() == before
         await review.locator('[data-action="apply"] button').click()
         _ = await flows_chat_wait_reply(conversation, "Проверьте изменение.", timeout=20_000)
@@ -138,15 +141,18 @@ async def test_lara_node_change_requires_review(
             await expect(conversation.locator(".typing")).to_have_count(0, timeout=20_000)
             restored = await panel.locator(".editor-header").bounding_box()
             assert restored and initial and abs(initial["y"] - restored["y"]) <= 2
-            _ = await page.screenshot(path=tmp_path / "lara-node-applied.png", animations="disabled")
-            if unpublished:
-                await feedback.get_by_role("button").click()
-                await expect(content).to_contain_text("unpublished")
-                await expect(content.locator(".cm-lara-line")).to_have_count(0)
-                await expect(highlight).to_have_count(0)
-                await expect(feedback).to_have_count(0)
-                assert await saved_node() is None
-                return
+        _ = await page.screenshot(path=tmp_path / f"{prefix}-applied.png", animations="disabled")
+        observe(request, "browser", "flows_patch_node", f"{prefix}-applied")
+        if unpublished:
+            await feedback.get_by_role("button").click()
+            content = await flows_code_editor_content(page)
+            await expect(content).to_contain_text("unpublished")
+            await expect(content.locator(".cm-lara-line")).to_have_count(0)
+            await expect(highlight).to_have_count(0)
+            await expect(feedback).to_have_count(0)
+            assert await saved_node() is None
+            _ = await page.screenshot(path=tmp_path / "lara-node-undo.png", animations="disabled")
+            return
         assert await saved_node() == before
         await flows_publish_editor(page)
         saved = await saved_node()
@@ -156,6 +162,7 @@ async def test_lara_node_change_requires_review(
             await flows_open_editor(page, flows_ui, flow_id)
             _ = await flows_open_node_editor(page, node_id)
             await expect(await flows_code_editor_content(page)).to_contain_text("ready")
+            _ = await page.screenshot(path=tmp_path / "lara-node-reopened.png", animations="disabled")
     finally:
         for graph_id in reversed(created):
             await flows_api_delete_flow(flows_ui.origin, auth_token_system, graph_id)

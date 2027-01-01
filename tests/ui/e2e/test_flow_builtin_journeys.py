@@ -22,6 +22,7 @@ from tests.core.mail.greenmail import (
     GREENMAIL_SMTP_PORT,
     greenmail_create_user,
 )
+from tests.fixtures.auth import Principal
 from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.flows.agent_skills_harness import employee_context, text_response, tool_rows
 from tests.networkle.memory_test_helpers import SUBJECT, ensure_memory_namespace, upload_evidence
@@ -30,10 +31,11 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_api_delete_flow,
     flows_chat_wait_ready,
+    flows_e2e_open_lara_chat,
     flows_llm_payload,
     flows_open_chat_page,
 )
-from tests.ui.e2e.lara_e2e_helpers import LaraChat
+from tests.ui.e2e.lara_e2e_helpers import LARA_CHAT, LaraChat
 from tests.ui.e2e.lara_e2e_helpers import colleague as colleague
 from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_owner_user_id
 from tests.ui.harness import AppUI
@@ -194,7 +196,7 @@ async def test_builtin_mailbox(agent: LaraChat, di: FlowsDi, unique_id: str, col
 
 
 @pytest.mark.parametrize("agent", ["mail_connect_personal"], indirect=True)
-async def test_builtin_personal_mail(agent: LaraChat, unique_id: str) -> None:
+async def test_builtin_personal_mail(agent: LaraChat, unique_id: str, flows_ui: AppUI) -> None:
     email = f"p{unique_id}@{GREENMAIL_MAIL_DOMAIN}"
     password = uuid4().hex
     await greenmail_create_user(email, password)
@@ -206,6 +208,15 @@ async def test_builtin_personal_mail(agent: LaraChat, unique_id: str) -> None:
     )
     assert connected["mail_connect_personal"]["mailbox_binding_id"]
     await expect(agent.page.locator(_CHAT)).not_to_contain_text(password)
+    await flows_e2e_open_lara_chat(agent.page, flows_ui)
+    agent.selector = LARA_CHAT
+    checked = await agent(
+        ("business-services", "mail-workspace"), "Проверь связь с личным ящиком.", "Получение и отправка доступны.",
+        mail_healthcheck_binding={"mailbox_binding_id": connected["mail_connect_personal"]["mailbox_binding_id"]},
+    )
+    health = checked["mail_healthcheck_binding"]
+    assert health["imap_ok"] and health["smtp_ok"]
+    await expect(agent.page.locator(LARA_CHAT)).not_to_contain_text(password)
 
 
 @pytest.mark.parametrize("agent", [pytest.param(
@@ -214,8 +225,9 @@ async def test_builtin_personal_mail(agent: LaraChat, unique_id: str) -> None:
 )], indirect=True)
 async def test_builtin_publication(
     agent: LaraChat, unique_id: str, networkle_client_http: AsyncClient, office_client_http: AsyncClient,
-    auth_headers_system: dict[str, str],
+    auth_headers_system: dict[str, str], system_admin_page_token: str,
 ) -> None:
+    publisher = Principal(system_admin_page_token).headers
     bank = f"facts-{unique_id}"
     await ensure_memory_namespace(networkle_client_http, auth_headers_system, bank)
     root = "/networkle/api/v1/memory"
@@ -224,19 +236,19 @@ async def test_builtin_publication(
     text = f"Payment for order {unique_id} is due in ten days."
     draft = {**ref, "title": title, "description": "Сроки",
              "manifest": {"articles": [{"title": "Orders", "text": text, "source_url": "https://example.org/orders"}]}}
-    published = await networkle_client_http.post(f"{root}/publish", json=draft, headers=auth_headers_system)
+    published = await networkle_client_http.post(f"{root}/publish", json=draft, headers=publisher)
     assert published.status_code == 200
     try:
         articles = await agent(
             (), "Найди условия в публикации и запомни название.", "Прочитала условия и сохранила название.",
-            networkle_memory_catalog={}, networkle_memory_read={**ref, "query": SUBJECT},
+            networkle_memory_catalog={}, networkle_memory_read={**ref, "query": "Payment"},
             networkle_memory_retain={"namespace": bank, "content": title, "idempotency_key": unique_id},
         )
         assert title in str(articles["networkle_memory_catalog"]["publications"])
         assert tool_rows(articles["networkle_memory_read"]["items"])[0]["content"] == text
         assert articles["networkle_memory_retain"]["created"] is True
     finally:
-        deleted = await networkle_client_http.post(f"{root}/withdraw", json=ref, headers=auth_headers_system)
+        deleted = await networkle_client_http.post(f"{root}/withdraw", json=ref, headers=publisher)
         assert deleted.status_code == 200
     catalog = await create_private_catalog(office_client_http, auth_headers_system, unique_id)
     source = await upload_evidence(office_client_http, auth_headers_system, catalog, "terms", text)

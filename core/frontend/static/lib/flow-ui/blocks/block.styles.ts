@@ -264,7 +264,7 @@ export const blockStyles = css`
     }
     .fu-card[data-card="action_preview"] dl { font-size: var(--flow-ui-font-size-sm); grid-template-columns: fit-content(35%) minmax(0, 1fr); overflow-wrap: anywhere; }
     .fu-card[data-card="action_preview"] del { display: block; color: var(--flow-ui-muted); margin-block-end: 4px; }
-    .fu-card[data-card="action_preview"] ins { text-decoration: none; white-space: pre-wrap; padding: 1px 3px; border-radius: 4px; box-decoration-break: clone; background: color-mix(in srgb, var(--flow-ui-success) 13%, transparent); }
+    .fu-card[data-card="action_preview"] ins { text-decoration: none; white-space: pre-wrap; padding: 1px 3px; border-radius: var(--flow-ui-radius-xs); box-decoration-break: clone; background: color-mix(in srgb, var(--flow-ui-success) 13%, transparent); }
     .fu-card[data-card="action_preview"] summary { cursor: pointer; color: var(--flow-ui-accent); padding-block: var(--flow-ui-space-2); }
     .fu-card[data-card="action_preview"] pre { max-height: 18rem; overflow: auto; }
     .fu-card dt { color: var(--flow-ui-muted); } .fu-card dd { margin: 0; color: var(--flow-ui-text); overflow-wrap: anywhere; }

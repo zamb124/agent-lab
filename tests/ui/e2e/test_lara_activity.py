@@ -15,6 +15,7 @@ from core.types import JsonObject, require_json_object
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.llm_runtime import SeedMockLLM
 from tests.flows.agent_skills_harness import load_skills, text_response, tool_call
+from tests.sandbox.evidence import observe
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_api_delete_flow,
@@ -127,7 +128,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.usefixtures("tas
 async def test_lara_shows_service_actions(
     skills: tuple[str, ...], names: tuple[str, ...], question: str, answer: str, unique_id: str,
     auth_headers_system: dict[str, str], stock_ui: AppUI,
-    flows_ui: AppUI, ui_page_system: Page, mock_llm_redis: SeedMockLLM, tmp_path: Path,
+    flows_ui: AppUI, ui_page_system: Page, mock_llm_redis: SeedMockLLM, tmp_path: Path, request: pytest.FixtureRequest,
 ) -> None:
     page = ui_page_system
     args: dict[str, JsonObject] = {
@@ -164,13 +165,13 @@ async def test_lara_shows_service_actions(
     await flows_chat_send_message(page, question, chat_selector=_CHAT)
     chat = page.locator(_CHAT)
     _ = await flows_chat_wait_reply(chat, answer, timeout=50_000)
-    await check_reply(page, names, answer, tmp_path / f"drawer-{names[0]}.png")
+    _ = await check_reply(page, names, answer, tmp_path / f"drawer-{names[0]}.png", request)
 
 
 @pytest.mark.timeout(120)
 async def test_lara_follows_live_selection(
     flows_ui: AppUI, ui_page_system: Page, mock_llm_redis: SeedMockLLM,
-    auth_token_system: str, unique_id: str, tmp_path: Path,
+    auth_token_system: str, unique_id: str, tmp_path: Path, request: pytest.FixtureRequest,
 ) -> None:
     """Check that the node Lara picked and its neighbour are visibly marked on the canvas."""
     page = ui_page_system
@@ -194,7 +195,7 @@ async def test_lara_follows_live_selection(
         _ = await flows_chat_wait_reply(page.locator(_CHAT), answer, timeout=60_000)
         names = tuple(str(call["tool"]) for call in calls if isinstance(call, dict))
         assert len(names) == len(calls)
-        await check_reply(page, names, answer, tmp_path / "drawer-flows_list_nodes.png")
+        _ = await check_reply(page, names, answer, tmp_path / "drawer-flows_list_nodes.png", request)
         canvas = page.locator("flows-flow-canvas")
         _ = await page.screenshot(path=tmp_path / "graph-selection.png", animations="disabled")
         for key in ("code_1", "llm_1"):
@@ -209,7 +210,7 @@ async def test_lara_follows_live_selection(
 @pytest.mark.timeout(140)
 async def test_lara_wiki_saved_text(
     wiki_ui: AppUI, ui_page_system: Page, mock_llm_redis: SeedMockLLM,
-    auth_token_system: str, unique_id: str, tmp_path: Path, frontend_di: FrontendDi,
+    auth_token_system: str, unique_id: str, tmp_path: Path, request: pytest.FixtureRequest, frontend_di: FrontendDi,
 ) -> None:
     page = ui_page_system
     namespace = await wiki_e2e_open_with_namespace(wiki_ui, page, unique_id, suffix="lara", di=frontend_di)
@@ -229,11 +230,11 @@ async def test_lara_wiki_saved_text(
         for name in names
     ]
     await mock_llm_redis([*load_skills("wiki-platform", "wiki-pages"), *calls, text_response(answer)])
-    async with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/flows/api/v1/lara")) as request:
+    async with page.expect_request(lambda req: req.method == "POST" and req.url.endswith("/flows/api/v1/lara")) as outgoing:
         await flows_chat_send_message(page, "Добавь проверку адреса в инструкцию и проверь версии и комментарии.", chat_selector=_CHAT)
-    assert await (await request.value).header_value("X-Platform-Namespace") == namespace
+    assert await (await outgoing.value).header_value("X-Platform-Namespace") == namespace
     _ = await flows_chat_wait_reply(page.locator(_CHAT), answer, timeout=60_000)
-    await check_reply(page, names, answer, tmp_path / "drawer-wiki_get_page.png")
+    _ = await check_reply(page, names, answer, tmp_path / "drawer-wiki_get_page.png", request)
     await wiki_e2e_open_page(page, wiki_ui.origin, page_id)
     await expect(body).to_contain_text(updated, timeout=15_000)
     _ = await page.screenshot(path=tmp_path / "graph-wiki.png", animations="disabled")
@@ -241,7 +242,7 @@ async def test_lara_wiki_saved_text(
 
 @pytest.mark.timeout(120)
 async def test_lara_question_continues_same_chat(
-    flows_ui: AppUI, ui_page_system: Page, mock_llm_redis: SeedMockLLM, tmp_path: Path,
+    flows_ui: AppUI, ui_page_system: Page, mock_llm_redis: SeedMockLLM, tmp_path: Path, request: pytest.FixtureRequest,
 ) -> None:
     page = ui_page_system
     await flows_e2e_open_lara_chat(page, flows_ui)
@@ -259,12 +260,13 @@ async def test_lara_question_continues_same_chat(
     for line in (prompt, question, reply, answer):
         await expect(feed.get_by_text(line, exact=True)).to_have_count(1)
     _ = await chat.screenshot(path=tmp_path / "drawer-ask_user.png", animations="disabled")
+    observe(request, "browser", "ask_user", "drawer-ask_user")
 
 
 @pytest.mark.timeout(150)
 async def test_lara_task_changes_reach_worktracker(
     flows_ui: AppUI, worktracker_ui: AppUI, ui_page_system: Page, mock_llm_redis: SeedMockLLM,
-    auth_token_system: str, unique_id: str, tmp_path: Path,
+    auth_token_system: str, unique_id: str, tmp_path: Path, request: pytest.FixtureRequest,
 ) -> None:
     page = ui_page_system
     origin = worktracker_ui.origin
@@ -290,7 +292,7 @@ async def test_lara_task_changes_reach_worktracker(
     await flows_chat_send_message(page, "Добавь в название задачи сроки доставки и оставь комментарий про накладные за май.",
                                   chat_selector=_CHAT)
     _ = await flows_chat_wait_reply(page.locator(_CHAT), answer, timeout=60_000)
-    await check_reply(page, names, answer, tmp_path / "drawer-work_item_get.png")
+    _ = await check_reply(page, names, answer, tmp_path / "drawer-work_item_get.png", request)
     saved = require_json_object(await worktracker_api_get_work_item(origin, auth_token_system, key))
     assert saved["title"] == title
     editor = await worktracker_open_task_page(page, worktracker_ui, key)

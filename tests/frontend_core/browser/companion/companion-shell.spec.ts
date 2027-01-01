@@ -570,6 +570,26 @@ describe('companion-shell', () => {
         expect(resolves[0]!.args).to.deep.equal({ approvalId: 'decision-1', decision: 'approve' });
     });
 
+    it('отделяет заголовки сравнения от содержимого и сохраняет полный текст в подробностях', async () => {
+        const { shell, mock } = await renderShell();
+        enterChat(mock);
+        await waitUntil(() => !!q(shell.renderRoot, 'platform-flow-ui'), 'chat did not open');
+        const diff = '--- a/file\n+++ b/file\n@@ -1 +1 @@\n--- a/test\n+++ b/test\n\\ No newline at end of file\n';
+        mock.emit('desktop://approval-request', {
+            approval_id: 'edit', one_time: true, tool_call_id: 'call', name: 'local_edit',
+            arguments: { path: 'file' }, origin: null,
+            preview: { path: 'file', old_text: '-- a/test\n', new_text: '++ b/test', unified_diff: diff },
+        });
+        await waitUntil(() => !!q(shell.renderRoot, '.card .diff'), 'missing diff');
+        const preview = q(shell.renderRoot, '.card .diff')!;
+        expect(preview.textContent).not.to.contain('@@');
+        expect(preview.textContent).not.to.contain('a/file');
+        expect(preview.textContent).to.match(/переноса|line break/i);
+        expect(preview.querySelector('[data-kind=added]')?.textContent).to.equal('+++ b/test\n');
+        expect(preview.querySelector('[data-kind=removed]')?.textContent).to.equal('--- a/test\n');
+        expect(q(shell.renderRoot, '.origin details code')?.textContent).to.equal(diff);
+    });
+
     it('перенос папки в корзину всегда требует отдельного решения', async () => {
         const { shell, mock } = await renderShell();
         enterChat(mock);

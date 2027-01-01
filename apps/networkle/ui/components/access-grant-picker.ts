@@ -73,7 +73,7 @@ export function renderGrantSubjects(t: Translate, current: string, pick: (subjec
     publicAccess: 'hidden' | 'available' | 'granted') {
     const subjects = [SUBJECT_USER, SUBJECT_COMPANY];
     if (publicAccess !== 'hidden') subjects.unshift(SUBJECT_PUBLIC);
-    const label = t('subject_label');
+    const label = t('grant_picker.subject_label');
     return html`<div class="grant-subjects">
         <div class="field-label">${label}</div>
         <div class="subject-cards" role="group" aria-label=${label}>
@@ -83,20 +83,20 @@ export function renderGrantSubjects(t: Translate, current: string, pick: (subjec
                     @click=${() => pick(subject)}>
                     <span class="subject-title">
                         <platform-icon name=${grantIconName(subject)} size="16"></platform-icon>
-                        ${t(`subject_${subject}`)}
+                        ${t(`grant_picker.subject_${subject}`)}
                     </span>
-                    <span class="subject-description">${t(`subject_${subject}_desc`)}</span>
+                    <span class="subject-description">${t(`grant_picker.subject_${subject}_desc`)}</span>
                 </button>`)}
         </div>
     </div>`;
 }
 
 export function renderGrantRoles(t: Translate, current: string, pick: (role: string) => void) {
-    const label = t('role_label');
+    const label = t('grant_picker.role_label');
     return html`<div>
         <div class="field-label">${label}</div>
         <div class="filter-group grant-roles" role="group" aria-label=${label}>
-            ${roles.map(role => renderFilterTag(t(`role_${role}`), current === role, () => pick(role)))}
+            ${roles.map(role => renderFilterTag(t(`grant_picker.role_${role}`), current === role, () => pick(role)))}
         </div>
     </div>`;
 }

@@ -189,10 +189,10 @@ export const PLATFORM_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Ob
     browser_preview(block, ctx) {
         const url = blockUrl(ctx, block.url);
         if (url === null || url === '') return nothing;
-        const title = shown(text(ctx, block.title));
+        const title = shown(text(ctx, block.title)) || flowUIText(ctx.locale, 'browser_preview_title');
         const screenshot = shown(blockUrl(ctx, block.screenshot_url));
         return html`<div class="fu-card fu-preview" data-status=${block.status}>
-            <div class="head"><span>${title !== '' ? title : url}</span><span class="fu-status" data-tone=${statusTone(block.status)}>${flowUIText(ctx.locale, `browser_status_${block.status}`)}</span></div>
+            <div class="head"><span>${title}</span><span class="fu-status" data-tone=${statusTone(block.status)}>${flowUIText(ctx.locale, `browser_status_${block.status}`)}</span></div>
             ${screenshot !== '' ? html`<img src=${flowUIMediaSrc(ctx.platformUiOrigin, screenshot)} alt="" loading="lazy"
                 style="cursor:zoom-in" @click=${() => ctx.host.openBrowserPreview({ url, title, status: block.status })}
                 @error=${(event: Event) => { (event.target as HTMLImageElement).style.display = 'none'; }}>` : ''}

@@ -206,7 +206,6 @@ async def emit_browser_preview_mcp_event(
     arguments: JsonObject,
     phase: str,
     result: MCPCallResult | None = None,
-    error: str | None = None,
 ) -> None:
     """Отправляет browser preview event best-effort, не меняя поведение MCP."""
     try:
@@ -216,7 +215,6 @@ async def emit_browser_preview_mcp_event(
             arguments=arguments,
             phase=phase,
             result=result,
-            error=error,
         )
     except Exception as exc:  # pragma: no cover — preview не должен ломать tools
         logger.warning(
@@ -234,7 +232,6 @@ async def _emit_browser_preview_mcp_event(
     arguments: JsonObject,
     phase: str,
     result: MCPCallResult | None = None,
-    error: str | None = None,
 ) -> None:
     if not is_browser_mcp_server(config):
         return
@@ -247,20 +244,20 @@ async def _emit_browser_preview_mcp_event(
     state = ctx.state
     task_id = state.task_id
     session_id = _session_id_from(tool_name, arguments, result)
-    result_json = _mcp_result_json(result)
-
-    if session_id:
-        preview_urls = build_browser_preview_urls(session_id=session_id, task_id=task_id)
-        page_url = arguments.get("url")
-        final_url = result_json.get("final_url")
-        current_url = final_url if isinstance(final_url, str) else page_url if isinstance(page_url, str) else ""
-        title = f"{tool_name}: {error}" if error else current_url or tool_name
+    if not session_id:
+        return
+    closing = tool_name == "browser_close_session"
+    closed = closing and phase == "finished"
+    if not closing or phase != "started":
+        # The same conversation block follows the session. A closed viewer has
+        # no usable URL. Retire it without minting another access token.
+        urls = {} if closed else build_browser_preview_urls(session_id=session_id, task_id=task_id)
         _ = show_browser_preview(
             state,
-            card_id=card_block_id("browser", ctx.tool_call_id),
-            url=preview_urls["viewer_url"],
-            title=title,
-            screenshot_url=preview_urls["screenshot_url"],
+            card_id=card_block_id("browser", session_id),
+            url=urls.get("viewer_url", ""),
+            title="",
+            screenshot_url=urls.get("screenshot_url", ""),
             status="failed" if phase == "failed" else "running" if phase == "started" else "finished",
         )
         # Карточка нужна сразу, пока браузер работает, а не по завершении ноды.
@@ -269,9 +266,8 @@ async def _emit_browser_preview_mcp_event(
     # Viewer следит за задачей, а не за одной сессией: поддерживаем в Redis
     # маппинг task_id -> активная browser-сессия, чтобы после закрытия сессии
     # iframe мог переключиться на следующую.
-    if session_id:
-        sessions = require_browser_preview_sessions()
-        if tool_name == "browser_close_session" and phase == "finished":
-            await sessions.clear_active(task_id, session_id)
-        elif phase in {"started", "finished"}:
-            await sessions.store_active(task_id, session_id)
+    sessions = require_browser_preview_sessions()
+    if closed:
+        await sessions.clear_active(task_id, session_id)
+    elif not closing and phase in {"started", "finished"}:
+        await sessions.store_active(task_id, session_id)

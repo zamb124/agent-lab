@@ -9,19 +9,27 @@ from pathlib import Path
 import pytest
 from playwright.async_api import Page, Route, expect
 
-from core.a2a.client_tools import CLIENT_TOOL_RESULTS_MEDIA_TYPE
+from core.a2a.client_tools import (
+    CLIENT_TOOL_RESULTS_MEDIA_TYPE,
+    ClientToolOutcome,
+    ClientToolResultsMessage,
+)
 from core.types import parse_json_object, require_json_array, require_json_object
 from tests.fixtures.llm_runtime import SeedMockLLM
+from tests.sandbox.evidence import observe
 from tests.ui.e2e.flows_e2e_helpers import (
     FLOW_UI_COMPOSER_SELECTOR,
     INTERFACE_PAGE_TAB_SELECTOR,
     flows_api_create_flow,
     flows_api_delete_flow,
+    flows_api_get_flow,
     flows_chat_send_message,
     flows_doc_flow_id,
     flows_graph_payload,
     flows_interface_canvas_block,
+    flows_interface_publish,
     flows_open_interface_editor_workspace,
+    flows_reveal_activity,
     flows_switch_editor_workspace,
 )
 from tests.ui.harness import AppUI
@@ -104,7 +112,9 @@ async def test_flow_ui_interface_editor_opens_with_canvas_and_problems(
 @pytest.mark.timeout(300)
 @pytest.mark.asyncio
 @pytest.mark.e2e
+@pytest.mark.parametrize("decision", ["apply", "reject"])
 async def test_lara_reviews_interface_changes_in_the_shared_drawer(
+    decision: str, request: pytest.FixtureRequest,
     mock_llm_redis: SeedMockLLM,
     flows_ui: AppUI, ui_page_system: Page,
     auth_token_system: str, unique_id: str, tmp_path: Path,
@@ -113,6 +123,13 @@ async def test_lara_reviews_interface_changes_in_the_shared_drawer(
     flow_id = flows_doc_flow_id("iface_lara", unique_id)
     _ = await flows_api_create_flow(flows_ui.origin, auth_token_system, flows_graph_payload(flow_id, name="Draft review"))
     target = {"flow_id": flow_id, "branch_id": "base"}
+
+    async def saved() -> str:
+        value = require_json_object(await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id))
+        return json.dumps(value.get("interface"), sort_keys=True)
+
+    initial = await saved()
+    reply = "Страница добавлена в черновик." if decision == "apply" else "Изменение отклонено."
     changes = [{"op": "create_page", "page": {"page_id": "help", "title": "FAQ", "blocks": [
         {"type": "heading", "block_id": "help_title", "text": "How to order"}
     ]}}]
@@ -125,15 +142,18 @@ async def test_lara_reviews_interface_changes_in_the_shared_drawer(
             params = require_json_object(require_json_object(route.request.post_data_json)["params"])
             message = require_json_object(params["message"])
             part = require_json_object(require_json_array(message["parts"])[0])
-            data = require_json_object(part["data"])
-            item = require_json_object(require_json_array(data["results"])[0])
-            output = parse_json_object(str(item["output"]))
+            item, = ClientToolResultsMessage.model_validate(part["data"]).results
+            if item.outcome == ClientToolOutcome.REJECTED:
+                assert decision == "reject"
+                return
+            assert item.outcome == ClientToolOutcome.OK
+            output = parse_json_object(item.output)
             if "revision" in output:
                 await mock_llm_redis([
                     {"type": "tool_call", "tool": "flows_editor_propose_interface", "args": {
                         **target, "revision": output["revision"], "changes_json": json.dumps(changes),
                     }},
-                    {"type": "text", "content": "Draft updated."},
+                    {"type": "text", "content": reply},
                 ])
         finally:
             await route.continue_()
@@ -152,7 +172,7 @@ async def test_lara_reviews_interface_changes_in_the_shared_drawer(
         ])
         chat = 'flow-ui-drawer platform-flow-ui[flow-id="lara"]'
         async with page.expect_request(lambda r: "/api/v1/lara" in r.url and "SendStreamingMessage" in (r.post_data or "")) as sent:
-            await flows_chat_send_message(page, "Add a FAQ page", chat_selector=chat)
+            await flows_chat_send_message(page, "Добавь страницу FAQ с пояснением о заказе.", chat_selector=chat)
         params = require_json_object(require_json_object((await sent.value).post_data_json)["params"])
         metadata = require_json_object(params["metadata"])
         assert set(require_json_array(metadata["client_tools"])) == {"flows_editor_read_interface", "flows_editor_propose_interface"}
@@ -162,6 +182,20 @@ async def test_lara_reviews_interface_changes_in_the_shared_drawer(
         await expect(page.locator("flow-ui-drawer[open]")).to_have_count(0)
         tabs = page.locator(INTERFACE_PAGE_TAB_SELECTOR)
         await expect(tabs).to_have_count(1)
+        assert await saved() == initial
+        if decision == "reject":
+            await review.locator('[data-action="reject"] button').click()
+            await expect(review).to_have_count(0)
+            await expect(tabs).to_have_count(1)
+            await page.locator("flows-editor-header").get_by_role("button", name=re.compile(r"\bLara\b")).click()
+            await expect(page.locator(chat)).to_contain_text(reply, timeout=30_000)
+            await expect(page.locator(chat).locator(".typing")).to_have_count(0, timeout=20_000)
+            denied = page.locator(chat).locator('.fu-chip[data-status="rejected"]')
+            await flows_reveal_activity(denied, timeout=10_000)
+            await expect(denied).to_contain_text("Отклонено")
+            assert await saved() == initial
+            _ = await page.screenshot(path=tmp_path / "interface-reject.png", animations="disabled")
+            return
         _ = await page.screenshot(path=tmp_path / "interface-review.png", animations="disabled")
         await review.locator('[data-action="apply"] button').click()
         await expect(tabs).to_have_count(2)
@@ -176,8 +210,21 @@ async def test_lara_reviews_interface_changes_in_the_shared_drawer(
         await expect(changed).to_have_count(0)
         await expect(feedback).to_have_count(0)
         _ = await page.screenshot(path=tmp_path / "interface-undo.png", animations="disabled")
+        assert await saved() == initial
+        redo = page.locator("flows-interface-toolbar").get_by_role("button", name=re.compile(r"^(Redo|Повторить)$"))
+        await redo.click()
+        await expect(tabs).to_have_count(2)
+        await flows_interface_publish(page)
+        assert "How to order" in await saved()
         await page.locator("flows-editor-header").get_by_role("button", name=re.compile(r"\bLara\b")).click()
-        await expect(page.locator(chat)).to_contain_text("Draft updated.", timeout=30_000)
+        await expect(page.locator(chat)).to_contain_text(reply, timeout=30_000)
+        await flows_open_interface_editor_workspace(page, flows_ui, flow_id)
+        await expect(tabs).to_have_count(2)
+        await tabs.filter(has_text="FAQ").click()
+        await expect(flows_interface_canvas_block(page, "heading")).to_contain_text("How to order")
+        _ = await page.screenshot(path=tmp_path / "interface-reopened.png", animations="disabled")
+        observe(request, "browser", "flows_editor_read_interface", "interface-review")
+        observe(request, "browser", "flows_editor_propose_interface", "interface-applied")
     finally:
         await page.unroute("**/api/v1/lara", seed_next_model_turn)
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
