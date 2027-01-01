@@ -132,13 +132,16 @@ describe('flow-ui conversation surface', () => {
         expect(conversation!.scrollHeight).to.be.at.most(conversation!.clientHeight + 2);
     });
 
-    it('keeps a tall auto-sized result above a visible chat and scrolls the result independently', async () => {
+    for (const summary of [
+        { type: 'html', source: '<div style="height:1200px">Results</div>', height: 'auto', fields: [], field: 'result' },
+        { type: 'text', markdown: 'Status\n\n'.repeat(90) },
+    ]) it(`keeps a tall ${summary.type} result above a visible chat and scrolls it independently`, async () => {
         const [identity, conversation] = CHAT_DOCUMENT.pages[0]!.blocks;
         const page = {
             ...CHAT_DOCUMENT.pages[0]!,
             blocks: [
                 identity,
-                { block_id: 'result', type: 'html', visible_when: null, source: '<div style="height:1200px">Results</div>', height: 'auto', fields: [], field: 'result' },
+                { block_id: 'result', visible_when: null, ...summary },
                 conversation,
             ],
         };
@@ -146,7 +149,7 @@ describe('flow-ui conversation surface', () => {
         await waitUntil(() => conversationEl(host) !== null, 'chat did not load');
         const live = await fixture<TestEl>(html`<flow-ui-page style="height:600px" .host=${host} .page=${page}></flow-ui-page>`);
         const root = shadow(live);
-        const result = qs(root, '[data-block-type="html"]');
+        const result = qs(root, `[data-block-type="${summary.type}"]`);
         await waitUntil(() => result.scrollHeight > 1000, 'results did not resize');
         expect(qs(root, '.page').getAttribute('data-fill')).to.equal('true');
         expect(getComputedStyle(result).overflowY).to.equal('auto');

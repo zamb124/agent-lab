@@ -364,6 +364,8 @@ async def test_backoff_last_lease_and_stale_worker(
         for attempt in range(1, 13):
             await _due(operation_id)
             before = utcnow()
+            # A process without control must leave these leases for a compatible replica.
+            assert not await db.fetch("SELECT * FROM router_claim_batch(true)")
             row, = await db.fetch("SELECT operation_id, attempt, last_attempt FROM router_claim_receipts()")
             assert row["operation_id"] == operation_id and row["attempt"] == attempt
             assert row["last_attempt"] is (attempt == 12)

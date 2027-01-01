@@ -274,6 +274,8 @@ work_item_create = sandbox_tool(
     tags=_TAGS,
     parameters_model=WorkItemCreateArgs,
     file_ids_argument="attachment_file_ids",
+    effects=["create"],
+    confirmation_floor="preview",
 )
 
 
@@ -288,6 +290,8 @@ work_item_complete = sandbox_tool(
     tags=_TAGS,
     parameters_model=WorkItemCompleteArgs,
     file_ids_argument="resolution_file_ids",
+    effects=["update"],
+    confirmation_floor="preview",
 )
 
 
@@ -301,6 +305,7 @@ work_item_list = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkItemListArgs,
+    effects=["read"],
 )
 
 
@@ -314,6 +319,7 @@ work_item_list_mine = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkItemListMineArgs,
+    effects=["read"],
 )
 
 
@@ -326,6 +332,7 @@ work_item_get = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkItemGetArgs,
+    effects=["read"],
 )
 
 
@@ -338,6 +345,7 @@ work_item_mine_summary = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkItemMineSummaryArgs,
+    effects=["read"],
 )
 
 
@@ -350,6 +358,8 @@ work_item_update = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkItemUpdateArgs,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 
 
@@ -362,6 +372,8 @@ work_item_assign = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkItemAssignArgs,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 
 
@@ -373,6 +385,8 @@ work_item_move = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkItemMoveArgs,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 
 
@@ -385,6 +399,8 @@ work_item_claim = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkItemClaimArgs,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 
 
@@ -396,6 +412,8 @@ work_item_cancel = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkItemCancelArgs,
+    effects=["update"],
+    confirmation_floor="approval",
 )
 
 
@@ -408,6 +426,8 @@ work_item_add_comment = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkItemCommentAddArgs,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 
 
@@ -419,4 +439,5 @@ work_item_list_comments = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkItemCommentsListArgs,
+    effects=["read"],
 )

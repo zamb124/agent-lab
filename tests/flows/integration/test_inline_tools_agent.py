@@ -7,7 +7,8 @@
 import pytest
 
 from apps.flows.src.tools.code_tool import CodeTool
-from apps.flows.src.tools.decorator import FunctionTool
+from apps.flows.src.tools.programs import snapshot_tool, tool_source
+from core.capabilities import CAPABILITY_LANGUAGES
 from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.usefixtures("sandbox_services")]
@@ -15,26 +16,46 @@ pytestmark = [pytest.mark.usefixtures("sandbox_services")]
 EMPTY_PARAMETERS_SCHEMA = {"type": "object", "properties": {}, "required": []}
 
 
+@pytest.mark.sandbox_vm
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+async def test_forwarder_matches_real_guest_execution(di, unique_id, signed_tool_actor, language) -> None:
+    state = workflow_state(flow_id="test-agent", unique_id=unique_id, user_id=signed_tool_actor)
+    item = await snapshot_tool({"tool_id": "calculator"})
+    source = tool_source("calculator", language)
+    item.update(language=language, tool_id="local_math", code=source)
+    direct = await di.tool_registry.materialize(item)
+    guest = await di.tool_registry.materialize({**item, "code": source + "\n"})
+    assert isinstance(direct, CodeTool) and isinstance(guest, CodeTool)
+    assert direct.direct is di.tool_registry.require_builtin("calculator")
+    assert guest.direct is None
+    arguments = {"expression": "7 * 6"}
+    assert await direct.run(arguments, state) == "Результат: 42"
+    assert direct.program.program_id is None
+    assert await guest.run(arguments, state) == "Результат: 42"
+    assert guest.program.program_id is not None
+
+
 class TestToolRegistryInlineConfig:
     """Тесты ToolRegistry с inline tool конфигами."""
 
     @pytest.mark.asyncio
-    async def test_builtin_defaults_are_local_and_allow_explicit_arguments(self, di) -> None:
+    async def test_program_settings_are_local_and_allow_explicit_arguments(self, di) -> None:
         settings = {"vision_model": "test:scan", "summarization_prompt": "Сохрани суммы"}
         registry = di.tool_registry
-        configured = await registry.materialize({"tool_id": "read_file", "params": settings})
-        plain = await registry.materialize({"tool_id": "read_file"})
-        assert isinstance(configured, FunctionTool) and isinstance(plain, FunctionTool)
-        assert not plain.effective_arguments({})
-        assert configured.effective_arguments({"vision_model": None}) == settings
+        configured = await registry.materialize(await snapshot_tool({"tool_id": "read_file", "params": settings}))
+        plain = await registry.materialize(await snapshot_tool({"tool_id": "read_file"}))
+        assert isinstance(configured, CodeTool) and isinstance(plain, CodeTool)
+        defaults = plain.effective_arguments({})
+        assert not defaults.get("vision_model") and not defaults.get("summarization_prompt")
+        assert configured.effective_arguments({"vision_model": None}) == {**defaults, **settings}
         assert configured.effective_arguments({"vision_model": "test:other"}) == {
-            **settings, "vision_model": "test:other"
+            **defaults, **settings, "vision_model": "test:other"
         }
-        assert configured.with_dependencies(()).effective_arguments({}) == settings
+        assert configured.effective_arguments({}) == {**defaults, **settings}
         assert "x-tool-setting" not in str(configured.to_openai_schema())
         for forbidden in ["transcription_company_id", "persist_assets_namespace", "file_ids"]:
             with pytest.raises(ValueError, match="not a configurable tool setting"):
-                await registry.materialize({"tool_id": "read_file", "params": {forbidden: "x"}})
+                await registry.materialize(await snapshot_tool({"tool_id": "read_file", "params": {forbidden: "x"}}))
 
     @pytest.mark.asyncio
     async def test_profile_defaults_cannot_enable_analysis_or_modify_other_agents(self, di) -> None:
@@ -43,19 +64,21 @@ class TestToolRegistryInlineConfig:
             "recognition": {"vision_prompt": "Read dates", "vision_model": "test:scan"},
             "analysis": {"model": "test:review", "prompt": "Check all dates"},
         }
-        configured = await registry.materialize({"tool_id": "compare_files", "params": settings})
-        other = await registry.materialize({"tool_id": "compare_files"})
-        assert isinstance(configured, FunctionTool) and isinstance(other, FunctionTool)
-        assert configured.effective_arguments({"mode": "exact"}) == {"mode": "exact"}
-        assert not configured.effective_arguments({})
-        assert other.effective_arguments({"mode": "both"}) == {"mode": "both"}
+        configured = await registry.materialize(await snapshot_tool({"tool_id": "compare_files", "params": settings}))
+        other = await registry.materialize(await snapshot_tool({"tool_id": "compare_files"}))
+        assert isinstance(configured, CodeTool) and isinstance(other, CodeTool)
+        defaults = other.effective_arguments({})
+        assert defaults.get("analysis") is None and defaults.get("recognition") is None
+        assert configured.effective_arguments({"mode": "exact"}) == {**defaults, "mode": "exact"}
+        assert configured.effective_arguments({}) == defaults
+        assert other.effective_arguments({"mode": "both"}) == {**defaults, "mode": "both"}
         assert configured.effective_arguments({"mode": "semantic"}) == {
-            "mode": "semantic", "analysis": settings["analysis"]
+            **defaults, "mode": "semantic", "analysis": settings["analysis"]
         }
         actual = {"mode": "both", "recognition": {"image_mode": "ocr"}, "analysis": {"prompt": "Prices"}}
-        bound = configured.with_dependencies(())
-        applied = bound.effective_arguments(actual)
+        applied = configured.effective_arguments(actual)
         assert applied == {
+            **defaults,
             "mode": "both",
             "recognition": {"image_mode": "ocr", **settings["recognition"]},
             "analysis": {"model": "test:review", "prompt": "Prices"},
@@ -63,9 +86,9 @@ class TestToolRegistryInlineConfig:
         assert actual["analysis"] == {"prompt": "Prices"}
         assert "x-tool-setting" not in str(configured.to_openai_schema())
         for tool_id in ("grep_files", "create_file"):
-            tool = await registry.materialize({"tool_id": tool_id, "params": {"recognition": settings["recognition"]}})
-            assert isinstance(tool, FunctionTool)
-            assert not tool.effective_arguments({})
+            tool = await registry.materialize(await snapshot_tool({"tool_id": tool_id, "params": {"recognition": settings["recognition"]}}))
+            assert isinstance(tool, CodeTool)
+            assert tool.effective_arguments({}).get("recognition") is None
             assert tool.effective_arguments({"recognition": {"image_mode": "describe"}})["recognition"] == {
                 "image_mode": "describe", **settings["recognition"]
             }
@@ -76,7 +99,7 @@ class TestToolRegistryInlineConfig:
             {"left": {"file_id": "unauthorised"}},
         ):
             with pytest.raises(ValueError):
-                await registry.materialize({"tool_id": "compare_files", "params": params})
+                await registry.materialize(await snapshot_tool({"tool_id": "compare_files", "params": params}))
 
     @pytest.mark.asyncio
     async def test_get_tool_from_dict_config(self, di, unique_id):
@@ -163,7 +186,7 @@ class TestToolRegistryInlineConfig:
         config = {"tool_id": "broken", "description": "Без кода"}
         with pytest.raises(
             ValueError,
-            match="Tool 'broken': no inline code in config and no template in tool_repository",
+            match="Code tool 'broken' requires 'code'",
         ):
             await di.tool_registry.materialize(config)
 

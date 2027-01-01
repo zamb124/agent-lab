@@ -10,6 +10,7 @@ import type { GeoAddressListResponse } from '../wire/geo.gen.js';
 
 export const geoAddressSuggestOp = createAsyncOp<GeoAddressListResponse>({
     name: 'geo/addresses_suggest',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
@@ -19,6 +20,7 @@ export const geoAddressSuggestOp = createAsyncOp<GeoAddressListResponse>({
 
 export const geoAddressNearestOp = createAsyncOp<GeoAddressListResponse>({
     name: 'geo/addresses_nearest',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
@@ -28,6 +30,7 @@ export const geoAddressNearestOp = createAsyncOp<GeoAddressListResponse>({
 
 export const geoAddressesInZoneOp = createAsyncOp<GeoAddressListResponse>({
     name: 'geo/addresses_in_zone',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,

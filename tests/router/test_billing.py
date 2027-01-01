@@ -4,6 +4,7 @@ import asyncio
 from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
+from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -23,6 +24,7 @@ from core.billing.router import (
     RouterReceipt,
     RouterUsage,
 )
+from core.db.postgres_service_databases import open_postgres_connection
 from core.http.proxy_pool import ProxyPool
 from core.http.router_egress import RouterEgress
 from core.models.billing_models import UsageRecord
@@ -364,7 +366,9 @@ async def test_explicit_model_chain_one_charge(
 
 @pytest.mark.parametrize("outcome", ["completed", "unknown"])
 @pytest.mark.parametrize("cost", [None, Decimal(0), Decimal("0.001000000000000000000001")])
+@pytest.mark.parametrize("direct", [True, False])
 async def test_free_spend_evidence_and_quarantine(
+    direct: bool, receipt_dsn: str,
     control: RouterControl, system_user_id: str, unique_id: str, cost: Decimal | None, outcome: str,
 ) -> None:
     binding = await admission(system_user_id, balance=0)
@@ -373,12 +377,37 @@ async def test_free_spend_evidence_and_quarantine(
     try:
         _ = await AIModelRecord.publish_catalog("requesty", [model], authoritative=False)
         path = (await control.egress.plan("https://example.test/v1", "direct", [])).path
+        proof = uuid4().hex + uuid4().hex
+        if direct:
+            path.settlement_digest = sha256(proof.encode()).hexdigest()
         operation, _ = await control.admit(binding.company_id, path, lambda _: (binding, None))
         receipt = RouterReceipt(
             operation_id=UUID(operation.operation_id), outcome="completed" if outcome == "completed" else "unknown",
             usage=RouterUsage(prompt_tokens=5, completion_tokens=1, total_tokens=6, cost=cost),
         )
-        result = await control.finish(RouterDelivery(receipt))
+        if direct:
+            usd = "" if cost is None else f',"cost":{cost}'
+            wire = (
+                f'{{"operation_id":"{operation.operation_id}","outcome":"{outcome}",'
+                f'"usage":{{"prompt_tokens":5,"completion_tokens":1,"total_tokens":6{usd}}}}}'
+            )
+            state = "settled" if outcome == "completed" and cost == 0 else "reconciliation"
+            db = await open_postgres_connection(receipt_dsn.split("?")[0], command_timeout=5)
+            try:
+                stmt = "SELECT public.router_finish_published($1,$2,$3,$4)"
+                assert not await db.fetchval(stmt, wire, proof, "settled", "0.01")
+                assert not await db.fetchval(stmt, wire, "0" * 64, state, "")
+                if cost != 0:
+                    assert not await db.fetchval(stmt, wire, proof, "settled", "")
+                assert await db.fetchval(stmt, wire, proof, state, "")
+                assert await db.fetchval(stmt, wire, proof, state, "")
+                assert not await db.fetchval(stmt, wire + " ", proof, state, "")
+            finally:
+                await db.close()
+            result = await RouterOperation.get(operation.operation_id)
+            assert result and result.receipt_wire_digest == sha256(wire.encode()).hexdigest()
+        else:
+            result = await control.finish(RouterDelivery(receipt))
         assert result.receipt is not None
         saved = RouterReceipt.model_validate(result.receipt, context="stored")
         assert saved.usage is not None and saved.usage.cost == cost

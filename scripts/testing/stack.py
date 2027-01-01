@@ -311,7 +311,19 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
         env={
             **fcm_env,
-            "ROUTER_CONTROL": '{"inference_project":"inference","network":"test"}',
+            "ROUTER_CONTROL": json.dumps({
+                "inference_project": "inference",
+                "network": "test",
+                "flow_pools": [{
+                    "company_id": "system", "user_id": "system", "flow_id": "public_search",
+                    "project_id": "inference", "egress": "direct",
+                }],
+                "public_flows": [{
+                    "company_id": "system", "user_id": "system", "flow_id": "public_search",
+                    "project_id": "inference", "payment": "free", "local_search_rerank": True,
+                    "issuer": "frontend.public_search", "embed_id": f"public_search_{branch}", "branch_id": branch,
+                } for branch in ("quick", "deep", "research")],
+            }),
             "ROUTER_CONTROL__SERVICE_TOKEN": TEST_ROUTER_CONTROL_TOKEN,
             "HOSTNAME": "frontend-e2e-pod",
         },

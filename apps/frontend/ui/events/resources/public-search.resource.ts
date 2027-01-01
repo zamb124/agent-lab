@@ -102,7 +102,7 @@ interface ResearchSource {
     snippet: string;
 }
 
-interface PublicSearchStream {
+interface PublicSearchStream extends SearchAllowance {
     kind: 'public_search_stream';
     version: 1;
     run_id: string;
@@ -155,7 +155,22 @@ interface SourceDescribeStream {
     completed: boolean;
 }
 
-interface PublicSearchSession {
+interface SearchAllowance {
+    remaining_units: number | null;
+    research_units: number | null;
+}
+
+function _searchAllowance(value: Record<string, unknown>): SearchAllowance {
+    if (value.remaining_units == null) return { remaining_units: null, research_units: null };
+    const remaining = _requireNumber(value.remaining_units, 'remaining_units');
+    const cost = _requireNumber(value.research_units, 'research_units');
+    if (!Number.isSafeInteger(remaining) || remaining < 0 || !Number.isSafeInteger(cost) || cost < 1) {
+        throw new Error('Invalid public search allowance');
+    }
+    return { remaining_units: remaining, research_units: cost };
+}
+
+interface PublicSearchSession extends SearchAllowance {
     token: string;
     token_type: string;
     expires_at: string;
@@ -224,6 +239,8 @@ function _emptyStream(): PublicSearchStream {
         rank_stage: 'preview',
         total_count: 0,
         has_more: false,
+        remaining_units: null,
+        research_units: null,
         results_offset: 0,
         page_limit: 10,
         research_brief: '',
@@ -548,6 +565,7 @@ function _normalizeStreamPayload(value: unknown): PublicSearchStream {
         rank_stage: _requireRankStage(stream.rank_stage, 'stream.rank_stage'),
         total_count: _requireNumber(stream.total_count, 'stream.total_count'),
         has_more: _requireBoolean(stream.has_more, 'stream.has_more'),
+        ..._searchAllowance(stream),
         results_offset: _requireNumber(stream.results_offset, 'stream.results_offset'),
         page_limit: _requireNumber(stream.page_limit, 'stream.page_limit'),
         research_brief: _requireString(stream.research_brief, 'stream.research_brief'),
@@ -588,6 +606,7 @@ function _normalizeSession(value: unknown): PublicSearchSession {
         throw new Error('session.token_type must be Bearer');
     }
     return {
+        ..._searchAllowance(session),
         token: _requireNonEmptyString(session.token, 'session.token'),
         token_type: tokenType,
         expires_at: _requireNonEmptyString(session.expires_at, 'session.expires_at'),
@@ -1062,9 +1081,9 @@ function _rememberPublicSearchSession(session: PublicSearchSession) {
     publicSearchSessionByMode.set(session.branch_id, session);
 }
 
-async function _issuePublicSearchSession(mode: string, { force = false, consumeSearchQuota = true } = {}) {
+async function _issuePublicSearchSession(mode: string, action: 'run' | 'serp' | 'source', runId?: string) {
     const sessionMode = _requirePublicSearchSessionMode(mode, 'public search session mode');
-    if (!force) {
+    if (action !== 'run') {
         const cachedSession = publicSearchSessionByMode.get(sessionMode);
         if (cachedSession !== undefined && _isPublicSearchSessionFresh(cachedSession, sessionMode)) {
             return cachedSession;
@@ -1078,7 +1097,8 @@ async function _issuePublicSearchSession(mode: string, { force = false, consumeS
             mode: sessionMode,
             origin: _windowOrigin(),
             expires_in_seconds: 300,
-            consume_search_quota: consumeSearchQuota,
+            action,
+            run_id: runId,
         },
     }));
     _rememberPublicSearchSession(session);
@@ -1108,8 +1128,10 @@ async function _runPublicSearch({ payload: request, ctx, event }: { payload: Sea
     }, error => { streamError = error; });
 
     try {
-        const session = await _issuePublicSearchSession(request.mode, { force: true, consumeSearchQuota: true });
+        const session = await _issuePublicSearchSession(request.mode, 'run', request.run_id);
         controller.signal.throwIfAborted();
+        stream.remaining_units = session.remaining_units;
+        stream.research_units = session.research_units;
         const a2aFiles = pendingFiles.length > 0
             ? await uploadPublicSearchFilesForA2a(pendingFiles, { tokenType: session.token_type, token: session.token })
             : [];
@@ -1174,7 +1196,7 @@ async function _runPublicSearchSourceDescribe({ payload, ctx, event }: { payload
         throw new Error('frontend/public_search_source_describe: event.id required');
     }
     const request = _normalizeSourceDescribePayload(payload);
-    const session = await _issuePublicSearchSession(request.mode, { consumeSearchQuota: false });
+    const session = await _issuePublicSearchSession(request.mode, 'source');
     const sourceStream = _sourceStreamFromPayload(request);
     _publishSourceDescribeStream(ctx, event.id, sourceStream);
 
@@ -1260,7 +1282,7 @@ export const publicSearchRunOp = createAsyncOp<PublicSearchStream, SearchState, 
                 recent: saved ? state.recent : [],
                 lastRequest: null,
                 lastRequestId: null,
-                stream: saved ? saved.stream : _emptyStream(),
+                stream: saved ? { ...saved.stream, remaining_units: null, research_units: null } : _emptyStream(),
                 active_run_id: '',
                 error_kind: '',
                 error_detail: '',
@@ -1384,7 +1406,7 @@ export const publicSearchSerpMoreOp = createAsyncOp({
         const serpCacheKey = _requireNonEmptyString(body.serp_cache_key, 'serp_more.serp_cache_key');
         const offset = _requireNumber(body.offset, 'serp_more.offset');
         const limit = _requireNumber(body.limit, 'serp_more.limit');
-        const session = await _issuePublicSearchSession(mode, { consumeSearchQuota: false });
+        const session = await _issuePublicSearchSession(mode, 'serp');
         const response = _requireObject(await httpRequest({
             method: 'POST',
             url: '/frontend/api/public/search/serp/more',
@@ -1426,7 +1448,7 @@ export const publicSearchSerpClickOp = createAsyncOp({
         const provider = _requireString(body.provider, 'serp_click.provider');
         const searchIndexId = _requireString(body.search_index_id, 'serp_click.search_index_id');
         const serpCacheKey = _requireString(body.serp_cache_key, 'serp_click.serp_cache_key');
-        const session = await _issuePublicSearchSession(mode, { consumeSearchQuota: false });
+        const session = await _issuePublicSearchSession(mode, 'serp');
         await httpRequest({
             method: 'POST',
             url: '/frontend/api/public/search/serp/click',

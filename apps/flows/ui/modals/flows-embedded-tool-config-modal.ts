@@ -1,10 +1,11 @@
 /**
  * Модалка редактора ноды (`renderFlowsNodeEditorSurface` / llm_node и др.):
- * - toolRef → inline/registry tool в LLM (callback onSave(toolRef));
+ * - toolRef → inline tool в LLM (callback onSave(toolRef));
  * - nodeId → llm_node (и др.) в FlowConfig через flows/flow_update.
  */
 
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
+import { sanitizeToolName } from '@platform/lib/utils/sanitize-tool-name.js';
 import { html, css } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -20,11 +21,8 @@ import { isPlainObject, asString } from '../_helpers/flows-resolvers.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 import {
     normalizeToolRef,
-    toolRefNeedsRegistryFetch,
     toolRefToInitialNode,
-    registryToolItemToNode,
     nodeConfigToToolRef,
-    replaceToolRefInToolsList,
 } from '../_helpers/flows-tool-ref.js';
 
 export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
@@ -37,14 +35,14 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         onSaved: { attribute: false },
         toolRef: { type: Object, attribute: false },
         nodeId: { type: String, attribute: false },
-        /** llm_node id — Save toolRef пишет прямо в editor.branchData.nodes[hostNodeId].tools */
+        reservedNames: { attribute: false },
+        _invalidSchema: { state: true },
         hostNodeId: { type: String, attribute: false },
         flowId: { type: String, attribute: false },
         branchId: { type: String, attribute: false },
         focusMode: { type: Boolean, attribute: false },
         _node: { state: true },
         _loadPhase: { state: true },
-        _registryToolId: { state: true },
         _flowSnapshot: { state: true },
         _editorNodeId: { state: true },
     }
@@ -53,12 +51,13 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
     declare toolRef: Record<string, unknown> | null;
     declare nodeId: string;
     declare hostNodeId: string;
+    declare reservedNames: string[];
+    declare _invalidSchema: boolean;
     declare flowId: string;
     declare branchId: string;
     declare focusMode: boolean;
     declare _node: Record<string, unknown> | null;
     declare _loadPhase: string;
-    declare _registryToolId: string | null;
     declare _flowSnapshot: Record<string, unknown> | null;
     declare _editorNodeId: string;
 
@@ -101,7 +100,6 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         `,
     ];
     private _editor: ControllerFor<'flows/editor'>;
-    private _tools: ResourceController;
     private _flows: ResourceController;
     private _flowUpdate: OpController;
 
@@ -113,33 +111,18 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         this.toolRef = null;
         this.nodeId = '';
         this.hostNodeId = '';
+        this.reservedNames = [];
         this.flowId = '';
         this.branchId = 'base';
         this.focusMode = false;
         this._node = null;
+        this._invalidSchema = false;
         this._loadPhase = 'idle';
-        this._registryToolId = null;
         this._flowSnapshot = null;
         this._editorNodeId = '';
         this._editor = this.useOp('flows/editor');
-        this._tools = this.useResource('flows/tools');
         this._flows = this.useResource('flows/flows');
         this._flowUpdate = this.useOp('flows/flow_update');
-        this.useEvent('flows/tools/item_failed', (ev) => {
-            const p = ev.payload;
-            if (!isPlainObject(p)) {
-                return;
-            }
-            const id = p.tool_id;
-            if (typeof id !== 'string' || id.length === 0) {
-                return;
-            }
-            if (this._registryToolId === id) {
-                this._loadPhase = 'error';
-                this._registryToolId = null;
-                this.requestUpdate();
-            }
-        });
     }
 
     _isFlowNodeMode() {
@@ -216,8 +199,8 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         if (this.open !== true) {
             return;
         }
+        this._invalidSchema = false;
         this._loadPhase = 'idle';
-        this._registryToolId = null;
         this._node = null;
         this._flowSnapshot = null;
         this._editorNodeId = '';
@@ -233,18 +216,6 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
             return;
         }
         const { tool_id: toolId, raw } = normalizeToolRef(this.toolRef);
-        const branchData = this._editorBranchData();
-        const graphNodes = branchData !== null && isPlainObject(branchData.nodes) ? branchData.nodes : {};
-        if (graphNodes[toolId] !== undefined) {
-            this._loadPhase = 'error';
-            return;
-        }
-        if (toolRefNeedsRegistryFetch(raw)) {
-            this._registryToolId = toolId;
-            this._loadPhase = 'loading';
-            this._tools.get(toolId);
-            return;
-        }
         this._node = toolRefToInitialNode(raw, toolId);
         this._editorNodeId = toolId;
         this._loadPhase = 'ready';
@@ -276,40 +247,6 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         this._editorNodeId = nodeId;
         this._node = { ...raw, node_id: nodeId };
         this._loadPhase = 'ready';
-    }
-
-    override updated(changed: PropertyValues<this>): void {
-        super.updated(changed);
-        if (this._loadPhase === 'loading' && this._registryToolId) {
-            const byId = this._tools.byId;
-            const item = byId && isPlainObject(byId) ? byId[this._registryToolId] : null;
-            if (item) {
-                const base = registryToolItemToNode(item);
-                if (!isPlainObject(base)) {
-                    throw new Error('flows-embedded-tool-config-modal: registry tool node required');
-                }
-                const merged: Record<string, unknown> = { ...base };
-                const raw = isPlainObject(this.toolRef) ? this.toolRef : null;
-                if (raw !== null) {
-                    if (isPlainObject(raw.params)) {
-                        merged.params = { ...raw.params };
-                    }
-                    if (isPlainObject(raw.input_mapping)) {
-                        merged.input_mapping = raw.input_mapping;
-                    }
-                    if (isPlainObject(raw.output_mapping)) {
-                        merged.output_mapping = raw.output_mapping;
-                    }
-                    if (isPlainObject(raw.state_mapping)) {
-                        merged.state_mapping = raw.state_mapping;
-                    }
-                }
-                this._node = merged;
-                this._editorNodeId = this._registryToolId;
-                this._loadPhase = 'ready';
-                this._registryToolId = null;
-            }
-        }
     }
 
     _onNodeChange(e: CustomEvent) {
@@ -368,28 +305,6 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         this.closeAfterSave();
     }
 
-    _commitToolRefToHostNode(ref: Record<string, unknown>) {
-        const hostNodeId = asString(this.hostNodeId).trim();
-        if (hostNodeId.length === 0) {
-            throw new Error('flows-embedded-tool-config-modal: hostNodeId required');
-        }
-        const branchData = this._editorBranchData();
-        if (branchData === null || !isPlainObject(branchData.nodes)) {
-            throw new Error('flows-embedded-tool-config-modal: editor branchData.nodes required');
-        }
-        const hostNode = branchData.nodes[hostNodeId];
-        if (!isPlainObject(hostNode)) {
-            throw new Error(`flows-embedded-tool-config-modal: host node not found: ${hostNodeId}`);
-        }
-        const nextTools = replaceToolRefInToolsList(hostNode.tools, ref);
-        const nodes = {
-            ...branchData.nodes,
-            [hostNodeId]: { ...hostNode, tools: nextTools },
-        };
-        const nextData = { ...branchData, nodes };
-        this._editor.updateBranchData({ data: nextData });
-    }
-
     /**
      * Mapping editor держит строки локально; если DOM-change не дошёл до _node —
      * перед Save забираем mapping напрямую из редактора.
@@ -445,15 +360,26 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
     }
 
     _saveToolRef() {
-        if (this._node === null) return;
+        if (this._node === null || this._invalidSchema) return;
+        if (this._node.node_type === 'code') {
+            const id = asString(this._node.node_id);
+            if (id !== this._editorNodeId && !/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+                this.toast('flows:tool_settings.invalid_id', { type: 'error' });
+                return;
+            }
+            if (this.reservedNames.includes(sanitizeToolName(id))) {
+                this.toast('flows:tool_settings.duplicate_id', { type: 'error' });
+                return;
+            }
+            if (!asString(this._node.code).trim()) {
+                this.toast('flows:tool_settings.empty_code', { type: 'error' });
+                return;
+            }
+        }
         this._flushMappingEditorsIntoNode();
         const ref = nodeConfigToToolRef(this._node, this.toolRef);
-        const hostNodeId = asString(this.hostNodeId).trim();
-        if (hostNodeId.length > 0) {
-            this._commitToolRefToHostNode(ref);
-        } else if (typeof this.onSave === 'function') {
-            this.onSave(ref);
-        }
+        if (typeof this.onSave !== 'function') throw new Error('Missing tool draft owner');
+        this.onSave(ref);
         this.closeAfterSave();
     }
 
@@ -473,7 +399,7 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
         return {
             label: this.t(this._flowUpdate.busy ? 'modal.saving' : 'modal.save'),
             busy: this._flowUpdate.busy,
-            disabled: this._loadPhase !== 'ready' || this._node === null,
+            disabled: this._loadPhase !== 'ready' || this._node === null || this._invalidSchema,
         };
     }
 
@@ -488,7 +414,8 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
             }
             return this.t('embedded_tool_config.title_flow_node');
         }
-        return this.t('embedded_tool_config.title');
+        const title = asString(this._node?.node_id);
+        return title || this.t('embedded_tool_config.title');
     }
 
     override renderBody() {
@@ -509,13 +436,16 @@ export class FlowsEmbeddedToolConfigModal extends PlatformFormModal {
             graphNodes: this._graphNodesList(),
             previewExecutionState: this._isFlowNodeMode() ? null : this._editor.state.previewExecutionState,
             embedded: true,
+            toolOwner: this._isFlowNodeMode() ? null : this.hostNodeId,
             focusMode: this.focusMode === true,
             focusSection: 'prompt',
             onChange: (e: CustomEvent) => this._onNodeChange(e),
             onDelete: () => this._noopNode(),
             onDuplicate: () => this._noopNode(),
         });
-        return html`<div class="body-wrap graph-modal-body">${ed}</div>`;
+        return html`<div class="body-wrap graph-modal-body"
+            @tool-schema-validity=${(e: CustomEvent) => { this._invalidSchema = !e.detail.valid; }}
+        >${ed}</div>`;
     }
 }
 

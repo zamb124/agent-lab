@@ -5,6 +5,7 @@
 import { isOwnQuestion, isSupportQuestion, isTerminalWorkItemState, responseVersion } from '@platform/lib/utils/work-item-state.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { before } from '@platform/lib/utils/instant.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import { TEAM_EVENTS } from '@platform/lib/events/index.js';
 import {
@@ -65,6 +66,10 @@ export class WorkItemDetailEditor extends PlatformElement {
     declare layout: string;
     declare active: boolean;
     declare _titleDraft: string;
+    private lastItem: WorkItemRecord | null = null;
+    declare _previousTitle: string | null;
+    declare _restoringTitle: boolean;
+    declare _updatedDescription: boolean;
     declare _descriptionDraft: string;
     declare _labelsDraft: unknown[];
     declare _dueDateDraft: string;
@@ -93,6 +98,9 @@ export class WorkItemDetailEditor extends PlatformElement {
         layout: { type: String },
         active: { type: Boolean },
         _titleDraft: { state: true },
+        _previousTitle: { state: true },
+        _restoringTitle: { state: true },
+        _updatedDescription: { state: true },
         _descriptionDraft: { state: true },
         _labelsDraft: { state: true },
         _dueDateDraft: { state: true },
@@ -220,6 +228,9 @@ export class WorkItemDetailEditor extends PlatformElement {
         this.workItemId = '';
         this.layout = 'panel';
         this.active = true;
+        this._previousTitle = null;
+        this._restoringTitle = false;
+        this._updatedDescription = false;
         this._titleDraft = '';
         this._descriptionDraft = '';
         this._labelsDraft = [];
@@ -248,7 +259,7 @@ export class WorkItemDetailEditor extends PlatformElement {
             if (record === null || record.work_item_id !== this.workItemId) {
                 return;
             }
-            this._applyItemDrafts(record);
+            this._applyItemDrafts(record, event.type === 'worktracker/work_item/updated');
         };
 
         this.useEvent(this._workItems.resource.events.ITEM_LOADED, syncItem);
@@ -281,6 +292,10 @@ export class WorkItemDetailEditor extends PlatformElement {
             this._load();
         }
         if (changed.has('workItemId')) {
+            this.lastItem = null;
+            this._previousTitle = null;
+            this._restoringTitle = false;
+            this._updatedDescription = false;
             const item = this._item();
             if (item) {
                 this._applyItemDrafts(item);
@@ -309,12 +324,24 @@ export class WorkItemDetailEditor extends PlatformElement {
         return raw.filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object')).map((row) => ({ ...row }));
     }
 
-    private _applyItemDrafts(item: WorkItemRecord) {
-        if (!item || typeof item !== 'object') {
-            return;
+    private _applyItemDrafts(item: WorkItemRecord, pushed = false) {
+        const previous = this.lastItem;
+        if (previous && typeof previous.updated_at === 'string' && typeof item.updated_at === 'string'
+            && before(item.updated_at, previous.updated_at)) return;
+        this.lastItem = item;
+        const title = typeof item.title === 'string' ? item.title : '';
+        const description = typeof item.description === 'string' ? item.description : '';
+        // The user may still be typing while a push or an earlier save resolves.
+        if (!previous || this._titleDraft === previous.title) {
+            if (title !== this._titleDraft) {
+                this._previousTitle = pushed && previous && !this._restoringTitle ? this._titleDraft : null;
+            }
+            this._titleDraft = title;
         }
-        this._titleDraft = typeof item.title === 'string' ? item.title : '';
-        this._descriptionDraft = typeof item.description === 'string' ? item.description : '';
+        if (!previous || this._descriptionDraft === (previous.description ?? '')) {
+            if (description !== this._descriptionDraft) this._updatedDescription = pushed && !!previous;
+            this._descriptionDraft = description;
+        }
         this._labelsDraft = Array.isArray(item.labels) ? [...item.labels] : [];
         this._dueDateDraft = typeof item.due_date === 'string' ? item.due_date : '';
         this._attachmentsDraft = this._cloneFileRefs(item.attachments);
@@ -353,6 +380,20 @@ export class WorkItemDetailEditor extends PlatformElement {
         if (cached !== null) return cached;
         const fromList = this._workItems.items.find((row) => isPlainRecord(row) && row.work_item_id === this.workItemId);
         return fromList === undefined ? null : workItemRecord(fromList);
+    }
+
+    private async _restoreTitle() {
+        const item = this._item();
+        const title = this._previousTitle;
+        if (!item || !title || this._restoringTitle || this._titleDraft !== item.title
+            || !canChangeWorkItem(item, this.viewer.value)) return;
+        this._restoringTitle = true;
+        try {
+            const saved = await this._workItems.updateAndWait(item.work_item_id, { title, expected_title: item.title });
+            if (item.work_item_id === this.workItemId && !saved) this._workItems.get(item.work_item_id);
+        } finally {
+            if (item.work_item_id === this.workItemId) this._restoringTitle = false;
+        }
     }
 
     private _saveTitle() {
@@ -678,6 +719,11 @@ export class WorkItemDetailEditor extends PlatformElement {
                 layout=${this.layout}
                 work-item-id=${this.workItemId}
                 title-draft=${this._titleDraft}
+                .previousTitle=${item && canChangeWorkItem(item, this.viewer.value) ? this._previousTitle : null}
+                ?title-updated=${!!this._previousTitle}
+                ?description-updated=${this._updatedDescription}
+                ?restoring-title=${this._restoringTitle}
+                @wt-restore-title=${() => this._restoreTitle()}
                 description-draft=${this._descriptionDraft}
                 resolution-text=${item ? this._resolutionText(item) : ''}
                 .resolutionFiles=${item ? this._resolutionFiles(item) : []}
@@ -686,10 +732,12 @@ export class WorkItemDetailEditor extends PlatformElement {
                 .descriptionVariables=${this._variablesDraft}
                 ?loading=${loading}
                 @wt-title-change=${(e: CustomEvent<{ value?: unknown }>) => {
+                    this._previousTitle = null;
                     this._titleDraft = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
                 }}
                 @wt-title-blur=${() => this._saveTitle()}
                 @wt-description-change=${(e: CustomEvent<{ value?: unknown }>) => {
+                    this._updatedDescription = false;
                     this._descriptionDraft = e.detail && typeof e.detail.value === 'string' ? e.detail.value : '';
                 }}
                 @wt-description-blur=${() => this._saveDescription()}

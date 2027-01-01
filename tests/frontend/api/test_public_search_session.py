@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 import pytest_asyncio
 from httpx2 import AsyncClient
 
 from apps.frontend.api.public_session_security import (
-    PUBLIC_SEARCH_ANONYMOUS_DAILY_LIMIT,
     PUBLIC_SEARCH_QUOTA_EXHAUSTED_DETAIL,
-    PUBLIC_SEARCH_RESEARCH_QUOTA_COST,
 )
 from apps.frontend.di import FrontendDi
+from apps.frontend.services.public_search_bootstrap import public_search_publication
+from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.models.identity_models import SYSTEM_COMPANY_ID, User
 from core.search import PUBLIC_SEARCH_SESSION_ISSUER
+from core.search.guest_quota import (
+    PUBLIC_SEARCH_ANONYMOUS_DAILY_LIMIT,
+    PUBLIC_SEARCH_RESEARCH_QUOTA_COST,
+    commit_search,
+)
 from core.utils.tokens import TokenType, get_token_service
 from tests.fixtures.auth import seed_principal
 
@@ -34,7 +41,7 @@ def _public_search_session_body(**overrides: object) -> dict[str, object]:
         "mode": "quick",
         "origin": "http://testserver",
         "expires_in_seconds": 300,
-        "consume_search_quota": True,
+        "action": "run",
     }
     body.update(overrides)
     return body
@@ -84,7 +91,7 @@ async def test_auxiliary_session_does_not_consume_search_quota(
     auxiliary = await public_search_client.post(
         "/frontend/api/public/search/session",
         headers=headers,
-        json=_public_search_session_body(consume_search_quota=False),
+        json=_public_search_session_body(action="serp"),
     )
     assert auxiliary.status_code == 200, auxiliary.text
 
@@ -235,4 +242,90 @@ async def test_public_search_preserves_workspace_and_limits_owner_to_guest(
     persisted = await User.get(owner.user_id)
     assert persisted is not None
     assert persisted.active_company_id == owner.company_id
-    assert persisted.companies[SYSTEM_COMPANY_ID] == ["guest"]
+    assert SYSTEM_COMPANY_ID not in persisted.companies
+
+
+@pytest.mark.asyncio
+async def test_serp_token_cannot_start_a_search_or_upload_files(
+    public_search_client: AsyncClient, flows_client: AsyncClient,
+) -> None:
+    response = await public_search_client.post(
+        "/frontend/api/public/search/session", headers=_public_search_session_headers(),
+        json=_public_search_session_body(mode="research", action="serp"),
+    )
+    assert response.status_code == 200
+    session = response.json()
+    headers = {"Authorization": f"Bearer {session['token']}", "Origin": "http://testserver", "A2A-Version": "1.0"}
+    for method in ("SendMessage", "SendStreamingMessage"):
+        rejected = await flows_client.post(
+            f"/flows/api/v1/embed/{session['embed_id']}", headers=headers,
+            json={"jsonrpc": "2.0", "id": 1, "method": method,
+                  "params": {"message": {"messageId": "ask", "role": "ROLE_USER", "parts": [{"text": "Test"}]}}},
+        )
+        assert rejected.status_code == 403
+        assert "Action not permitted" in rejected.text
+    upload = await public_search_client.post("/frontend/api/v1/files/uploads", headers=headers, json={})
+    assert upload.status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("mode", "action"), [("source", "run"), ("source", "serp"), ("research", "source")])
+async def test_search_action_must_match_publication(
+    public_search_client: AsyncClient, mode: str, action: str,
+) -> None:
+    response = await public_search_client.post(
+        "/frontend/api/public/search/session", headers=_public_search_session_headers(),
+        json=_public_search_session_body(mode=mode, action=action),
+    )
+    assert response.status_code in (400, 422)
+
+
+@pytest.mark.asyncio
+async def test_search_reservation_survives_retry_and_has_one_winner(
+    public_search_client: AsyncClient, frontend_di: FrontendDi, unique_id: str,
+) -> None:
+    sessions: list[str] = []
+    for _ in range(3):
+        response = await public_search_client.post(
+            "/frontend/api/public/search/session", headers=_public_search_session_headers(),
+            json=_public_search_session_body(mode="research", run_id=unique_id),
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["remaining_units"] == PUBLIC_SEARCH_ANONYMOUS_DAILY_LIMIT - PUBLIC_SEARCH_RESEARCH_QUOTA_COST
+        token = get_token_service().validate_token(response.json()["token"])
+        assert token is not None
+        sid = token.metadata["embed_session_id"]
+        assert isinstance(sid, str)
+        sessions.append(sid)
+    assert len(set(sessions)) == 3
+    claims = await asyncio.gather(*(commit_search(frontend_di.redis_client, sid) for sid in sessions * 4))
+    assert sum(claims) == 1
+    duplicate = await public_search_client.post(
+        "/frontend/api/public/search/session", headers=_public_search_session_headers(),
+        json=_public_search_session_body(mode="research", run_id=unique_id),
+    )
+    assert duplicate.status_code == 403
+    next_run = await public_search_client.post(
+        "/frontend/api/public/search/session", headers=_public_search_session_headers(),
+        json=_public_search_session_body(),
+    )
+    assert next_run.json()["remaining_units"] == PUBLIC_SEARCH_ANONYMOUS_DAILY_LIMIT - PUBLIC_SEARCH_RESEARCH_QUOTA_COST - 1
+
+
+@pytest.mark.asyncio
+async def test_search_cannot_reactivate_a_disabled_publication(
+    public_search_client: AsyncClient,
+) -> None:
+    config = await public_search_publication("deep")
+    saved = config.model_copy(deep=True)
+    try:
+        config.status = EmbedStatus.DISABLED
+        _ = await EmbedConfig.set(config)
+        issued = await public_search_client.post(
+            "/frontend/api/public/search/session", headers=_public_search_session_headers(),
+            json=_public_search_session_body(mode="deep"),
+        )
+        assert issued.status_code == 403
+        assert (await public_search_publication("deep")).status == EmbedStatus.DISABLED
+    finally:
+        _ = await EmbedConfig.set(saved)

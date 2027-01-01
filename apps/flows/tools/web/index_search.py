@@ -29,6 +29,7 @@ index_search = sandbox_tool(
     tags=["web"],
     timeout_seconds=PUBLIC_SEARCH_WALL_TIME_SECONDS,
     parameters_model=IndexSearchToolArgs,
+    effects=["read"],
 )
 
 
@@ -43,6 +44,7 @@ runet_search = sandbox_tool(
     tags=["web"],
     timeout_seconds=PUBLIC_SEARCH_WALL_TIME_SECONDS,
     parameters_model=RunetSearchToolArgs,
+    effects=["read"],
 )
 
 
@@ -90,4 +92,5 @@ web_search = sandbox_tool(
     tags=["web"],
     timeout_seconds=PUBLIC_SEARCH_WALL_TIME_SECONDS,
     parameters_model=WebSearchToolArgs,
+    effects=["read"],
 )

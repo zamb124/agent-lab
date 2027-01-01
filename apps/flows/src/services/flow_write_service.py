@@ -15,16 +15,19 @@ from apps.flows.src.models.flow_config import (
 )
 from apps.flows.src.resources.merge import branch_nodes
 from apps.flows.src.runners.remote import PublicationRefresh, RemoteSandboxRunner
+from apps.flows.src.runners.tool_manifest import program_bindings
 from apps.flows.src.services.agent_memory_provisioner import AgentMemoryNamespaceProvisioner
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.services.flow_employee_provisioning import sync_flow_employee
+from apps.flows.src.tools.base import sanitize_tool_name
+from apps.flows.src.tools.programs import direct_operation, snapshot_tool
 from core.authz.service import AuthzService
-from core.capabilities import match_capability_language
+from core.capabilities import CodeExecutionKind, match_capability_language
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.events import publish_event_to_user
 from core.mail.service import MailService
 from core.request_scope import require_company
-from core.types import JsonObject
+from core.types import JsonObject, JsonValue
 from core.ui_document.document import FlowUIDocument
 
 
@@ -65,20 +68,71 @@ class FlowWriteService:
         """Сервер закрепляет снимок SDK до открытия транзакции версии."""
         checked = changed = 0
 
-        async def publish(source: str, language: str, entrypoint: str | None, branch: str, previous: object) -> str:
+        async def publish(
+            source: str, language: str, entrypoint: str | None, branch: str,
+            previous: JsonValue, *, kind: CodeExecutionKind = "node", bindings: dict[str, JsonObject] | None = None,
+        ) -> str:
             nonlocal checked, changed
             known = match_capability_language(language)
             if known is None:
                 raise ValueError(f"Unsupported code language: {language}")
             result = await self._runner.validate(
-                language=known, code=source, entrypoint=entrypoint, kind="node",
-                flow_id=flow.flow_id, branch_id=branch, refresh=refresh,
+                language=known, code=source, entrypoint=entrypoint, kind=kind,
+                flow_id=flow.flow_id, branch_id=branch, refresh=refresh, bindings=bindings,
             )
             if result.program_id is None:
                 raise ValueError(result.error.message if result.error else "SDK publication failed")
             checked += 1
             changed += int(previous != result.program_id)
             return result.program_id
+
+        async def pin_tools(parent: JsonObject, branch: str, path: str) -> None:
+            tools = parent.get("tools")
+            if not isinstance(tools, list):
+                return
+            names: set[str] = set()
+            for index, value in enumerate(tools):
+                key = f"{path}.tools[{index}]"
+                item: JsonObject
+                if isinstance(value, str):
+                    item = {"tool_id": value}
+                elif isinstance(value, dict):
+                    item = value
+                else:
+                    raise ValueError(f"{key}: tool object required")
+                tool_id = item.get("tool_id")
+                if isinstance(tool_id, str):
+                    name = sanitize_tool_name(tool_id)
+                    if name in names:
+                        raise ValueError(f"{key}: duplicate tool name {name!r}")
+                    names.add(name)
+                if item.get("prompt") or item.get("node_type") == "llm_node":
+                    await pin_tools(item, branch, key)
+                    continue
+                if item.get("node_type") not in (None, "code") or item.get("code_mode") == "mcp_tool":
+                    continue
+                try:
+                    tool = await snapshot_tool(item)
+                except ValueError as exc:
+                    raise ValueError(f"{key}: {exc}") from exc
+                tools[index] = tool
+                code = tool.get("code")
+                if code is None:  # Graph-only actions have no public SDK entry.
+                    continue
+                language = tool.get("language", "python")
+                entrypoint = tool.get("entrypoint")
+                if not isinstance(code, str) or not isinstance(language, str) or (
+                    entrypoint is not None and not isinstance(entrypoint, str)
+                ):
+                    raise ValueError(f"{key}: invalid program")
+                bindings = program_bindings(tool.get("tools"))
+                if bindings:
+                    tool["tools"] = list(bindings.values())
+                previous = tool.pop("program_id", None)
+                if direct_operation(code, language, entrypoint) is None:
+                    tool["program_id"] = await publish(
+                        code, language, entrypoint, branch, previous, kind="tool", bindings=bindings,
+                    )
 
         async def pin(
             branch: str, nodes: dict[str, JsonObject] | None, edges: list[Edge] | None,
@@ -87,6 +141,7 @@ class FlowWriteService:
             if nodes:
                 effective = branch_nodes(flow.nodes, config) if config is not None else nodes
                 for node_id, node in nodes.items():
+                    await pin_tools(node, branch, f"{branch}.{node_id}")
                     snapshot = effective[node_id]
                     if snapshot.get("node_type") not in ("code", "map"):
                         continue
@@ -97,7 +152,10 @@ class FlowWriteService:
                         raise ValueError(f"Node '{node_id}': code is required for publication")
                     if not isinstance(language, str) or (entrypoint is not None and not isinstance(entrypoint, str)):
                         raise ValueError(f"Node '{node_id}': invalid function declaration")
-                    node["program_id"] = await publish(code, language, entrypoint, branch, node.get("program_id"))
+                    node["program_id"] = await publish(
+                        code, language, entrypoint, branch, node.get("program_id"),
+                        bindings=program_bindings(snapshot.get("tools")),
+                    )
             if edges:
                 for edge in edges:
                     condition = edge.condition

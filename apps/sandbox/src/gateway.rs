@@ -28,6 +28,20 @@ fn tool_id<'a>(name: &'a str, origin: &Origin) -> Result<Option<&'a str>> {
     Ok(tool)
 }
 
+// Only a single, signed graph operation may run as a search visitor.
+// Office checks the live visitor and the upload's owner and session before reading.
+fn search_attachment(claims: &Value, name: &str, origin: &Origin) -> bool {
+    matches!(origin, Origin::Graph { .. })
+        && name == "tools.read_file"
+        && claims["flow_id"] == "public_search"
+        && claims["public_embed_session_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && claims["allowed_capabilities"]
+            .as_array()
+            .is_some_and(|caps| caps.len() == 1 && caps[0] == name)
+}
+
 fn require_grant(claims: &Value, name: &str) -> Result<u64> {
     let grants = match claims.get("allowed_capabilities") {
         None => &[][..],
@@ -516,12 +530,16 @@ impl Gateway {
         }
         let limit = require_grant(&claims, name)?;
         let company = field(ctx, "company_id")?;
-        self.require_actor(engine, ctx).await?;
+        if search_attachment(&claims, name, &origin) {
+            self.check(ctx).await?;
+        } else {
+            self.require_actor(engine, ctx).await?;
+        }
         let scope = format!(
             "execution:{{{}}}",
             digest(&json!([company, ctx["task_id"]]), false)
         );
-        let identity: Value = [
+        let mut identity: Value = [
             "branch_id",
             "company_id",
             "context_id",
@@ -534,6 +552,9 @@ impl Gateway {
         .into_iter()
         .map(|k| (k.to_owned(), ctx[k].clone()))
         .collect();
+        if !claims["public_embed_session_id"].is_null() {
+            identity["public_embed_session_id"] = claims["public_embed_session_id"].clone();
+        }
         let nonce = match &origin {
             Origin::Graph { request_id } => Some(request_id.to_string()),
             Origin::Sdk => None,
@@ -610,6 +631,29 @@ impl Gateway {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_scoped_graph_reader_can_use_search_attachments() {
+        let graph = Origin::Graph {
+            request_id: uuid::Uuid::new_v4(),
+        };
+        let name = "tools.read_file";
+        let claims = json!({"flow_id":"public_search","public_embed_session_id":"sid","allowed_capabilities":[name]});
+        assert!(search_attachment(&claims, name, &graph));
+        assert!(!search_attachment(&claims, name, &Origin::Sdk));
+        assert!(!search_attachment(&claims, "tools.create_file", &graph));
+        for (field, value) in [
+            ("flow_id", json!("other")),
+            ("public_embed_session_id", Value::Null),
+            ("public_embed_session_id", json!("")),
+            ("allowed_capabilities", json!([])),
+            ("allowed_capabilities", json!([name, "tools.create_file"])),
+        ] {
+            let mut other = claims.clone();
+            other[field] = value;
+            assert!(!search_attachment(&other, name, &graph));
+        }
+    }
+
     #[test]
     fn only_safe_operation_diagnostics_are_recoverable() {
         let payload = json!({

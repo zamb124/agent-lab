@@ -231,6 +231,7 @@ WIKI.declare(
     "Lists soft-deleted wiki pages in the active namespace.",
     WikiEmptyArgs,
     lambda client, _: client.list_deleted(),
+    effects=("read",),
 )
 WIKI.declare(
     "restore_page",
@@ -238,6 +239,8 @@ WIKI.declare(
     "Restores a soft-deleted wiki page.",
     WikiPageIdArgs,
     WikiClient.restore_page,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 WIKI.declare(
     "import_markdown",
@@ -245,6 +248,8 @@ WIKI.declare(
     "Imports a markdown file: omit wiki_page_id to create, or pass wiki_page_id to replace. Returns page brief and notices for content that did not map cleanly.",
     WikiImportMarkdownArgs,
     WikiClient.import_markdown,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 WIKI.declare(
     "parse_markdown",
@@ -259,6 +264,7 @@ WIKI.declare(
     "Lists revision summaries for a wiki page (no bodies).",
     WikiListRevisionsArgs,
     WikiClient.list_revisions,
+    effects=("read",),
 )
 WIKI.declare(
     "get_revision",
@@ -266,6 +272,7 @@ WIKI.declare(
     "Gets one revision including text_markdown (no ProseMirror dump).",
     WikiRevisionIdArgs,
     WikiClient.get_revision,
+    effects=("read",),
 )
 WIKI.declare(
     "restore_revision",
@@ -273,6 +280,8 @@ WIKI.declare(
     "Restores a wiki page to a revision. Current content is saved as a new revision first.",
     WikiRevisionIdArgs,
     WikiClient.restore_revision,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 WIKI.declare(
     "list_comments",
@@ -280,6 +289,7 @@ WIKI.declare(
     "Lists comments on a wiki page.",
     WikiPageIdArgs,
     WikiClient.list_comments,
+    effects=("read",),
 )
 WIKI.declare(
     "create_comment",
@@ -287,6 +297,8 @@ WIKI.declare(
     "Creates a comment on a wiki page (view access is enough).",
     WikiCreateCommentArgs,
     WikiClient.create_comment,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 WIKI.declare(
     "resolve_comment",
@@ -294,6 +306,8 @@ WIKI.declare(
     "Resolves or unresolves a wiki comment.",
     WikiResolveCommentArgs,
     WikiClient.resolve_comment,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 WIKI.declare(
     "delete_comment",
@@ -301,6 +315,8 @@ WIKI.declare(
     "Deletes a wiki comment.",
     WikiCommentIdArgs,
     WikiClient.delete_comment,
+    effects=("delete",),
+    confirmation_floor="approval",
 )
 WIKI.declare(
     "get_access",
@@ -308,6 +324,7 @@ WIKI.declare(
     "Gets page access: company_visible, members, inherited_from_page_id, public link flags (no raw public URL).",
     WikiPageIdArgs,
     WikiClient.get_access,
+    effects=("read",),
 )
 WIKI.declare(
     "set_company_visible",
@@ -315,6 +332,8 @@ WIKI.declare(
     "Switches a page between company-wide and members-only access (admin). Members can only be added while company_visible=false; setting it back to true clears all explicit members.",
     WikiCompanyVisibleArgs,
     WikiClient.set_company_visible,
+    effects=("update",),
+    confirmation_floor="approval",
 )
 WIKI.declare(
     "set_member",
@@ -322,6 +341,8 @@ WIKI.declare(
     "Adds or updates a page member's relation (admin). Requires company_visible=false (see wiki_set_company_visible). Resolve user_id via team-directory first.",
     WikiSetMemberArgs,
     WikiClient.set_member,
+    effects=("update",),
+    confirmation_floor="approval",
 )
 WIKI.declare(
     "remove_member",
@@ -329,6 +350,8 @@ WIKI.declare(
     "Removes a page member (admin). The page stays members-only until you call wiki_set_company_visible.",
     WikiRemoveMemberArgs,
     WikiClient.remove_member,
+    effects=("update",),
+    confirmation_floor="approval",
 )
 WIKI.declare(
     "rotate_public_link",
@@ -336,6 +359,8 @@ WIKI.declare(
     "Enables/rotates or disables the public site link for a page (admin). Raw url is returned only once when enabled=true. Page must be published for public access.",
     WikiRotatePublicLinkArgs,
     WikiClient.rotate_public_link,
+    effects=("update",),
+    confirmation_floor="approval",
 )
 WIKI.declare(
     "search",
@@ -353,4 +378,5 @@ WIKI.declare(
     "Lists wiki pages that link to a platform entity (wiki_page/networkle_entity/file/work_item/sync_message/url). Cross-namespace, ACL-filtered.",
     WikiBacklinksArgs,
     WikiClient.list_backlinks,
+    effects=("read",),
 )

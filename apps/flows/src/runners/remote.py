@@ -22,7 +22,7 @@ from apps.flows.src.models.execution_limits import (
 )
 from apps.flows.src.runners.capability_context import capability_execution_context
 from apps.flows.src.runners.tool_context_view import build_tool_context_view
-from apps.flows.src.runners.tool_manifest import company_tools
+from apps.flows.src.runners.tool_manifest import program_capabilities, program_scope
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.flow_interface_context import current_flow_interface
 from apps.flows.src.state import (
@@ -59,6 +59,7 @@ from core.capabilities.tokens import (
     issue_execution_token,
     verify_execution_token,
 )
+from core.clients.redis_client import RedisClient
 from core.clients.sandbox_client import SandboxClient
 from core.context import get_context
 from core.errors import CodeExecutionRuntimeError, FrozenStateFieldError
@@ -184,6 +185,7 @@ class FunctionProgram:
     code: str | None
     entrypoint: str | None
     program_id: str | None = None
+    bindings: dict[str, JsonObject] = field(default_factory=dict)
     _binding: asyncio.Lock = field(default_factory=asyncio.Lock, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -201,7 +203,7 @@ class FunctionProgram:
             if not self.code or not self.code.strip():
                 raise ValueError("function source is required for publication")
             self.program_id = await runner.bind(
-                self.code, state, language=self.language, entrypoint=self.entrypoint,
+                self.code, state, language=self.language, entrypoint=self.entrypoint, bindings=self.bindings,
             )
             self.code = None
             return self.program_id
@@ -217,7 +219,8 @@ class PublicationRefresh:
 class RemoteSandboxRunner:
     """Общий для всех языков исполнитель Flows. Состояние принадлежит вызову."""
 
-    def __init__(self, sandbox_client: SandboxClient) -> None:
+    def __init__(self, sandbox_client: SandboxClient, redis_client: RedisClient) -> None:
+        self._redis: RedisClient = redis_client
         self._client: SandboxClient = sandbox_client
         self._gateway_manifest: _CachedManifest | None = None
         self._publications: OrderedDict[bytes, str] = OrderedDict()
@@ -240,11 +243,13 @@ class RemoteSandboxRunner:
         self,
         *,
         allowed_capabilities: list[str] | None = None,
+        restrict_capabilities: bool = False,
+        bindings: dict[str, JsonObject] | None = None,
     ) -> CapabilityManifest:
-        """Combine immutable builtins with the current company's live bindings."""
+        """Combine the platform SDK with the saved program's private dependencies."""
         manifest_timeout = float(get_sandbox_wall_time_limit_seconds()) + 15.0
         gateway = await self._load_gateway_manifest(manifest_timeout)
-        tools = await company_tools(allowed_capabilities or None)
+        tools = program_capabilities(bindings) if bindings else []
         by_name = {capability.name: capability for capability in gateway.capabilities}
         for tool in tools:
             if tool.name in by_name:
@@ -256,7 +261,7 @@ class RemoteSandboxRunner:
         )
         return filter_capabilities_by_allowed(
             manifest,
-            allowed_capabilities=allowed_capabilities,
+            allowed_capabilities=allowed_capabilities, restrict_capabilities=restrict_capabilities,
         )
 
     async def validate(
@@ -269,18 +274,21 @@ class RemoteSandboxRunner:
         flow_id: str | None = None,
         branch_id: str | None = None,
         refresh: PublicationRefresh | None = None,
+        bindings: dict[str, JsonObject] | None = None,
     ) -> CodeValidationResponse:
         context = self._validation_context(flow_id=flow_id, branch_id=branch_id)
-        request = await self._source(context, kind=kind, language=language, code=code, entrypoint=entrypoint)
+        request = await self._source(context, kind=kind, language=language, code=code, entrypoint=entrypoint, bindings=bindings)
         return await self._publish(request, refresh=refresh)
 
     async def _source(
         self, context: CapabilityExecutionContext, *, kind: CodeExecutionKind,
         language: CapabilityLanguage, code: str, entrypoint: str | None,
+        bindings: dict[str, JsonObject] | None,
     ) -> CodeValidationRequest:
         claims = verify_execution_token(context.execution_token)
         manifest = await self.manifest(
-            allowed_capabilities=claims.allowed_capabilities
+            allowed_capabilities=claims.allowed_capabilities, restrict_capabilities=claims.restrict_capabilities,
+            bindings=bindings,
         )
         wall_time = get_sandbox_wall_time_limit_seconds()
         return CodeValidationRequest(
@@ -303,7 +311,8 @@ class RemoteSandboxRunner:
             for item in sorted(manifest.capabilities, key=lambda method: method.name)
         ]
         key = hashlib.sha256(json.dumps([
-            request.context.company_id, request.debug, request.language, request.code, request.entrypoint, manifest.version, methods,
+            request.context.company_id, request.kind, request.debug, request.language, request.code,
+            request.entrypoint, manifest.version, methods, request.sandbox.model_dump(mode="json"),
         ], ensure_ascii=False).encode()).digest()
         async with self._publishing[key]:
             # A release refresh must consult the current Sandbox even if Flows
@@ -352,12 +361,13 @@ class RemoteSandboxRunner:
 
     async def bind(
         self, code: str, state: ExecutionState, *, language: str, entrypoint: str | None,
+        bindings: dict[str, JsonObject] | None = None,
     ) -> str:
         known = match_capability_language(language)
         if known is None:
             raise ValueError(f"Unsupported code language: {language}")
         context = capability_execution_context(state)
-        source = await self._source(context, kind="tool", language=known, code=code, entrypoint=entrypoint)
+        source = await self._source(context, kind="tool", language=known, code=code, entrypoint=entrypoint, bindings=bindings)
         source.debug = active_debug.get() is not None
         publication = await self._publish(source)
         if publication.program_id is None:
@@ -366,6 +376,7 @@ class RemoteSandboxRunner:
 
     async def execute(
         self, program_id: str, args: JsonObject, state: ExecutionState, *, language: str,
+        bindings: dict[str, JsonObject] | None = None,
     ) -> JsonValue:
         known = match_capability_language(language)
         if known is None:
@@ -393,20 +404,24 @@ class RemoteSandboxRunner:
                 "platform.flow.context_id": state.context_id,
             },
         ):
-            response = await self._client.execute(
-                request, timeout=get_remote_exec_http_timeout_seconds()
-            )
+            timeout = get_remote_exec_http_timeout_seconds()
+            async with program_scope(self._redis, context, bindings, int(timeout) + 1) as scoped:
+                request.context = scoped
+                response = await self._client.execute(request, timeout=timeout)
         if response.error is not None:
             self._raise_execution_failed(response.error, known)
         apply_runner_returned_state(state, response.state, frozen_snapshot=frozen_snapshot)
         if response.platform_effects:
             # UI-эффекты адресуют слоты и страницы интерфейса, поэтому допустимы
             # только внутри исполнения Flow; standalone-запуск tool без эффектов легален.
+            claims = verify_execution_token(context.execution_token)
             apply_capability_platform_effects(
                 state,
                 response.platform_effects,
                 context=context,
-                manifest=await self.manifest(allowed_capabilities=verify_execution_token(context.execution_token).allowed_capabilities),
+                manifest=await self.manifest(
+                    allowed_capabilities=claims.allowed_capabilities, restrict_capabilities=claims.restrict_capabilities,
+                ),
                 interface=current_flow_interface(),
             )
         interrupt = response.interrupt

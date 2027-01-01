@@ -4,6 +4,8 @@
 
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
+import { changedValue } from '@platform/lib/styles/shared/records.styles.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { worktrackerInspectorStyles } from '../styles/worktracker-inspector.styles.js';
 import { workItemAssigneeUserId } from '@platform/lib/utils/work-item-display.js';
@@ -58,6 +60,7 @@ export class WorktrackerDetailInspector extends PlatformElement {
         worktrackerInspectorStyles,
         workItemStateStyles,
         css`
+            [data-remote-change] { ${changedValue} }
             :host {
                 display: block;
                 min-width: 0;
@@ -128,6 +131,7 @@ export class WorktrackerDetailInspector extends PlatformElement {
             return nothing;
         }
 
+        const key = typeof item.work_item_id === 'string' ? item.work_item_id : undefined;
         const assigneeId = workItemAssigneeUserId(item);
         const queue = typeof this.queueLabel === 'string' ? this.queueLabel : '';
         const board = typeof this.boardLabel === 'string' ? this.boardLabel : '';
@@ -196,6 +200,7 @@ export class WorktrackerDetailInspector extends PlatformElement {
                     <platform-field
                         aria-label=${this.t('detail_page.label_state')}
                         class="status-control" type="enum"
+                        ?data-remote-change=${changeHighlight(key, this.statusValue)}
                         mode="edit"
                         pill-density="dense"
                         pill-embed
@@ -226,6 +231,7 @@ export class WorktrackerDetailInspector extends PlatformElement {
                     ></platform-field>
                 </worktracker-inspector-row>
                 <worktracker-assignee-picker
+                    ?data-remote-change=${changeHighlight(key, JSON.stringify([item.assignment?.work_queue_id, assigneeId]))}
                     user-id=${assigneeId}
                     queue-label=${queue}
                     .teamOptions=${this.teamOptions}

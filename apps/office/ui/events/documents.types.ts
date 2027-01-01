@@ -4,11 +4,22 @@
  * чтобы pages/modals не зависели от `events/resources/*` напрямую.
  */
 
+import type { PlatformEvent } from '@platform/lib/events/contract.js';
+import { isPlatformEventType } from '@platform/lib/events/payload.js';
+import { getActivePlatformNamespaceName } from '@platform/lib/utils/platform-namespace.js';
 import { isJsonObject } from '@platform/lib/utils/json-object.js';
 import type { AsyncOpSlice } from '@platform/lib/events/factories/async-op.js';
 import type { OfficeDocumentItem } from '@platform/lib/events/wire/office.gen.js';
 
 export type { OfficeDocumentItem };
+
+export function changedOfficeEntry(event: PlatformEvent, company: unknown) {
+    if (!isPlatformEventType(event, 'office/entry/changed')) return null;
+    const {company_id, namespace, kind, entry_id} = event.payload;
+    if (!company_id || company_id !== company || namespace !== getActivePlatformNamespaceName(company_id)
+        || typeof entry_id !== 'string' || !entry_id || (kind !== 'document' && kind !== 'catalog')) return null;
+    return event.payload;
+}
 
 export function isOfficeDocumentItem(value: unknown): value is OfficeDocumentItem {
     return isJsonObject(value)

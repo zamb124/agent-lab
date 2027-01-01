@@ -17,7 +17,8 @@ from apps.flows.src.models import (
 )
 from apps.flows.src.models.flow_config import SimpleEdgeCondition
 from apps.flows.src.tools.json_schema_parameters import pydantic_model_to_parameters_schema
-from apps.flows.src.tools.sandbox_tool import SandboxTool
+from apps.flows.src.tools.code_tool import CodeTool
+from apps.flows.src.tools.programs import tool_source
 from core.a2a import mapping_from_struct
 from core.context import require_context
 from tests.flows.durable_runtime_harness import run_flow, run_node
@@ -505,13 +506,13 @@ class TestExampleFlowsIntegration:
         for name in ("calculator", "ask_user"):
             stored = await ToolReference.get(ToolReference.row_id_for_active_company(name))
             assert stored is not None, name
-            assert stored.code is None, f"{name} must not shadow the built-in with inline code"
+            assert stored.code == tool_source(name)
             tool = await di.tool_registry.materialize(stored)
-            assert isinstance(tool, SandboxTool)
-            assert tool is di.tool_registry.get(name)
+            assert isinstance(tool, CodeTool)
+            assert tool.direct is di.tool_registry.get(name)
             assert tool.name == stored.tool_id == name
-            assert tool.parameters_model is not None
-            assert stored.parameters_schema == pydantic_model_to_parameters_schema(tool.parameters_model)
+            assert tool.direct is not None and tool.direct.parameters_model is not None
+            assert stored.parameters_schema == pydantic_model_to_parameters_schema(tool.direct.parameters_model)
 
     @pytest.mark.asyncio
     async def test_branch_id_preserved_in_state(self, app, di):

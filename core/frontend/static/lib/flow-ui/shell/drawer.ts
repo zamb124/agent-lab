@@ -174,10 +174,7 @@ export class FlowUIDrawer extends LitElement {
         globalThis.removeEventListener('resize', this._onViewportResize);
         this._unbindToggleListener();
         this._detachGestureListeners();
-        const doc = this.ownerDocument?.documentElement;
-        if (doc) {
-            doc.style.setProperty('--platform-launcher-inline-end-inset', '0px');
-        }
+        this._publishInsets(null);
         super.disconnectedCallback();
     }
 
@@ -358,29 +355,22 @@ export class FlowUIDrawer extends LitElement {
 
     _applyClusterCssVars(viewport: DrawerViewport) {
         this.style.setProperty('--drawer-bottom-inset', `${viewport.bottomInset ?? 0}px`);
-        this._publishLauncherInlineEndInset(viewport);
+        this._publishInsets(viewport);
         const cluster = this._cluster;
         if (cluster === null) return;
         this.style.setProperty('--drawer-panel-width', `${cluster.panelWidth}px`);
         this.style.setProperty('--drawer-panel-height', `${cluster.panelHeight}px`);
     }
 
-    /**
-     * Нижняя кромка справа занята launcher'ом — публикуем ширину полосы в
-     * ``--platform-launcher-inline-end-inset`` на <html>: bottom-бары контента
-     * (композер, action bars) добавляют её к padding-inline-end, иначе кнопки
-     * у правого края вьюпорта оказываются под launcher'ом и недоступны клику.
-     * Позиция берётся из cluster (владелец геометрии), а не из DOM-rect —
-     * rect в момент обновления может быть 0 (display:none при expanded-panel,
-     * переходный рендер), и такое чтение не должно сбрасывать инсет.
-     */
-    private _publishLauncherInlineEndInset(viewport: DrawerViewport) {
-        const doc = this.ownerDocument?.documentElement;
-        if (!doc) return;
-        doc.style.setProperty(
-            '--platform-launcher-inline-end-inset',
-            `${this._launcherInlineEndInsetPx(viewport)}px`,
-        );
+    /** Keep media controls and the visible workspace clear of the draggable assistant. */
+    private _publishInsets(viewport: DrawerViewport | null) {
+        const style = this.ownerDocument.documentElement.style;
+        const panel = viewport && this.open && this._gesturesEnabled(viewport) ? this._cluster : null;
+        const right = panel && viewport ? viewport.width - panel.panelLeft : 0;
+        const left = panel ? panel.panelLeft + panel.panelWidth : 0;
+        style.setProperty('--platform-launcher-inline-end-inset', `${viewport ? this._launcherInlineEndInsetPx(viewport) : 0}px`);
+        style.setProperty('--platform-drawer-left-inset', `${left < right ? left : 0}px`);
+        style.setProperty('--platform-drawer-right-inset', `${right <= left ? right : 0}px`);
     }
 
     private _launcherInlineEndInsetPx(vp: DrawerViewport): number {

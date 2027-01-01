@@ -23,7 +23,7 @@ def test_definition_preserves_owner_schema_and_effects() -> None:
         assert definition.argument_sources == tool.argument_sources
         assert definition.confirmation_floor == tool.confirmation_floor
         assert definition.idempotency == tool.idempotency
-        assert definition.executor_kind == "trusted_builtin"
+        assert definition.executor_kind == "sandbox_code"
         if name in bound:
             assert definition.canonical_input_schema == bound[name].input_schema
             assert definition.canonical_output_schema == bound[name].output_schema

@@ -99,6 +99,32 @@ export class PlatformDraftReview extends PlatformElement {
                 border-radius: var(--radius-full);
             }
             .navigation span { min-inline-size: 4ch; text-align: center; }
+            .value-pair {
+                display: flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: var(--space-2);
+                min-width: 0;
+                padding-inline: var(--space-3);
+                color: var(--text-secondary);
+                white-space: pre-wrap;
+                overflow-wrap: anywhere;
+                font-weight: normal;
+                line-height: 1.5;
+            }
+            .value-pair del { color: var(--text-secondary); text-decoration-color: var(--error); }
+            .value-pair ins {
+                color: var(--text-primary);
+                background: color-mix(in oklab, var(--success) 14%, transparent);
+                padding-inline: var(--space-2);
+                border-radius: var(--radius-sm);
+                text-decoration: none;
+                font-weight: var(--font-semibold);
+            }
+            @container (max-width: 48rem) {
+                .bar:has(.value-pair) { flex-wrap: wrap; }
+                .value-pair { order: 1; flex-basis: 100%; padding-block: var(--space-1); }
+            }
             .actions { margin-inline-start: auto; }
             .actions platform-button { font-weight: var(--font-semibold); }
             [data-action=apply] {
@@ -270,7 +296,10 @@ export class PlatformDraftReview extends PlatformElement {
     override render() {
         if (!this.active) return nothing;
         const code = this.previewCode && this.changes.find(change => change.sourceCode);
-        const remaining = this.changes.filter(change => change !== code);
+        const item = this.changes.length === 1 ? this.changes[0] : undefined;
+        const pair = item && !item.sourceCode && !item.description && item.before && item.after
+            && item.before.length + item.after.length <= 96 && !/[\r\n]/.test(item.before + item.after) ? item : undefined;
+        const remaining = this.changes.filter(change => change !== code && change !== pair);
         const multiple = this.lines.length > 1 || this.changes.length > 1;
         const apply = this.t(multiple ? 'draft_review.apply_all' : 'draft_review.apply');
         const reject = this.t('draft_review.reject');
@@ -280,6 +309,12 @@ export class PlatformDraftReview extends PlatformElement {
                 <span class="caption">${this.t('draft_review.title')}</span>
                 ${code ? this._counts(code.rows) : nothing}
             </div>
+            ${pair ? html`<div class="value-pair">
+                <span>${pair.label}</span>
+                <del dir="auto">${pair.before}</del>
+                <platform-icon name="arrow-right" size="16" aria-hidden="true"></platform-icon>
+                <ins dir="auto">${pair.after}</ins>
+            </div>` : nothing}
             ${code && this.lines.length > 1 ? html`<div class="navigation">
                 <platform-button toolbar icon-only variant="ghost" density="compact" icon="chevron-up"
                     aria-label=${this.t('draft_review.previous')} data-action="previous"

@@ -9,9 +9,10 @@ from typing import Literal
 from apps.flows.di import Di
 from apps.flows.realtime.operations import (
     company_scope,
+    inline_program_tools,
     require_company_member,
+    require_view_flow,
     require_view_tool,
-    require_view_tool_or_flow,
 )
 from apps.flows.src.models import FlowConfig, ToolReference, flow_tool_parameters_schema
 from apps.flows.src.models.enums import CodeMode, ReactToolRole
@@ -37,6 +38,7 @@ from apps.flows.src.services.tool_preview import (
     build_tool_preview,
 )
 from apps.flows.src.tools.base import BaseTool
+from apps.flows.src.tools.programs import copy_tool, tool_template
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.models.identity_models import User
 from core.pagination import OffsetPage
@@ -60,25 +62,7 @@ def _raise_if_platform_builtin(tool_id: str, *, action: str) -> None:
 
 
 def _tool_response_from_reference(t: ToolReference) -> ToolResponse:
-    return ToolResponse(
-        tool_id=t.tool_id,
-        title=t.title,
-        description=t.description,
-        code=t.code,
-        language=t.language,
-        entrypoint=t.entrypoint,
-        parameters_schema=t.parameters_schema,
-        tags=t.tags,
-        permission=t.permission,
-        item_type="tool",
-        react_role=t.react_role.value,
-        code_mode=t.code_mode.value,
-        mcp_server_id=t.mcp_server_id,
-        mcp_tool_name=t.mcp_tool_name,
-        mcp_schema_hash=t.mcp_schema_hash,
-        mcp_schema_version=t.mcp_schema_version,
-        mcp_output_schema=t.mcp_output_schema,
-    )
+    return ToolResponse.model_validate({"title": t.title, "description": t.description, **t.document()})
 
 
 def _resolve_registry_tool(di: Di, tool_id: str) -> BaseTool | None:
@@ -88,10 +72,7 @@ def _resolve_registry_tool(di: Di, tool_id: str) -> BaseTool | None:
 
 
 async def _require_runnable_tool(di: Di, tool_id: str) -> BaseTool:
-    registry_tool = _resolve_registry_tool(di, tool_id)
-    if registry_tool is not None:
-        return registry_tool
-    stored = await ToolReference.get(ToolReference.row_id_for_active_company(tool_id))
+    stored = await copy_tool(tool_id)
     if stored is None:
         raise_not_found(LookupError(f"Tool '{tool_id}' not found"))
     try:
@@ -100,49 +81,11 @@ async def _require_runnable_tool(di: Di, tool_id: str) -> BaseTool:
         raise_invalid(exc)
 
 
-def _enrich_tool_response_from_registry(
-    di: Di,
-    response: ToolResponse,
-) -> ToolResponse:
-    registry_tool = _resolve_registry_tool(di, response.tool_id)
-    if registry_tool is None:
-        return response
-    return response.model_copy(
-        update={
-            "builtin": True,
-            "effects": list(registry_tool.effects),
-            "confirmation_floor": registry_tool.confirmation_floor,
-            "output_schema": registry_tool.output_schema
-            if response.output_schema is None
-            else response.output_schema,
-            "parameters_schema": registry_tool.parameters
-            if response.parameters_schema is None
-            else response.parameters_schema,
-        }
-    )
-
-
 def _tool_response_from_registry_tool(tool: BaseTool) -> ToolResponse:
-    return ToolResponse(
-        tool_id=tool.name,
-        title=tool.name,
-        description=tool.description,
-        code=None,
-        language="python",
-        entrypoint=None,
-        parameters_schema=tool.parameters,
-        output_schema=tool.output_schema,
-        effects=list(tool.effects),
-        confirmation_floor=tool.confirmation_floor,
-        builtin=True,
-        tags=tool.get_tags(),
-        permission=tool.permission,
-        item_type="tool",
-        react_role=tool.react_role.value,
-        code_mode=None,
-        mcp_server_id=None,
-        mcp_tool_name=None,
-    )
+    document = tool_template(tool).document()
+    return ToolResponse.model_validate({
+        **document, "effects": list(tool.effects), "confirmation_floor": tool.confirmation_floor,
+    })
 
 
 def _flow_response(flow_row: FlowConfig | FlowToolPickerItem) -> ToolResponse:
@@ -186,7 +129,7 @@ def _picker_builtin_tools(di: Di) -> list[BaseTool]:
     return [
         tool
         for _, tool in sorted(registry.list_all().items(), key=lambda item: item[0])
-        if tool.name in builtin_tool_ids()
+        if tool.name in builtin_tool_ids() and tool.listed_in_platform_tool_docs
     ]
 
 
@@ -231,6 +174,7 @@ async def _tool_picker_refs(
     include_mcp: bool,
     mcp_only: bool,
     needle: str | None,
+    include_registry: bool = True,
 ) -> list[_PickerRef]:
     refs: list[_PickerRef] = []
     mcp_filter = _tool_picker_mcp_filter(include_mcp=include_mcp, mcp_only=mcp_only)
@@ -248,7 +192,7 @@ async def _tool_picker_refs(
         ):
             continue
         refs.append(_PickerRef(item_type="tool", object_id=row.tool_id))
-    if mcp_only:
+    if mcp_only or not include_registry:
         return refs
     for tool in _picker_builtin_tools(di):
         if not _picker_text_match(
@@ -341,10 +285,7 @@ async def _hydrate_picker_page(
                 f"tool {ref.object_id!r} passed picker Check but is missing from tool_repository"
             )
         items.append(
-            _enrich_tool_response_from_registry(
-                di,
-                _tool_response_from_reference(tool_row),
-            )
+            _tool_response_from_reference(tool_row)
         )
     return items
 
@@ -408,9 +349,11 @@ async def _list_picker_tools_and_flows(
             needle=needle,
             catalog=catalog,
         )
-    elif picker_category == PickerCategory.CODE:
+    elif picker_category in (PickerCategory.CODE, PickerCategory.DEPENDENCY):
+        # SDK operations are already in scope. Only other programs need a local copy.
+        include_registry = picker_category == PickerCategory.CODE
         catalog = await _tool_picker_refs(
-            di, include_mcp=False, mcp_only=False, needle=needle
+            di, include_mcp=False, mcp_only=False, needle=needle, include_registry=include_registry,
         )
         page_ids = await di.flow_access_service.page_viewable_tool_ids(
             [ref.object_id for ref in catalog],
@@ -423,7 +366,7 @@ async def _list_picker_tools_and_flows(
         total = await _tool_picker_total(
             di,
             mcp="exclude",
-            include_registry=True,
+            include_registry=include_registry,
             needle=needle,
             catalog=catalog,
         )
@@ -480,10 +423,7 @@ async def op_flows_tools_list(
     response_items: list[ToolResponse] = []
     for tool_row in tools:
         response_items.append(
-            _enrich_tool_response_from_registry(
-                di,
-                _tool_response_from_reference(tool_row),
-            )
+            _tool_response_from_reference(tool_row)
         )
     return OffsetPage[ToolResponse](
         items=response_items,
@@ -569,16 +509,17 @@ async def op_flows_tools_item(
     di: Di,
 ) -> ToolResponse:
     _ = user
-    _ = await require_view_tool_or_flow(di, payload.tool_id)
-    tool = await ToolReference.get(ToolReference.row_id_for_active_company(payload.tool_id))
-    if tool is not None:
-        return _enrich_tool_response_from_registry(
-            di,
-            _tool_response_from_reference(tool),
-        )
     registry_tool = _resolve_registry_tool(di, payload.tool_id)
     if registry_tool is not None:
+        _ = await require_view_tool(di, payload.tool_id)
+        if not registry_tool.listed_in_platform_tool_docs:
+            raise_not_found(LookupError("Tool not found"))
         return _tool_response_from_registry_tool(registry_tool)
+    tool = await ToolReference.get(ToolReference.row_id_for_active_company(payload.tool_id))
+    if tool is not None:
+        _ = await require_view_tool(di, payload.tool_id)
+        return _tool_response_from_reference(tool)
+    _ = await require_view_flow(di, payload.tool_id)
     flow_cfg = await FlowConfig.current_for_flow(payload.tool_id)
     if flow_cfg is None:
         raise_not_found(LookupError("Tool not found"))
@@ -597,6 +538,8 @@ async def op_flows_tools_create(
     react_role = (
         ReactToolRole(payload.react_role) if payload.react_role is not None else ReactToolRole.STANDARD
     )
+    if not payload.code.strip():
+        raise_invalid(ValueError("Tool code is required"))
     ps: JsonObject = payload.parameters_schema
     raw_properties = ps.get("properties")
     if ps.get("type") != "object" or not isinstance(raw_properties, dict):
@@ -614,9 +557,11 @@ async def op_flows_tools_create(
         title=payload.title,
         description=payload.description,
         code=payload.code,
+        tools=await inline_program_tools(payload.tools, di),
         language=payload.language,
         entrypoint=entrypoint,
         parameters_schema=ps,
+        output_schema=payload.output_schema,
         tags=payload.tags,
         react_role=react_role,
     )
@@ -626,10 +571,7 @@ async def op_flows_tools_create(
         company_id=scope.company_id,
         permission=ref.permission,
     )
-    return _enrich_tool_response_from_registry(
-        di,
-        _tool_response_from_reference(ref),
-    )
+    return _tool_response_from_reference(ref)
 
 
 async def op_flows_tools_remove(

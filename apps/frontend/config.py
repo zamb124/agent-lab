@@ -8,7 +8,7 @@
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from core.ai.router_routes import RouterDeployment
 from core.config import BaseSettings
@@ -71,6 +71,7 @@ class FrontendSettings(BaseSettings):
     """
 
     router_identity_public_key: str | None = None
+    router_publication_key: SecretStr | None = Field(default=None, repr=False)
     router_catalog_revision: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9._-]{1,128}$")
     router_control: RouterDeployment | None = None
     cors_allow_origins: list[str] = Field(default_factory=list)

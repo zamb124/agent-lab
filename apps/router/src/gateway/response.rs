@@ -31,7 +31,7 @@ pub(super) struct Receipt {
     needs_output_tokens: bool,
     pub(super) needs_usd: bool,
     pub(super) chat_stream_started: Option<std::time::Instant>,
-    pub(super) direct: Option<super::settlement::Direct>,
+    pub(super) direct: Option<super::settlement::SettlementGrant>,
     pub(super) proxy_connection: Option<crate::transport::ConnectionSample>,
     pub(super) attempt: Option<super::control::ProxyAttempt>,
     pending: Option<tokio_util::task::task_tracker::TaskTrackerToken>,

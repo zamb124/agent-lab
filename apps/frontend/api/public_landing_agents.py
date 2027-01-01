@@ -2,8 +2,6 @@
 Публичный каталог демо-агентов для лендинга (компания system, embed с landing_visible).
 """
 
-import uuid
-from datetime import timedelta
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Request
@@ -12,21 +10,18 @@ from pydantic import BaseModel, Field
 from apps.flows.src.models import FlowConfig
 from apps.frontend.api.public_session_security import (
     enforce_public_session_issue_rate_limit,
-    generate_embed_session_id,
 )
 from apps.frontend.di import Di
 from apps.frontend.services.landing_demo_seed import (
     ensure_system_landing_demo_embeds,
     public_landing_demo_card_url,
 )
-from core.identity.embed_guest_turns import EMBED_SESSION_ID_METADATA_KEY
+from core.identity.embed_sessions import issue_public_embed_session
 from core.identity.landing_public_demo import LANDING_PUBLIC_EMBED_SESSION_ISSUER
-from core.identity.runtime_users import ensure_persisted_runtime_user
 from core.logging import get_logger
 from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.models.identity_models import SYSTEM_COMPANY_ID
-from core.utils.time import Instant, format_instant, utcnow
-from core.utils.tokens import get_token_service
+from core.utils.time import Instant
 from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
@@ -204,38 +199,14 @@ async def issue_public_landing_session(
         scope="public_landing_agents",
     )
 
-    guest_id = f"landing_guest_{uuid.uuid4().hex}"
-    embed_session_id = generate_embed_session_id()
-    expires_at = utcnow() + timedelta(seconds=body.expires_in_seconds)
-    _ = await ensure_persisted_runtime_user(
+    token, expires_at = await issue_public_embed_session(
         di.authz_service,
-        user_id=guest_id,
-        company_id=SYSTEM_COMPANY_ID,
-        name="Landing Guest",
-        roles=["guest"],
-        attributes={
-            "kind": "embed_session_guest",
-            "embed_id": embed_id,
-            "embed_flow_id": config.flow_id,
-            "embed_branch_id": config.branch_id,
-            "issued_by": LANDING_PUBLIC_EMBED_SESSION_ISSUER,
-            "token_expires_at": format_instant(expires_at),
-            EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
-        },
-    )
-    token = get_token_service().create_embed_session_token(
-        user_id=guest_id,
-        company_id=SYSTEM_COMPANY_ID,
-        roles=["guest"],
-        expires_in=body.expires_in_seconds,
-        metadata={
-            "embed_id": embed_id,
-            "embed_flow_id": config.flow_id,
-            "embed_branch_id": config.branch_id,
-            "allowed_origin": origin,
-            "issued_by": LANDING_PUBLIC_EMBED_SESSION_ISSUER,
-            EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
-        },
+        config=config,
+        issuer=LANDING_PUBLIC_EMBED_SESSION_ISSUER,
+        origin=origin,
+        ttl=body.expires_in_seconds,
+        guest_prefix="landing_guest",
+        guest_name="Landing Guest",
     )
     logger.info(
         "public_landing_session_issued",

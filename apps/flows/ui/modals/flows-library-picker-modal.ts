@@ -3,7 +3,7 @@
  * Один body: tag-groups (`_renderBodyToolPick`) или MCP grouped layout.
  *
  * kinds: `flows.tool_picker` | `flows.code_node_templates` (alias → pickMode code_node).
- * `pickMode`: `all` | `flow_only` | `mcp_only` | `code_node`.
+ * `pickMode`: `all` | `skill` | `dependency` | `flow_only` | `mcp_only` | `code_node`.
  * При `all` — вкладки Все / Code / Flows / MCP (`flows/tools_all`).
  * При `code_node` — каталог `flows/code_templates` + registry code tools, commit через `onCommit`.
  */
@@ -77,10 +77,6 @@ function _tagsFromItem(t: unknown) {
         }
     }
     return tags;
-}
-
-function _hasInlineCode(t: unknown) {
-    return isPlainObject(t) && typeof t.code === 'string' && t.code.trim().length > 0;
 }
 
 function _truncateText(text: unknown, maxLen = 180) {
@@ -589,7 +585,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
     private _toolsAll: OpController;
     private _toolTagGroups: OpController;
     private _codeTemplates: OpController;
-    private _toolSource: OpController;
     private _codeParseSignature: OpController;
     private _mcpServers: ResourceController;
     private _syncOp: OpController;
@@ -637,7 +632,6 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         this._toolsAll = this.useOp('flows/tools_all');
         this._toolTagGroups = this.useOp('flows/tool_tag_groups');
         this._codeTemplates = this.useOp('flows/code_templates');
-        this._toolSource = this.useOp('flows/code_tool_source');
         this._codeParseSignature = this.useOp('flows/code_parse_signature');
         this._mcpServers = this.useResource('flows/mcp_servers', { autoload: false });
         this._syncOp = this.useOp('flows/mcp_server_sync');
@@ -714,6 +708,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         if (this._isCodeNodeTemplates()) {
             return 'code';
         }
+        if (this.pickMode === 'dependency') return 'dependency';
         if (this.pickMode === 'flow_only') {
             return 'flow';
         }
@@ -858,7 +853,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         super.willUpdate(changed);
         if (changed.has('open') && this.open) {
             this._search = '';
-            this._toolCategoryTab = 'all';
+            this._toolCategoryTab = this.pickMode === 'skill' ? 'code' : 'all';
             this._codeLanguage = 'python';
             this._connectionTest.reset();
             this._syncingServerId = null;
@@ -923,14 +918,12 @@ export class FlowsLibraryPickerModal extends PlatformModal {
     }
 
     _usesMcpGroupedLayout() {
-        return this.pickMode === 'mcp_only'
-            || (this.pickMode === 'all' && this._toolCategoryTab === 'mcp');
+        return this._currentPickerCategory() === 'mcp';
     }
 
     _loadCodeTemplates() {
         return this._codeTemplates.run({
             language: normalizeFlowCodeLanguage(this._codeLanguage),
-            node_type: 'tool',
         });
     }
 
@@ -976,6 +969,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             tags: _tagsFromItem(t),
             language: t.language,
             code: t.code,
+            entrypoint: t.entrypoint,
             parameters_schema: t.parameters_schema,
             item_type: 'tool',
             _pickerSource: 'catalog',
@@ -990,44 +984,24 @@ export class FlowsLibraryPickerModal extends PlatformModal {
      */
     _codeNodePickRows(): Record<string, unknown>[] {
         const wantedLanguage = normalizeFlowCodeLanguage(this._codeLanguage);
-        const catalog: Record<string, unknown>[] = [];
+        const rows = new Map<string, Record<string, unknown>>();
+        const tools = this._toolsAllItems();
+        const allowed = new Set(tools.map(item => item.tool_id));
+        // SDK examples for a Code node carry its result envelope. Do not fetch
+        // a second source on click, or offer tools outside the authorized page.
         for (const raw of this._templateListRaw()) {
-            const normalized = this._normalizeCatalogTemplate(raw);
-            if (normalized === null) {
-                continue;
+            if (isPlainObject(raw) && raw.tool_id && !allowed.has(raw.tool_id)) continue;
+            const template = this._normalizeCatalogTemplate(raw);
+            if (template && template.language === wantedLanguage && typeof template.tool_id === 'string') {
+                rows.set(template.tool_id, template);
             }
-            if (normalizeFlowCodeLanguage(normalized.language) !== wantedLanguage) {
-                continue;
-            }
-            catalog.push(normalized);
         }
-        const registry: Record<string, unknown>[] = [];
-        for (const t of this._toolsAllItems()) {
-            if (!isPlainObject(t) || t.item_type === 'flow') {
-                continue;
-            }
-            if (
-                _hasInlineCode(t)
-                && normalizeFlowCodeLanguage(t.language) !== wantedLanguage
-            ) {
-                continue;
-            }
-            registry.push({ ...t, _pickerSource: 'registry' });
+        for (const item of tools) {
+            if (item.item_type === 'flow' || item.language !== wantedLanguage
+                || typeof item.tool_id !== 'string' || rows.has(item.tool_id) || !item.code) continue;
+            rows.set(item.tool_id, item);
         }
-        const seen = new Set();
-        const rows: Record<string, unknown>[] = [];
-        for (const item of [...catalog, ...registry]) {
-            if (!isPlainObject(item)) {
-                continue;
-            }
-            const toolId = typeof item.tool_id === 'string' ? item.tool_id : '';
-            if (toolId.length === 0 || seen.has(toolId)) {
-                continue;
-            }
-            seen.add(toolId);
-            rows.push(item);
-        }
-        return rows;
+        return [...rows.values()];
     }
 
     _pickModeRows(): Record<string, unknown>[] {
@@ -1042,7 +1016,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
                 if (!isPlainObject(t)) {
                     return false;
                 }
-                if (t._pickerSource === 'registry') {
+                if (t._pickerSource !== 'catalog') {
                     return true;
                 }
                 const id = typeof t.tool_id === 'string' ? t.tool_id : '';
@@ -1556,8 +1530,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         if (this._isCodeNodeTemplates()) {
             return false;
         }
-        const m = this.pickMode;
-        return m !== 'flow_only' && m !== 'mcp_only';
+        return this.pickMode === 'all' || this.pickMode === 'skill';
     }
 
     _toolCategoryTabItems() {
@@ -1566,7 +1539,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             { value: 'code', label: this.t('tool_picker_modal.tab_code') },
             { value: 'flow', label: this.t('tool_picker_modal.tab_flows') },
             { value: 'mcp', label: this.t('tool_picker_modal.tab_mcp') },
-        ];
+        ].filter(tab => this.pickMode !== 'skill' || tab.value === 'code' || tab.value === 'mcp');
     }
 
     _renderToolCategoryTabs() {
@@ -1661,7 +1634,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             if (!isPlainObject(t)) {
                 return;
             }
-            if (!this._toolSource.busy && !this._codeParseSignature.busy) {
+            if (!this._codeTemplates.busy && !this._codeParseSignature.busy) {
                 void this._commitTemplate(t);
             }
             return;
@@ -1702,12 +1675,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             return;
         }
         this.close();
-        queueMicrotask(() => {
-            fn({
-                kind: 'tool',
-                items,
-            });
-        });
+        fn({ kind: 'tool', items });
     }
 
     _templateParametersSchema(t: unknown, parsed: unknown) {
@@ -1729,15 +1697,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             throw new Error('flows-library-picker-modal: missing template or commit handler');
         }
         const language = normalizeFlowCodeLanguage(this._codeLanguage);
-        let code = t.code;
-        if (!_hasInlineCode(t)) {
-            const result = await this._toolSource.run({ tool_path: t.tool_id, language });
-            if (result === null) return;
-            if (!isPlainObject(result) || result.path !== t.tool_id) {
-                throw new Error('flows-library-picker-modal: unexpected SDK template');
-            }
-            code = result.source;
-        }
+        const code = t.code;
         if (typeof code !== 'string' || !code.trim()) {
             throw new Error('flows-library-picker-modal: empty code template');
         }
@@ -1762,9 +1722,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         if (loadError !== '') {
             return loadError;
         }
-        const templatesLoading = this._isCodeNodeTemplates()
-            && this._codeTemplates.busy
-            && this._templateListRaw().length === 0;
+        const templatesLoading = this._isCodeNodeTemplates() && this._codeTemplates.busy;
         // Spinner только при первом load категории: при смене q держим stale items.
         const toolsLoading = this._isPickerCategoryLoading(category)
             && !this._pickerItemsByCategory.has(category);
@@ -1811,8 +1769,8 @@ export class FlowsLibraryPickerModal extends PlatformModal {
         // Один outer-template: toolbar (search) не уничтожается при смене results/spinner/empty.
         return html`
             ${this._renderToolPickerToolbar()}
-            ${this._isCodeNodeTemplates() && this._toolSource.error
-                ? html`<p role="alert" class="lib-load-error-detail">${this._toolSource.error}</p>`
+            ${this._isCodeNodeTemplates() && this._codeTemplates.error
+                ? html`<p role="alert" class="lib-load-error-detail">${this._codeTemplates.error}</p>`
                 : nothing}
             ${this._renderToolPickResults()}
         `;
@@ -1916,10 +1874,9 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             return;
         }
         if (typeof this.onPickBatch === 'function') {
+            const commit = this.onPickBatch;
             this.close();
-            queueMicrotask(() => {
-                this.onPickBatch!({ kind: 'tool', items });
-            });
+            commit({ kind: 'tool', items });
             return;
         }
         if (items.length === 1) {

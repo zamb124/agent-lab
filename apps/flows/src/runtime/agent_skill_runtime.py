@@ -9,7 +9,8 @@ from dataclasses import dataclass, field
 
 from apps.flows.src.models.agent_skill import AgentSkill, AgentSkillIndexEntry
 from apps.flows.src.models.tool_reference import ToolReference
-from apps.flows.src.tools.base import BaseTool
+from apps.flows.src.tools.base import BaseTool, sanitize_tool_name
+from apps.flows.src.tools.code_tool import CodeTool
 from core.llm_context.models import LLMContextBlock
 
 
@@ -94,15 +95,18 @@ def union_loaded_agent_skill_ids(
 
 
 def merge_tools_by_name(existing: list[BaseTool], incoming_tools: list[BaseTool]) -> list[BaseTool]:
-    """Append tools whose names are not already present."""
-    known = {tool.name for tool in existing}
-    merged = list(existing)
-    for tool in incoming_tools:
-        if tool.name in known:
-            continue
-        known.add(tool.name)
-        merged.append(tool)
-    return merged
+    """Merge identical activations without letting ordering choose between programs."""
+    known: dict[str, BaseTool] = {}
+    for tool in (*existing, *incoming_tools):
+        name = sanitize_tool_name(tool.name)
+        current = known.get(name)
+        if current is None:
+            known[name] = tool
+        elif current.name != tool.name or (
+            isinstance(tool, CodeTool) and not tool.same_program(current)
+        ) or (isinstance(current, CodeTool) and not isinstance(tool, CodeTool)):
+            raise ValueError(f"Conflicting skill tool name {name!r}")
+    return list(known.values())
 
 
 __all__ = [

@@ -2,9 +2,11 @@
  * Smoke: flows-editor-header tiered actions + overflow menu.
  */
 
-import { setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { resetPlatformState, bootstrapLocalizedTestBus, bootstrapTestBus } from '../helpers/reset.js';
+import type { FlowsEditorHeader } from '../../../../apps/flows/ui/components/editor/flows-editor-header.js';
+import { nodeDraftTools } from '../../../../apps/flows/ui/components/editor/flows-node-draft.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
 import { collectFactories } from '@platform/lib/events/factories/register.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
@@ -16,7 +18,7 @@ import {
     branchRemoveOp,
 } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
 import '../../../../apps/flows/ui/components/editor/flows-editor-header.js';
-import {q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
+import { ensureTokensLoaded, loadStylesheet, q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 const FACTORIES = [editorResource, flowsResource, flowUpdateOp, flowReloadFromBundleOp, branchRemoveOp];
 
@@ -25,7 +27,10 @@ describe('flows-editor-header flow settings entry', () => {
         resetPlatformState();
     });
 
+    const originalTheme = document.documentElement.dataset.theme;
     afterEach(() => {
+        if (originalTheme === undefined) delete document.documentElement.dataset.theme;
+        else document.documentElement.dataset.theme = originalTheme;
         qsa(document!, '.flows-editor-header-menu-portal').forEach((node) => node.remove());
         fixtureCleanup();
     });
@@ -55,6 +60,70 @@ describe('flows-editor-header flow settings entry', () => {
 
         expect(opened).to.deep.equal({ kind: 'flows.flow_edit', props: { flowId: 'flow-demo' } });
     });
+
+    for (const [width, theme] of [[320, 'light'], [390, 'dark'], [1280, 'light']] as const) {
+        it(`сравнивает имя в шапке, сохраняет кнопки и возвращает черновик, ${width}px`, async () => {
+            await bootstrapLocalizedTestBus('flows', { factories: FACTORIES });
+            await ensureTokensLoaded();
+            await loadStylesheet('/core/frontend/static/assets/css/reset.css');
+            document.documentElement.dataset.theme = theme;
+            await setViewport({ width, height: 760 });
+            const host = await fixture<FlowsEditorHeader>(html`
+                <flows-editor-header flow-id="agent" branch-id="base" data-resolved-theme=${theme}
+                    style="position:fixed;inset:0 0 auto;background:var(--bg-primary)"></flows-editor-header>
+            `);
+            const editor = host.useOp('flows/editor');
+            editor.setFlow({ branchId: 'base', flow: {
+                flow_id: 'agent', name: 'Продажи', version: 'v1', entry: 'start',
+                nodes: { start: { node_type: 'code', name: 'Start' } }, edges: [],
+            } });
+            editor.setName({ name: 'Отчёт за неделю' });
+            await elementUpdated(host);
+            await document.fonts.ready;
+            const el = shadow(host);
+            const call = nodeDraftTools(editor, () => ({ flowId: 'agent', branchId: 'base' }), key => host.t(key));
+            const signal = new AbortController().signal;
+            const target = { flow_id: 'agent', branch_id: 'base' };
+            const input = { node_id: 'main', tool_call_id: 'read', name: 'flows_read_context', arguments: target };
+            const result = await call(input, 'turn', signal);
+            const revision = JSON.parse(result.output!).flow_revision;
+            const pending = call({ ...input, tool_call_id: 'write', name: 'flows_patch_flow',
+                arguments: { ...target, revision, patch: { name: 'Продажи за неделю' } } }, 'turn', signal);
+            const review = qs(el, 'platform-draft-review');
+            await waitUntil(() => !!q(shadow(review), 'ins'));
+            const capture = async (step: string) => {
+                await elementUpdated(host);
+                await executeServerCommand('review-screenshot', {
+                    path: `artifacts/review/graph-agent-${width}-${step}.png`, x: 0, y: 0, width,
+                    height: Math.ceil(host.getBoundingClientRect().height),
+                });
+            };
+            await capture('proposal');
+            const left = qs(shadow(review), '[data-action=reject]').getBoundingClientRect();
+            const apply = qs(shadow(review), '[data-action=apply]');
+            const right = apply.getBoundingClientRect();
+            expect(left.left).to.be.at.least(0);
+            expect(left.right).to.be.at.most(right.left);
+            expect(right.right).to.be.at.most(width);
+            expect(review.scrollWidth).to.be.at.most(review.clientWidth + 1);
+            expect(qs(shadow(review), 'del').textContent).to.equal('Отчёт за неделю');
+            apply.click();
+            expect((await pending).output).to.include('applied_to_draft');
+            await capture('applied');
+            const title = qs(el, '.title-group');
+            const field = qs(el, '.flow-name-field[data-lara-change]');
+            expect(title.scrollWidth).to.be.at.most(title.clientWidth + 1);
+            expect(field.getBoundingClientRect().width).to.be.at.least(85);
+            const undo = qs(el, '.draft-feedback platform-button');
+            expect(qs(shadow(undo), 'button').getBoundingClientRect().width).to.be.at.least(32);
+            expect(undo.getBoundingClientRect().right).to.be.at.most(width);
+            undo.click();
+            await elementUpdated(host);
+            expect(editor.state.flowConfig?.name).to.equal('Отчёт за неделю');
+            expect(editor.state.isDirty).to.equal(true);
+            expect(q(el, '[data-lara-change], .draft-feedback')).to.equal(null);
+        });
+    }
 
     it('desktop header renders overflow anchor and inline branches slot', async () => {
         for (const factory of FACTORIES) {

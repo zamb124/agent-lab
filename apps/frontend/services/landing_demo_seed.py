@@ -10,7 +10,6 @@ from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
-from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -113,21 +112,14 @@ async def ensure_system_landing_demo_embeds() -> None:
     )
     _ = set_context(ctx)
     try:
-        now = utcnow()
-
         for spec in LANDING_DEMO_SPECS:
             embed_id = spec.embed_id
             flow_id = spec.flow_id
             card_url = _landing_demo_card_url(spec.image)
 
             prev = await EmbedConfig.get(embed_id)
-            created_at = prev.created_at if prev is not None else now
-            created_by = (
-                prev.created_by
-                if prev is not None
-                else "apps.frontend.services.landing_demo_seed"
-            )
-
+            if prev is not None:
+                continue
             config = EmbedConfig(
                 embed_id=embed_id,
                 company_id=SYSTEM_COMPANY_ID,
@@ -149,13 +141,9 @@ async def ensure_system_landing_demo_embeds() -> None:
                 guest_max_user_messages=spec.guest_max_user_messages,
                 voice_enabled=True,
                 session_share_enabled=True,
-                usage_count=prev.usage_count if prev is not None else 0,
-                last_used_at=prev.last_used_at if prev is not None else None,
-                created_at=created_at,
-                created_by=created_by,
-                updated_at=now,
+                created_by="apps.frontend.services.landing_demo_seed",
             )
-            _ = await EmbedConfig.set(config)
+            _ = await EmbedConfig.create_if_missing(config)
             logger.info(
                 "landing_demo_embed_upserted",
                 embed_id=embed_id,

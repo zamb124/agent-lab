@@ -17,12 +17,14 @@ export class FlowsToolList extends PlatformElement {
     static override properties = {
         tools: { attribute: false },
         onEdit: { attribute: false },
+        onPick: { attribute: false },
         onUpdate: { attribute: false },
         onCallType: { attribute: false },
         _expandedId: { state: true },
     };
     declare tools: readonly unknown[];
-    declare onEdit: (ref: unknown) => void;
+    declare onEdit: (ref?: unknown) => void;
+    declare onPick: (() => void) | undefined;
     declare onUpdate: (tools: unknown[]) => void;
     declare onCallType: ((id: string) => void) | undefined;
     declare _expandedId: string | null;
@@ -35,6 +37,12 @@ export class FlowsToolList extends PlatformElement {
 
     static override styles = [PlatformElement.styles, css`
         :host { display: block; min-width: 0; container-type: inline-size; }
+        .actions { display: flex; gap: var(--space-2); margin-block-start: var(--space-2); }
+        .actions platform-button { min-width: 0; white-space: nowrap; }
+        .actions span { overflow: hidden; text-overflow: ellipsis; }
+        @container (max-width: 18rem) {
+            .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
+        }
         .tool { border-radius: var(--radius-lg); }
         .tool + .tool { border-top: 1px solid var(--border-subtle); border-radius: 0; }
         .tool[data-expanded] {
@@ -112,6 +120,7 @@ export class FlowsToolList extends PlatformElement {
         const name = getToolLabel(ref);
         const local = isLocalToolRef(ref);
         const isFlow = ref.node_type === 'flow';
+        const hasEditor = !!(ref.code || ref.node_type || ref.prompt || ref.mcp_server_id || id.startsWith('mcp:'));
         const language = toolRefLanguage(ref);
         const colored = !local && !isFlow && !id.startsWith('mcp:') && language.length > 0;
         const icon = local ? 'monitor' : colored ? flowCodeLanguageIconName(language)
@@ -119,13 +128,15 @@ export class FlowsToolList extends PlatformElement {
         const detail = local ? this.t('llm_node_editor.local_tool_badge') : name === id ? '' : id;
         const enabled = ref.tool_exception_as_response !== false;
         const expanded = this._expandedId === key;
+        const settings = () => { this._expandedId = expanded ? null : key; };
         const mode = this.t(enabled ? 'tool_list.return' : 'tool_list.stop');
         return html`
             <div class="tool" role="listitem" data-tool-id=${id} ?data-expanded=${expanded}>
                 <div class="row">
                     <platform-button class="edit" variant="ghost" density="compact" block
-                        title=${local ? this.t('llm_node_editor.local_tool_hint') : this.t('tool_list.edit', { name })}
-                        @click=${() => this.onEdit(ref)}>
+                        title=${!hasEditor ? this.t('tool_list.settings', { name, mode })
+                            : local ? this.t('llm_node_editor.local_tool_hint') : this.t('tool_list.edit', { name })}
+                        @click=${hasEditor ? () => this.onEdit(ref) : settings}>
                         <span class="symbol"><platform-icon name=${icon} ?colored=${colored} size="18"></platform-icon></span>
                         <span class="identity">
                             <span class="name">${name}</span>
@@ -145,7 +156,7 @@ export class FlowsToolList extends PlatformElement {
                     <platform-button class="gear" variant="ghost" icon-only density="compact"
                         aria-expanded=${expanded ? 'true' : 'false'}
                         aria-label=${this.t('tool_list.settings', { name, mode })}
-                        @click=${() => { this._expandedId = expanded ? null : key; }}>
+                        @click=${settings}>
                         <platform-icon name="settings" size="16"></platform-icon>
                     </platform-button>
                     <platform-button class="remove" variant="ghost" icon-only density="compact"
@@ -159,6 +170,7 @@ export class FlowsToolList extends PlatformElement {
                 </div>
                 ${expanded ? html`
                     <div class="settings">
+                        ${!hasEditor && ref.description ? html`<p class="note">${ref.description}</p>` : nothing}
                         <platform-switch size="sm" .checked=${enabled} .label=${this.t('tool_list.exception_as_response')}
                             @change=${(e: CustomEvent<{ value: boolean }>) => this._changePolicy(index, e)}
                         ></platform-switch>
@@ -170,9 +182,23 @@ export class FlowsToolList extends PlatformElement {
     }
 
     override render(): TemplateResult | typeof nothing {
-        if (!this.tools.length) return nothing;
-        return html`<div role="list">${repeat(this.tools.map(normalizeToolRef), row => row.key,
-            (row, index) => this._row(row.tool_id, row.raw, index, row.key))}</div>`;
+        return html`
+            ${this.tools.length ? html`<div role="list">${repeat(this.tools.map(normalizeToolRef), row => row.key,
+                (row, index) => this._row(row.tool_id, row.raw, index, row.key))}</div>` : nothing}
+            ${this.onPick ? html`
+                <div class="actions">
+                    <platform-button variant="secondary" density="compact" @click=${this.onPick}
+                        title=${this.t('tool_list.library')}>
+                        <platform-icon name="plus" size="14"></platform-icon>
+                        <span>${this.t('tool_list.library')}</span>
+                    </platform-button>
+                    <platform-button class="new-tool" variant="ghost" density="compact" @click=${() => this.onEdit()}
+                        title=${this.t('tool_list.create')}>
+                        <platform-icon name="code" size="16"></platform-icon>
+                        <span>${this.t('tool_list.create')}</span>
+                    </platform-button>
+                </div>` : nothing}
+        `;
     }
 }
 

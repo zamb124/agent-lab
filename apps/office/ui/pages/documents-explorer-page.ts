@@ -9,7 +9,7 @@ import { html, nothing } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import type { EditorOrigin, OfficeDocumentItem } from '../events/documents.types.js';
-import { buildDocumentsListPayload, isOfficeDocumentItem } from '../events/documents.types.js';
+import { buildDocumentsListPayload, changedOfficeEntry, isOfficeDocumentItem } from '../events/documents.types.js';
 
 function documentFileId(doc: OfficeDocumentItem): string {
     const fileId = doc.file_id;
@@ -32,6 +32,7 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { documentsExplorerStyles } from '../styles/documents-explorer.styles.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import {
     getActivePlatformNamespaceName,
@@ -150,6 +151,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     private anchor: { id: string; offset: number; width: number; height: number } | null = null;
     private readonly resize = new ResizeObserver(() => this.alignEntry());
     private frame = 0;
+    private readonly changes = new ChangedEntries(this);
 
 
     override connectedCallback(): void {
@@ -174,6 +176,14 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
             if (linked && linked !== payload.selection) this.navigate('documents_list', {}, { replace: true });
         });
         this.useEvent(CoreEvents.UI_DOCUMENTS_RELOAD_REQUESTED, () => this._onNamespaceReload());
+        this.useEvent('office/entry/changed', event => {
+            const entry = changedOfficeEntry(event, this._companyId());
+            if (!entry) return;
+            const {kind, entry_id} = entry;
+            this.changes.mark(kind === 'catalog' ? 'catalog:' + entry_id : entry_id);
+            this._lastContentSearchKey = '';
+            if (kind === 'document') this._lastLoadKey = '';
+        });
     }
 
     override disconnectedCallback(): void {
@@ -196,7 +206,12 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
             if (area) this.resize.observe(area);
         }
         cancelAnimationFrame(this.frame);
-        this.frame = requestAnimationFrame(() => this.alignEntry());
+        this.frame = requestAnimationFrame(() => {
+            this.alignEntry();
+            if (!this._catalogs.loading && !this._documents.busy && !this._deleted.busy) {
+                this.changes.revealOnce(id => this.fileEntry(id));
+            }
+        });
     }
 
     private fileEntry(id: string) {
@@ -262,6 +277,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     }
 
     private _onNamespaceReload() {
+        this.changes.clear();
         this._lastLoadKey = '';
         this._lastContentSearchKey = '';
         this._documents.clearFilter(null);
@@ -1099,6 +1115,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                 action="browse"
                 item-kind="catalog"
                 item-key=${this._catalogItemKey(catalog)}
+                ?data-remote-change=${this.changes.has(this._catalogItemKey(catalog))}
                 file-name=${catalog.title as string}
                 size-label=${this._catalogSizeLabel(catalog)}
                 date-label="—"
@@ -1125,6 +1142,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                 action="browse"
                 item-kind="catalog"
                 item-key=${this._catalogItemKey(catalog)}
+                ?data-remote-change=${this.changes.has(this._catalogItemKey(catalog))}
                 file-name=${catalog.title as string}
                 size-label=${this._catalogSizeLabel(catalog)}
                 type-label=${this.t('list.docType.catalog')}
@@ -1161,6 +1179,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                     <platform-file-row
                         action="browse"
                         item-key=${doc.file_id}
+                        ?data-remote-change=${this.changes.has(doc.file_id)}
                         file-name=${doc.title}
                         file-size=${doc.file_size}
                         date-label=${this._formatDate(doc.updated_at)}
@@ -1201,6 +1220,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                     <platform-file-card
                         action="browse"
                         item-key=${doc.file_id}
+                        ?data-remote-change=${this.changes.has(doc.file_id)}
                         file-name=${doc.title}
                         file-size=${doc.file_size}
                         date-label=${this._formatDate(doc.updated_at)}

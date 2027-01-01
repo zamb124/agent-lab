@@ -121,6 +121,8 @@ async def can_publish_file(
     record: FileRecord, principal: SessionPrincipal, authz: AuthzService,
 ) -> bool:
     """Reading a file alone does not authorize publication."""
+    if principal.public_embed_session_id is not None:
+        return False
     if record.company_id != principal.company_id or record.deleted_at is not None:
         return False
     if record.source_kind == FileSourceKind.DOCUMENT_REVISION:
@@ -137,6 +139,8 @@ async def authorize_file_mutation(
     authz: AuthzService | None,
 ) -> None:
     """A public download or read grant never authorizes a write."""
+    if principal.public_embed_session_id is not None:
+        raise PlatformAccessDeniedError("Search attachments are read-only")
     if record.source_kind == FileSourceKind.DOCUMENT_REVISION:
         raise PlatformAccessDeniedError("Document revisions are immutable")
     if record.company_id != principal.company_id:
@@ -181,16 +185,25 @@ async def _accessible_revisions(records: list[FileRecord]) -> set[str]:
     }
 
 
+def _matches_search_upload(record: FileRecord, principal: SessionPrincipal | ExecutionPrincipal) -> bool:
+    return bool(principal.user_id and principal.public_embed_session_id
+                and principal.company_id == record.company_id and record.uploaded_by == principal.user_id
+                and record.source_kind == FileSourceKind.PLATFORM_AUXILIARY
+                and record.metadata.get("public_embed_session_id") == principal.public_embed_session_id)
+
+
 async def visible_stored_files(records: dict[str, FileRecord], authz: AuthzService) -> dict[str, FileRecord]:
     """Company-scoped selection of live files visible to the current user."""
-    principal = SessionPrincipal(
-        company_id=require_active_company().company_id, user_id=require_context().user.user_id
-    )
+    principal = SessionPrincipal.from_context(require_context(), require_active_company().company_id)
     candidates = {
         key: record for key, record in records.items()
         if record.company_id == principal.company_id and record.deleted_at is None
         and record.status in (FileStatus.UPLOADED, FileStatus.READY)
     }
+    if principal.public_embed_session_id is not None:
+        # A company ACL cannot express the ownership of a transient search upload.
+        _ = await current_workspace(principal.company_id, principal.user_id)
+        return {key: record for key, record in candidates.items() if record.is_public or _matches_search_upload(record, principal)}
     revisions = [r for r in candidates.values() if r.source_kind == FileSourceKind.DOCUMENT_REVISION]
     if revisions:
         available = await _accessible_revisions(revisions)
@@ -244,6 +257,11 @@ async def authorize_file(
         record.source_kind == FileSourceKind.FLOW_SESSION or _source_kind(record) is FileSourceKind.FLOW_SESSION
     ):
         raise PlatformAccessDeniedError("file belongs to another company")
+    if isinstance(principal, SessionPrincipal | ExecutionPrincipal) and principal.public_embed_session_id is not None:
+        if not _matches_search_upload(record, principal):
+            raise PlatformAccessDeniedError("File outside the current public search")
+        _ = await current_workspace(principal.company_id, principal.user_id)
+        return
     if isinstance(principal, SessionPrincipal):
         if authz is None:
             raise ValueError("SessionPrincipal requires AuthzService")

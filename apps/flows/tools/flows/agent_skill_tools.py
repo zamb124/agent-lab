@@ -146,6 +146,7 @@ async def load_agent_skill(agent_skill_id: str, *, state: "ExecutionState") -> J
     tags=["flows"],
     parameters_model=ReadAgentSkillReferenceArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
+    effects=["read"],
 )
 async def read_agent_skill_reference(
     agent_skill_id: str,

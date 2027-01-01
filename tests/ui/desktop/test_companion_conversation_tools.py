@@ -32,6 +32,7 @@ async def test_lara_local_files(desktop: DesktopBridge, tmp_path: Path, request:
         await desktop.mock_llm_redis([
             WORKSPACE_SKILL, *(tool_call(name, **args) for name, args in commands.items()), text_response(answer),
         ])
+        previous = await article.get_attribute("data-task-id") if await article.count() else None
         await composer.fill(prompt)
         await composer.press("Enter")
         denied = {name for name, allow in decisions if not allow}
@@ -45,6 +46,9 @@ async def test_lara_local_files(desktop: DesktopBridge, tmp_path: Path, request:
             choice = "allow" if allow else "deny"
             _ = await card.screenshot(path=tmp_path / f"device-{name}-{choice}.png", animations="disabled")
             await card.locator(f"button.{choice}").click()
+        if previous:
+            await expect(article).not_to_have_attribute("data-task-id", previous, timeout=30_000)
+        await expect(article.locator(".bubble.assistant").last).to_contain_text(answer, timeout=60_000)
         await assert_turn_completes(desktop.page, chat, answer, timeout_seconds=60)
         chips = article.locator('.fu-chip[data-kind="local_tool"]')
         await flows_reveal_activity(chips.first, timeout=15_000)
@@ -71,6 +75,11 @@ async def test_lara_local_files(desktop: DesktopBridge, tmp_path: Path, request:
         _ = await chat.screenshot(path=tmp_path / f"{stem}.png", animations="disabled")
         return values
 
+    async def decline(name: str, prompt: str, args: JsonObject) -> None:
+        rejected = await turn(prompt, "Действие отклонено.", decisions=((name, False),), **{name: args})
+        if name == "local_upload_file":
+            assert "file_id " not in rejected[name]
+
     original = "documents/отчёт.txt"
     data = await turn(
         "Найди отчёт и заметки, проверь продажи.", "В отчёте рост на 12%. Нашла заметку.",
@@ -79,25 +88,39 @@ async def test_lara_local_files(desktop: DesktopBridge, tmp_path: Path, request:
     )
     assert "documents" in data["local_list_dir"] and original in data["local_glob"]
     assert "notes.md" in data["local_grep"] and "12%" in data["local_read"]
+    command: JsonObject = {"command": "cat data.csv > stock-copy.csv", "timeout_seconds": 10}
+    await decline("local_shell", "Сделай копию остатков командой.", command)
+    assert not (root / "stock-copy.csv").exists()
     stock = await turn(
-        "Прочитай остатки из data.csv командой cat.", "На складе 10 штук A-1.",
-        decisions=(("local_shell", True),), local_shell={"command": "cat data.csv", "timeout_seconds": 10},
+        "Скопируй остатки командой и прочитай копию.", "На складе 10 штук A-1.",
+        decisions=(("local_shell", True),), local_shell=command, local_read={"path": "stock-copy.csv"},
     )
-    assert "A-1;10" in stock["local_shell"]
+    assert "A-1;10" in stock["local_read"]
+    assert (root / "stock-copy.csv").read_bytes() == (root / "data.csv").read_bytes()
     source, target = "сводка.txt", "Архив/итог.txt"
+    write: JsonObject = {"path": source, "content": "Рост 10%"}
+    mkdir: JsonObject = {"path": "Архив"}
+    await decline("local_write", "Создай сводку.", write)
+    await decline("local_mkdir", "Создай папку архива.", mkdir)
+    assert not (root / source).exists() and not (root / "Архив").exists()
     _ = await turn(
         "Создай сводку и папку архива.", "Сводка и папка готовы.",
         decisions=(("local_write", True), ("local_mkdir", True)),
-        local_write={"path": source, "content": "Рост 10%"}, local_mkdir={"path": "Архив"},
+        local_write=write, local_mkdir=mkdir,
     )
     assert (root / source).read_text() == "Рост 10%" and (root / "Архив").is_dir()
+    edit: JsonObject = {"path": source, "search_text": "10%", "replacement_text": "12%"}
+    move: JsonObject = {"from": source, "to": target}
+    await decline("local_edit", "Исправь рост в сводке.", edit)
+    await decline("local_move", "Перенеси сводку в архив.", move)
+    assert (root / source).read_text() == "Рост 10%" and not (root / target).exists()
     _ = await turn(
         "Исправь рост на 12% и перенеси сводку в архив.", "Исправила процент и перенесла сводку.",
         decisions=(("local_edit", True), ("local_move", True)),
-        local_edit={"path": source, "search_text": "10%", "replacement_text": "12%"},
-        local_move={"from": source, "to": target},
+        local_edit=edit, local_move=move,
     )
     assert not (root / source).exists() and (root / target).read_text() == "Рост 12%"
+    await decline("local_upload_file", "Прикрепи сводку.", {"path": target})
     upload = await turn(
         "Прикрепи сводку к диалогу.", "Сводка загружена в этот диалог.",
         decisions=(("local_upload_file", True),), local_upload_file={"path": target},
@@ -105,6 +128,8 @@ async def test_lara_local_files(desktop: DesktopBridge, tmp_path: Path, request:
     key = upload["local_upload_file"].partition("file_id ")[2]
     assert key
     copy = "резерв.txt"
+    await decline("local_download_file", "Скачай резервную копию.", {"file_id": key, "path": copy})
+    assert not (root / copy).exists()
     _ = await turn(
         "Скачай резервную копию.", "Резервная копия сохранена.", decisions=(("local_download_file", True),),
         local_download_file={"file_id": key, "path": copy},

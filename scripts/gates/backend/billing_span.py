@@ -136,6 +136,7 @@ _ROUTER_JOURNAL = {
         ("RouterAdmission", "scope_digest", "router_scope_digest"),
         ("RouterReceipt", "settlement", "router_settlement"),
     ),
+    "core/ai/router_flow.py": (("", "_turn_key", "router_turn_key"),),
     "core/ai/router_access.py": (("RouterApplicationAccess", "bind_selection", "router_selection_digest"),),
 }
 
@@ -152,6 +153,7 @@ def router_journal_errors(path: str, tree: ast.Module) -> list[str]:
         for member in cls.body if isinstance(member, ast.FunctionDef)
     }
     errors: list[str] = []
+    methods.update({("", node.name): node for node in tree.body if isinstance(node, ast.FunctionDef)})
     for owner, method, native in _ROUTER_JOURNAL[path]:
         target = methods.get((owner, method))
         calls = [node.func for node in ast.walk(target) if isinstance(node, ast.Call)] if target else []

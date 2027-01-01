@@ -6,6 +6,7 @@ import { createAsyncOp } from '@platform/lib/events/index.js';
 
 export const dataflowInspectOp = createAsyncOp({
     name: 'flows/dataflow_inspect',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 30_000,

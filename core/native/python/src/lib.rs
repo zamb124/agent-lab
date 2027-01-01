@@ -29,6 +29,12 @@ fn effective_rate(base: &str, multiplier: &str) -> PyResult<String> {
 }
 
 #[pyfunction]
+fn router_turn_key(wire: &str, attempt: u64) -> PyResult<(String, String)> {
+    admission::turn_key_wire(wire, attempt)
+        .ok_or_else(|| PyValueError::new_err("Invalid Router turn identity"))
+}
+
+#[pyfunction]
 fn router_scope_digest(
     company: &str,
     project: &str,
@@ -42,6 +48,12 @@ fn router_scope_digest(
 #[pyfunction]
 fn router_selection_digest(terms: Vec<admission::Selection>) -> String {
     admission::selection_digest(&terms)
+}
+
+#[pyfunction]
+fn router_image_error(editing: bool, projection: &str) -> PyResult<Option<&'static str>> {
+    linnex_billing_core::image::validate_wire(editing, projection)
+        .map_err(|_| PyValueError::new_err("Invalid Router image dimensions"))
 }
 
 #[pyfunction]
@@ -229,9 +241,11 @@ fn linnex_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_totals, m)?)?;
     m.add_function(wrap_pyfunction!(charge_units, m)?)?;
     m.add_function(wrap_pyfunction!(effective_rate, m)?)?;
+    m.add_function(wrap_pyfunction!(router_turn_key, m)?)?;
     m.add_function(wrap_pyfunction!(router_scope_digest, m)?)?;
     m.add_function(wrap_pyfunction!(router_selection_digest, m)?)?;
     m.add_function(wrap_pyfunction!(router_destination_digest, m)?)?;
+    m.add_function(wrap_pyfunction!(router_image_error, m)?)?;
     m.add_function(wrap_pyfunction!(token_rates, m)?)?;
     m.add_function(wrap_pyfunction!(charge_usd, m)?)?;
     m.add_function(wrap_pyfunction!(validate_prompt, m)?)?;

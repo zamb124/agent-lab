@@ -23,6 +23,7 @@ from apps.flows.src.runtime.tool_call_context import get_active_tool_call_contex
 from apps.flows.src.state import ExecutionState, parse_interrupt_body_from_external_dict
 from apps.flows.src.state.cancellation import check_cancellation
 from apps.flows.src.tools.authz_gate import check_tool_permission, permission_groups
+from apps.flows.src.tools.code_tool import CodeTool
 from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.src.tools.sandbox_tool import SandboxTool
 from apps.flows.tools.builtin_catalog import builtin_tools
@@ -64,6 +65,12 @@ async def _codegen_grants(state: ExecutionState) -> list[str]:
     permitted: dict[tuple[str, ...], bool] = {}
     methods: set[str] = set()
     for candidate in active.available_tools:
+        if isinstance(candidate, CodeTool):
+            if candidate.direct is None or candidate.has_bound_settings:
+                continue
+            if await check_tool_permission(candidate.permission, state.user_id, candidate.name):
+                continue
+            candidate = candidate.direct
         if not isinstance(candidate, FunctionTool) or not candidate.codegen_capability:
             continue
         owner = catalog.get(candidate.name)
@@ -92,6 +99,7 @@ async def _codegen_grants(state: ExecutionState) -> list[str]:
     listed_in_platform_tool_docs=False,
     tags=["misc"],
     parameters_model=SandboxCodegenArgs,
+    confirmation_floor="approval",
 )
 async def sandbox_codegen(
     task: str | None = None,

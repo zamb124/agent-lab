@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import uuid
 from datetime import timedelta
 from typing import Annotated
 
@@ -33,6 +32,7 @@ from apps.frontend.realtime.embed_operations import (
 from core.authz.models import AuthzObject
 from core.context import require_active_company, require_context
 from core.identity.embed_guest_turns import EMBED_SESSION_ID_METADATA_KEY
+from core.identity.embed_sessions import generate_embed_session_id
 from core.middleware.auth.company_resolver import build_service_base_url
 from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.pagination import OffsetPage
@@ -141,7 +141,7 @@ async def issue_embed_session_token(
             "embed_branch_id": config.branch_id,
             "allowed_origin": origin,
             "issued_by": "frontend.embed_configs",
-            EMBED_SESSION_ID_METADATA_KEY: f"embsess_{uuid.uuid4().hex}",
+            EMBED_SESSION_ID_METADATA_KEY: generate_embed_session_id(),
         },
     )
     return EmbedSessionTokenResponse(

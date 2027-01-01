@@ -120,6 +120,8 @@ fill_docx_template = sandbox_tool(
     description=_FILL_DOCX_DESCRIPTION,
     tags=["files"],
     parameters_model=FillDocxTemplateArgs,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 
 

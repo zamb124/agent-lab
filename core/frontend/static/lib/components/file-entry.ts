@@ -1,5 +1,6 @@
 /** Общие данные и действия строки и плитки файла. Разметка колонок принадлежит виду. */
 import { css, html, nothing } from 'lit';
+import { changedValue } from '../styles/shared/records.styles.js';
 import { surfacePressStyles } from '../styles/shared/button.styles.js';
 import type { PlatformFileCard } from './platform-file-card.js';
 import type { PlatformFileRow } from './platform-file-row.js';
@@ -58,6 +59,14 @@ export function ragIndexIcon(status: string): string | undefined {
 export const fileEntryStyles = css`
     .file-entry { cursor: pointer; transition: var(--motion-transition-colors); }
     :host([action='preview']) .file-entry { cursor: default; }
+    :host([data-remote-change]:not([action='preview'])) .file-entry {
+        ${changedValue}
+        --_entry-hover: var(--documents-selected-bg);
+    }
+    :host([data-remote-change]) .file-entry:not(:focus-within) {
+        outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+        outline-offset: -1px;
+    }
     button.file-name {
         display: block;
         margin: 0;

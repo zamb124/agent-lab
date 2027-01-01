@@ -9,6 +9,7 @@ from pydantic import Field, model_validator
 
 from apps.flows.src.services.flow_editor_session import (
     editor_target,
+    propose_agent_patch,
     propose_editor_patch,
     request_editor,
 )
@@ -115,6 +116,7 @@ class FlowsPatchFlowArgs(_FlowsPatchArgs):
     ),
     tags=["flows"],
     parameters_model=FlowsGetNodeArgs,
+    effects=["read"],
 )
 async def flows_get_node(
     flow_id: str,
@@ -169,6 +171,7 @@ async def flows_get_node(
     ),
     tags=["flows"],
     parameters_model=FlowsListNodesArgs,
+    effects=["read"],
 )
 async def flows_list_nodes(
     flow_id: str,
@@ -193,6 +196,7 @@ async def flows_list_nodes(
     ),
     tags=["flows"],
     parameters_model=FlowsReadContextArgs,
+    effects=["read"],
 )
 async def flows_read_context(
     flow_id: str,
@@ -220,6 +224,7 @@ async def flows_read_context(
     ),
     tags=["flows"],
     parameters_model=FlowsPatchNodeArgs,
+    effects=["update"],
 )
 async def flows_patch_node(
     flow_id: str | None = None,
@@ -264,12 +269,13 @@ async def flows_patch_node(
 @SandboxTool.declare(
     name="flows_patch_flow",
     description=(
-        "Предлагает изменение агента (name, description, tags, variables). В режиме propose показывает карточку, "
-        "возвращает changed_fields и pending_action_id без записи правок. "
-        "Только после подтверждения пользователя можно вызвать apply с тем же pending_action_id."
+        "В редакторе после flows_read_context предложи name, description или tags через propose. "
+        "Пользователь решает во вкладке, applied_to_draft не публикует. "
+        "Вне редактора также доступны variables. Только там после подтверждения используй apply с pending_action_id."
     ),
     tags=["flows"],
     parameters_model=FlowsPatchFlowArgs,
+    effects=["update"],
 )
 async def flows_patch_flow(
     flow_id: str | None = None,
@@ -281,10 +287,14 @@ async def flows_patch_flow(
     state: ExecutionState,
     flows_client: FlowsClient,
 ) -> str:
-    if state.variables.get("lara_request_kind") == "node_ai_helper" or (
-        "flows_get_node" in state.client_tool_names and state.variables.get("editor_dirty") is True
-    ):
+    if state.variables.get("lara_request_kind") == "node_ai_helper" or state.variables.get("screen") == "flow_editor_node_ai_helper":
         raise ValueError("Flow-level actions cannot overwrite the open draft.")
+    branch = state.variables.get("target_branch_id")
+    target = editor_target(state, flow_id, branch if isinstance(branch, str) else None)
+    if target is not None:
+        if mode != "propose" or not patch_json or pending_action_id is not None:
+            raise ValueError("Only the user can apply a proposal in the editor.")
+        propose_agent_patch(state, target, patch_json)
     client = flows_client
     if mode == "propose":
         if flow_id is None or patch_json is None:

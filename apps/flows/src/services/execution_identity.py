@@ -128,6 +128,8 @@ async def resolve_execution_context(
         "grps": list(dict.fromkeys(group for group in [*user.groups, *roles] if group)),
         "initiator_user_id": initiator_user_id,
     }
+    if "public_embed" in actor_context.metadata:
+        metadata["public_embed"] = actor_context.metadata["public_embed"]
     employee_context.metadata = metadata
 
     logger.info(

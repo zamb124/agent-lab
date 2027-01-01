@@ -21,6 +21,7 @@ from core.files.object_store.s3_client import S3Client
 from core.files.service import FilesService, RagIndexHook
 from core.files.storage import object_metadata, stored_file_name
 from core.files.urls import normalize_files_route_segment
+from core.identity.embed_sessions import current_public_embed
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.sandbox.guest.source_budget import assert_code_agent_source_upload_fits
@@ -54,6 +55,7 @@ class ChunkedUploadSession(StrictBaseModel):
     bytes_received: int = Field(default=0, ge=0)
     parts: list[ChunkedUploadPartRecord] = Field(default_factory=list)
     spec_json: str
+    public_embed_session_id: str | None = None
     content_sha256_hex: str | None = None
     files_route_segment: str = Field(min_length=1)
     source_kind: str
@@ -180,7 +182,9 @@ class ChunkedUploadService:
             metadata=object_metadata(source_kind),
         )
 
+        scope = current_public_embed()
         session = ChunkedUploadSession(
+            public_embed_session_id=scope.session_id if scope else None,
             upload_id=upload_id,
             file_id=file_id,
             company_id=company_id,
@@ -308,6 +312,9 @@ class ChunkedUploadService:
         # Владение — per-user: tenant файла может быть компанией канала,
         # отличной от активной компании загружающего (кросс-компанейский sync).
         user_id = require_context().user.user_id
+        scope = current_public_embed()
+        if (scope.session_id if scope else None) != session.public_embed_session_id:
+            raise ValueError("upload publication session mismatch")
         if session.user_id != user_id:
             raise ValueError("upload session user mismatch")
 

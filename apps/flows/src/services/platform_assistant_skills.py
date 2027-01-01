@@ -1,4 +1,4 @@
-"""Idempotent seed Agent Skills for Lara / platform assistant (real platform builtins)."""
+"""Idempotent seed Agent Skills for Lara / platform assistant (self-contained tool programs)."""
 
 from __future__ import annotations
 

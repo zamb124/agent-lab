@@ -92,7 +92,6 @@
 | Modal | `flows-sessions-modal` | `FlowsSessionsModal.modalKind` | [flows-sessions-modal.ts · 461](../../../apps/flows/ui/modals/flows-sessions-modal.ts#L461) |
 | Modal | `flows-span-details-modal` | `FlowsSpanDetailsModal.modalKind` | [flows-span-details-modal.ts · 144](../../../apps/flows/ui/modals/flows-span-details-modal.ts#L144) |
 | Modal | `flows-state-modal` | `FlowsStateModal.modalKind` | [flows-state-modal.ts · 91](../../../apps/flows/ui/modals/flows-state-modal.ts#L91) |
-| Modal | `flows-tool-create-modal` | `FlowsToolCreateModal.modalKind` | [flows-tool-create-modal.ts · 222](../../../apps/flows/ui/modals/flows-tool-create-modal.ts#L222) |
 | Modal | `flows-tracing-modal` | `FlowsTracingModal.modalKind` | [flows-tracing-modal.ts · 279](../../../apps/flows/ui/modals/flows-tracing-modal.ts#L279) |
 | Modal | `flows-trigger-editor-modal` | `FlowsTriggerEditorModal.modalKind` | [flows-trigger-editor-modal.ts · 2682](../../../apps/flows/ui/modals/flows-trigger-editor-modal.ts#L2682) |
 | Modal | `flows-triggers-modal` | `FlowsTriggersModal.modalKind` | [flows-triggers-modal.ts · 340](../../../apps/flows/ui/modals/flows-triggers-modal.ts#L340) |

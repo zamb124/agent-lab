@@ -167,11 +167,12 @@ def filter_capabilities_by_allowed(
     manifest: "CapabilityManifest",
     *,
     allowed_capabilities: list[str] | None,
+    restrict_capabilities: bool = False,
 ) -> "CapabilityManifest":
-    """Фильтрует манифест по token grant; пустой grant — весь манифест."""
-    if not allowed_capabilities:
+    """Match the signed grant, including an explicit denial of all capabilities."""
+    if not allowed_capabilities and not restrict_capabilities:
         return manifest
-    allowed = set(allowed_capabilities)
+    allowed = set(allowed_capabilities or ())
     return CapabilityManifest(
         version=manifest.version,
         capabilities=[
@@ -283,6 +284,7 @@ class CapabilityExecutionContext(BaseModel):
 
     execution_token: str = Field(..., min_length=1)
     company_id: str = Field(..., min_length=1)
+    public_embed_session_id: str | None = Field(default=None, min_length=1)
     user_id: str | None = None
     flow_id: str = Field(..., min_length=1)
     branch_id: str = Field(..., min_length=1)

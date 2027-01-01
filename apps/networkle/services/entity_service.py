@@ -1587,7 +1587,7 @@ class EntityService:
         merged_tags = _union_str_lists(survivor.tags, source.tags)
         merged_attachments = _union_str_lists(survivor.attachment_ids, source.attachment_ids)
 
-        _ = await Relationship.update_source_and_target_entity_id(
+        _ = await Relationship.merge_endpoints_in_serialization_order(
             company_id,
             source_id,
             survivor_id,

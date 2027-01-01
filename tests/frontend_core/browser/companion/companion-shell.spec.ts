@@ -578,7 +578,7 @@ describe('companion-shell', () => {
         mock.emit('desktop://approval-request', {
             approval_id: 'edit', one_time: true, tool_call_id: 'call', name: 'local_edit',
             arguments: { path: 'file' }, origin: null,
-            preview: { path: 'file', old_text: '-- a/test\n', new_text: '++ b/test', unified_diff: diff },
+            preview: { path: 'file', 'old_text': '-- a/test\n', 'new_text': '++ b/test', unified_diff: diff },
         });
         await waitUntil(() => !!q(shell.renderRoot, '.card .diff'), 'missing diff');
         const preview = q(shell.renderRoot, '.card .diff')!;

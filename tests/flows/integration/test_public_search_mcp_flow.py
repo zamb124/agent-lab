@@ -13,6 +13,8 @@ from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.flows.tools.web.index_search import web_search
 from core.integrations.mcp import mcp_tool_reference_id
+from core.models.identity_models import User
+from core.models.router_operation import RouterOperation
 from core.search import PUBLIC_SEARCH_WALL_TIME_SECONDS
 from core.ui_document.json_patch import apply_json_patch
 from core.ui_document.protocol import (
@@ -21,7 +23,14 @@ from core.ui_document.protocol import (
     STATE_ARTIFACT_ID,
     JsonPatchOperation,
 )
-from tests.flows._flow_ui_session import a2a_send, text_message
+from core.utils.tokens import get_token_service
+from tests.files.chunked_upload_helpers import (
+    chunked_upload_file,
+    platform_auxiliary_upload_spec_json,
+)
+from tests.fixtures.auth import seed_principal
+from tests.fixtures.clients import asgi_client
+from tests.flows._flow_ui_session import a2a_send, a2a_send_error, text_message
 from tests.flows.fixtures.state import workflow_state
 from tests.flows.fixtures.tools import captured_tool_names
 from tests.search.builders import ingest_runet_document
@@ -31,6 +40,14 @@ from tests.search.integration.snippet_support import strip_snippet_highlight
 pytestmark = pytest.mark.usefixtures("search_worker_prerequisites")
 
 _FLOWS_BUNDLES_DIR = Path(__file__).resolve().parents[3] / "apps" / "flows" / "bundles"
+
+
+async def _quick_session(web, origin: str, unique_id: str):
+    return await web.post(
+        "/frontend/api/public/search/session",
+        headers={"origin": origin, "referer": f"{origin}/search"},
+        json={"mode": "quick", "origin": origin, "expires_in_seconds": 300, "action": "run", "run_id": unique_id},
+    )
 
 
 async def _ingest_runet_marker(
@@ -204,7 +221,12 @@ async def _post_research_stream(
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
 @pytest.mark.usefixtures("search_system_context")
+@pytest.mark.parametrize("entry", ["internal", "anonymous", "customer"])
 async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
+    entry,
+    frontend_di,
+    frontend_app,
+    flows_client,
     search_service,
     rag_service,
     rag_client,
@@ -251,11 +273,49 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
         mcp_tool_reference_id("search", "search_result_insights"),
     }
 
-    payload = await a2a_send(
-        client,
-        flow_id='public_search',
-        message=text_message(context_id=f'search-mcp-{unique_id}', text=query),
-    )
+    message = text_message(context_id=f"search-mcp-{unique_id}", text=query)
+    if entry != "internal":
+        owner = await seed_principal(frontend_di, unique_id=unique_id, roles=["owner"]) if entry == "customer" else None
+        origin = "http://testserver"
+        async with asgi_client(frontend_app, peer_id=unique_id, origin=origin, follow_redirects=True) as web:
+            if owner:
+                web.cookies.set("auth_token", owner.token)
+            issued = await _quick_session(web, origin, unique_id)
+        assert issued.status_code == 200
+        session = issued.json()
+        token = get_token_service().validate_token(session["token"])
+        assert token is not None
+        assert (session["remaining_units"], session["research_units"]) == ((None, None) if owner else (19, 5))
+        headers = {"Authorization": f"Bearer {session['token']}", "Origin": origin}
+        path = f"embed/{session['embed_id']}"
+        payload = await a2a_send(flows_client, flow_id=path, message=message, auth_headers=headers)
+        _assert_completed(payload)
+        activity = RouterOperation.objects.filter(company_id="system", user_id=token.user_id, endpoint="rerank")
+        operations = await activity.all()
+        assert operations and all(
+            item.state == "settled" and item.project_id == "inference" and item.held_rub == 0
+            and item.receipt is not None and item.pending_receipt is None
+            for item in operations
+        )
+        calls_before_retry = len(await mock_llm_capture())
+        retry = await a2a_send_error(
+            flows_client, flow_id=path, message=message, auth_headers={**headers, "Accept-Language": "ru"},
+        )
+        assert retry["code"] == -32000
+        assert len(await mock_llm_capture()) == calls_before_retry
+        assert {item.operation_id for item in await activity.all()} == {item.operation_id for item in operations}
+        if owner:
+            user = await User.get(owner.user_id)
+            assert user and user.active_company_id == owner.company_id and "system" not in user.companies
+        else:
+            assert "уже запущен" in retry["message"]
+            english = await a2a_send_error(
+                flows_client, flow_id=path, message=message, auth_headers={**headers, "Accept-Language": "en"},
+            )
+            assert english["code"] == retry["code"] and "already started" in english["message"]
+            assert len(await mock_llm_capture()) == calls_before_retry
+    else:
+        payload = await a2a_send(client, flow_id="public_search", message=message)
     _assert_completed(payload)
     search_artifact = json.loads(_task_response_text(payload))
     assert search_artifact["kind"] == "public_search_serp"
@@ -475,7 +535,12 @@ def test_public_search_bundle_contract() -> None:
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
+@pytest.mark.parametrize("entry", ["internal", "guest-upload", "customer-upload"])
 async def test_public_search_with_file_reads_file_before_search(
+    entry,
+    frontend_di,
+    frontend_app,
+    flows_client,
     search_service,
     inference_service,
     enable_serp_rerank,
@@ -501,7 +566,7 @@ async def test_public_search_with_file_reads_file_before_search(
             {
                 "type": "tool_call",
                 "tool": "read_file",
-                "args": {"file_name": file_name},
+                "args": {"names": [file_name]},
             },
             {
                 "type": "text",
@@ -514,29 +579,49 @@ async def test_public_search_with_file_reads_file_before_search(
         ]
     )
 
-    stream_response = await client.post(
-        "/flows/api/v1/public_search",
-        json={
-            "jsonrpc": "2.0",
-            "id": f"public-search-file-{unique_id}",
-            "method": "SendStreamingMessage",
+    headers = {"A2A-Version": "1.0"}
+    path = "/flows/api/v1/public_search"
+    guest = entry != "internal"
+    if guest:
+        origin = "http://testserver"
+        async with asgi_client(frontend_app, peer_id=unique_id, origin=origin, follow_redirects=True) as web:
+            if entry == "customer-upload":
+                owner = await seed_principal(frontend_di, unique_id=unique_id, roles=["owner"])
+                web.cookies.set("auth_token", owner.token)
+            issued = await _quick_session(web, origin, unique_id)
+            assert issued.status_code == 200
+            session = issued.json()
+            headers.update({"Authorization": f"Bearer {session['token']}", "Origin": origin})
+            attachment = await chunked_upload_file(
+                web, headers, content=file_text.encode(), original_name=file_name, content_type="text/plain",
+                spec_json=platform_auxiliary_upload_spec_json(is_public=False), files_api_prefix="/frontend/api/v1/files",
+            )
+            assert attachment.status_code == 200
+        part = {"url": attachment.json()["url"]}
+        path = f"/flows/api/v1/embed/{session['embed_id']}"
+    else:
+        part = {"raw": base64.b64encode(file_text.encode("utf-8")).decode("utf-8")}
+    def message_payload(method: str, file_part: dict[str, str]) -> dict[str, object]:
+        return {
+            "jsonrpc": "2.0", "id": f"public-search-file-{unique_id}", "method": method,
             "params": {
                 "message": {
                     "messageId": f"public-search-file-message-{unique_id}",
-                    "contextId": f"ctx-{unique_id}",
-                    "role": "ROLE_USER",
-                    "parts": [
-                        {"text": query},
-                        {
-                            "raw": base64.b64encode(file_text.encode("utf-8")).decode("utf-8"),
-                            "filename": file_name,
-                            "mediaType": "text/plain",
-                        },
-                    ],
+                    "contextId": f"ctx-{unique_id}", "role": "ROLE_USER",
+                    "parts": [{"text": query}, {**file_part, "filename": file_name, "mediaType": "text/plain"}],
                 },
                 "metadata": {"branch": "quick"},
             },
-        },
+        }
+
+    if guest:
+        # Neither an inline upload nor an external URL spends the valid session.
+        for invalid in ({"raw": "YWJj"}, {"url": "https://example.invalid/contract.txt"}):
+            rejected = await flows_client.post(path, headers=headers, json=message_payload("SendMessage", invalid))
+            assert rejected.status_code == 200
+            assert rejected.json()["error"] == {"code": -32602, "message": "Public attachments require a session upload"}
+    stream_response = await (flows_client if guest else client).post(
+        path, headers=headers, json=message_payload("SendStreamingMessage", part),
     )
 
     assert stream_response.status_code == 200, stream_response.text
@@ -558,6 +643,7 @@ async def test_public_search_with_file_reads_file_before_search(
     assert any("read_file" in captured_tool_names(call) for call in calls)
     prompt_text = "\n".join(_captured_text(call) for call in calls)
     assert file_name in prompt_text
+    assert "Ключевые условия" in prompt_text
     assert "[FILE]" not in completed_payload["effective_query"]
 
 

@@ -41,6 +41,7 @@ from apps.wiki.content.schema import normalize_document_in_serialization_order
 from apps.wiki.content.starter import StarterPage, starter_page_id, starter_pages
 from apps.wiki.events import (
     WIKI_COMMENT_CREATED,
+    WIKI_COMMENT_DELETED,
     WIKI_COMMENT_RESOLVED,
     WIKI_PAGE_CREATED,
     WIKI_PAGE_RESTORED,
@@ -1174,6 +1175,15 @@ class WikiService:
         await publish_wiki_comment_event(WIKI_COMMENT_CREATED, stored, company_id)
         return stored
 
+    async def get_comment(
+        self, company_id: str, namespace: str, user_id: str, wiki_comment_id: str,
+    ) -> WikiComment:
+        stored = await WikiComment.in_namespace(company_id, namespace, wiki_comment_id)
+        if stored is None:
+            raise PlatformNotFoundError(f"Comment {wiki_comment_id} not found", error_code="not_found")
+        _ = await self.require_viewable_page(company_id, namespace, stored.wiki_page_id, user_id)
+        return stored
+
     async def resolve_comment(
         self,
         company_id: str,
@@ -1182,9 +1192,7 @@ class WikiService:
         wiki_comment_id: str,
         resolved: bool,
     ) -> WikiComment:
-        stored = await WikiComment.in_namespace(company_id, namespace, wiki_comment_id)
-        if stored is None:
-            raise PlatformNotFoundError(f"Comment {wiki_comment_id} not found", error_code="not_found")
+        stored = await self.get_comment(company_id, namespace, user_id, wiki_comment_id)
         stored.resolved_by_user_id = user_id if resolved else None
         stored.resolved_at = utcnow() if resolved else None
         _ = await stored.save()
@@ -1194,7 +1202,7 @@ class WikiService:
     async def delete_comment(
         self, company_id: str, namespace: str, user_id: str, wiki_comment_id: str
     ) -> None:
-        _ = user_id
+        stored = await self.get_comment(company_id, namespace, user_id, wiki_comment_id)
         deleted_count = await WikiComment.delete_in_namespace(
             company_id,
             namespace,
@@ -1202,6 +1210,8 @@ class WikiService:
         )
         if deleted_count == 0:
             raise PlatformNotFoundError(f"Comment {wiki_comment_id} not found", error_code="not_found")
+
+        await publish_wiki_comment_event(WIKI_COMMENT_DELETED, stored, company_id)
 
     # --- вспомогательное ---
 

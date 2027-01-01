@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
 from typing import ClassVar, Literal, override
 
-from linnex_native import turn_body_digest
+from linnex_native import router_turn_key, turn_body_digest
 from pydantic import ConfigDict, Field
 
 from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE
@@ -25,6 +25,7 @@ from core.capabilities.tokens import (
 from core.context import require_context
 from core.models.base import StrictBaseModel
 from core.models.billing_models import BillingCostOrigin
+from core.models.context_models import EmbedExecution
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.types import JsonObject
 
@@ -91,17 +92,14 @@ class ProxyClaims(SignedClaims):
 
     @property
     def principal(self) -> str:
-        scope = self.scope
-        return f"{scope.kind}:" + _digest([self.user_id, scope.namespace, scope.resource_id])
-
-    def idempotency(self, attempt: int) -> Digest:
-        return _digest(["proxy-v1", self.principal, self.request_digest, attempt])
+        return _turn_key(self, self.route.attempt)[0]
 
 
 type FlowPurpose = Literal["chat", "summary", "reflection", "image"]
 
 
 class FlowClaims(CapabilityExecutionTokenClaims):
+    publication: EmbedExecution | None = None
     route: SignedRoute
     executor: Identifier
     turn: int = Field(ge=0)
@@ -109,7 +107,7 @@ class FlowClaims(CapabilityExecutionTokenClaims):
 
     @property
     def principal(self) -> str:
-        return f"flows:{self.flow_id}"
+        return _turn_key(self, self.route.attempt)[0]
 
     @classmethod
     def authenticate(cls, token: str) -> "FlowClaims":
@@ -120,19 +118,13 @@ class FlowClaims(CapabilityExecutionTokenClaims):
             raise ValueError("Invalid Router execution context")
         return claims
 
-    def idempotency(self, attempt: int) -> Digest:
-        # A changed prompt, candidate order, newly issued token or payer must not
-        # create another first attempt. A summary has its own durable input.
-        return _digest([
-            "flows-v1", self.flow_id, self.session_id, self.task_id, self.durable_execution_branch_id,
-            self.source_node_id, self.durable_node_schedule_sequence, self.purpose, self.turn,
-            self.request_id if self.purpose == "summary" else None, attempt,
-        ])
+
+def _turn_key(claims: FlowClaims | ProxyClaims, attempt: int) -> tuple[str, str]:
+    return router_turn_key(claims.model_dump_json(exclude_none=True), attempt)
 
 
 def turn_idempotency(claims: FlowClaims | ProxyClaims, attempt: int) -> Digest:
-    key = claims.idempotency(attempt)
-    return _digest([key, "image", claims.route.image_index]) if claims.route.image_index else key
+    return _turn_key(claims, attempt)[1]
 
 
 def authenticate_turn(token: str, digest: str | None) -> FlowClaims | ProxyClaims:
@@ -250,6 +242,7 @@ class FlowTurn(RouterTurn):
     activity_id: str
     iteration: int
     purpose: FlowPurpose
+    publication: EmbedExecution | None = None
 
     @override
     def _token(self, route: SignedRoute, digest: Digest) -> str:
@@ -260,7 +253,7 @@ class FlowTurn(RouterTurn):
             durable_execution_branch_id=self.execution_branch, durable_node_schedule_sequence=self.schedule,
             source_node_id=self.node_id, audience="router.flows",
             restrict_capabilities=True, max_calls=1, approved_argument_hash=digest,
-            turn=self.iteration, purpose=self.purpose,
+            turn=self.iteration, purpose=self.purpose, publication=self.publication,
         )
         return FLOW_PREFIX + issue_execution_token(claims)
 

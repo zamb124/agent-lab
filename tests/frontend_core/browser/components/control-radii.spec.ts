@@ -45,27 +45,28 @@ describe('Геометрия элементов UI Kit', () => {
     });
 
     for (const dir of ['ltr', 'rtl']) {
-        it('автономные страницы выравнивают кнопки, ссылки и поля даже без основной темы', async () => {
-        const response = await fetch('/core/frontend/static/assets/css/standalone-controls.css');
-        expect(response.ok).to.equal(true);
-        const host = await fixture<HTMLElement>(html`<div>
-            <select><option>Проект</option></select><button>Выбрать</button>
-            <a class="btn" href="#">Перейти</a><input type="search"><button hidden>Ещё</button>
-        </div>`);
-        const root = host.attachShadow({ mode: 'open' });
-        const sheet = new CSSStyleSheet();
-        sheet.replaceSync(`:host { --control-height: initial; --control-radius: initial; } ${await response.text()}`);
-        root.adoptedStyleSheets = [sheet];
-        root.append(...Array.from(host.children));
-        const height = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 44;
-        for (const control of root.querySelectorAll<HTMLElement>('select, button:not([hidden]), a, input')) {
-            expect(control.offsetHeight).to.equal(height);
-            expect(getComputedStyle(control).borderRadius).to.equal('10px');
-        }
-        expect(root.querySelector<HTMLElement>('[hidden]')!.offsetHeight).to.equal(0);
-    });
+        it(`автономные страницы выравнивают кнопки, ссылки и поля без основной темы при направлении ${dir}`, async () => {
+            const response = await fetch('/core/frontend/static/assets/css/standalone-controls.css');
+            expect(response.ok).to.equal(true);
+            const host = await fixture<HTMLElement>(html`<div dir=${dir}>
+                <select><option>Проект</option></select><button>Выбрать</button>
+                <a class="btn" href="#">Перейти</a><input type="search"><button hidden>Ещё</button>
+            </div>`);
+            const root = host.attachShadow({ mode: 'open' });
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync(`:host { --control-height: initial; --control-radius: initial; } ${await response.text()}`);
+            root.adoptedStyleSheets = [sheet];
+            root.append(...Array.from(host.children));
+            const height = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 44;
+            for (const control of root.querySelectorAll<HTMLElement>('select, button:not([hidden]), a, input')) {
+                expect(control.offsetHeight).to.equal(height);
+                expect(getComputedStyle(control).borderRadius).to.equal('10px');
+            }
+            expect(getComputedStyle(qs(root, 'select')).direction).to.equal(dir);
+            expect(qs(root, '[hidden]').offsetHeight).to.equal(0);
+        });
 
-    it(`тумблеры Flow UI и платформы совпадают при направлении ${dir}`, async () => {
+        it(`тумблеры Flow UI и платформы совпадают при направлении ${dir}`, async () => {
             const panel = await fixture<HTMLElement>(html`
                 <section dir=${dir}>
                     <style>${blockStyles.cssText}</style>

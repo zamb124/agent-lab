@@ -64,7 +64,7 @@ import type { MemoryCatalog, MemoryPublication, MemoryBankPolicy } from '@platfo
 import { AGENT_SKILL_ICON, replaceAttachedAgentSkillId } from '../../_helpers/agent-skill-map.js';
 import '../common/flows-tool-list.js';
 import { getToolLabel } from '../../_helpers/flows-tool-visual.js';
-import { normalizeToolRef, toolBindingFromLibrary } from '../../_helpers/flows-tool-ref.js';
+import { normalizeToolRef, selectedToolBindings, toolEditorOptions } from '../../_helpers/flows-tool-ref.js';
 import { sanitizeToolName } from '@platform/lib/utils/sanitize-tool-name.js';
 import { panelShellStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import { buildPromptVariableContext } from '../../_helpers/prompt-variable-catalog.js';
@@ -108,38 +108,27 @@ function _cloneDefaultStructuredOutputSchema() {
     return JSON.parse(JSON.stringify(DEFAULT_STRUCTURED_OUTPUT_SCHEMA));
 }
 
-function _appendPickerDetailToTools(detail: unknown, tools: unknown[], existingKeys: Set<string>) {
-    if (!isPlainObject(detail)) {
-        return;
-    }
-    if (typeof detail.tool_id !== 'string' || detail.tool_id.length === 0) {
+function appendPickerSelection(tools: unknown[], detail: unknown) {
+    if (!isPlainObject(detail)) return;
+    if (detail.kind !== 'flow') {
+        const items = Array.isArray(detail.items) ? detail.items : [detail.item];
+        tools.push(...selectedToolBindings(tools, items));
         return;
     }
     const toolId = detail.tool_id;
-    const kind = detail.kind === 'flow' ? 'flow' : 'tool';
-    const toolKey = kind === 'flow' ? `flow:${toolId}` : `tool:${toolId}`;
-    if (existingKeys.has(toolKey)) {
-        return;
+    if (typeof toolId !== 'string' || !toolId) return;
+    const name = sanitizeToolName(toolId);
+    if (tools.some(entry => sanitizeToolName(normalizeToolRef(entry).tool_id) === name)) return;
+    const item = detail.item;
+    if (!isPlainObject(item) || !isPlainObject(item.parameters_schema)) {
+        throw new Error('flows-llm-node-editor: flow picker item requires parameters_schema');
     }
-    existingKeys.add(toolKey);
-    if (kind === 'flow') {
-        const item = isPlainObject(detail.item) ? detail.item : null;
-        if (item === null || !isPlainObject(item.parameters_schema)) {
-            throw new Error('flows-llm-node-editor: flow picker item requires parameters_schema');
-        }
-        tools.push({
-            tool_id: toolId,
-            node_type: 'flow',
-            flow_id: toolId,
-            branch_id: 'default',
-            call_type: 'call',
-            name: typeof item.title === 'string' && item.title.length > 0 ? item.title : toolId,
-            description: typeof item.description === 'string' ? item.description : '',
-            parameters_schema: structuredClone(item.parameters_schema),
-        });
-        return;
-    }
-    tools.push(toolBindingFromLibrary(toolId, detail.item));
+    tools.push({
+        tool_id: toolId, node_type: 'flow', flow_id: toolId, branch_id: 'default', call_type: 'call',
+        name: typeof item.title === 'string' && item.title.length > 0 ? item.title : toolId,
+        description: typeof item.description === 'string' ? item.description : '',
+        parameters_schema: structuredClone(item.parameters_schema),
+    });
 }
 
 function catalogRow(catalog: readonly unknown[], resourceId: string): Record<string, unknown> | null {
@@ -552,6 +541,10 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     }
 
     _commitModalPatch(patch: Record<string, unknown>) {
+        if (this.embedded) {
+            this._emitPatch(patch);
+            return;
+        }
         const state = this._editor.state;
         const branchData = state?.branchData;
         const nodes = isPlainObject(branchData) && isPlainObject(branchData.nodes) ? { ...branchData.nodes } : null;
@@ -899,42 +892,13 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     }
 
     _onPickTool() {
-        this.openModal('flows.tool_picker', {
-            pickMode: 'all',
-            onPick: (detail: unknown) => {
-                const tools = Array.isArray(this.nodeConfig?.tools) ? [...this.nodeConfig.tools] : [];
-                const existingKeys = new Set(tools.map((entry) => normalizeToolRef(entry).key));
-                _appendPickerDetailToTools(detail, tools, existingKeys);
-                // Modal stack updates may recreate the editor surface before
-                // the picker callback runs. Commit through the shared editor
-                // resource so the selected tool cannot be lost with a detached
-                // custom element's bubbling `change` event.
-                this._commitModalPatch({ tools });
-            },
-            onPickBatch: (detail: unknown) => {
-                if (!isPlainObject(detail) || !Array.isArray(detail.items)) {
-                    return;
-                }
-                const picked = detail.items;
-                const tools = Array.isArray(this.nodeConfig?.tools) ? [...this.nodeConfig.tools] : [];
-                const existingKeys = new Set(tools.map((entry) => normalizeToolRef(entry).key));
-                for (const item of picked) {
-                    if (!isPlainObject(item) || typeof item.tool_id !== 'string' || item.tool_id.length === 0) {
-                        continue;
-                    }
-                    _appendPickerDetailToTools(
-                        {
-                            kind: 'tool',
-                            tool_id: item.tool_id,
-                            item,
-                        },
-                        tools,
-                        existingKeys,
-                    );
-                }
-                this._commitModalPatch({ tools });
-            },
-        });
+        const pick = (detail: unknown) => {
+            const tools = Array.isArray(this.nodeConfig?.tools) ? [...this.nodeConfig.tools] : [];
+            appendPickerSelection(tools, detail);
+            // Closing the picker can detach this element before the commit.
+            this._commitModalPatch({ tools });
+        };
+        this.openModal('flows.tool_picker', { pickMode: 'all', onPick: pick, onPickBatch: pick });
     }
 
     _agentSkillLabel(agentSkillId: unknown) {
@@ -1089,24 +1053,16 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         `;
     }
 
-    _onEditTool(toolRef: unknown) {
-        const { tool_id: toolId, raw } = normalizeToolRef(toolRef);
-        const st = asObject(this._editor.state);
-        const skillsData = isPlainObject(st.branchData) ? st.branchData : {};
-        const graphNodes = isPlainObject(skillsData.nodes) ? skillsData.nodes : {};
-        if (graphNodes[toolId] !== undefined) {
-            this._editor.selectNode({ nodeId: toolId });
-            return;
-        }
+    _onEditTool(toolRef?: unknown) {
         this.openModal('flows.embedded_tool_config', {
-            toolRef: raw,
-            nodeId: '',
+            ...toolEditorOptions(
+                () => Array.isArray(this.nodeConfig?.tools) ? this.nodeConfig.tools : [],
+                toolRef,
+                tools => this._commitModalPatch({ tools }),
+            ),
             hostNodeId: this.nodeId,
-            onSaved: null,
-            focusMode: false,
             flowId: this.flowId,
             branchId: this.branchId,
-            onSave: null,
         });
     }
 
@@ -1765,16 +1721,11 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 <div class="block-card content-panel">
                     <flows-tool-list
                         .tools=${tools}
-                        .onEdit=${(ref: unknown) => this._onEditTool(ref)}
+                        .onEdit=${(ref?: unknown) => this._onEditTool(ref)}
+                        .onPick=${() => this._onPickTool()}
                         .onCallType=${(id: string) => this._onToggleFlowToolCallType(id)}
                         .onUpdate=${(tools: unknown[]) => this._emitPatch({ tools })}
                     ></flows-tool-list>
-                    <div class="add-tools">
-                        <platform-button variant="secondary" density="compact" @click=${this._onPickTool}>
-                            <platform-icon name="plus"></platform-icon>
-                            ${this.t('llm_node_editor.tools_add_library')}
-                        </platform-button>
-                    </div>
                 </div>
             </section>
         `;

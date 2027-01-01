@@ -118,6 +118,23 @@ async def test_op_messages_edit_by_author(
     )
     assert isinstance(edited.contents[0].data, TextPlainContent)
     assert edited.contents[0].data.body == "after"
+    assert edited.edited_at is not None
+    restore = MessagesEditPayload(
+        channel_id=ch_id, message_id=msg_id,
+        body=MessageEdit(
+            expected_edited_at=edited.edited_at,
+            contents=[MessageContentModel(
+                type=MessageContentType.TEXT_PLAIN, data=TextPlainContent(body="before", mentions=None), order=0,
+            )],
+        ),
+    )
+    restored = await op_messages_edit(restore, user=op_user, di=sync_di)
+    assert isinstance(restored.contents[0].data, TextPlainContent)
+    assert restored.contents[0].data.body == "before"
+    with pytest.raises(WsCommandError, match="Message changed"):
+        _ = await op_messages_edit(restore, user=op_user, di=sync_di)
+    latest = await SyncMessage.by_message_id(msg_id)
+    assert latest and latest.edited_at == restored.edited_at
 
 
 @pytest.mark.asyncio

@@ -5,6 +5,8 @@ from __future__ import annotations
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import OAuthInterrupt
+from core.clients.google_docs_client import GoogleDocsClient
+from core.clients.google_sheets_client import GoogleSheetsClient
 from core.clients.google_workspace_auth import (
     GoogleAuthMaterial,
     auth_material_from_execution_variables,
@@ -40,7 +42,17 @@ class GoogleWorkspaceClient:
         self._oauth_service = oauth_service
         self._company_credentials = company_credentials
 
-    async def resolve_auth(self, state: ExecutionState) -> GoogleAuthMaterial:
+    async def client[T: (GoogleDocsClient, GoogleSheetsClient)](
+        self, kind: type[T], state: ExecutionState | None, *, interactive: bool = True,
+    ) -> T:
+        if state is None:
+            raise ValueError("Google Workspace tools require ExecutionState")
+        material = await self.resolve_auth(state, interactive=interactive)
+        return kind(
+            credentials_json=material.credentials_json, access_token=material.access_token, subject=material.subject,
+        )
+
+    async def resolve_auth(self, state: ExecutionState, *, interactive: bool = True) -> GoogleAuthMaterial:
         """
         Порядок: state.variables → user service=workspace →
         company user_id=__company__ SA → OAuthInterrupt (Connect Google, service=workspace).
@@ -73,6 +85,10 @@ class GoogleWorkspaceClient:
         if company_material is not None:
             logger.debug("flows.google.workspace.company.sa.credential", company=company_id)
             return company_material
+
+        if not interactive:
+            # Reviewing a proposed action must not initiate an OAuth flow.
+            raise ValueError("Workspace is not connected")
 
         scopes = list(GOOGLE_WORKSPACE_SCOPES)
         flow_context: JsonObject = {

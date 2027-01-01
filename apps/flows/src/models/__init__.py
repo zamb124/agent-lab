@@ -98,12 +98,8 @@ from .tool_contracts import (
     ToolArgumentSource,
     ToolDefinition,
     ToolEffect,
-    ToolErrorBody,
     ToolExecutorKind,
-    ToolGrantClaims,
     ToolIdempotency,
-    ToolResultEnvelope,
-    ToolRevision,
 )
 from .tool_reference import ToolIndexMcpFilter, ToolListIndexItem, ToolReference
 from .trigger_config import (
@@ -214,10 +210,6 @@ __all__ = [
     "ConfirmationFloor",
     "ToolExecutorKind",
     "ToolDefinition",
-    "ToolRevision",
-    "ToolGrantClaims",
-    "ToolErrorBody",
-    "ToolResultEnvelope",
     "FlowToolReference",
     "flow_tool_parameters_schema",
     "TriggerConfig",

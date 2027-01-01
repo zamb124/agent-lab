@@ -19644,6 +19644,18 @@
           "default": null,
           "title": "Attachments"
         },
+        "expected_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Title"
+        },
         "work_item_id": {
           "minLength": 1,
           "title": "Work Item Id",

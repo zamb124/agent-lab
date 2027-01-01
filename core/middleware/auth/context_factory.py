@@ -10,13 +10,14 @@ from core.authz.service import AuthzService
 from core.context import reset_context, set_context
 from core.customers.ref import CustomerRef
 from core.customers.session import CustomerSessionService
+from core.identity.embed_sessions import public_embed_execution
 from core.identity.mcp_access import REVIEW_PATH
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, User, UserStatus
 from core.namespace import NamespaceService
-from core.types import JsonObject
+from core.types import JsonObject, model_json_object
 from core.utils.tokens import TokenData
 
 from .route_config import RouteContextType, WebhookPlatform
@@ -119,6 +120,9 @@ class ContextFactory:
 
         if token_data is not None:
             metadata["token_type"] = token_data.token_type.value
+            publication = public_embed_execution(token_data)
+            if publication is not None:
+                metadata["public_embed"] = model_json_object(publication)
             impersonated_by = token_data.metadata.get("impersonated_by")
             if isinstance(impersonated_by, str) and impersonated_by:
                 metadata["impersonated_by"] = impersonated_by

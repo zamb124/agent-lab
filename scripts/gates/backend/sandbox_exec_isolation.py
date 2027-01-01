@@ -180,8 +180,14 @@ def _application(root: Path) -> list[str]:
     sessions = [node for node in debug.body if isinstance(node, ast.ClassDef) and node.name == "DebugSession"]
     options = {stmt.target.id for cls in sessions for stmt in cls.body
                if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)}
-    if len(sessions) != 1 or options != {"session_id", "breakpoints"}:
-        errors.append("Debug accepts only a session identifier and line numbers")
+    exception_flags = [
+        stmt for cls in sessions for stmt in cls.body if isinstance(stmt, ast.AnnAssign)
+        and isinstance(stmt.target, ast.Name) and stmt.target.id == "break_on_exception"
+    ]
+    if (len(sessions) != 1 or options != {"session_id", "breakpoints", "break_on_exception"}
+            or len(exception_flags) != 1 or ast.unparse(exception_flags[0].annotation) != "bool"
+            or not isinstance(exception_flags[0].value, ast.Constant) or exception_flags[0].value.value is not False):
+        errors.append("Debug accepts only a session identifier, line numbers and an opt-in exception flag")
     runner = ast.parse((root / "apps/flows/src/runners/remote.py").read_text())
     executions = [
         method for cls in runner.body if isinstance(cls, ast.ClassDef) and cls.name == "RemoteSandboxRunner"
@@ -194,7 +200,18 @@ def _application(root: Path) -> list[str]:
         parameters = {arg.arg for arg in [*execute.args.args, *execute.args.kwonlyargs]}
         calls = {node.func.attr for node in ast.walk(execute)
                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
-        if parameters != {"self", "program_id", "args", "state", "language"} or calls.intersection(
+        # Only the scoped manifest may consume tool bindings. The remote request
+        # must still carry a signed handle, never executable code or the manifest.
+        references = [n for n in ast.walk(execute) if isinstance(n, ast.Name) and n.id == "bindings"]
+        scopes = [
+            item.context_expr for block in ast.walk(execute) if isinstance(block, ast.AsyncWith)
+            for item in block.items if isinstance(item.context_expr, ast.Call)
+            and isinstance(item.context_expr.func, ast.Name) and item.context_expr.func.id == "program_scope"
+        ]
+        if (len(references) != 1 or len(scopes) != 1 or len(scopes[0].args) != 4
+                or scopes[0].args[2] is not references[0]):
+            errors.append("Flows bindings must stay in the local signed program scope")
+        if parameters != {"self", "program_id", "args", "state", "language", "bindings"} or calls.intersection(
             {"validate", "bind", "_publish", "_submit", "_source", "prepare"}
         ):
             errors.append("Flows execution must consume a program_id without publication")

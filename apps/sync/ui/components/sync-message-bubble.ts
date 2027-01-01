@@ -23,6 +23,9 @@ import { transcriptionAction, transcriptionActionStyles } from '@platform/lib/co
  * chat_ui.deleteErrors — текст отказа под пузырём.
  */
 
+import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
+import { inlineIconAction } from '@platform/lib/styles/shared/button.styles.js';
+import { changedValue } from '@platform/lib/styles/shared/records.styles.js';
 import { codeBlock } from '@platform/lib/styles/shared/code.styles.js';
 import { supportStatusKey } from '../_helpers/sync-id-resolvers.js';
 import { formatPlatformDateTime, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
@@ -36,6 +39,7 @@ import { html, css, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { messageMediaStyles } from '../styles/message-media.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
+import { myReaction, toggleReaction } from './_helpers/sync-reactions.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-user-chip.js';
@@ -302,6 +306,18 @@ export class SyncMessageBubble extends PlatformElement {
             font-size: var(--text-base);
             line-height: 1.45;
         }
+        :host([data-own]) [data-remote-change] { --change-accent: var(--text-on-accent); }
+        [data-remote-change] {
+            ${changedValue}
+            padding-inline: var(--space-1);
+        }
+        .restore-change {
+            ${inlineIconAction}
+            vertical-align: middle;
+            margin-inline-start: var(--space-1);
+            color: inherit;
+            background: color-mix(in srgb, currentColor 12%, transparent);
+        }
         .body-text {
             white-space: pre-wrap;
             word-break: break-word;
@@ -567,6 +583,10 @@ export class SyncMessageBubble extends PlatformElement {
         }
         :host([data-own]) .reaction { background: color-mix(in srgb, var(--text-on-accent) 20%, transparent); color: var(--text-on-accent); }
         .reaction.mine { border-color: var(--accent); }
+        :host([data-own]) .reaction.mine { border-color: currentColor; }
+        .reaction:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+        .reaction { min-height: 24px; font-family: inherit; }
+        .reaction:hover { box-shadow: inset 0 0 0 1px currentColor; }
         sync-message-file {
             width: min(100%, 520px);
             min-width: min(260px, 100%);
@@ -665,7 +685,9 @@ export class SyncMessageBubble extends PlatformElement {
         @media (hover: none) {
             .bubble:has(> .media) .quick-reactions { display: none; }
         }
-        .quick-reactions span {
+        .quick-reactions button {
+            background: transparent;
+            border: none;
             cursor: pointer;
             font-size: 16px;
             line-height: 1;
@@ -674,10 +696,12 @@ export class SyncMessageBubble extends PlatformElement {
             flex-shrink: 0;
             transition: transform 100ms ease;
         }
-        .quick-reactions span:hover { transform: scale(1.25); background: var(--glass-tint-medium); }
+        .quick-reactions button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--accent); }
+        .quick-reactions button:hover { transform: scale(1.25); background: var(--glass-tint-medium); }
         ${messageMediaStyles}
     `;
     private _store: ControllerFor<'sync/messages_store'>;
+    private _restoreText?: OpController;
     private _react: OpController;
     private _transcribeAudio: OpController;
     private _transcribeVideo: OpController;
@@ -833,27 +857,7 @@ export class SyncMessageBubble extends PlatformElement {
     }
 
     private async _onReaction(emoji: string) {
-        if (!this.message || typeof emoji !== 'string' || emoji === '') return;
-        const channelId = this.message.channel_id;
-        const messageId = this.message.message_id;
-        if (typeof channelId !== 'string' || channelId === '' || typeof messageId !== 'string' || messageId === '') {
-            throw new Error('sync bubble: reaction target required');
-        }
-        this._chatUi.startReaction({ messageId, emoji });
-        const saved = await this._react.run({
-            channel_id: channelId,
-            message_id: messageId,
-            emoji,
-        });
-        if (saved !== null) {
-            this._chatUi.finishReaction({ messageId });
-            return;
-        }
-        const error = this._react.error;
-        if (error === null || error === '') {
-            throw new Error('sync bubble: reaction failure message required');
-        }
-        this._chatUi.failReaction({ messageId, message: error });
+        if (this.message) await toggleReaction(this._chatUi, this._react, this.message, this.myUserId, emoji);
     }
 
     _onTranscribeAudio() {
@@ -897,8 +901,11 @@ export class SyncMessageBubble extends PlatformElement {
 
     private _renderTailRow(status: string | null) {
         const hasReactions = this._reactionsNonEmpty();
+        const key = this.message?.message_id;
+        const reactions = JSON.stringify(this.message?.reactions ?? []);
         return html`
-            <div class="tail-row${!hasReactions && !status ? ' tail-row--meta-only' : ''}">
+            <div ?data-remote-change=${changeHighlight(typeof key === 'string' ? key : undefined, reactions)}
+                 class="tail-row${!hasReactions && !status ? ' tail-row--meta-only' : ''}">
                 ${status ? html`<span class="question-state" role="status">
                     ${this.message?.support_state === 'done' ? html`<platform-icon name="check" size="13"></platform-icon>` : nothing}
                     ${status}</span>` : nothing}
@@ -919,10 +926,32 @@ export class SyncMessageBubble extends PlatformElement {
             ? html`<span class="mention" @click=${(e: Event) => {
                         e.stopPropagation(); this._onMentionClick(typeof s.userId === 'string' ? s.userId : ''); }}>${s.value}</span>`
             : s.value);
+        const key = this.message?.message_id;
+        const message = this.message;
+        const channel = message?.channel_id;
+        const contents = message?.contents;
+        const canRestore = typeof key === 'string' && typeof channel === 'string' && !!this.myUserId
+            && messageSender(message)?.user_id === this.myUserId && !speechOrigin
+            && Array.isArray(contents) && contents.length === 1 && content.type === 'text/plain';
+        const body = changeHighlight(typeof key === 'string' ? key : undefined, text,
+            (changed, undo) => html`<span class="body-text" ?data-remote-change=${changed}>${textNodes}</span>${undo}`,
+            canRestore ? {
+                label: this.t('message_bubble.restore_text'),
+                version: typeof message?.edited_at === 'string' ? message.edited_at : undefined,
+                restore: async expected => {
+                    this._restoreText ??= this.useOp('sync/messages_edit');
+                    const saved = await this._restoreText.run({
+                        channel_id: channel, message_id: key, body: {contents, expected_edited_at: expected},
+                    });
+                    if (saved === null) this.toast('sync:message_bubble.restore_failed', {type: 'error'});
+                    return saved !== null;
+                },
+            } : undefined,
+        );
         if (speechOrigin) {
-            return html`<div class=${bodyClass}><span class="speech-origin"><platform-icon name="mic" size="12"></platform-icon><span>${this.t('bubble.speech_origin')}</span></span><span class="body-text">${textNodes}</span></div>`;
+            return html`<div class=${bodyClass}><span class="speech-origin"><platform-icon name="mic" size="12"></platform-icon><span>${this.t('bubble.speech_origin')}</span></span>${body}</div>`;
         }
-        return html`<div class=${bodyClass}><span class="body-text">${textNodes}</span></div>`;
+        return html`<div class=${bodyClass}>${body}</div>`;
     }
 
     _renderCodeBlock(content: Record<string, unknown>) {
@@ -1199,12 +1228,14 @@ export class SyncMessageBubble extends PlatformElement {
         if (reactions.length === 0) return '';
         return html`
             <div class="reactions">
-                ${reactions.map((r) => html`
-                    <span
-                        class=${Array.isArray(r.user_ids) && r.user_ids.includes(this.myUserId) ? 'reaction mine' : 'reaction'}
-                        @click=${() => this._onReaction(r.emoji)}
-                    >${r.emoji} ${r.user_ids.length}</span>
-                `)}
+                ${reactions.map((r) => {
+                    const mine = r.user_ids.includes(this.myUserId);
+                    const hint = this.t(mine ? 'message_bubble.remove_reaction' : 'message_bubble.add_reaction', {emoji: r.emoji});
+                    return html`<button type="button" class=${mine ? 'reaction mine' : 'reaction'}
+                        aria-pressed=${String(mine)} title=${hint} aria-label=${hint + ' · ' + r.user_ids.length}
+                        @click=${(event: Event) => { event.stopPropagation(); void this._onReaction(r.emoji); }}
+                    >${r.emoji} ${r.user_ids.length}</button>`;
+                })}
             </div>
         `;
     }
@@ -1418,7 +1449,9 @@ export class SyncMessageBubble extends PlatformElement {
                             : this._renderBlocks(relevant, selectionMode, status)}
                         ${question ? this.questionReplies(question, this.message.thread_activity) : nothing}
                         ${this.message.thread_anchor ? nothing : html`<span class="quick-reactions">
-                            ${EMOJI_QUICK.map((e) => html`<span @click=${(ev: Event) => { ev.stopPropagation(); this._onReaction(e); }}>${e}</span>`)}
+                            ${EMOJI_QUICK.map((e) => html`<button type="button"
+                                aria-pressed=${String(this.message && myReaction(this.message, this.myUserId) === e)}
+                                @click=${(ev: Event) => { ev.stopPropagation(); void this._onReaction(e); }}>${e}</button>`)}
                         </span>`}
                     </div>
                     ${isOwn ? messageDelivery(this.message) : nothing}

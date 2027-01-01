@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from httpx2 import AsyncClient
 from openpyxl import load_workbook
+from PIL import Image
 from playwright.async_api import expect
 
 from apps.frontend.di import FrontendDi
@@ -40,6 +41,7 @@ from tests.networkle.memory_test_helpers import (
     upload_evidence,
 )
 from tests.office.access_helpers import create_private_catalog
+from tests.sandbox.evidence import observe
 from tests.search.builders import ingest_runet_document
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
@@ -81,6 +83,8 @@ async def decide(chat: LaraChat, kind: str, text: str, decision: str, tmp_path: 
     response = await receipt.value
     assert response.ok
     await expect(card.get_by_role("status")).to_contain_text("применены" if decision == "apply" else "Отклонено")
+    tool = "networkle_create_note" if kind == "note" else "flows_patch_flow"
+    observe(chat.request, "accepted" if decision == "apply" else "declined", tool, f"decision-{kind}-{decision}-result")
     await expect(drawer.locator('button[data-action$="_pending_action"]')).to_have_count(0)
     _ = await drawer.screenshot(path=tmp_path / f"decision-{kind}-{decision}-result.png", animations="disabled")
 
@@ -109,6 +113,7 @@ async def test_lara_review_note(chat: LaraChat, unique_id: str, decision: str, t
         return
     assert len(saved) == 1
     key: JsonObject = {"entity_id": saved[0]["entity_id"]}
+    chat.targets["networkle_delete_entity"] = {"entity_id": title}
     removed = await chat(
         skills, "Отмени создание заметки и проверь список.", "Удалила заметку из списка.",
         networkle_delete_entity=key, networkle_list_notes=dates,
@@ -134,6 +139,11 @@ async def test_lara_relations(chat: LaraChat, unique_id: str) -> None:
     )
     assert require_json_object(second["networkle_get_entity"]["entity"])["name"] == title
     right = require_json_object(second["networkle_create_entity"]["entity"])["entity_id"]
+    chat.targets = {
+        "networkle_create_relationship": {"source_entity_id": title, "target_entity_id": f"Клиент {unique_id}"},
+        "networkle_delete_relationship": {"relationship_id": f"{title} → Клиент {unique_id}"},
+        "networkle_merge_entities": {"source_entity_id": f"Клиент {unique_id}", "survivor_entity_id": title},
+    }
     linked = await chat(
         skills, "Свяжи карточки. Покажи связанные записи и проверь путь.", "Связь создана, путь найден.",
         networkle_create_relationship={"source_entity_id": left, "target_entity_id": right, "relationship_type": kind},
@@ -210,6 +220,10 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
     )
     skills = ("business-services", "warehouse-operations")
     sku = f"SKU{unique_id}"
+    chat.targets["stock_products_create"] = {"uom_id": units.name}
+    chat.targets["stock_transfers_create"] = {
+        "warehouse_id": warehouse.name, "operation_type_id": incoming.name, "moves": ("Карандаш", "Units"),
+    }
     added = await chat(
         skills, "Создай товар и проверь поиск по штрихкоду.", "Штрихкод ведёт на новый товар.",
         stock_products_create={"name": "Карандаш", "sku": sku, "barcodes": [sku],
@@ -227,21 +241,27 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
         skills, "Оформи пробную поставку трёх карандашей по 7.", "Подготовила пробную поставку.",
         stock_transfers_create=receipt,
     )
-    old = one["stock_transfers_create"]["transfer_id"]
-    assert isinstance(old, str)
-    pending = await StockTransfer.by_id(company, old)
+    pending_id = one["stock_transfers_create"]["transfer_id"]
+    assert isinstance(pending_id, str)
+    pending = await StockTransfer.by_id(company, pending_id)
     assert pending and pending.state == StockTransferState.DRAFT
+    chat.targets["stock_transfers_cancel"] = {"transfer_id": pending.name}
     retry = await chat(
         skills, "Отмени пробную поставку и создай новую с тем же количеством.",
         "Отменила пробную поставку. Новая поставка создана.",
-        stock_transfers_cancel={"transfer_id": old}, stock_transfers_create=receipt,
+        stock_transfers_cancel={"transfer_id": pending_id}, stock_transfers_create=receipt,
     )
     assert retry["stock_transfers_cancel"]["state"] == "cancel"
     transfer = retry["stock_transfers_create"]["transfer_id"]
-    assert isinstance(transfer, str) and transfer != old
-    cancelled = await StockTransfer.by_id(company, old)
+    assert isinstance(transfer, str) and transfer != pending_id
+    cancelled = await StockTransfer.by_id(company, pending_id)
     assert cancelled and cancelled.state == StockTransferState.CANCEL
     (move,) = await StockMove.list_for_transfer_by_created_at_asc(company, transfer)
+    current = await StockTransfer.by_id(company, transfer)
+    assert current
+    chat.targets["stock_move_apply_decision"] = {"move_id": (current.name, "Карандаш"), "location_id": ()}
+    for action in ("stock_transfers_confirm", "stock_transfers_assign", "stock_transfers_validate"):
+        chat.targets[action] = {"transfer_id": current.name}
 
     async def verify(action: str) -> None:
         before = await StockTransfer.by_id(company, str(transfer))
@@ -287,6 +307,7 @@ async def test_lara_comparison(
             create_file={"original_name": f"{version}_{unique_id}.txt", "content_mode": "raw", "content": f"Отчёт\n{version}"},
         )
         refs.append({"file_id": created["create_file"]["file_id"]})
+    chat.targets["compare_files"] = {"left": f"май_{unique_id}.txt", "right": f"июнь_{unique_id}.txt"}
     compared = await chat(
         skills, "Сравни версии построчно и сохрани различия.", "Нашла различия и подготовила файл сравнения.",
         compare_files={"left": refs[0], "right": refs[1], "mode": "exact", "original_name": f"diff_{unique_id}.txt"},
@@ -418,6 +439,7 @@ async def test_lara_text(chat: LaraChat, tool: str, field: str, expected: str) -
 
 async def test_lara_database(chat: LaraChat, unique_id: str, customer_datasource: CustomerDatasource) -> None:
     db = customer_datasource
+    chat.targets["db_execute"] = {"datasource_id": f"customer {unique_id}"}
     source: JsonObject = {"datasource_id": db.datasource_id}
     row: JsonObject = {"id": db.seed_id + 1, "name": f"report-{unique_id}"}
     result = await chat(
@@ -465,6 +487,7 @@ async def test_lara_import_notes(
     source = await upload_evidence(office_client_http, auth_headers_system, catalog, "terms", text)
     skills = ("networkle", "networkle-ops")
     args: JsonObject = {"namespace": bank, "selections": [source]}
+    chat.targets["networkle_memory_import"] = {"selections": ("terms",)}
     first = await chat(
         skills, "Подготовь импорт срока оплаты из документа.", "Подготовила импорт. Данные пока не записаны.",
         networkle_memory_import=args,
@@ -493,7 +516,7 @@ async def test_lara_suggestions(
         )
 
     note = await entity("note", "Сроки")
-    old = await entity("observation", "10 дней")
+    superseded_id = await entity("observation", "10 дней")
     company = await Company.get(ui_e2e_company_id())
     owner = await User.get(ui_e2e_owner_user_id())
     assert company is not None and owner is not None
@@ -502,10 +525,12 @@ async def test_lara_suggestions(
         for value in ("12 дней", "14 дней"):
             revision = await entity("observation", value)
             suggest = await networkle_di.suggest_service.create_memory_contradiction_suggest(
-                namespace=bank, superseding_observation_id=revision, superseded_observation_id=old, note_id=note,
+                namespace=bank, superseding_observation_id=revision, superseded_observation_id=superseded_id, note_id=note,
             )
             assert suggest is not None and suggest.status == "pending"
             ids.append(suggest.suggest_id)
+    chat.targets["networkle_resolve_suggest"] = {"suggest_id": "10 дней → 12 дней"}
+    chat.targets["networkle_dismiss_suggest"] = {"suggest_id": "10 дней → 14 дней"}
     result = await chat(
         ("networkle", "networkle-ops"), "Прими первое предложение по сроку и отклони второе.",
         "Первое предложение принято, второе отклонено.",
@@ -520,13 +545,19 @@ async def test_lara_suggestions(
             assert stored is not None and stored.status == expected
 
 
-async def test_lara_photos(chat: LaraChat, frontend_di: FrontendDi, auth_headers_system: dict[str, str]) -> None:
+async def test_lara_photos(
+    chat: LaraChat, frontend_di: FrontendDi, auth_headers_system: dict[str, str], flows_client_http: AsyncClient,
+) -> None:
     pdf = next(entry for entry in POSITIVE if entry.relative_path == "pdf/embedded-images.pdf")
     with service_client_asgi_auth_context(auth_headers_system):
         source = await store_corpus_in_files_service(frontend_di, pdf)
     assert source.file_id
     region: JsonObject = {"file_id": source.file_id, "page": 0, "x0": 0.1, "y0": 0.1, "x1": 0.8, "y1": 0.6}
     skills = ("business-services", "image-workspace")
+    for operation in ("files_materialize_image_regions", "files_locate_image_regions"):
+        chat.targets[operation] = {"sections": ("embedded-images.pdf",)}
+    chat.targets["files_materialize_image_regions"]["attachment_file_ids"] = "embedded-images.pdf"
+    chat.targets["images_edit"] = {"references": ()}
     cropped = await chat(
         skills, "Подготовь два фрагмента фотографии из меню.", "Подготовила два фрагмента.",
         files_materialize_image_regions={
@@ -545,13 +576,31 @@ async def test_lara_photos(chat: LaraChat, frontend_di: FrontendDi, auth_headers
     )
     assert found["files_locate_image_regions"]["sections"] == sections
     options: JsonObject = {"model": "openai:mock-gpt-4"}
+    located = await chat(
+        skills, "Вырежи блюдо с первой страницы меню.", "Фото блюда готово.", (text_response(first),),
+        files_locate_image_regions={
+            **options, "crop_prompt_template": "Вырежи {name}",
+            "sections": [{"items": [{"name": "Блюдо", "photo": {"file_id": source.file_id, "page": 0}}]}],
+        },
+    )
+    photo = tool_rows(tool_rows(located["files_locate_image_regions"]["sections"])[0]["items"])[0]["photo"]
+    assert isinstance(photo, dict) and photo["already_cropped"] is True and photo["file_id"] == first
     generated = await chat(
         skills, "Подготовь картинку блюда.", "Картинка подготовлена.", (text_response(first),),
         images_generate={**options, "prompt": "Plate of food"},
     )
     assert tool_rows(generated["images_generate"]["files"])[0]["file_id"] == first
+    original = await download_flow_file(flows_client_http, auth_headers_system, first)
+    with Image.open(BytesIO(original)) as image:
+        _ = image.load()
+        width, height = image.size
     edited = await chat(
         skills, "Приблизь блюдо на картинке.", "Подготовила крупный план.", (text_response(second),),
         images_edit={**options, "prompt": "Zoom in", "references": [{"file_id": first}]},
     )
     assert tool_rows(edited["images_edit"]["files"])[0]["file_id"] == second
+    crop = await download_flow_file(flows_client_http, auth_headers_system, second)
+    with Image.open(BytesIO(crop)) as zoomed:
+        _ = zoomed.load()
+        assert 0 < zoomed.width < width and zoomed.height == height
+    assert await download_flow_file(flows_client_http, auth_headers_system, first) == original

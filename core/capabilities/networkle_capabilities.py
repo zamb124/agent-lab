@@ -248,6 +248,7 @@ NETWORKLE.declare(
     "Загружает сущность NetWorkle по entity_id (GET /networkle/api/v1/entities/{id}). Возвращает JSON и card-блок для чата.",
     NetworkleGetEntityArgs,
     NetworkleClient.get_entity,
+    effects=("read",),
 )
 NETWORKLE.declare(
     "create_entity",
@@ -255,6 +256,8 @@ NETWORKLE.declare(
     "Создаёт сущность NetWorkle (POST /networkle/api/v1/entities): entity_type и name обязательны. namespace берётся из active_namespace если не указан. Для confirm-first заметок используй networkle_create_note.",
     NetworkleCreateEntityArgs,
     NetworkleClient.create_entity,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 NETWORKLE.declare(
     "update_entity",
@@ -262,6 +265,8 @@ NETWORKLE.declare(
     "Updates a NetWorkle entity (PUT /networkle/api/v1/entities/{entity_id}). Pass only fields to change. Never invent entity_id.",
     NetworkleUpdateEntityArgs,
     NetworkleClient.update_entity,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 NETWORKLE.declare(
     "delete_entity",
@@ -269,6 +274,8 @@ NETWORKLE.declare(
     "Cascade-deletes a NetWorkle entity (DELETE /networkle/api/v1/entities/{entity_id}). Confirm with the user first.",
     NetworkleDeleteEntityArgs,
     NetworkleClient.delete_entity,
+    effects=("delete",),
+    confirmation_floor="approval",
 )
 NETWORKLE.declare(
     "merge_entities",
@@ -276,6 +283,8 @@ NETWORKLE.declare(
     "Merges source entity into survivor (POST /networkle/api/v1/entities/merge). Survivor keeps entity_id; source is deleted.",
     NetworkleMergeEntitiesArgs,
     NetworkleClient.merge_entities,
+    effects=("update", "delete"),
+    confirmation_floor="approval",
 )
 NETWORKLE.declare(
     "create_note",
@@ -291,6 +300,8 @@ NETWORKLE.declare(
     "Создаёт заметку в NetWorkle и сразу запускает AI-анализ того же текста (извлечение сущностей). Передай name, description. Опционально note_date (YYYY-MM-DD), extract_entity_types, mentioned_entity_ids, namespace.",
     NetworkleCreateNoteAndAnalyzeArgs,
     NetworkleClient.create_note_and_analyze,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 NETWORKLE.declare(
     "analyze_note_text",
@@ -298,6 +309,8 @@ NETWORKLE.declare(
     "Запускает AI-анализ заметки (mode=analyze): пишет ai_analysis_draft, не применяет изменения в граф. Обязательно: note_id. После согласия пользователя — networkle_apply_analysis_draft или networkle_discard_analysis_draft. Не вызывать без явного согласия на анализ.",
     NetworkleAnalyzeNoteTextArgs,
     NetworkleClient.analyze_note_text,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 NETWORKLE.declare(
     "list_notes",
@@ -305,6 +318,7 @@ NETWORKLE.declare(
     "Lists NetWorkle notes by note_date range (POST /networkle/api/v1/entities/query, entity_type=note). date_from required; date_to optional (defaults to date_from).",
     NetworkleListNotesArgs,
     NetworkleClient.list_notes,
+    effects=("read",),
 )
 NETWORKLE.declare(
     "apply_analysis_draft",
@@ -312,6 +326,8 @@ NETWORKLE.declare(
     "Applies note AI analysis draft to the NetWorkle graph (POST /networkle/api/v1/tasks/note-analyze mode=apply). Use after networkle_analyze_note_text when the user accepts the draft. Analyze ≠ apply.",
     NetworkleApplyAnalysisDraftArgs,
     NetworkleClient.apply_analysis_draft,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 NETWORKLE.declare(
     "discard_analysis_draft",
@@ -319,6 +335,8 @@ NETWORKLE.declare(
     "Discards note AI analysis draft without applying (DELETE /networkle/api/v1/entities/notes/{note_id}/analysis-draft).",
     NetworkleDiscardAnalysisDraftArgs,
     NetworkleClient.discard_analysis_draft,
+    effects=("update",),
+    confirmation_floor="approval",
 )
 NETWORKLE.declare(
     "list_entity_types",
@@ -326,6 +344,7 @@ NETWORKLE.declare(
     "Каталог типов для namespace (GET /networkle/api/v1/entity-types?namespace=).",
     NetworkleListEntityTypesArgs,
     NetworkleClient.list_entity_types,
+    effects=("read",),
 )
 NETWORKLE.declare(
     "daily_summary",
@@ -333,6 +352,7 @@ NETWORKLE.declare(
     "Сводка заметок за один день (POST /networkle/api/v1/entities/daily-summary, date YYYY-MM-DD). Для диапазона дат — networkle_period_summary.",
     NetworkleDailySummaryArgs,
     NetworkleClient.daily_summary,
+    effects=("read",),
 )
 NETWORKLE.declare(
     "period_summary",
@@ -340,6 +360,7 @@ NETWORKLE.declare(
     "Period notes summary (POST /networkle/api/v1/entities/period-summary, date_from/date_to YYYY-MM-DD).",
     NetworklePeriodSummaryArgs,
     NetworkleClient.period_summary,
+    effects=("read",),
 )
 NETWORKLE.declare(
     "create_activity_task",
@@ -348,6 +369,8 @@ NETWORKLE.declare(
     NetworkleCreateActivityTaskArgs,
     NetworkleClient.create_activity_task,
     tool_tags=("networkle", "worktracker"),
+    effects=("create",),
+    confirmation_floor="preview",
 )
 NETWORKLE.declare(
     "list_activity_tasks",
@@ -356,6 +379,7 @@ NETWORKLE.declare(
     NetworkleListActivityTasksArgs,
     NetworkleClient.list_activity_tasks,
     tool_tags=("networkle", "worktracker"),
+    effects=("read",),
 )
 NETWORKLE.declare(
     "create_relationship",
@@ -363,6 +387,8 @@ NETWORKLE.declare(
     "Создаёт связь (POST /networkle/api/v1/relationships между source и target).",
     NetworkleCreateRelationshipArgs,
     NetworkleClient.create_relationship,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 NETWORKLE.declare(
     "list_relationships",
@@ -370,6 +396,7 @@ NETWORKLE.declare(
     "Lists NetWorkle relationships (GET /networkle/api/v1/relationships). Prefer entity_id to list edges for one node. Returns items with relationship_id.",
     NetworkleListRelationshipsArgs,
     NetworkleClient.list_relationships,
+    effects=("read",),
 )
 NETWORKLE.declare(
     "delete_relationship",
@@ -377,6 +404,8 @@ NETWORKLE.declare(
     "Deletes a NetWorkle relationship by relationship_id (DELETE /networkle/api/v1/relationships/{relationship_id}). Confirm with the user first.",
     NetworkleDeleteRelationshipArgs,
     NetworkleClient.delete_relationship,
+    effects=("delete",),
+    confirmation_floor="approval",
 )
 NETWORKLE.declare(
     "list_relationship_types",
@@ -384,6 +413,7 @@ NETWORKLE.declare(
     "Lists relationship type catalog (GET /networkle/api/v1/relationships/types/). Use type_id as relationship_type when creating edges.",
     NetworkleListRelationshipTypesArgs,
     NetworkleClient.list_relationship_types,
+    effects=("read",),
 )
 NETWORKLE.declare(
     "entity_related",
@@ -391,6 +421,7 @@ NETWORKLE.declare(
     "One-hop related entities (GET /networkle/api/v1/entities/{entity_id}/related). Returns incoming/outgoing/undirected.",
     NetworkleEntityRelatedArgs,
     NetworkleClient.entity_related,
+    effects=("read",),
 )
 NETWORKLE.declare(
     "shortest_path",
@@ -398,6 +429,7 @@ NETWORKLE.declare(
     "Shortest weighted path between two entities (GET /networkle/api/v1/relationships/path/?source_entity_id=&target_entity_id=). Returns directed and undirected paths.",
     NetworkleShortestPathArgs,
     NetworkleClient.shortest_path,
+    effects=("read",),
 )
 NETWORKLE.declare(
     "list_suggests",
@@ -405,6 +437,7 @@ NETWORKLE.declare(
     "Lists NetWorkle suggests for a namespace (GET /networkle/api/v1/namespaces/{namespace}/suggests). Default status=pending.",
     NetworkleListSuggestsArgs,
     NetworkleClient.list_suggests,
+    effects=("read",),
 )
 NETWORKLE.declare(
     "resolve_suggest",
@@ -412,6 +445,8 @@ NETWORKLE.declare(
     "Resolves (accepts) a NetWorkle suggest (POST /networkle/api/v1/namespaces/{namespace}/suggests/{suggest_id}/resolve).",
     NetworkleSuggestIdArgs,
     NetworkleClient.resolve_suggest,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 NETWORKLE.declare(
     "dismiss_suggest",
@@ -419,6 +454,8 @@ NETWORKLE.declare(
     "Dismisses a NetWorkle suggest (POST /networkle/api/v1/namespaces/{namespace}/suggests/{suggest_id}/dismiss).",
     NetworkleSuggestIdArgs,
     NetworkleClient.dismiss_suggest,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 NETWORKLE.declare(
     "knowledge_import_status",
@@ -426,4 +463,5 @@ NETWORKLE.declare(
     "Lists knowledge_import NetWorkle tasks for the namespace (GET /networkle/api/v1/tasks?task_type=knowledge_import). Use when session counters show imports awaiting review or in progress.",
     NetworkleKnowledgeImportStatusArgs,
     NetworkleClient.knowledge_import_status,
+    effects=("read",),
 )

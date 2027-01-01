@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import re
-import uuid
-from datetime import timedelta
-from typing import Annotated, ClassVar
+from typing import Annotated, ClassVar, Literal
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Query, Request
@@ -16,27 +14,24 @@ from apps.frontend.api.public_session_security import (
     PUBLIC_SEARCH_FAVICON_CLIENT_DAILY_LIMIT,
     PUBLIC_SEARCH_FAVICON_CLIENT_HOURLY_LIMIT,
     PUBLIC_SEARCH_FAVICON_SCOPE_DAILY_LIMIT,
-    PUBLIC_SEARCH_RESEARCH_QUOTA_COST,
-    enforce_public_search_run_quota,
     enforce_public_session_issue_rate_limit,
-    generate_embed_session_id,
+    reserve_public_search_run,
 )
 from apps.frontend.di import Di
 from apps.frontend.services.public_search_bootstrap import (
     PUBLIC_SEARCH_SPEC_BY_MODE,
-    ensure_public_search_embed_configs,
+    public_search_publication,
 )
 from core.clients.service_client import ServiceClient
 from core.context import get_context
-from core.identity.embed_guest_turns import EMBED_SESSION_ID_METADATA_KEY
-from core.identity.runtime_users import ensure_persisted_runtime_user
+from core.identity.embed_sessions import generate_embed_session_id, issue_public_embed_session
 from core.logging import get_logger
-from core.models.embed_models import EmbedConfig, EmbedStatus
-from core.models.identity_models import SYSTEM_COMPANY_ID, User
+from core.models.embed_models import EmbedStatus
+from core.models.identity_models import SYSTEM_COMPANY_ID, User, UserStatus
 from core.search import PUBLIC_SEARCH_FLOW_ID, PUBLIC_SEARCH_SESSION_ISSUER, PublicSearchMode
+from core.search.guest_quota import PUBLIC_SEARCH_RESEARCH_QUOTA_COST
 from core.search.models import MetaSearchResponse, MetaSearchSerpMoreRequest, SerpClickEvent
-from core.types import JsonObject
-from core.utils.time import Instant, format_instant, utcnow
+from core.utils.time import Instant
 from core.utils.tokens import TokenType, get_token_service
 from core.websocket import WsCommandError, raise_not_found, raise_upstream
 
@@ -51,10 +46,8 @@ class PublicSearchSessionRequest(BaseModel):
     mode: PublicSearchMode = "quick"
     origin: str = Field(default="", description="window.location.origin")
     expires_in_seconds: int = Field(default=300, ge=60, le=900)
-    consume_search_quota: bool = Field(
-        default=True,
-        description="True только для полноценного поискового запуска; serp/more и source AI не тратят квоту",
-    )
+    action: Literal["run", "source", "serp"] = "run"
+    run_id: str | None = Field(default=None, min_length=1, max_length=160)
 
 
 class PublicSearchSessionResponse(BaseModel):
@@ -62,6 +55,8 @@ class PublicSearchSessionResponse(BaseModel):
 
     token: str
     token_type: str
+    remaining_units: int | None = None
+    research_units: int | None = None
     expires_at: Instant
     embed_id: str
     flow_id: str
@@ -155,20 +150,6 @@ async def _resolve_platform_authenticated_user(
     return user
 
 
-def _platform_user_roles(user: User) -> list[str]:
-    system_roles = user.companies.get(SYSTEM_COMPANY_ID)
-    if system_roles is not None and len(system_roles) > 0:
-        return list(system_roles)
-    active_company_id = user.active_company_id.strip()
-    if active_company_id == "":
-        raise WsCommandError("forbidden", "User active company is not set", error_code="forbidden")
-    active_roles = user.companies.get(active_company_id)
-    if active_roles is None or len(active_roles) == 0:
-        raise WsCommandError("forbidden", "User roles not found", error_code="forbidden")
-    # Roles in the page owner’s workspace do not grant roles in system.
-    return ["guest"]
-
-
 @router.post("/session", response_model=PublicSearchSessionResponse)
 async def issue_public_search_session(
     body: PublicSearchSessionRequest,
@@ -178,8 +159,9 @@ async def issue_public_search_session(
     if body.mode not in PUBLIC_SEARCH_SPEC_BY_MODE:
         raise WsCommandError("ws_invalid_payload", "Unsupported search mode", error_code="ws_invalid_payload")
 
-    configs = await ensure_public_search_embed_configs()
-    config = configs[body.mode]
+    if (body.action == "source") != (body.mode == "source"):
+        raise WsCommandError("ws_invalid_payload", "Invalid search action for this mode", error_code="ws_invalid_payload")
+    config = PUBLIC_SEARCH_SPEC_BY_MODE[body.mode]
 
     referer = request.headers.get("referer", "")
     if not _referer_path_allowed(referer):
@@ -195,18 +177,10 @@ async def issue_public_search_session(
         raise WsCommandError("forbidden", "origin is required for a public search session", error_code="forbidden")
 
     platform_user = await _resolve_platform_authenticated_user(request)
-    if platform_user is None and body.consume_search_quota:
-        quota_cost = (
-            PUBLIC_SEARCH_RESEARCH_QUOTA_COST if body.mode == "research" else 1
-        )
-        await enforce_public_search_run_quota(
-            redis_client=di.redis_client,
-            request=request,
-            cost=quota_cost,
-        )
-
-    persisted_config = await EmbedConfig.get(config.embed_id)
-    if persisted_config is None or persisted_config.company_id != SYSTEM_COMPANY_ID:
+    if platform_user is not None and platform_user.status != UserStatus.ACTIVE:
+        raise WsCommandError("forbidden", "Account is inactive", error_code="forbidden")
+    persisted_config = await public_search_publication(body.mode)
+    if persisted_config.company_id != SYSTEM_COMPANY_ID:
         raise WsCommandError("not_found", "Widget not found", error_code="not_found")
     if persisted_config.status != EmbedStatus.ACTIVE:
         raise WsCommandError("forbidden", "Widget is disabled", error_code="forbidden")
@@ -215,53 +189,29 @@ async def issue_public_search_session(
     if persisted_config.branch_id != config.branch_id:
         raise WsCommandError("internal", "Search branch configuration is corrupt", error_code="internal")
 
-    embed_session_id = generate_embed_session_id()
-    expires_at = utcnow() + timedelta(seconds=body.expires_in_seconds)
-    runtime_attributes: JsonObject
-    if platform_user is not None:
-        session_user_id = platform_user.user_id
-        session_user_name = platform_user.name
-        session_roles = _platform_user_roles(platform_user)
-        runtime_attributes = {
-            "issued_by": PUBLIC_SEARCH_SESSION_ISSUER,
-            "token_expires_at": format_instant(expires_at),
-            EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
-        }
-    else:
-        session_user_id = f"search_guest_{uuid.uuid4().hex}"
-        session_user_name = "Search Guest"
-        session_roles = ["guest"]
-        runtime_attributes = {
-            "kind": "embed_session_guest",
-            "embed_id": persisted_config.embed_id,
-            "embed_flow_id": persisted_config.flow_id,
-            "embed_branch_id": persisted_config.branch_id,
-            "issued_by": PUBLIC_SEARCH_SESSION_ISSUER,
-            "token_expires_at": format_instant(expires_at),
-            EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
-        }
-
-    _ = await ensure_persisted_runtime_user(
+    session_id = generate_embed_session_id()
+    remaining = None
+    if platform_user is None:
+        await enforce_public_session_issue_rate_limit(
+            redis_client=di.redis_client, request=request, scope=f"public_search_{body.action}",
+            client_hourly_limit=80 if body.action == "run" else 20,
+        )
+        if body.action == "run":
+            remaining = await reserve_public_search_run(
+                redis_client=di.redis_client, request=request, mode=body.mode,
+                session_id=session_id, run_id=body.run_id or session_id, ttl=body.expires_in_seconds,
+            )
+    token, expires_at = await issue_public_embed_session(
         di.authz_service,
-        user_id=session_user_id,
-        company_id=SYSTEM_COMPANY_ID,
-        name=session_user_name,
-        roles=session_roles,
-        attributes=runtime_attributes,
-    )
-    token = get_token_service().create_embed_session_token(
-        user_id=session_user_id,
-        company_id=SYSTEM_COMPANY_ID,
-        roles=session_roles,
-        expires_in=body.expires_in_seconds,
-        metadata={
-            "embed_id": persisted_config.embed_id,
-            "embed_flow_id": persisted_config.flow_id,
-            "embed_branch_id": persisted_config.branch_id,
-            "allowed_origin": origin,
-            "issued_by": PUBLIC_SEARCH_SESSION_ISSUER,
-            EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
-        },
+        config=persisted_config,
+        issuer=PUBLIC_SEARCH_SESSION_ISSUER,
+        origin=origin,
+        ttl=body.expires_in_seconds,
+        guest_prefix="search_guest",
+        guest_name="Search Guest",
+        authenticated_user_id=platform_user.user_id if platform_user is not None else None,
+        session_id=session_id,
+        search_action=body.action,
     )
     logger.info(
         "public_search_session_issued",
@@ -273,6 +223,8 @@ async def issue_public_search_session(
     return PublicSearchSessionResponse(
         token=token,
         token_type="Bearer",
+        remaining_units=remaining,
+        research_units=PUBLIC_SEARCH_RESEARCH_QUOTA_COST if remaining is not None else None,
         expires_at=expires_at,
         embed_id=persisted_config.embed_id,
         flow_id=persisted_config.flow_id,
@@ -286,17 +238,11 @@ def _validate_public_search_guest() -> None:
     ctx = get_context()
     if ctx is None:
         raise WsCommandError("unauthorized", "Public search session is required", error_code="unauthorized")
-    issued_by = ctx.user.attributes.get("issued_by")
-    if issued_by != PUBLIC_SEARCH_SESSION_ISSUER:
-        auth_token = ctx.auth_token
-        if auth_token is None or auth_token.strip() == "":
-            raise WsCommandError("forbidden", "Invalid session type for SERP", error_code="forbidden")
-        token_data = get_token_service().validate_token(auth_token)
-        if token_data is None:
-            raise WsCommandError("unauthorized", "Public search session is required", error_code="unauthorized")
-        token_issued_by = token_data.metadata.get("issued_by")
-        if token_issued_by != PUBLIC_SEARCH_SESSION_ISSUER:
-            raise WsCommandError("forbidden", "Invalid session type for SERP", error_code="forbidden")
+    token = get_token_service().validate_token(ctx.auth_token) if ctx.auth_token else None
+    if (token is None or token.token_type != TokenType.EMBED_SESSION
+            or token.metadata.get("issued_by") != PUBLIC_SEARCH_SESSION_ISSUER
+            or token.metadata.get("search_action") not in ("run", "serp")):
+        raise WsCommandError("forbidden", "Invalid session type for SERP", error_code="forbidden")
 
 
 @router.post("/serp/more", response_model=MetaSearchResponse)

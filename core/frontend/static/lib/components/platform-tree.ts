@@ -26,6 +26,8 @@ import { repeat } from 'lit/directives/repeat.js';
 
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
+import type { ChangedEntries } from '../platform-element/change-highlight.js';
+import { changedValue } from '../styles/shared/records.styles.js';
 import './platform-menu.js';
 import './platform-popover.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
@@ -78,6 +80,7 @@ export class PlatformTree extends PlatformElement {
 
     static override properties: PropertyDeclarations = {
         nodes: { type: Array },
+        changes: { attribute: false },
         selectedId: { type: String, attribute: 'selected-id' },
         draggableNodes: { type: Boolean, attribute: 'draggable-nodes' },
         emptyLabel: { type: String, attribute: 'empty-label' },
@@ -94,6 +97,7 @@ export class PlatformTree extends PlatformElement {
         _focusedId: { state: true },
     }
     declare nodes: PlatformTreeNode[];
+    declare changes?: ChangedEntries;
     declare selectedId: string;
     declare draggableNodes: boolean;
     declare emptyLabel: string;
@@ -147,6 +151,8 @@ export class PlatformTree extends PlatformElement {
                 color: var(--text-primary);
                 font-weight: var(--font-medium);
             }
+
+            .row[data-remote-change] { ${changedValue} }
 
             .row.is-focused {
                 outline: 2px solid var(--accent);
@@ -279,6 +285,11 @@ export class PlatformTree extends PlatformElement {
     override updated(changed: PropertyValues): void {
         super.updated(changed);
         this._revealSelected();
+        this.changes?.revealOnce(id => {
+            const row = this.renderRoot.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"]`);
+            if (!row && this.nodes.some(node => node.id === id)) this.revealNode(id);
+            return row;
+        });
     }
 
     /**
@@ -305,11 +316,13 @@ export class PlatformTree extends PlatformElement {
         const byId = this._byId();
         let current = byId.get(nodeId);
         const next = new Set(this._expanded);
-        while (current && current.parent_id) {
+        const visited = new Set<string>();
+        while (current?.parent_id && !visited.has(current.parent_id)) {
+            visited.add(current.parent_id);
             next.add(current.parent_id);
             current = byId.get(current.parent_id);
         }
-        this._expanded = next;
+        if (next.size !== this._expanded.size) this._expanded = next;
     }
 
     isExpanded(nodeId: string): boolean {
@@ -622,6 +635,7 @@ export class PlatformTree extends PlatformElement {
                 class=${classes}
                 role="treeitem"
                 data-node-id=${node.id}
+                ?data-remote-change=${this.changes?.has(node.id)}
                 aria-level=${depth + 1}
                 aria-selected=${node.id === this.selectedId ? 'true' : 'false'}
                 aria-expanded=${hasChildren ? String(expanded) : nothing}

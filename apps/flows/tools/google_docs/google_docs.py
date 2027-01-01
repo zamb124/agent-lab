@@ -150,25 +150,6 @@ class GDocsShareArgs(BaseModel):
     anyone: bool = Field(False, description="Если true — доступ всем по ссылке.")
 
 
-def _require_state(state: ExecutionState | None) -> ExecutionState:
-    if state is None:
-        raise ValueError("Google Docs tools require ExecutionState")
-    return state
-
-
-async def _get_docs_client(
-    state: ExecutionState | None,
-    google_workspace_client: GoogleWorkspaceClient,
-) -> GoogleDocsClient:
-    execution_state = _require_state(state)
-    material = await google_workspace_client.resolve_auth(execution_state)
-    return GoogleDocsClient(
-        credentials_json=material.credentials_json,
-        access_token=material.access_token,
-        subject=material.subject,
-    )
-
-
 # ── тулы ─────────────────────────────────────────────────────────
 
 
@@ -188,7 +169,7 @@ async def gdocs_create_document(
     google_workspace_client: GoogleWorkspaceClient,
     files_client: FilesClient,
 ) -> JsonObject:
-    client = await _get_docs_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleDocsClient, state)
 
     if file_id:
         docx_bytes = await files_client.get_bytes(file_id)
@@ -227,7 +208,7 @@ async def gdocs_read_document(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_docs_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleDocsClient, state)
 
     text = await client.read_as_text(document_id)
     return {"document_id": document_id, "text": text}
@@ -248,7 +229,7 @@ async def gdocs_append_text(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_docs_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleDocsClient, state)
 
     _ = await client.append_text(document_id, text)
     return {"document_id": document_id}
@@ -270,7 +251,7 @@ async def gdocs_insert_text(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_docs_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleDocsClient, state)
 
     _ = await client.insert_text(document_id, text, index)
     return {"document_id": document_id}
@@ -293,7 +274,7 @@ async def gdocs_find_replace(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_docs_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleDocsClient, state)
 
     result = require_json_object(
         await client.find_and_replace(document_id, find, replace, match_case=match_case),
@@ -333,7 +314,7 @@ async def gdocs_delete_range(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_docs_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleDocsClient, state)
 
     _ = await client.delete_range(document_id, start_index, end_index)
     return {"document_id": document_id}
@@ -356,7 +337,7 @@ async def gdocs_share_document(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_docs_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleDocsClient, state)
 
     if anyone:
         _ = await client.share_document_anyone(document_id, role=role)

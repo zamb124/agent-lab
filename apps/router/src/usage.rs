@@ -60,22 +60,23 @@ impl Usage {
                 .and_then(|d| d.reasoning_tokens),
         )
         .ok()?;
-        if let Some(details) = &usage.prompt_tokens_details {
-            let split = details.cache_write_tokens_details.as_ref();
-            linnex_billing_core::uncached(
-                usage.prompt_tokens,
-                [
-                    details.cached_tokens,
-                    details.cache_write_tokens,
-                    details.cache_write_5m_tokens,
-                    details.cache_write_1h_tokens,
-                    split.map(|c| c.ttl_30m_tokens),
-                    split.map(|c| c.ttl_12h_tokens),
-                ],
-            )
-            .ok()?;
-        }
+        linnex_billing_core::uncached(usage.prompt_tokens, usage.cache_counts()).ok()?;
         Some(usage)
+    }
+
+    pub fn cache_counts(&self) -> linnex_billing_core::Counts {
+        let Some(details) = &self.prompt_tokens_details else {
+            return [None; 6];
+        };
+        let split = details.cache_write_tokens_details.as_ref();
+        [
+            details.cached_tokens,
+            details.cache_write_tokens,
+            details.cache_write_5m_tokens,
+            details.cache_write_1h_tokens,
+            split.map(|c| c.ttl_30m_tokens),
+            split.map(|c| c.ttl_12h_tokens),
+        ]
     }
 }
 

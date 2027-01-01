@@ -6,14 +6,13 @@ import { toolsAllOp, toolsResource } from '../../../../apps/flows/ui/events/reso
 import { toolTagGroupsOp } from '../../../../apps/flows/ui/events/resources/tool-tag-groups.resource.js';
 import {
     codeDebugOp, codeLspSessionOp,
-    codeTemplatesOp, codeToolSourceOp,
+    codeTemplatesOp,
     codeParseSignatureOp,
     codeValidateOp,
 } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import { mcpServersResource, mcpServerSyncOp, mcpServerTestOp } from '../../../../apps/flows/ui/events/resources/mcp.resource.js';
 import '../../../../apps/flows/ui/modals/flows-library-picker-modal.js';
 import '../../../../apps/flows/ui/modals/flows-code-examples-modal.js';
-import '../../../../apps/flows/ui/modals/flows-tool-create-modal.js';
 import type { TestEl } from '../helpers/dom.js';
 
 const FACTORIES = [
@@ -21,7 +20,7 @@ const FACTORIES = [
     toolsResource,
     toolTagGroupsOp,
     codeDebugOp, codeLspSessionOp,
-    codeTemplatesOp, codeToolSourceOp,
+    codeTemplatesOp,
     codeParseSignatureOp,
     codeValidateOp,
     mcpServersResource,
@@ -174,35 +173,7 @@ describe('flows library picker code templates', () => {
         expect(committed!.config.entrypoint).to.equal('transform');
     });
 
-    it('creates inline tool with selected language and JSON Schema parameters', async () => {
-        const modal = await fixture<TestEl>(html`<flows-tool-create-modal></flows-tool-create-modal>`);
-        let created = null;
-        modal._tools = {
-            create: (payload: unknown) => {
-                created = payload;
-            },
-        };
-        modal.closeAfterSave = () => {};
-        modal._entrypoint = 'run';
-        modal._toolId = 'ts_tool';
-        modal._name = 'TypeScript tool';
-        modal._description = 'runs in node runner';
-        modal._language = 'typescript';
-        modal._code = 'async function run(args: Record<string, unknown>, state: Record<string, unknown>) {\n  return {};\n}';
-        modal._schemaJson = JSON.stringify({ type: 'object', properties: {} });
-
-        modal._save();
-
-        expect(created!).not.to.have.property('name');
-        expect(created!.entrypoint).to.equal('run');
-        expect(modal._validationPayload().entrypoint).to.equal(created!.entrypoint);
-        expect(created!.tool_id).to.equal('ts_tool');
-        expect(created!.title).to.equal('TypeScript tool');
-        expect(created!.language).to.equal('typescript');
-        expect(created!.parameters_schema).to.deep.equal({ type: 'object', properties: {} });
-    });
-
-    it('creates generated code-node template from registry-only platform tool', async () => {
+    it('uses one authorized example for the selected language without fetching source on click', async () => {
         const modal = await fixture<TestEl>(html`<flows-library-picker-modal></flows-library-picker-modal>`);
         modal._modalId = 'test_modal';
         let committed = null;
@@ -213,7 +184,7 @@ describe('flows library picker code templates', () => {
             tool_id: 'browser_page_markdown',
             title: 'browser_page_markdown',
             item_type: 'tool',
-            code: null,
+            code: 'async def run(args, state): return await tools.call("browser_page_markdown", **args)',
             language: 'python',
             parameters_schema: {
                 type: 'object',
@@ -224,6 +195,8 @@ describe('flows library picker code templates', () => {
             },
             tags: ['browser'],
         };
+        modal.open = true;
+        await modal.updateComplete;
         modal._toolsAll = {
             busy: false,
             lastResult: {
@@ -250,9 +223,8 @@ describe('flows library picker code templates', () => {
         modal._pickerItemsByCategory = new Map([
             ['code', modal._toolsAll.lastResult.items],
         ]);
-        expect(modal._codeNodePickRows().map((row: { tool_id: string }) => row.tool_id)).to.include('browser_page_markdown');
+        expect(modal._codeNodePickRows()).to.have.length(0);
 
-        const templates = modal._codeTemplates;
         modal._codeTemplates = { lastResult: { templates: [
             { ...platformTool, id: 'javascript-tool-browser_page_markdown', language: 'javascript', name: platformTool.title,
                 code: 'async function run(args, state) { return await tools.call("browser_page_markdown", args); }' },
@@ -260,20 +232,8 @@ describe('flows library picker code templates', () => {
         const toolRows = modal._codeNodePickRows().filter((row: { tool_id: string }) => row.tool_id === platformTool.tool_id);
         expect(toolRows).to.have.length(1);
         expect(toolRows[0]._pickerSource).to.equal('catalog');
-        modal._codeTemplates = templates;
-
-        modal.open = true;
-        await modal.updateComplete;
-        modal._codeLanguage = 'javascript';
-        platformWs.request = async (opts) => {
-            expect(opts.type).to.equal('flows/code/tool_source_requested');
-            expect(opts.payload).to.deep.equal({tool_path: platformTool.tool_id, language: 'javascript'});
-            return {
-                path: platformTool.tool_id,
-                source: 'async function run(args, state) { return {result: await tools.call("browser_page_markdown", args)}; }',
-            };
-        };
-        await modal._commitTemplate(platformTool);
+        platformWs.request = async () => { throw new Error('No source lookup on selection'); };
+        await modal._commitTemplate(toolRows[0]);
         await aTimeout(0);
 
         expect(committed!.config.language).to.equal('javascript');

@@ -9,6 +9,7 @@ import type { RAGSearchOptions, SearchResponse } from '../wire/rag.gen.js';
 
 export const searchOp = createAsyncOp<SearchResponse>({
     name: 'rag/search',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 20_000,

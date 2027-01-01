@@ -2,9 +2,9 @@
 //! Only the signed, request-specific decision may cross into admission.
 use super::{
     DENIED, Failure, UNAUTHORIZED, UNAVAILABLE, permit,
-    plan::{Expected, Plan, Request},
+    plan::{Expected, Plan, Request, Subject},
     public_key,
-    storage::{Connection, Database, LIMIT},
+    storage::{ClaimLanes, Connection, Database, LIMIT},
 };
 use crate::metrics::Metrics;
 use linnex_authz::{Consistency, OpenFga, Tuple};
@@ -18,21 +18,36 @@ use tokio_postgres::{
     types::{ToSql, Type},
 };
 
+mod turn;
+
+pub(super) enum Witness {
+    Application(Authority),
+    Turn(Box<turn::TurnWitness>),
+}
+
 const ACCESS: &str = "
     AND has_function_privilege('public.router_identity(text)','EXECUTE')
     AND NOT has_function_privilege('public.router_pending_byok(text,text)','EXECUTE')
     AND NOT has_function_privilege('public.router_finish_byok(text,text,text)','EXECUTE')
+    AND NOT has_function_privilege('public.router_finish_published(text,text,text,text)','EXECUTE')
+    AND NOT has_function_privilege('public.router_claim_batch(boolean)','EXECUTE')
     AND NOT has_function_privilege('public.router_defer_receipt(text,text,integer)','EXECUTE')
     AND NOT has_function_privilege('public.router_claim_receipts()','EXECUTE')
     AND NOT has_function_privilege('public.router_pause_receipt(text,bigint,integer)','EXECUTE')
 ";
 
+pub(super) enum Permission {
+    Signed(String),
+    Granted(Value),
+}
+
 pub(super) struct Identity {
+    keys: Option<super::publication::PublicationKeys>,
     database: Database,
     reader: Connection,
-    claims: Connection,
+    claims: ClaimLanes,
     grants: OpenFga,
-    signer: Issuer,
+    signer: Option<Issuer>,
     pub(super) catalog_revision: Option<String>,
 }
 
@@ -56,27 +71,28 @@ impl Authority {
     }
 
     async fn check(&self, grants: &OpenFga) -> Result<(), Failure> {
-        match grants
-            .check(
-                &self.principal,
-                &[],
-                None,
-                Some(Consistency::HigherConsistency),
-            )
-            .await
-        {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(DENIED),
-            Err(_) => Err(UNAVAILABLE),
-        }
+        check_permission(grants, &self.principal).await
+    }
+}
+
+async fn check_permission(grants: &OpenFga, principal: &Tuple) -> Result<(), Failure> {
+    match grants
+        .check(principal, &[], None, Some(Consistency::HigherConsistency))
+        .await
+    {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(DENIED),
+        Err(_) => Err(UNAVAILABLE),
     }
 }
 
 impl Identity {
-    pub(super) fn configured() -> Result<Option<Self>, &'static str> {
+    pub(super) fn configured(control: bool) -> Result<Option<Self>, &'static str> {
         if env::var_os("ROUTER_IDENTITY_DSN").is_none()
             && env::var_os("ROUTER_IDENTITY_PRIVATE_KEY").is_none()
             && env::var_os("ROUTER_CATALOG_REVISION").is_none()
+            && env::var_os("ROUTER_PUBLICATION_KEY").is_none()
+            && env::var_os("ROUTER_PUBLICATION_PREVIOUS_KEY").is_none()
         {
             return Ok(None);
         }
@@ -93,7 +109,18 @@ impl Identity {
         {
             return Err(invalid);
         }
+        let keys = super::publication::PublicationKeys::configured()?;
         let mut privileges = ACCESS.to_owned();
+        if keys.is_some() {
+            if catalog_revision.is_none() {
+                return Err(invalid);
+            }
+            privileges.push_str(" AND has_function_privilege('public.router_turn_lookup(text,text)','EXECUTE')
+                                  AND has_function_privilege('public.router_admit_turn(text,text,text)','EXECUTE')
+                                  AND NOT has_function_privilege('public.router_turn_context(text,jsonb,boolean)','EXECUTE')
+                                  AND NOT has_function_privilege('public.router_reserve_published(text,bigint,jsonb,public.companies,text,text,text,boolean,jsonb,numeric,text)','EXECUTE')");
+            privileges.push_str(" AND has_function_privilege('public.router_admit_published(text,text,text,bigint,text)','EXECUTE')");
+        }
         if catalog_revision.is_some() {
             privileges.push_str(" AND has_function_privilege('public.router_admission_context(text,text,text[],text)','EXECUTE')");
             privileges.push_str(" AND has_function_privilege('public.router_catalog(text,text,text,boolean,bigint)','EXECUTE')");
@@ -104,27 +131,32 @@ impl Identity {
             "linnex-router-identity",
             &privileges,
         )?;
-        let key = required("ROUTER_IDENTITY_PRIVATE_KEY")?;
-        let signer = Issuer::from_encoded(&key).map_err(|_| invalid)?;
-        for role in [
-            "ROUTER_INTENT_PUBLIC_KEY",
-            "ROUTER_PERMIT_PUBLIC_KEY",
-            "ROUTER_WARMUP_PUBLIC_KEY",
-            "ROUTER_RECEIPT_PREVIOUS_PUBLIC_KEY",
-        ] {
-            if public_key(role)? == Some(signer.verifier()) {
-                return Err(invalid);
+        let signer = if control {
+            let key = required("ROUTER_IDENTITY_PRIVATE_KEY")?;
+            let signer = Issuer::from_encoded(&key).map_err(|_| invalid)?;
+            for role in [
+                "ROUTER_INTENT_PUBLIC_KEY",
+                "ROUTER_PERMIT_PUBLIC_KEY",
+                "ROUTER_WARMUP_PUBLIC_KEY",
+                "ROUTER_RECEIPT_PREVIOUS_PUBLIC_KEY",
+            ] {
+                if public_key(role)? == Some(signer.verifier()) {
+                    return Err(invalid);
+                }
             }
-        }
-        for role in [
-            "ROUTER_RECEIPT_PRIVATE_KEY",
-            "ROUTER_PERMIT_PRIVATE_KEY",
-            "ROUTER_CONTROL_TOKEN",
-        ] {
-            if env::var(role).as_ref() == Ok(&key) {
-                return Err(invalid);
+            for role in [
+                "ROUTER_RECEIPT_PRIVATE_KEY",
+                "ROUTER_PERMIT_PRIVATE_KEY",
+                "ROUTER_CONTROL_TOKEN",
+            ] {
+                if env::var(role).as_ref() == Ok(&key) {
+                    return Err(invalid);
+                }
             }
-        }
+            Some(signer)
+        } else {
+            None
+        };
         let grants = OpenFga::new(
             &required("OPENFGA__API_URL")?,
             &required("OPENFGA__STORE_ID")?,
@@ -138,8 +170,9 @@ impl Identity {
         .map_err(|_| invalid)?;
         Ok(Some(Self {
             database,
+            keys,
             reader: Connection::default(),
-            claims: Connection::default(),
+            claims: ClaimLanes::default(),
             grants,
             signer,
             catalog_revision,
@@ -186,12 +219,49 @@ impl Identity {
     }
 
     pub(super) fn matches(&self, encoded: &str) -> bool {
-        linnex_capabilities::Verifier::from_encoded(encoded) == Ok(self.signer.verifier())
+        self.signer.as_ref().is_some_and(|signer| {
+            linnex_capabilities::Verifier::from_encoded(encoded) == Ok(signer.verifier())
+        })
+    }
+
+    /// Verify a real, current publication without reading a tenant secret or
+    /// initiating a model call. No cached success survives revocation.
+    pub(super) async fn publication_ready(&self, turns: bool) -> Result<(), Failure> {
+        let keys = self.keys.as_ref().ok_or(UNAVAILABLE)?;
+        let revision = self.catalog_revision.as_deref().ok_or(UNAVAILABLE)?;
+        let probe = if turns {
+            "SELECT public.router_turn_probe($1)"
+        } else {
+            "SELECT public.router_publication_probe($1)"
+        };
+        let row = self
+            .read(probe, &[(&revision, Type::TEXT)])
+            .await?
+            .ok_or(UNAVAILABLE)?;
+        let proof: &str = row.try_get(0).map_err(|_| UNAVAILABLE)?;
+        let opened = keys.open(proof, &["router-readiness-v1", revision])?;
+        if opened != json!({"ready": true}) {
+            return Err(UNAVAILABLE);
+        }
+        Ok(())
     }
 
     pub(super) async fn ready(&self) -> Result<(), Failure> {
-        // An impossible digest exercises the actual function with the current role.
-        if self.lookup("").await?.is_some() {
+        // Check the pinned store and model without a real customer's identity.
+        // Either decision is valid for this probe. A transport or schema error is not.
+        let probe = Tuple {
+            user: "user:router-readiness".into(),
+            relation: "can_admin".into(),
+            object: "company:router-readiness".into(),
+        };
+        let permission = async {
+            self.grants
+                .check(&probe, &[], None, None)
+                .await
+                .map_err(|_| UNAVAILABLE)
+        };
+        let (row, _) = tokio::try_join!(self.lookup(""), permission)?;
+        if row.is_some() {
             return Err(UNAVAILABLE);
         }
         Ok(())
@@ -290,20 +360,27 @@ impl Identity {
 
     pub(super) async fn claim_replacement(
         &self,
-        key: &Authority,
+        witness: &Witness,
         data: &Value,
         proof: &str,
         alternate: &str,
     ) -> Result<(), Failure> {
         let release = self.catalog_revision.as_deref().ok_or(UNAVAILABLE)?;
+        let key = match witness {
+            Witness::Application(key) => key,
+            Witness::Turn(turn) => return self.replace_turn(turn, data, proof, alternate).await,
+        };
         key.check(&self.grants).await?;
         let scope = key.scope();
         let operation = data["operation_id"].as_str().ok_or(UNAVAILABLE)?;
         let digest = data["request_digest"].as_str().ok_or(UNAVAILABLE)?;
-        // Keep contended claims off the lane serving catalog and admission reads.
+        let (lane, _owner) = self
+            .claims
+            .select(&key.principal.object)
+            .map_err(|_| UNAVAILABLE)?;
         let row = self
             .query(
-                &self.claims,
+                lane,
                 "SELECT public.router_claim_replacement($1,$2,$3,$4,$5,$6,$7,$8)",
                 &[
                     (&key.digest, Type::TEXT),
@@ -332,7 +409,7 @@ impl Identity {
         data: &Value,
         telemetry: Option<&Metrics>,
         recovery: Option<&super::recovery::Recovery>,
-    ) -> Result<(String, Option<Expected>), Failure> {
+    ) -> Result<(Permission, Option<Expected>), Failure> {
         if action == "reconnect" && self.catalog_revision.is_some() {
             return Err(DENIED);
         }
@@ -345,29 +422,114 @@ impl Identity {
         let key = self
             .authenticate(token, telemetry, request.as_ref())
             .await?;
-        let mut payload = json!({
-            "audience":"router-admission-v1", "action":action,
-            "snapshot":key.snapshot, "previous":key.previous, "epoch":key.authority.epoch, "scope":key.authority.scope(),
-            "request":data.to_string(),
-        });
+        let scope = key.authority.scope();
+        let epoch = key.authority.epoch;
+        let mut signed_plan = None;
         let mut expected = None;
         if let Some(request) = request {
             let generation: &str = key.row.try_get("publication_id").map_err(|_| UNAVAILABLE)?;
             let raw: &str = key.row.try_get("choices").map_err(|_| UNAVAILABLE)?;
             let choices = serde_json::from_str(raw).map_err(|_| UNAVAILABLE)?;
-            let mut plan = Plan::select(&request, generation, &choices, &key.snapshot)?;
+            let principal: Value = serde_json::from_str(&key.snapshot).map_err(|_| UNAVAILABLE)?;
+            let subject = Subject::application(&principal)?;
+            let mut plan = Plan::select(&request, generation, &choices, &subject)?;
             if let Some(store) = recovery {
                 plan.authorize_receipt(
                     store,
                     data["operation_id"].as_str().ok_or(UNAVAILABLE)?,
                     request.method,
+                    self.keys.is_some(),
                 );
             }
-            payload["plan"] = serde_json::to_value(&plan).map_err(|_| UNAVAILABLE)?;
-            expected = Some(plan.expected(key.authority));
+            if let Some(keys) = &self.keys {
+                let (route, mut command) = plan.open(keys, &request, &choices, &subject, data)?;
+                command["previous"] = json!(key.previous);
+                let command = command.to_string();
+                let (lane, _owner) = self
+                    .claims
+                    .select(&key.authority.principal.object)
+                    .map_err(|_| UNAVAILABLE)?;
+                let row = self
+                    .query(
+                        lane,
+                        "SELECT public.router_admit_published($1,$2,$3,$4,$5)",
+                        &[
+                            (&key.authority.digest, Type::TEXT),
+                            (&request.release, Type::TEXT),
+                            (&scope, Type::TEXT),
+                            (&key.authority.epoch, Type::INT8),
+                            (&command, Type::TEXT),
+                        ],
+                    )
+                    .await?
+                    .ok_or(UNAVAILABLE)?;
+                plan.confirm_terms(reservation(&row)?)?;
+                return Ok((
+                    Permission::Granted(route),
+                    Some(plan.expected(Witness::Application(key.authority), true)),
+                ));
+            }
+            signed_plan = Some(serde_json::to_value(&plan).map_err(|_| UNAVAILABLE)?);
+            expected = Some(plan.expected(Witness::Application(key.authority), false));
+        }
+        let mut payload = json!({
+            "audience":"router-admission-v1", "action":action,
+            "snapshot":key.snapshot, "previous":key.previous, "epoch":epoch, "scope":scope,
+            "request":data.to_string(),
+        });
+        if let Some(plan) = signed_plan {
+            payload["plan"] = plan;
         }
         payload["exp"] = json!(permit::now()? + 5);
         let wire = serde_json::to_vec(&payload).map_err(|_| UNAVAILABLE)?;
-        Ok((self.signer.sign(&wire), expected))
+        Ok((
+            Permission::Signed(self.signer.as_ref().ok_or(UNAVAILABLE)?.sign(&wire)),
+            expected,
+        ))
+    }
+}
+
+fn reservation(row: &Row) -> Result<&str, Failure> {
+    use axum::http::StatusCode;
+    match row.try_get::<_, &str>(0).map_err(|_| UNAVAILABLE)? {
+        response if response == "ok" || response.starts_with('{') => Ok(response),
+        "funds" => Err(Failure::new(
+            StatusCode::PAYMENT_REQUIRED,
+            "insufficient_balance",
+        )),
+        "budget" => Err(Failure::new(
+            StatusCode::PAYMENT_REQUIRED,
+            "company_budget_exceeded",
+        )),
+        "project_limit" => Err(Failure::new(
+            StatusCode::PAYMENT_REQUIRED,
+            "project_daily_limit_exceeded",
+        )),
+        "key_limit" => Err(Failure::new(
+            StatusCode::PAYMENT_REQUIRED,
+            "key_daily_limit_exceeded",
+        )),
+        "replay" => Err(Failure::new(
+            StatusCode::CONFLICT,
+            "operation_already_admitted",
+        )),
+        "conflict" => Err(Failure::new(StatusCode::CONFLICT, "operation_conflict")),
+        response if response.starts_with("wait:") => {
+            let seconds = response[5..]
+                .parse::<u32>()
+                .ok()
+                .filter(|n| (1..=86400).contains(n))
+                .ok_or(UNAVAILABLE)?;
+            let mut denied = Failure::new(StatusCode::TOO_MANY_REQUESTS, "free_quota_exceeded");
+            denied.retry_after = Some(seconds);
+            Err(denied)
+        }
+        "quota" => Err(Failure::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "project_byok_quota_exceeded",
+        )),
+        "expired" => Err(UNAUTHORIZED),
+        "denied" => Err(DENIED),
+        _ => Err(UNAVAILABLE),
     }
 }

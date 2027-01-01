@@ -3,6 +3,7 @@ import type { ContextEstimate } from '../wire/flows.gen.js';
 
 export const contextEstimateOp = createAsyncOp<ContextEstimate>({
     name: 'flows/llm_context_estimate',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,

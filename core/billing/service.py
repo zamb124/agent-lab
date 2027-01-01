@@ -320,6 +320,21 @@ class BillingService:
             raise ValueError(f"Invalid USD pricing multiplier for {plan.value}")
         return multiplier
 
+    async def published_router_terms(
+        self, company: Company, *, usd: bool, max_age: timedelta,
+    ) -> JsonObject:
+        """A release binds its configured multipliers. Live funds and daily limits never enter a publication."""
+        terms: JsonObject = {
+            "enforce_balance": self._enforces_balance(company.company_id),
+            "plan": company.tariff_plan.value,
+        }
+        if usd:
+            terms["max_age_seconds"] = int(max_age.total_seconds())
+            terms["multiplier"] = str(self.managed_usd_multiplier(company.tariff_plan))
+        else:
+            terms["tariff"] = snapshot(await self._token_tariff(company))
+        return terms
+
     async def capture_model_tariff(self, plan: TariffPlan, *, max_age: timedelta) -> ModelTariff:
         multiplier = self.managed_usd_multiplier(plan)
         rate = await require_usd_to_rub_rate(max_age=max_age)

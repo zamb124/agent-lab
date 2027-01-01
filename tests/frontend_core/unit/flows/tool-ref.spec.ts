@@ -1,24 +1,65 @@
 import { describe, expect, it } from 'vitest';
 import {
     nodeConfigToToolRef,
-    replaceToolRefInToolsList,
-    toolRefNeedsRegistryFetch,
+    toolEditorOptions,
+    selectedToolBindings,
     toolBindingFromLibrary,
     toolRefToInitialNode,
 } from '../../../../apps/flows/ui/_helpers/flows-tool-ref.js';
 
 describe('flows tool ref helpers', () => {
-    it('stores only local overrides of a builtin and removes cleared settings', () => {
-        const params = { vision_model: 'test:scan', summarization_prompt: 'Keep dates' };
-        const node = { node_type: 'builtin', node_id: 'read_file', params, description: 'generated' };
-        expect(nodeConfigToToolRef(node)).toEqual({ tool_id: 'read_file', params });
-        expect(nodeConfigToToolRef({ ...node, params: {} })).toEqual({ tool_id: 'read_file' });
+    it('allocates local call names consistently for one selection and a batch', () => {
+        const tool = { tool_id: 'ask_user', code: 'return 1', parameters_schema: { type: 'object', properties: {} } };
+        const items = selectedToolBindings([{ tool_id: 'ask.user' }], [tool, tool]);
+        expect(items.map(item => item.tool_id)).toEqual(['ask_user_2', 'ask_user_3']);
+        expect(items[0]?.parameters_schema).not.toBe(items[1]?.parameters_schema);
+        expect(tool.tool_id).toBe('ask_user');
     });
 
-    it('keeps strict tool errors local to the binding when clearing builtin parameters', () => {
-        const binding = { tool_id: 'read_file', tool_exception_as_response: false, params: { page_size: 3 } };
-        expect(nodeConfigToToolRef({ node_type: 'builtin', node_id: 'read_file', params: {} }, binding))
-            .toEqual({ tool_id: 'read_file', tool_exception_as_response: false });
+    it('detaches 500 copies including nested tools within the batch budget', () => {
+        const template = {
+            tool_id: 'repeated', code: 'async def run(args, state):\n    return await tools.worker()\n',
+            parameters_schema: { type: 'object', properties: {} },
+            tools: [{ tool_id: 'worker', code: 'def run(args, state): return 42', params: { count: 1 } }],
+        };
+        const selection = Array.from({ length: 500 }, () => template);
+        const start = performance.now();
+        const copies = selectedToolBindings([], selection);
+        const elapsed = performance.now() - start;
+        expect(elapsed).toBeLessThan(250);
+        expect(new Set(copies.map(copy => copy.tool_id)).size).toBe(500);
+        expect(copies.at(-1)?.tool_id).toBe('repeated_500');
+        template.tools[0]!.params.count = 2;
+        for (const copy of copies) expect(copy.tools).toMatchObject([{ params: { count: 1 } }]);
+    });
+
+    it('owns code, schema, defaults and mappings before first open, even after catalog deletion', () => {
+        const original = {
+            code: 'async def run(args, state):\n    return await tools.call("ask_user", **args)\n',
+            language: 'python', entrypoint: 'run', title: 'Ask', description: 'Ask a question',
+            parameters_schema: { type: 'object', properties: { question: { type: 'string' } } },
+            output_schema: { type: 'string' }, params: { prompt: 'first' }, permission: ['group'],
+            input_mapping: { question: 'hello' }, tags: ['misc'], tool_exception_as_response: false,
+        };
+        const item = { ...structuredClone(original), tool_id: 'ask_user', program_id: 'other', sdk_operation: 'ask_user' };
+        const a = toolBindingFromLibrary('ask_user', item);
+        const b = toolBindingFromLibrary('ask_user', item);
+        item.code = 'new template';
+        item.parameters_schema.properties.question.type = 'number';
+        item.params.prompt = 'changed';
+        expect(a).toEqual({ tool_id: 'ask_user', ...original });
+        const editor = toolRefToInitialNode(a, 'ask_user');
+        expect(editor.node_type).toBe('code');
+        expect(editor.parameters_schema).not.toBe(a.parameters_schema);
+        const changed = nodeConfigToToolRef({ ...editor, code: 'new code', params: {} }, a);
+        expect(changed).toMatchObject({ ...original, code: 'new code', params: {}, tool_id: 'ask_user' });
+        expect(b).toEqual({ tool_id: 'ask_user', ...original });
+        expect(a).toEqual(b);
+    });
+
+    it('rejects incomplete programs instead of saving a catalog pointer', () => {
+        expect(() => toolBindingFromLibrary('read_file', { language: 'python' })).toThrow();
+        expect(() => toolBindingFromLibrary('read_file', { code: 'x' })).toThrow();
     });
 
     it('preserves the MCP schema contract on a tool binding through an edit', () => {
@@ -138,7 +179,6 @@ describe('flows tool ref helpers', () => {
             program_id: 'a'.repeat(64),
             parameters_schema: { type: 'object', properties: { content: { type: 'string' } } },
         };
-        expect(toolRefNeedsRegistryFetch(tool)).toBe(false);
         const node = toolRefToInitialNode(tool, tool.tool_id);
         expect(node.node_type).toBe('code_agent');
         expect(nodeConfigToToolRef(node)).toEqual(tool);
@@ -177,34 +217,28 @@ describe('flows tool ref helpers', () => {
         });
         expect(typeof node.code).toBe('string');
         expect(String(node.code).length).toBeGreaterThan(0);
-        expect(node.tags).toBeUndefined();
-        expect(node.title).toBeUndefined();
-        expect(node.params).toBeUndefined();
-        expect(node.code_mode).toBeUndefined();
-        expect(node.permission).toBeUndefined();
-        expect(node.react_role).toBeUndefined();
+        expect(nodeConfigToToolRef(node)).toMatchObject({
+            title: 'ask_user', tags: ['misc'], params: {}, permission: [],
+            code_mode: 'inline_code', react_role: 'standard',
+        });
     });
 
-    it('replaceToolRefInToolsList replaces string tool id with full ref', () => {
-        const updated = {
-            tool_id: 'ask_user',
-            code: 'async def ask_user(args, state):\n    return args\n',
-            input_mapping: { question: 'как дела?' },
-        };
-        const next = replaceToolRefInToolsList(['ask_user', 'other'], updated);
-        expect(next).toEqual([updated, 'other']);
+    it('updates the correct index when a local program is renamed', () => {
+        let tools: unknown[] = [{ tool_id: 'ask_user' }, { tool_id: 'x' }];
+        const draft = toolEditorOptions(() => tools, tools[0], next => { tools = next; });
+        const updated = { tool_id: 'ask_again', input_mapping: { question: 'ping' } };
+        draft.onSave(updated);
+        expect(tools).toEqual([updated, { tool_id: 'x' }]);
+        expect(draft.reservedNames).toEqual(['x']);
     });
 
-    it('replaceToolRefInToolsList replaces object tool ref and keeps mapping', () => {
-        const updated = {
-            tool_id: 'ask_user',
-            input_mapping: { question: 'ping' },
-        };
-        const next = replaceToolRefInToolsList(
-            [{ tool_id: 'ask_user', code: 'x = 1' }, { tool_id: 'x' }],
-            updated,
-        );
-        expect(next[0]).toEqual(updated);
-        expect(next[1]).toEqual({ tool_id: 'x' });
+    it('allocates a local name without changing existing programs until save', () => {
+        let tools: unknown[] = [{ tool_id: 'new_tool' }, { tool_id: 'new__tool_2' }];
+        const draft = toolEditorOptions(() => tools, undefined, next => { tools = next; });
+        expect(draft.toolRef.tool_id).toBe('new_tool_3');
+        expect(draft.toolRef.code).toContain('def run(');
+        expect(tools).toHaveLength(2);
+        draft.onSave(draft.toolRef);
+        expect(tools).toHaveLength(3);
     });
 });

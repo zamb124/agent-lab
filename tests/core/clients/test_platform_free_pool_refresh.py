@@ -43,7 +43,7 @@ from tests.fixtures.llm_runtime import confirm_emulated_free, emulated_model_pol
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER)
 async def test_operator_decision_at_admission(
-    provider: str, unique_id: str, platform_redis_client: RedisClient,
+    provider: str, unique_id: str,
 ) -> None:
     """The selecting process and Router must agree, including after a revocation."""
     settings = get_settings()
@@ -51,7 +51,7 @@ async def test_operator_decision_at_admission(
     replica = llm.model_copy(deep=True)
     async with session_advisory_lock(settings.database.shared_url, "tests:free_spend", provider, wait_timeout=60):
         assert await FreeProviderApproval.get(provider) is None
-        initial = (await free_spend_policies(llm, platform_redis_client))[provider]
+        initial = (await free_spend_policies(llm))[provider]
         assert initial.spend == "unconfirmed" and initial.key_count == 2
         quota = FreeProviderQuota(
             requests_per_minute=8, requests_per_day=50, project_requests_per_minute=4,
@@ -64,17 +64,17 @@ async def test_operator_decision_at_admission(
         )
         try:
             await change_free_spend(llm, decision, actor_id=unique_id)
-            selected = (await free_spend_policies(llm, platform_redis_client))[provider]
+            selected = (await free_spend_policies(llm))[provider]
             assert selected.spend == "confirmed" and selected.quota == quota
             async with atomic(using="shared"):
-                assert await lock_free_spend_policy(replica, provider, redis=platform_redis_client) == selected
+                assert await lock_free_spend_policy(replica, provider) == selected
             single_key = LLMConfig.model_validate({provider: {"api_key": unique_id}})
             async with atomic(using="shared"):
-                assert (await lock_free_spend_policy(single_key, provider, redis=platform_redis_client)).spend == "changed"
+                assert (await lock_free_spend_policy(single_key, provider)).spend == "changed"
             revoke = FreeSpendDecision(provider=provider, version=selected.version, confirmation=None)
             await change_free_spend(llm, revoke, actor_id=unique_id)
             async with atomic(using="shared"):
-                assert (await lock_free_spend_policy(replica, provider, redis=platform_redis_client)).spend == "unconfirmed"
+                assert (await lock_free_spend_policy(replica, provider)).spend == "unconfirmed"
         finally:
             _ = await FreeProviderApproval.delete_by_id(provider)
 
@@ -357,7 +357,7 @@ async def test_rescore_removes_last_disabled_candidate(
 
 @pytest.mark.asyncio
 async def test_fetch_skips_unconfigured_provider_and_keeps_configured(
-    unique_id: str, platform_redis_client: RedisClient,
+    unique_id: str,
 ) -> None:
     groq_model = AIModelRecord(
         context_length=8192,
@@ -396,7 +396,7 @@ async def test_fetch_skips_unconfigured_provider_and_keeps_configured(
     )
     confirm_emulated_free(settings.llm, "groq")
     try:
-        snapshot = await fetch_platform_free_pool(settings, redis=platform_redis_client)
+        snapshot = await fetch_platform_free_pool(settings)
         ids = [(row.provider, row.id) for row in snapshot.records]
         assert set(ids) <= snapshot.catalog.keys()
         assert ("openrouter", openrouter_model.model_id) not in snapshot.catalog

@@ -36,7 +36,6 @@ import '../modals/flows-edge-condition-modal.js';
 import '../modals/flows-incoming-policy-modal.js';
 import '../modals/flows-variable-mapping-modal.js';
 import '../modals/flows-triggers-modal.js';
-import '../modals/flows-tool-create-modal.js';
 import '../modals/editor-tools.js';
 import '../modals/flows-code-node-drop-modal.js';
 import '../modals/flows-code-modal.js';

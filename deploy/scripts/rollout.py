@@ -110,7 +110,7 @@ def workloads(manifest: str) -> dict[str, Workload]:
         if not name:
             raise ValueError("Unnamed deployment")
         component = obj["metadata"].get("labels", {}).get("app.kubernetes.io/component")
-        if component not in ("application", "worker", "gpu-inference") and name != "router":
+        if component not in ("application", "worker", "gpu-inference") and name not in ("router", "router-applications"):
             continue
         if name in result:
             raise ValueError(f"Duplicate deployment: {name}")
@@ -140,9 +140,11 @@ def groups(
         {"router", "realtime", "secrets", "browser", "voice"},
         gpu | {"sync", "geo", "office"},
         {"wiki", "worktracker", "search", "flows", "rag"},
-        pending - workers - {"frontend"},
+        pending - workers - {"frontend", "router-applications"},
         workers - {"scheduler"},
         {"frontend", "scheduler"},
+        # A new reader revision is ready only after the publisher has produced a live snapshot.
+        {"router-applications"},
     ):
         for batch in batches(group & pending, target):
             pending.difference_update(batch)

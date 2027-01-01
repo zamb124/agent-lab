@@ -2393,7 +2393,7 @@
     {
       "name": "tools.flows_patch_flow",
       "title": "flows_patch_flow",
-      "description": "Предлагает изменение агента (name, description, tags, variables). В режиме propose показывает карточку, возвращает changed_fields и pending_action_id без записи правок. Только после подтверждения пользователя можно вызвать apply с тем же pending_action_id.",
+      "description": "В редакторе после flows_read_context предложи name, description или tags через propose. Пользователь решает во вкладке, applied_to_draft не публикует. Вне редактора также доступны variables. Только там после подтверждения используй apply с pending_action_id.",
       "execution_mode": "async",
       "input_schema": {
         "additionalProperties": false,

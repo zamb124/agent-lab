@@ -215,6 +215,12 @@ class GoogleDocsClient:
         """GET /v1/documents/{documentId} — полная структура документа."""
         return await self._request("GET", f"{self._docs_base}/{document_id}")
 
+    async def get_title(self, document_id: str) -> str | None:
+        """Only request the title and the key needed to verify the response."""
+        doc = await self._request("GET", f"{self._docs_base}/{document_id}?fields=documentId,title")
+        title = doc.get("title")
+        return title if doc.get("documentId") == document_id and isinstance(title, str) else None
+
     async def read_as_text(self, document_id: str) -> str:
         """Читает документ и извлекает plain-text из JSON-структуры."""
         doc = await self.get_document(document_id)

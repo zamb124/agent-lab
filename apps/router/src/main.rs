@@ -1,4 +1,4 @@
-//! Linnex AI Router. The control plane owns identity, route policy and charging.
+//! Linnex AI Router. Admission, transport and receipt recovery share one operation identity.
 mod admission;
 mod gateway;
 mod metrics;

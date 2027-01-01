@@ -14,6 +14,7 @@ from apps.flows.src.state.cancellation import FlowCancelled
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.tools.flows.agent_skill_tools import read_agent_skill_reference
+from core.a2a.client_tools import ClientToolOutcome
 from core.clients.llm import LLMToolCall
 from core.errors import ToolExecutionError
 from core.types import JsonObject
@@ -86,7 +87,8 @@ async def test_llm_runner_returns_tool_error_by_default(app, unique_id: str, di)
     restored = state.model_copy(deep=True)
     call = LLMToolCall(name="fail_tool", id="tc1", arguments={})
     out = await runner._execute_single_tool(call, state)
-    assert out["is_error"]
+    assert out["raised"] is True
+    assert out["outcome"] == ClientToolOutcome.ERROR
     assert "incomplete" not in state.variables
     replayed = await runner._execute_single_tool(call, restored)
     assert replayed == out

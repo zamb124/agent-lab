@@ -360,10 +360,10 @@ export interface WikiCommentCreatePayload {
 }
 
 /**
- * Payload событий комментариев.
+ * A company broadcast identifies the thread. Reading the text requires page access.
  */
 export interface WikiCommentEventPayload {
-    "comment": WikiComment;
+    "comment": WikiCommentRef;
     [key: string]: unknown;
 }
 
@@ -371,6 +371,15 @@ export interface WikiCommentEventPayload {
  * WikiCommentIdPayload
  */
 export interface WikiCommentIdPayload {
+    "wiki_comment_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * WikiCommentRef
+ */
+export interface WikiCommentRef {
+    "wiki_page_id": string;
     "wiki_comment_id": string;
     [key: string]: unknown;
 }
@@ -920,6 +929,7 @@ export interface WikiEventMap {
     "wiki/backlinks/list_requested": PlatformCommandEventPayload,
     "wiki/backlinks/list_succeeded": PlatformCommandEventPayload,
     "wiki/comment/created": WikiCommentEventPayload,
+    "wiki/comment/deleted": WikiCommentEventPayload,
     "wiki/comment/resolved": WikiCommentEventPayload,
     "wiki/comments/remove_failed": PlatformCommandEventPayload,
     "wiki/comments/remove_requested": PlatformCommandEventPayload,

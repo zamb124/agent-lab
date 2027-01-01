@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.src.tools.provider_schema import compile_openai_strict_parameters
+from core.files.image_region import photo_needs_image_edit
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue, require_json_object
 
@@ -35,8 +36,29 @@ class ToolPreviewResponse(StrictBaseModel):
     execution_plan: ToolPreviewExecutionPlan
 
 
-def requires_review(tool: BaseTool) -> bool:
-    return tool.confirmation_floor in {"preview", "approval"}
+def requires_review(tool: BaseTool, arguments: JsonObject | None = None) -> bool:
+    """Without arguments report the upper bound. With them decide for this invocation."""
+    if tool.confirmation_floor not in {"preview", "approval"}:
+        return False
+    if arguments is not None:
+        if tool.operation_name == "networkle_memory_import":
+            return bool(arguments.get("preview_digest"))
+        if tool.operation_name == "files_locate_image_regions":
+            sections = arguments.get("sections")
+            if not isinstance(sections, list):
+                return True
+            for section in sections:
+                items = section.get("items") if isinstance(section, dict) else None
+                if isinstance(items, list) and any(
+                    isinstance(item, dict) and photo_needs_image_edit(item.get("photo")) for item in items
+                ):
+                    return True
+            return False
+        if tool.operation_name == "tables_schema":
+            # The sandbox adds a table or a column only when both inputs are present.
+            columns = arguments.get("columns")
+            return isinstance(arguments.get("table_name"), str) and isinstance(columns, list) and bool(columns)
+    return True
 
 
 def _mask_value(value: JsonValue) -> JsonValue:
@@ -70,7 +92,7 @@ def build_tool_preview(
         resolved.update(binding_overrides)
     if model_args is not None:
         resolved.update(model_args)
-    resolved_args = require_json_object(resolved, "resolved_args")
+    resolved_args = tool.effective_arguments(require_json_object(resolved, "resolved_args"))
 
     openai_schema = tool.to_openai_schema()
     function_raw = openai_schema.get("function")
@@ -84,7 +106,7 @@ def build_tool_preview(
 
     parameters = compile_openai_strict_parameters(tool.parameters)
     confirmation_floor = tool.confirmation_floor
-    requires_approval = requires_review(tool)
+    requires_approval = requires_review(tool, resolved_args)
 
     return ToolPreviewResponse(
         model_view=ToolPreviewModelView(

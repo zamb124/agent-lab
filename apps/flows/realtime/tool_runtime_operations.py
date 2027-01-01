@@ -17,6 +17,7 @@ from apps.flows.src.runners.capability_context import (
     inherit_execution_context,
 )
 from apps.flows.src.runners.tool_context_view import build_tool_context_view
+from apps.flows.src.runners.tool_manifest import scoped_program
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.state import ExecutionState
@@ -122,7 +123,13 @@ async def execute_graph_tool(
         async with capability_context(payload.context):
             await TaskCancellation(claims.company_id, claims.task_id, di.redis_client).check(user_id=claims.user_id)
             try:
-                tool = await di.tool_registry.materialize({"tool_id": payload.tool_id})
+                if payload.tool_id in builtin_tool_ids():
+                    tool = di.tool_registry.require_builtin(payload.tool_id)
+                else:
+                    stored = await scoped_program(
+                        di.redis_client, claims.company_id, claims.tool_scope, payload.tool_id,
+                    )
+                    tool = await di.tool_registry.materialize(stored)
             except ValueError:
                 raise_not_found(LookupError(f"Unknown tool {payload.tool_id!r}"))
             if payload.tool_id in builtin_tool_ids() and not tool.listed_in_platform_tool_docs:

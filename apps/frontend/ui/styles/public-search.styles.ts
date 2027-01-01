@@ -214,11 +214,12 @@ export const publicSearchPageStyles = css`
     .conversation + .start-over { position: absolute; right: 0; top: 0; }
     @media (min-width: 961px) {
         .question[data-root="true"] {
-            display: flex;
-            flex-direction: row-reverse;
-            justify-content: space-between;
-            gap: var(--space-5);
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            column-gap: var(--space-5);
         }
+        .question[data-root="true"] nav { grid-area: 1 / 2; }
+        .question[data-root="true"] .resolved-query { grid-column: 1 / -1; }
     }
     .sources-panel { scroll-margin-top: 10rem; }
     .sources-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--space-1); }
@@ -247,6 +248,7 @@ export const publicSearchPageStyles = css`
         color: var(--text-secondary);
         font-size: var(--text-ui);
     }
+    .resolved-query[role="status"] { text-wrap: balance; }
     .question-title .icon-tool { flex: none; }
     .answer-actions {
         border-top: 1px solid var(--border-default);

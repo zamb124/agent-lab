@@ -132,6 +132,7 @@ TABLES.declare(
     "Lists named SQL tables inside a DataTable file_id (schema snapshot, not row dump).",
     TablesFileIdArgs,
     _snapshot,
+    effects=("read",),
 )
 TABLES.declare(
     "schema",
@@ -163,6 +164,7 @@ TABLES.declare(
     "Runs one SELECT/INSERT/UPDATE/DELETE against user tables of a DataTable file_id. DDL, ATTACH, PRAGMA and multiple statements are forbidden.",
     TablesQueryArgs,
     _query,
+    effects=("read",),
 )
 TABLES.declare(
     "insert",
@@ -170,6 +172,8 @@ TABLES.declare(
     "Inserts rows into a named table of a DataTable file_id. Returns new row_id values.",
     TablesInsertArgs,
     _insert,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 TABLES.declare(
     "update",
@@ -177,6 +181,8 @@ TABLES.declare(
     "Updates one row of a DataTable by row_id.",
     TablesUpdateArgs,
     _update,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 TABLES.declare(
     "delete_rows",
@@ -184,4 +190,6 @@ TABLES.declare(
     "Deletes rows by row_id from a named table of a DataTable file_id.",
     TablesDeleteRowsArgs,
     _delete_rows,
+    effects=("delete",),
+    confirmation_floor="approval",
 )

@@ -33,7 +33,6 @@ import '../../../../apps/flows/ui/modals/flows-raw-json-modal.js';
 import '../../../../apps/flows/ui/modals/flows-sessions-modal.js';
 import '../../../../apps/flows/ui/modals/flows-span-details-modal.js';
 import '../../../../apps/flows/ui/modals/flows-state-modal.js';
-import '../../../../apps/flows/ui/modals/flows-tool-create-modal.js';
 import '../../../../apps/flows/ui/modals/flows-tracing-modal.js';
 import '../../../../apps/flows/ui/modals/flows-trigger-editor-modal.js';
 import '../../../../apps/flows/ui/modals/flows-triggers-modal.js';
@@ -74,7 +73,6 @@ const dialogs: ReadonlyArray<readonly [string, string]> = [
     ['flows.sessions', 'flows-sessions-modal'],
     ['flows.span_details', 'flows-span-details-modal'],
     ['flows.state', 'flows-state-modal'],
-    ['flows.tool_create', 'flows-tool-create-modal'],
     ['flows.tracing', 'flows-tracing-modal'],
     ['flows.trigger_editor', 'flows-trigger-editor-modal'],
     ['flows.triggers', 'flows-triggers-modal'],

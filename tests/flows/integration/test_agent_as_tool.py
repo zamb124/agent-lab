@@ -360,17 +360,10 @@ class TestToolRegistryInline:
             await di.tool_registry.materialize("ask_user")
 
     @pytest.mark.asyncio
-    async def test_builtin_tools_in_repository(self, app):
-        """Builtin tools резолвятся из in-process registry объектной формой без code.
-
-        Канон inline-архитектуры: builtins зарегистрированы в процессе (builtin_tools()),
-        DB-ряд ToolReference им не нужен — materialize возвращает registered builtin.
-        """
-        di = app.state.di
-        for builtin_id in ("calculator", "local_read"):
-            tool = await di.tool_registry.materialize({"tool_id": builtin_id})
-            assert tool is not None, f"{builtin_id} обязан резолвиться из registry"
-            assert tool.name == builtin_id
+    async def test_runtime_requires_local_program_even_for_platform_names(self, app):
+        for tool_id in ("calculator", "local_read"):
+            with pytest.raises(ValueError, match="requires 'code'"):
+                await app.state.di.tool_registry.materialize({"tool_id": tool_id})
 
 
 class TestFilesPassingToSubnode:

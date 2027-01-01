@@ -12,6 +12,9 @@ from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.code_api import ExecuteResponse, ValidateResponse
+from apps.flows.src.runners.remote import active_debug
+from apps.flows.src.tools.code_tool import CodeTool
+from apps.flows.src.tools.programs import snapshot_tool, tool_source
 from apps.frontend.di import FrontendDi
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityManifest, CodeValidationRequest
 from core.capabilities.debug import (
@@ -28,11 +31,13 @@ from core.capabilities.debug import (
 )
 from core.capabilities.models import function_sandbox_policy
 from core.clients.sandbox_client import SandboxClient
+from core.context import require_active_company
 from core.models.identity_models import Company
 from core.models.sandbox_month import SandboxMonth
 from core.types import JsonObject, require_json_array, require_json_object
 from scripts.testing.sandbox_kata import warm_guest
 from tests.fixtures.auth import set_test_company_member_roles
+from tests.flows.fixtures.state import workflow_state
 from tests.sandbox.debug_samples import (
     DEBUG_SOURCES,
     EXCEPTION_SOURCES,
@@ -79,6 +84,53 @@ async def debug_session(flows_client: AsyncClient, auth_headers_system: dict[str
         if not run.done():
             _ = await flows_client.post(url + "debug", headers=auth_headers_system, json={**session, "action": "stop"})
             _ = await run
+
+
+@pytest.mark.sandbox_vm
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.timeout(180)
+@pytest.mark.usefixtures("flows_service", "sandbox_services")
+async def test_exact_program_pauses_in_guest_and_returns_to_direct_execution(
+    di: FlowsDi, signed_tool_actor: str, unique_id: str, language: str,
+) -> None:
+    document = await snapshot_tool({"tool_id": "calculator"})
+    source = tool_source("calculator", language)
+    line = next(i for i, text in enumerate(source.splitlines(), 1) if "return " in text)
+    document.update(code=source, language=language, tool_id="local_calculator")
+    tool = await di.tool_registry.materialize(document)
+    assert isinstance(tool, CodeTool) and tool.direct is di.tool_registry.require_builtin("calculator")
+    state = workflow_state(flow_id="test-agent", unique_id=unique_id, user_id=signed_tool_actor)
+    session = DebugSession(session_id=uuid4(), breakpoints=[line])
+    channel = DebugChannel(
+        di.node_constructor.redis_client, require_active_company().company_id, signed_tool_actor, session.session_id,
+    )
+    status = DebugCommand(session_id=session.session_id)
+    await channel.start()
+    token = active_debug.set(session)
+    try:
+        # Only the spawned call inherits the debug session.
+        run = asyncio.create_task(tool.run({"expression": "7 * 6"}, state))
+    finally:
+        active_debug.reset(token)
+    try:
+        async with asyncio.timeout(120):
+            while not (pause := (await channel.control(status)).pause):
+                assert not run.done(), run.result()
+                await asyncio.sleep(0.03)
+            assert pause.line == line and pause.remaining_ms > 0
+            assert require_json_object(pause.variables["args"])["expression"] == "7 * 6"
+            assert any(value.path == ["args", "expression"] and value.status == "value" for value in pause.values)
+            _ = await channel.control(DebugCommand(
+                session_id=session.session_id, pause_id=pause.pause_id, action="continue",
+            ))
+            assert await run == "Результат: 42"
+    finally:
+        if not run.done():
+            _ = await channel.control(DebugCommand(session_id=session.session_id, action="stop"))
+            _ = await asyncio.gather(run, return_exceptions=True)
+        await channel.close()
+    assert await tool.run({"expression": "6 * 9"}, state) == "Результат: 54"
+    assert tool.program.program_id is None
 
 
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)

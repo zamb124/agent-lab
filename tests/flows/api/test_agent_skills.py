@@ -117,7 +117,7 @@ allowed-tools: calculator
 Imported body for {unique_id}
 """
     async with company_scope(f"company_{unique_id}", unique_id, di=di):
-        imported = await AgentSkill.import_skill_md(markdown)
+        imported = await AgentSkill.create(parse_skill_md(markdown))
         assert imported.agent_skill_id == skill_id
         assert imported.tool_refs[0].tool_id == "calculator"
         await AgentSkill.delete_by_agent_skill_id(skill_id)
@@ -164,14 +164,23 @@ async def test_agent_skills_api_import(client, unique_id: str) -> None:
     markdown = f"""---
 name: {skill_id}
 description: Import via API
+allowed-tools: calculator
 ---
 
 Body via import API
 """
+    preview = await client.post(
+        "/flows/api/v1/agent-skills/import",
+        json={"markdown": markdown, "persist": False},
+    )
+    assert preview.status_code == 201, preview.text
+    refs = preview.json()["tool_refs"]
+    assert 'tools.call("calculator"' in refs[0]["code"]
     resp = await client.post(
         "/flows/api/v1/agent-skills/import",
         json={"markdown": markdown, "persist": True},
     )
+    assert resp.json()["tool_refs"] == refs
     assert resp.status_code == 201, resp.text
     assert resp.json()["agent_skill_id"] == skill_id
     delete_resp = await client.delete(f"/flows/api/v1/agent-skills/{skill_id}")

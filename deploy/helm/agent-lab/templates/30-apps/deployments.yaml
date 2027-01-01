@@ -79,6 +79,7 @@ spec:
                   key: {{ $secret }}
                   optional: true
             {{- end }}
+            {{- include "agentlab.routerPublication" $ | nindent 12 }}
             {{- with $.Values.router.identitySecretName }}
             - name: ROUTER_CATALOG_REVISION
               value: {{ include "agentlab.routerCatalogRevision" $ | quote }}

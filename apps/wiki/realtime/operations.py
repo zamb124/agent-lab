@@ -785,6 +785,21 @@ async def op_pages_comment_create(
         raise WsCommandError("forbidden", "No access to page", error_code='forbidden') from exc
 
 
+async def op_comments_get(
+    payload: WikiCommentIdPayload, *, user: User, di: Di,
+) -> WikiComment:
+    _ = user
+    scope = await _scope(di)
+    try:
+        return await di.wiki_service.get_comment(
+            scope.company_id, scope.namespace, scope.user_id, payload.wiki_comment_id,
+        )
+    except PlatformNotFoundError as exc:
+        raise_not_found(exc)
+    except PlatformAccessDeniedError as exc:
+        raise_forbidden(exc)
+
+
 async def op_comments_resolve(
     payload: WikiCommentResolvePayload,
     *,
@@ -803,6 +818,8 @@ async def op_comments_resolve(
         )
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
+    except PlatformAccessDeniedError as exc:
+        raise_forbidden(exc)
 
 
 async def op_comments_remove(
@@ -819,6 +836,8 @@ async def op_comments_remove(
         )
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
+    except PlatformAccessDeniedError as exc:
+        raise_forbidden(exc)
 
 
 async def op_search_run(

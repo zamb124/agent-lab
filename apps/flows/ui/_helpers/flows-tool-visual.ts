@@ -2,6 +2,7 @@
  * Визуальная мета для ToolReference на канвасе и в списках (иконка + category как у типов нод).
  */
 
+import { normalizeToolRef } from './flows-tool-ref.js';
 import { getNodeTypeMeta } from './node-icons.js';
 import { isPlainObject } from './flows-resolvers.js';
 import { isFlowCodeLanguage } from './flows-code-languages.js';
@@ -42,20 +43,6 @@ export function getToolLabel(ref: unknown) {
 }
 
 /**
- * @param {unknown} raw
- * @returns {{ tool_id: string } & Record<string, unknown> | null}
- */
-export function normalizeToolRef(raw: unknown) {
-    if (typeof raw === 'string' && raw.length > 0) {
-        return { tool_id: raw };
-    }
-    if (!isPlainObject(raw)) return null;
-    const tid = raw.tool_id;
-    if (typeof tid !== 'string' || tid.length === 0) return null;
-    return raw;
-}
-
-/**
  * @param {unknown} ref — нормализованный tool ref
  * @returns {{ icon: string, category: string }}
  */
@@ -90,7 +77,7 @@ export function getToolRefVisualMeta(ref: unknown) {
     const code = ref.code;
     if (typeof code === 'string' && code.trim().length > 0) {
         const hasPrompt = typeof ref.prompt === 'string' && ref.prompt.trim().length > 0;
-        const isLlmShape = t === 'llm_node' || hasPrompt || (Array.isArray(ref.tools) && ref.tools.length > 0);
+        const isLlmShape = t === 'llm_node' || hasPrompt;
         if (!isLlmShape) {
             return CODE_NODE_META;
         }
@@ -122,8 +109,8 @@ export function normalizedLlmToolsForCanvas(node: unknown) {
     if (!Array.isArray(raw)) return [];
     const out = [];
     for (const item of raw) {
-        const n = normalizeToolRef(item);
-        if (n) out.push(n);
+        if (typeof item === 'string' ? !item : !isPlainObject(item) || !item.tool_id) continue;
+        out.push(normalizeToolRef(item).raw);
     }
     return out;
 }

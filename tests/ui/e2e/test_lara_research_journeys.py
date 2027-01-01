@@ -1,6 +1,7 @@
 """Public search, skill resources and chat cards from the Lara drawer."""
 
 import pytest
+from httpx2 import AsyncClient
 from playwright.async_api import expect
 
 from core.clients.pravo import PravoClient
@@ -8,6 +9,7 @@ from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClient
 from core.types import JsonObject, require_json_object
 from tests.fixtures.auth import service_client_asgi_auth_context
+from tests.fixtures.office_files import download_flow_file
 from tests.flows.agent_skills_harness import text_response, tool_rows
 from tests.networkle.analysis_helpers import note_analysis_responses
 from tests.ui.e2e.lara_e2e_helpers import LARA_CHAT, LaraChat
@@ -42,7 +44,9 @@ async def test_lara_card(chat: LaraChat) -> None:
 
 
 @pytest.mark.network
-async def test_lara_web_read(chat: LaraChat) -> None:
+async def test_lara_web_read(
+    chat: LaraChat, flows_client_http: AsyncClient, auth_headers_system: dict[str, str],
+) -> None:
     args: JsonObject = {"url": "https://linnex.io/blog/ai-agent-code", "max_markdown_chars": 50_000}
     result = await chat(
         _WEB, "Сохрани снимок статьи о коде агента и проверь текст.", "Снимок готов. В статье есть пример на Python.",
@@ -52,7 +56,10 @@ async def test_lara_web_read(chat: LaraChat) -> None:
     for name, field in (("browser_page_markdown", "markdown"), ("browser_page_snapshot", "text")):
         content = result[name][field]
         assert isinstance(content, str) and "Sandbox" in content and "Python" in content
-    assert result["browser_page_snapshot"]["file_id"]
+    file_id = result["browser_page_snapshot"]["file_id"]
+    assert isinstance(file_id, str)
+    saved = await download_flow_file(flows_client_http, auth_headers_system, file_id)
+    assert b"Sandbox" in saved and b"Python" in saved
 
 
 @pytest.mark.network
@@ -80,24 +87,28 @@ async def test_lara_catalog_search(chat: LaraChat, unique_id: str, auth_headers_
         rag_create_namespace={"name": namespace, "description": "Поиск по документу"},
     )
     act = tool_rows(catalog["pravo_catalog_search"]["items"])[0]
-    # Exercise the live catalogue and the indexed route independently of the
-    # large remote full-text download. Index the actual title returned above.
-    title, digest = act["title"], act["document_hash"]
-    assert isinstance(title, str) and isinstance(digest, str)
-    doc_id = PravoClient.rag_document_id(digest)
-    with service_client_asgi_auth_context(auth_headers_system):
-        _ = await RagClient(ServiceClient()).ingest_text(
-            namespace, title, document_name="act", document_id=doc_id,
-            metadata={"collection_id": "acts", "document_id": doc_id},
-        )
+    assert act["title"] and act["document_hash"]
+    # Search a fixed reference from the service integration suite, independent of catalogue ranking.
+    digest = "007c57b8a5c11e0eb8e77ae8e75586909c5a0e5fb9ab0d295b8acc3344ac4ccf"
     result = await chat(
-        skills, "Найди в индексе название первого документа.", "Нашла фрагмент документа.",
-        pravo_document_rag_search={"namespace_id": namespace, "collection_id": "acts", "document_ref": act["document_hash"],
-                                   "query": act["title"], "limit": 3},
+        skills, "Загрузи указанный акт по идентификатору и найди в нём статьи.", "Нашла фрагмент документа.",
+        pravo_document_rag_search={"namespace_id": namespace, "collection_id": "acts", "document_ref": digest,
+                                   "query": "статья", "limit": 3},
     )
     found = result["pravo_document_rag_search"]
-    assert found["document_ingested"] is False and found["pravo_document_hash"] == digest
-    assert title in str(tool_rows(found["results"])[0]["content"])
+    assert found["document_ingested"] is True and found["pravo_document_hash"] == digest
+    document = tool_rows(found["documents"])[0]
+    doc_id = PravoClient.rag_document_id(digest)
+    assert document["rag_document_id"] == doc_id and document["indexed_into_rag_this_call"] is True
+    with service_client_asgi_auth_context(auth_headers_system):
+        actual = await RagClient(ServiceClient()).get_namespace_document_content(namespace, doc_id)
+    assert actual.document_id == doc_id and actual.chunks_count > 0
+    hits = tool_rows(found["results"])
+    assert any(
+        isinstance(hit["content"], str) and len(hit["content"]) > 80
+        and hit["content"] not in actual.document_name and hit["content"] in actual.markdown
+        for hit in hits
+    )
 
 
 async def test_lara_analysis(chat: LaraChat, unique_id: str) -> None:
@@ -113,6 +124,10 @@ async def test_lara_analysis(chat: LaraChat, unique_id: str) -> None:
     assert contact in str(require_json_object(note["analyze"])["entities"])
     key: JsonObject = {"note_id": note["entity_id"]}
     ref: JsonObject = {"entity_id": note["entity_id"]}
+    chat.targets = {
+        name: {"note_id": title}
+        for name in ("networkle_discard_analysis_draft", "networkle_analyze_note_text", "networkle_apply_analysis_draft")
+    }
     declined = await chat(
         skills, "Отклони предложенный разбор и проверь заметку.", "Черновик разбора удалён.",
         networkle_discard_analysis_draft=key, networkle_get_entity=ref,
@@ -123,6 +138,12 @@ async def test_lara_analysis(chat: LaraChat, unique_id: str) -> None:
         skills, "Проанализируй текст заметки заново.", "Повторный разбор готов.", (model,), networkle_analyze_note_text=key,
     )
     assert contact in str(analysis["networkle_analyze_note_text"]["analyze"])
+    preview = await chat(
+        skills, "Покажи черновик до сохранения.", "В заметке есть черновик разбора.",
+        networkle_get_entity=ref,
+    )
+    entity = str(preview["networkle_get_entity"]["entity"])
+    assert "ai_analysis_draft" in entity and contact in entity and "ai_analysis_applied_at" not in entity
     applied = await chat(
         skills, "Подтверждаю разбор. Сверь изменения.", "Разбор применён.",
         networkle_apply_analysis_draft=key, networkle_get_entity=ref,

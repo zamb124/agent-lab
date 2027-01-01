@@ -65,6 +65,7 @@ work_board_list = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkBoardListArgs,
+    effects=["read"],
 )
 
 
@@ -76,6 +77,7 @@ work_board_get = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkBoardGetArgs,
+    effects=["read"],
 )
 
 
@@ -87,6 +89,8 @@ work_board_create = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkBoardCreateArgs,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 
 
@@ -98,4 +102,6 @@ work_board_update = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkBoardUpdateArgs,
+    effects=["update"],
+    confirmation_floor="preview",
 )

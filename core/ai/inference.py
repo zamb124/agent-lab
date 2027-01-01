@@ -146,6 +146,7 @@ async def invoke(
 def _intent(method: Method, model: str, purpose: Purpose,
             content_type: str, body: bytes, target_generation: str | None = None, units: int | None = None,
             provider: str = PROVIDER_INFERENCE, byok: bool = False, balance_scope: CompanyScope | None = None) -> Intent:
+    publication = None
     if balance_scope is not None:
         if not byok or method != "balance" or purpose != "balance":
             raise ValueError("Expected BYOK balance operation")
@@ -156,10 +157,12 @@ def _intent(method: Method, model: str, purpose: Purpose,
             raise ValueError("Missing inference principal")
         company = context.active_company.company_id
         principal = str(context.user.user_id)
+        publication = context.visitor_scope
     else:
         company = SYSTEM_COMPANY_ID
         principal = purpose
     intent = Intent(
+        publication=publication,
         exp=execution_token_exp(30), audience="router.inference", company=company, principal=principal,
         provider=provider, byok=byok, method=method, model=model, purpose=purpose, target_generation=target_generation, units=units,
         attempt=uuid4().hex, digest=inference_digest(content_type, body),

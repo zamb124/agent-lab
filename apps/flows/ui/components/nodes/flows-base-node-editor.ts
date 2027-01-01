@@ -101,6 +101,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         dataflowNode: { type: Object },
         /** Редактирование вложенного tool: без смены node id */
         embedded: { type: Boolean, reflect: true },
+        toolMode: { type: Boolean },
         /** Agent Focus Studio: full-bleed секции без floating chrome */
         focusMode: { type: Boolean, reflect: true },
         /** Секция studio: prompt | model | memory | skills_tools | advanced */
@@ -120,6 +121,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
     declare previewExecutionState: Record<string, unknown> | null;
     declare dataflowNode: Record<string, unknown> | null;
     declare embedded: boolean;
+    declare toolMode: boolean;
     declare focusMode: boolean;
     declare focusSection: string;
     declare _stateDraft: string | null;
@@ -475,6 +477,7 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         this.previewExecutionState = null;
         this.dataflowNode = null;
         this.embedded = false;
+        this.toolMode = false;
         this.focusMode = false;
         this.focusSection = 'prompt';
         this._mappingTab = 'input';
@@ -511,8 +514,10 @@ export class FlowsBaseNodeEditor extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
-        void this._exceptionAbsorbAllowNamesOp.run({});
-        void this._executionLimitsOp.run({});
+        if (!this.toolMode) {
+            void this._exceptionAbsorbAllowNamesOp.run({});
+            void this._executionLimitsOp.run({});
+        }
         queueMicrotask(() => this._placeNodeRunControl());
         requestAnimationFrame(() => this._placeNodeRunControl());
     }
@@ -1228,20 +1233,20 @@ export class FlowsBaseNodeEditor extends PlatformElement {
         const cfg = this.nodeConfig;
         const description = typeof cfg?.description === 'string' ? cfg.description : '';
         const tags = Array.isArray(cfg?.tags) ? cfg.tags : [];
-        const policy = cfg?.incoming_policy === 'all' ? 'all' : 'any';
-        const files: readonly unknown[] = Array.isArray(cfg?.files) ? cfg.files : [];
-        const visitsCap = this._graphMaxIterationsCap();
-        const idLabel = this.t('base_node_editor.node_id');
+        const idLabel = this.toolMode ? this.t('tool_settings.id') : this.t('base_node_editor.node_id');
         return html`
             <div class="section">
                 <div class="section-title">${this.t('base_node_editor.section_basic')}</div>
                 <div class="field">
                     <platform-field
                         type="string"
-                        mode="view"
+                        mode=${this.toolMode ? 'edit' : 'view'}
                         .label=${idLabel}
-                        .hint=${this.t('base_node_editor.node_id_hint')}
-                        .value=${this.nodeId}
+                        .hint=${this.toolMode ? this.t('tool_settings.id_hint') : this.t('base_node_editor.node_id_hint')}
+                        .value=${this.toolMode ? cfg?.node_id : this.nodeId}
+                        @change=${(e: CustomEvent) => {
+                            if (this.toolMode) this._emitPatch({ node_id: String(e.detail.value ?? '').trim() });
+                        }}
                     ></platform-field>
                 </div>
                 <div class="field">
@@ -1278,88 +1283,98 @@ export class FlowsBaseNodeEditor extends PlatformElement {
                         @change=${this._onTags}
                     ></platform-field>
                 </div>
-                ${this.flowNodeType === 'resource' ? nothing : html`
-                <div class="field">
-                    ${renderAttachmentField({
-                        label: this.t('base_node_editor.files_section'),
-                        hint: this.t('base_node_editor.files_section_hint'),
-                        attachLabel: this.t('base_node_editor.attach_file'),
-                        removeLabel: this.t('base_node_editor.files_remove'),
-                        files,
-                        busy: this._fileUpload.busy,
-                        onChange: this._onUploadFile,
-                        onOpen: file => this.openFile(file, { source: 'flows_node_file_ref' }),
-                        onRemove: index => this._onRemoveFile(index),
-                    })}
-                </div>
-                `}
-                ${this.flowNodeType === 'resource' ? nothing : html`
-                <div class="field">
-                    <platform-field
-                        type="enum"
-                        mode="edit"
-                        .label=${this.t('base_node_editor.incoming_policy')}
-                        .hint=${this.t('base_node_editor.incoming_policy_hint')}
-                        .value=${policy}
-                        .config=${this._incomingPolicyEnumConfig()}
-                        @change=${this._onPolicy}
-                    ></platform-field>
-                </div>
-                `}
-                <div class="field">
-                    <platform-field
-                        type="integer"
-                        mode="edit"
-                        .label=${this.t('base_node_editor.node_timeout_seconds')}
-                        .hint=${this.t('base_node_editor.node_timeout_hint')}
-                        .value=${typeof cfg?.node_timeout_seconds === 'number' ? cfg.node_timeout_seconds : null}
-                        @change=${this._onNodeTimeout}
-                    ></platform-field>
-                </div>
-                ${visitsCap === null ? html`
-                <div class="field">
-                    <span class="field-label">${this.t('base_node_editor.max_visits_per_run')}</span>
-                    ${typeof this._executionLimitsOp.error === 'string' && this._executionLimitsOp.error.length > 0
-                        ? html`<div class="field-hint">${this._executionLimitsOp.error}</div>`
-                        : html`<platform-spinner></platform-spinner>`}
-                </div>
-                ` : html`
-                <div class="field">
-                    <platform-field
-                        type="integer"
-                        mode="edit"
-                        .label=${this.t('base_node_editor.max_visits_per_run')}
-                        .hint=${this.t('base_node_editor.max_visits_per_run_hint')}
-                        .value=${typeof cfg?.max_visits_per_run === 'number' ? cfg.max_visits_per_run : null}
-                        @change=${this._onMaxVisitsPerRun}
-                    ></platform-field>
-                </div>
-                `}
-                <div class="field">
-                    <div class="exception-response-head">
-                        <span class="field-label">${this.t('base_node_editor.exception_as_response')}</span>
-                        <platform-help-hint
-                            label=${this.t('base_node_editor.exception_as_response_help_label')}
-                            text=${this.t('base_node_editor.exception_as_response_hint')}
-                        ></platform-help-hint>
-                        <platform-switch aria-label=${this.t('base_node_editor.exception_as_response')}
-                            size="sm"
-                            ?checked=${cfg?.exception_as_response === true}
-                            @change=${this._onExceptionAsResponse}
-                        ></platform-switch>
-                    </div>
-                </div>
-                ${cfg?.exception_as_response === true ? html`
-                <div class="field">
-                    ${this._renderExceptionAllowTypesControls(cfg)}
-                </div>
-                ` : ''}
+                ${this.toolMode ? nothing : this._renderNodeSettings()}
             </div>
         `;
     }
 
+    private _renderNodeSettings() {
+        const cfg = this.nodeConfig;
+        const policy = cfg?.incoming_policy === 'all' ? 'all' : 'any';
+        const files: readonly unknown[] = Array.isArray(cfg?.files) ? cfg.files : [];
+        const visitsCap = this._graphMaxIterationsCap();
+        return html`
+            ${this.flowNodeType === 'resource' ? nothing : html`
+            <div class="field">
+                ${renderAttachmentField({
+                    label: this.t('base_node_editor.files_section'),
+                    hint: this.t('base_node_editor.files_section_hint'),
+                    attachLabel: this.t('base_node_editor.attach_file'),
+                    removeLabel: this.t('base_node_editor.files_remove'),
+                    files,
+                    busy: this._fileUpload.busy,
+                    onChange: this._onUploadFile,
+                    onOpen: file => this.openFile(file, { source: 'flows_node_file_ref' }),
+                    onRemove: index => this._onRemoveFile(index),
+                })}
+            </div>
+            `}
+            ${this.flowNodeType === 'resource' ? nothing : html`
+            <div class="field">
+                <platform-field
+                    type="enum"
+                    mode="edit"
+                    .label=${this.t('base_node_editor.incoming_policy')}
+                    .hint=${this.t('base_node_editor.incoming_policy_hint')}
+                    .value=${policy}
+                    .config=${this._incomingPolicyEnumConfig()}
+                    @change=${this._onPolicy}
+                ></platform-field>
+            </div>
+            `}
+            <div class="field">
+                <platform-field
+                    type="integer"
+                    mode="edit"
+                    .label=${this.t('base_node_editor.node_timeout_seconds')}
+                    .hint=${this.t('base_node_editor.node_timeout_hint')}
+                    .value=${typeof cfg?.node_timeout_seconds === 'number' ? cfg.node_timeout_seconds : null}
+                    @change=${this._onNodeTimeout}
+                ></platform-field>
+            </div>
+            ${visitsCap === null ? html`
+            <div class="field">
+                <span class="field-label">${this.t('base_node_editor.max_visits_per_run')}</span>
+                ${typeof this._executionLimitsOp.error === 'string' && this._executionLimitsOp.error.length > 0
+                    ? html`<div class="field-hint">${this._executionLimitsOp.error}</div>`
+                    : html`<platform-spinner></platform-spinner>`}
+            </div>
+            ` : html`
+            <div class="field">
+                <platform-field
+                    type="integer"
+                    mode="edit"
+                    .label=${this.t('base_node_editor.max_visits_per_run')}
+                    .hint=${this.t('base_node_editor.max_visits_per_run_hint')}
+                    .value=${typeof cfg?.max_visits_per_run === 'number' ? cfg.max_visits_per_run : null}
+                    @change=${this._onMaxVisitsPerRun}
+                ></platform-field>
+            </div>
+            `}
+            <div class="field">
+                <div class="exception-response-head">
+                    <span class="field-label">${this.t('base_node_editor.exception_as_response')}</span>
+                    <platform-help-hint
+                        label=${this.t('base_node_editor.exception_as_response_help_label')}
+                        text=${this.t('base_node_editor.exception_as_response_hint')}
+                    ></platform-help-hint>
+                    <platform-switch aria-label=${this.t('base_node_editor.exception_as_response')}
+                        size="sm"
+                        ?checked=${cfg?.exception_as_response === true}
+                        @change=${this._onExceptionAsResponse}
+                    ></platform-switch>
+                </div>
+            </div>
+            ${cfg?.exception_as_response === true ? html`
+            <div class="field">
+                ${this._renderExceptionAllowTypesControls(cfg)}
+            </div>
+            ` : ''}
+        `;
+    }
+
     _shouldShowPinnedResourcesSection() {
-        return this.flowNodeType !== 'resource';
+        return !this.toolMode && this.flowNodeType !== 'resource';
     }
 
     _renderResources() {

@@ -1,9 +1,11 @@
 """Control boundary after authorization. Caller identity and prices never come from the payload."""
 
+import json
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from uuid import UUID
 
+from linnex_native import router_image_error
 from pydantic import Field, StrictBool, model_validator
 
 from core.billing.router import (
@@ -101,6 +103,7 @@ class RouterCall(StrictBaseModel):
     request_digest: Digest
     wire_digest: Digest | None = None
     inference_digest: Digest | None = None
+    free_receipt_digest: Digest | None = None
     idempotency_digest: Digest | None
     endpoint: Identifier
     api_version: str | None
@@ -126,55 +129,9 @@ class RouterCall(StrictBaseModel):
 
     def check_image_parameters(self, parameters: JsonObject) -> None:
         """Check only bounded dimensions from Router, never the prompt or file content."""
-        dimensions = self.pricing_dimensions
-        if self.endpoint == "images/edits":
-            if "mask" in self.fields or "input_fidelity" in self.fields:
-                raise UnsupportedImageParameter("image")
-            images = dimensions.get("input_images")
-            rule = parameters.get("image")
-            if not isinstance(rule, dict):
-                raise UnsupportedImageParameter("image")
-            lo, hi = rule.get("min"), rule.get("max")
-            if type(lo) is not int or type(hi) is not int or type(images) is not int or not lo <= images <= hi:
-                raise UnsupportedImageParameter("image")
-            min_edge, max_pixels = rule.get("min_edge"), rule.get("max_pixels")
-            shortest, largest = dimensions.get("smallest_input_edge"), dimensions.get("largest_input_pixels")
-            if type(min_edge) is int and (type(shortest) is not int or shortest < min_edge):
-                raise UnsupportedImageParameter("min_edge")
-            if type(max_pixels) is int and (type(largest) is not int or not 0 < largest <= max_pixels):
-                raise UnsupportedImageParameter("max_pixels")
-        count = dimensions.get("images")
-        if type(count) is not int or not 1 <= count <= 10:
-            raise UnsupportedImageParameter("n")
-        if "size" in self.fields and ("resolution" in self.fields or "aspect_ratio" in self.fields):
-            raise UnsupportedImageParameter("size")
-        for name in _IMAGE_FIELDS:
-            value = count if name == "n" else dimensions.get(name)
-            if name != "n" and name not in self.fields:
-                continue
-            rule = parameters.get(name)
-            if name == "n" and rule is None and count == 1:
-                continue
-            if name == "size" and isinstance(value, str) and "x" not in value:
-                rule = parameters.get("resolution")
-            if not isinstance(rule, dict):
-                raise UnsupportedImageParameter(name)
-            if rule.get("type") == "enum":
-                values = rule.get("values")
-                if isinstance(value, str) and isinstance(values, list) and value in values:
-                    continue
-            elif rule.get("type") == "range":
-                minimum, maximum = rule.get("min"), rule.get("max")
-                if type(minimum) is int and type(maximum) is int and type(value) is int and minimum <= value <= maximum:
-                    continue
-            elif rule.get("type") == "boolean":
-                if name == "seed" and type(value) is int:
-                    continue
-                if name == "size" and isinstance(value, str):
-                    width, _, height = value.partition("x")
-                    if all(part.isascii() and part.isdecimal() and int(part) > 0 for part in (width, height)):
-                        continue
-            raise UnsupportedImageParameter(name)
+        projection = json.dumps([self.fields, self.pricing_dimensions, parameters], separators=(",", ":"), allow_nan=False)
+        if error := router_image_error(self.endpoint == "images/edits", projection):
+            raise UnsupportedImageParameter(error)
 
     def permitted_by(self, policy: RouterKeyPolicy) -> bool:
         return all(policy.allows(model, self.endpoint) for model in (self.chain.models if self.chain else [self.model]))

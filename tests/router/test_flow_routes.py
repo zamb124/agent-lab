@@ -3,6 +3,7 @@
 import asyncio
 from dataclasses import replace
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx2
@@ -11,6 +12,7 @@ from pydantic import SecretStr
 
 from apps.flows.di import FlowsDi
 from apps.frontend.di import FrontendDi
+from apps.frontend.services.router_catalog import refresh_catalogs
 from core.ai.company_settings.schema import CompanyAIProviders
 from core.ai.llm_config import router_connection_id
 from core.ai.models import AIModelRecord, ResolvedAIModel
@@ -19,7 +21,13 @@ from core.ai.providers import AICapability
 from core.ai.resolver import resolve_ai_model
 from core.ai.router_control import RouterControl
 from core.ai.router_flow import FlowTurn, ProxyScope, ProxyTurn, RouterTurn
-from core.ai.router_routes import RouterDeployment, RouterTarget, resolve_connection
+from core.ai.router_publication import RoutePublisher
+from core.ai.router_routes import (
+    PublicFlowGrant,
+    RouterDeployment,
+    RouterTarget,
+    resolve_connection,
+)
 from core.authz.company_grants import CompanyGrants
 from core.capabilities import tokens
 from core.clients.image_gen import ImageGenClient, ImageGenSpec
@@ -35,18 +43,28 @@ from core.config.models import (
     OpenRouterProviderConfig,
 )
 from core.files.object_store.principals import SystemPrincipal
+from core.identity.embed_sessions import public_embed_execution
+from core.internal_context_headers import (
+    HEADER_PUBLICATION,
+    HEADER_USER_ID,
+    build_internal_context_headers,
+    parse_internal_context_headers,
+)
 from core.models.billing_models import TariffPlan, UsageRecord
 from core.models.billing_resource_price import BillingResourcePrice
+from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.models.exchange_rate import ExchangeRate
 from core.models.identity_models import Company
 from core.models.router_operation import RouterOperation
-from core.types import JsonObject
+from core.types import JsonObject, parse_json_object
 from core.utils.time import utcnow
+from core.utils.tokens import get_token_service
 from tests.fixtures.auth import seed_principal
 from tests.fixtures.financial import fund_test_company
 from tests.fixtures.messages import text_message
+from tests.fixtures.router_billing import service
 from tests.router.application import CUSTOM, application_access, attach_chat_provider
-from tests.router.client import Router
+from tests.router.client import Router, published_identity, running_router
 from tests.router.media import PNG
 
 
@@ -120,7 +138,8 @@ def test_company_connections_disambiguate_identical_provider_model_and_key() -> 
 async def test_workflow_payer_and_receipt(
     scope: ProxyScope | None, mode: str, provider: str, frontend_client: httpx2.AsyncClient,
     frontend_di: FrontendDi, usd_rub_rate: ExchangeRate,
-    application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+    admission_gateway: tuple[str, RoutePublisher | None], publication_release: str,
+    router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
     platform_redis_client: RedisClient, unique_id: str,
 ) -> None:
     assert usd_rub_rate.rate == 80
@@ -142,6 +161,8 @@ async def test_workflow_payer_and_receipt(
         endpoint=origin + "/v1", egress="direct", maximum_usd=Decimal("0.01") if managed else None,
     )
     access = application_access(target, frontend_di, control)
+    application_url, access.publisher = admission_gateway
+    access.catalog_revision = publication_release
     if provider == "caila":
         assert target.adapter == "caila"
         access.llm.caila = CailaProviderConfig(base_url=target.endpoint)
@@ -234,25 +255,36 @@ async def test_workflow_payer_and_receipt(
             return exc.response.status_code
         return 200
 
-    with monkeypatch.context() as clock:
-        lock = CompanyGrants.lock
-        reached = False
+    if access.publisher is None:
+        with monkeypatch.context() as clock_patch:
+            lock = CompanyGrants.lock
+            reached = False
 
-        async def expire_under_lock(grants: CompanyGrants) -> None:
-            nonlocal reached
-            await lock(grants)
-            reached = True
-            after_expiry = tokens.execution_token_exp(600)
-            clock.setattr(tokens, "time", SimpleNamespace(time=lambda: after_expiry))
+            async def expire_under_lock(grants: CompanyGrants) -> None:
+                nonlocal reached
+                await lock(grants)
+                reached = True
+                after_expiry = tokens.execution_token_exp(600)
+                clock_patch.setattr(tokens, "time", SimpleNamespace(time=lambda: after_expiry))
 
-        clock.setattr(CompanyGrants, "lock", expire_under_lock)
-        assert await compete() == 403 and reached
-        assert not sends
-        assert not await RouterOperation.objects.filter(company_id=principal.company_id).exists()
+            clock_patch.setattr(CompanyGrants, "lock", expire_under_lock)
+            assert await compete() == 403 and reached
+            assert not sends
+            assert not await RouterOperation.objects.filter(company_id=principal.company_id).exists()
+    else:
+        assert await compete() == 403
+        assert await refresh_catalogs(access) == 1
+        assert await refresh_catalogs(access) == 0
 
     since = utcnow()
     if scope is None:
-        if managed:
+        if managed and access.publisher:
+            client = LLMClient(
+                model=target.model_id, connection_id=router_connection_id(target.provider, "rotated"),
+                base_url=target.endpoint, llm_provider=target.runtime_provider,
+                cooldowns=CandidateCooldownStore(platform_redis_client), billing=LLMClientBilling(cost_origin=target.cost_origin),
+            )
+        elif managed:
             access.llm.openrouter = OpenRouterProviderConfig(api_key="rotated", base_url=target.endpoint)
         elif builtin:
             await save_builtin()
@@ -270,8 +302,9 @@ async def test_workflow_payer_and_receipt(
         assert company is not None and company.balance == initial
         if managed:
             access.llm.openrouter = OpenRouterProviderConfig(api_key="provider-key", base_url=target.endpoint)
-        else:
-            client = await selected_client()
+        elif access.publisher:
+            assert await refresh_catalogs(access) == 1
+        client = await selected_client()
     async with principal.context():
         attempts = await asyncio.gather(*(compete() for _ in range(6)))
         assert sorted(attempts) == [200, 409, 409, 409, 409, 409]
@@ -317,7 +350,8 @@ async def test_workflow_payer_and_receipt(
 
 @pytest.mark.parametrize("mode", ["managed", "native", "builtin", "native_byok"])
 async def test_signed_images_require_correct_method_and_persist_once(
-    mode: str, di: FlowsDi, frontend_di: FrontendDi, usd_rub_rate: ExchangeRate, application_url: str,
+    mode: str, di: FlowsDi, frontend_di: FrontendDi, usd_rub_rate: ExchangeRate,
+    admission_gateway: tuple[str, RoutePublisher | None], publication_release: str,
     frontend_client: httpx2.AsyncClient,
     router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch, unique_id: str,
 ) -> None:
@@ -339,6 +373,8 @@ async def test_signed_images_require_correct_method_and_persist_once(
         maximum_usd=Decimal("0.02") if mode == "managed" else None, maximum_token_rub=Decimal(1) if mode == "native" else None,
     )
     access = application_access(target, frontend_di, control)
+    application_url, access.publisher = admission_gateway
+    access.catalog_revision = publication_release
     if native and builtin:
         edit_target = RouterTarget.model_validate({**target.model_dump(), "byok_task": "image_edit"})
         access.deployment = RouterDeployment(
@@ -380,6 +416,8 @@ async def test_signed_images_require_correct_method_and_persist_once(
             else ImageGenSpec(prompt="signed landscape", size="1024x1024"))
     try:
         _ = await AIModelRecord.set(item)
+        if access.publisher:
+            assert await refresh_catalogs(access) == 1
         async with principal.context():
             with pytest.raises(httpx2.HTTPStatusError) as denied:
                 _ = await client.generate(spec, turn=replace(turn, purpose="chat"), resolved=resolved)
@@ -423,6 +461,8 @@ async def test_signed_images_require_correct_method_and_persist_once(
                             AICapability.IMAGE_EDIT, providers=CompanyAIProviders.from_metadata(owner.metadata),
                         )
                         assert editing and editing.connection_id != resolved.connection_id
+                    if access.publisher:
+                        assert await refresh_catalogs(access) >= 1
                     edited = await client.edit(edit, turn=next_turn, resolved=editing)
                     assert edited.text == "caption"
                     _ = await di.files_service.delete(edited.file_ids[0])
@@ -439,3 +479,210 @@ async def test_signed_images_require_correct_method_and_persist_once(
             assert company.balance == Decimal("9.991" if native else "8.77")
     finally:
         _ = await AIModelRecord.delete_by_id(item.ai_model_id)
+
+
+async def test_guest_requires_live_publication_and_exact_workflow_grant(
+    frontend_client: httpx2.AsyncClient, frontend_di: FrontendDi, usd_rub_rate: ExchangeRate,
+    admission_gateway: tuple[str, RoutePublisher | None], publication_release: str,
+    router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+    platform_redis_client: RedisClient, unique_id: str,
+) -> None:
+    """A visitor spends only the published project. No company membership or sponsor credentials."""
+    assert usd_rub_rate.rate == 80
+    origin, sends, _ = router_control_url
+    principal = await seed_principal(frontend_di, unique_id=unique_id)
+    _ = await Company.objects.filter(company_id=principal.company_id).update(
+        tariff_plan=TariffPlan.BASIC, monthly_budget=0,
+    )
+    await fund_test_company(principal.company_id, 10)
+    publication = await EmbedConfig.create_if_missing(EmbedConfig(
+        embed_id=f"embed_{unique_id}", company_id=principal.company_id, flow_id="office", branch_id="main",
+        name="Public question", presentation="page", created_by=principal.user_id,
+    ))
+    issued = await frontend_client.post(
+        "/frontend/api/public/embed-page/session",
+        json={"embed_id": publication.embed_id, "origin": str(frontend_client.base_url).rstrip("/")},
+    )
+    assert issued.status_code == 200
+    signed = parse_json_object(issued.content)["token"]
+    assert isinstance(signed, str)
+    token = get_token_service().validate_token(signed)
+    assert token is not None
+    scope = public_embed_execution(token)
+    assert scope is not None and scope.visitor_id != principal.user_id
+    headers = build_internal_context_headers(
+        company_id=principal.company_id, user_id=token.user_id, session_id=scope.session_id, publication=scope,
+    )
+    verified = parse_internal_context_headers(headers)
+    assert verified and verified.publication == scope
+    for altered in (
+        {**headers, HEADER_USER_ID: principal.user_id},
+        {**headers, HEADER_PUBLICATION: headers[HEADER_PUBLICATION] + "A"},
+        {k: v for k, v in headers.items() if k != HEADER_PUBLICATION},
+    ):
+        with pytest.raises(ValueError, match="signature"):
+            _ = parse_internal_context_headers(altered)
+    target = RouterTarget(
+        company_id=principal.company_id, project_id="office", user_id=principal.user_id,
+        flow_id="office", model_id="upstream", methods=["chat/completions"], revision="first",
+        provider="openrouter", provider_model="upstream", endpoint=origin + "/v1", egress="direct",
+        maximum_usd=Decimal("0.01"),
+    )
+    access = application_access(target, frontend_di, control)
+    application_url, access.publisher = admission_gateway
+    access.catalog_revision = publication_release
+    access.llm.openrouter = OpenRouterProviderConfig(api_key="provider-key", base_url=target.endpoint)
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    client = LLMClient(
+        model=target.model_id, connection_id=router_connection_id(target.provider, "provider-key"),
+        base_url=target.endpoint, llm_provider=target.runtime_provider,
+        cooldowns=CandidateCooldownStore(platform_redis_client), billing=LLMClientBilling(cost_origin=target.cost_origin),
+    )
+    turn = FlowTurn(
+        url=application_url, company_id=principal.company_id, initiator=token.user_id, executor=token.user_id,
+        flow_id="office", branch_id="main", session_id="office:ctx", task_id="task", context_id="ctx",
+        execution_branch="run", schedule=1, node_id="chat", activity_id="first", iteration=1,
+        purpose="chat", publication=scope,
+    )
+
+    async def submit(trial: FlowTurn) -> int:
+        try:
+            events = [event async for event in client.stream([text_message("question")], flow_turn=trial)]
+            assert len(events) > 1
+        except httpx2.HTTPStatusError as exc:
+            return exc.response.status_code
+        return 200
+
+    async with principal.context():
+        assert await submit(turn) == 403
+        grant = PublicFlowGrant(
+            embed_id=scope.embed_id, issuer=scope.issuer, flow_id=scope.flow_id, branch_id="main",
+            company_id=principal.company_id, project_id="office", user_id=principal.user_id, payment="platform",
+        )
+        for invalid in ({"payment": "company"}, {"payment": "free"}, {"project_id": "unrelated"}):
+            with pytest.raises(ValueError):
+                _ = RouterDeployment(
+                    service_token=access.deployment.service_token, network="test", routes=[target],
+                    public_flows=[grant.model_copy(update=invalid)],
+                )
+        access.deployment = RouterDeployment(
+            service_token=access.deployment.service_token, network="test", routes=[target], public_flows=[grant],
+        )
+        if access.publisher:
+            assert await refresh_catalogs(access) == 1
+        for invalid_turn in (
+            replace(turn, publication=None), replace(turn, executor="another"),
+            replace(turn, branch_id="other"), replace(turn, initiator=principal.user_id),
+            replace(turn, publication=scope.model_copy(update={"expires_at": utcnow()})),
+            replace(turn, publication=scope.model_copy(update={"session_id": "unrelated"})),
+            replace(turn, publication=scope.model_copy(update={"issuer": "unrelated"})),
+        ):
+            assert await submit(invalid_turn) == 403
+        assert not sends
+        assert await submit(turn) == 200
+        assert await submit(turn) == 409
+        operation = await RouterOperation.objects.filter(company_id=principal.company_id).get()
+        assert operation.user_id == scope.visitor_id and operation.project_id == "office"
+        assert operation.charged_rub == Decimal("0.0001")
+        publication.status = EmbedStatus.DISABLED
+        _ = await EmbedConfig.set(publication)
+        assert await submit(replace(turn, schedule=2)) == 403
+        publication.status = EmbedStatus.ACTIVE
+        _ = await EmbedConfig.set(publication)
+        assert await submit(replace(turn, schedule=3)) == 403
+        company = await Company.get(principal.company_id)
+        assert company and token.user_id not in company.members
+        assert len(sends) == 1
+
+
+@pytest.mark.parametrize("network", ["direct", "proxy_then_direct"])
+async def test_cold_turn_replicas_share_admission_and_recheck_grants(
+    network: str, frontend_di: FrontendDi, usd_rub_rate: ExchangeRate, application_url: str,
+    router_executable: Path, receipt_dsn: str, publication_release: str, router_control_url: Router,
+    control: RouterControl, refused_proxy: str, monkeypatch: pytest.MonkeyPatch, unique_id: str,
+) -> None:
+    assert usd_rub_rate.rate == 80
+    origin, sends, _ = router_control_url
+    principal = await seed_principal(frontend_di, unique_id=unique_id)
+    _ = await Company.objects.filter(company_id=principal.company_id).update(tariff_plan=TariffPlan.BASIC, monthly_budget=0)
+    await fund_test_company(principal.company_id, 10)
+    target = RouterTarget(
+        company_id=principal.company_id, project_id="office", user_id=principal.user_id,
+        flow_id="office", model_id="upstream", methods=["chat/completions"], revision="first",
+        provider="openrouter", provider_model="upstream", endpoint=origin + "/v1", egress="direct",
+        maximum_usd=Decimal("0.01"),
+    )
+    access = application_access(target, frontend_di, control)
+    access.llm.openrouter = OpenRouterProviderConfig(api_key="provider-key", base_url=target.endpoint)
+    if network == "proxy_then_direct":
+        control.egress.policy.providers["openrouter"] = "proxy_then_direct"
+        access.proxy.enabled = True
+        access.proxy.proxies = [refused_proxy]
+    env, publisher = published_identity(publication_release)
+    access.catalog_revision = publication_release
+    access.publisher = publisher
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    assert await refresh_catalogs(access) == 1
+    turn = FlowTurn(
+        url=application_url, company_id=principal.company_id, initiator=principal.user_id,
+        executor=principal.user_id, flow_id="office", branch_id="main", session_id="office:ctx",
+        task_id="task", context_id="ctx", execution_branch="run", schedule=1,
+        node_id="chat", activity_id="first", iteration=1, purpose="chat",
+    )
+
+    async with (
+        running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn, isolate_to=origin) as (first, _),
+        running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn, isolate_to=origin) as (second, _),
+        httpx2.AsyncClient(trust_env=False) as http,
+    ):
+        async def submit(url: str, step: FlowTurn, *, attempt: int = 0, reject: bool = False) -> int:
+            request: JsonObject = {
+                "model": "upstream", "stream": True, "stream_options": {"include_usage": True},
+                "messages": [{"role": "user", "content": "question"}],
+            }
+            if reject:
+                request["fixture_status"] = 429
+            body, headers = step.authorize(
+                request,
+                provider="openrouter", model=target.model_id, source="explicit", cost_origin="platform",
+                connection=router_connection_id("openrouter", "provider-key"), attempt=attempt, endpoint=target.endpoint,
+            )
+            response = await http.post(url + "/chat/completions", headers=headers, content=body)
+            if response.status_code == 200:
+                assert "[DONE]" in response.text
+            return response.status_code
+
+        health = first.removesuffix("/v1") + "/ready/turns"
+        assert (await http.get(health)).status_code == 200
+        assert await submit(first, turn, attempt=1) == 409
+        assert not sends
+        results = await asyncio.gather(*(submit(url, turn) for url in (first, second) * 4))
+        assert sorted(results) == [200] + [409] * 7
+        assert await submit(application_url, turn) == 409
+        assert await submit(second, turn, attempt=1) == 409
+        operation = await RouterOperation.objects.filter(company_id=principal.company_id).get()
+        assert operation.state == "settled" and operation.charged_rub == Decimal("0.0001")
+        assert operation.network_path and operation.network_path.get("proxy") is None
+        if network == "proxy_then_direct":
+            assert operation.network_path.get("failed_proxy") and operation.network_path.get("can_replace") is False
+        retry = replace(turn, schedule=2)
+        assert await submit(first, retry, reject=True) == 429
+        rejected = await RouterOperation.objects.filter(company_id=principal.company_id, state="rejected").get()
+        assert rejected.tariff == operation.tariff and rejected.held_rub == 0
+        # A re-publication changes what a fresh turn costs. The retry keeps the original price.
+        control.billing = service(multiplier=2.5)
+        for plan in (TariffPlan.FREE, TariffPlan.BASIC):
+            _ = await Company.objects.filter(company_id=principal.company_id).update(tariff_plan=plan)
+        assert await submit(second, retry, attempt=1) == 403
+        assert await refresh_catalogs(access) == 1
+        assert await submit(second, retry, attempt=1) == 200
+        assert await submit(first, retry, attempt=1) == 409
+        assert await submit(second, replace(turn, schedule=3)) == 200
+        settled = await RouterOperation.objects.filter(company_id=principal.company_id, state="settled").all()
+        assert sorted(op.charged_rub for op in settled if op.charged_rub is not None) == [
+            Decimal("0.0001"), Decimal("0.0001"), Decimal("0.0002"),
+        ]
+        _ = await Company.objects.filter(company_id=principal.company_id).update(status="suspended")
+        assert (await http.get(health)).status_code == 503
+        assert await submit(second, replace(turn, schedule=4)) == 403
+        assert sends == ["Bearer provider-key"] * 4

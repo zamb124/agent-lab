@@ -62,6 +62,7 @@ from core.worktracker.service import (
     WorkItemClaimConflict,
     WorkItemCompletion,
     WorkItemMineSummary,
+    WorkItemTitleConflict,
     WorkQueueNotFound,
 )
 
@@ -86,6 +87,7 @@ class WorkItemIdPayload(StrictBaseModel):
 
 
 class WorkItemUpdatePayload(WorkItemUpdateRequest):
+    expected_title: str | None = None
     work_item_id: str = Field(min_length=1)
 
 
@@ -328,6 +330,7 @@ async def op_work_items_update(
             company_id=_company_id(),
             work_item_id=payload.work_item_id,
             title=payload.title,
+            expected_title=payload.expected_title,
             description=payload.description,
             priority=payload.priority,
             due_date=payload.due_date,
@@ -336,6 +339,8 @@ async def op_work_items_update(
             variables=payload.variables,
             attachments=payload.attachments,
         )
+    except WorkItemTitleConflict as exc:
+        raise_conflict(exc)
     except ValueError as exc:
         raise_not_found(exc)
 

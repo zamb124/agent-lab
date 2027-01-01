@@ -20,6 +20,7 @@ from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_co
 from apps.flows.src.runtime.nodes import ReflectionNode, create_node
 from apps.flows.src.services.tool_tag_group_service import ToolTagGroupService
 from apps.frontend.di import FrontendDi
+from apps.frontend.services.router_catalog import refresh_catalogs
 from core.ai.company_settings import METADATA_KEY
 from core.ai.free_pool import (
     PLATFORM_FREE_MODEL_SOURCE,
@@ -76,7 +77,7 @@ from tests.flows.llm_proxy._helpers import (
     execution_bearer,
     office_editor_bearer,
 )
-from tests.router.client import Router
+from tests.router.client import Router, published_identity, running_router
 
 
 async def _pool_factory(
@@ -113,9 +114,10 @@ async def _pool_factory(
 @pytest.mark.parametrize("provider", PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER)
 async def test_flow_auto_free_turn(
     di: FlowsDi, platform_free_cache_key: str, free_catalog: FreeCatalog, provider: str,
-    frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch, application_url: str,
+    frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch, free_gateway: tuple[str, bool],
     router_control_url: Router, control: RouterControl, platform_redis_client: RedisClient, unique_id: str,
 ) -> None:
+    application_url, direct = free_gateway
     origin, sends, _ = router_control_url
     record = await seed_principal(frontend_di, unique_id=unique_id)
     company = await Company.get(record.company_id)
@@ -247,6 +249,10 @@ async def test_flow_auto_free_turn(
     assert len(usage) == 3 and len({row.span_id for row in usage}) == 3
     assert all(row.cost == 0 and row.rule_id == "router:inference" for row in usage)
     assert all(row.metadata["tariff"] == {"source": "platform_free", "provider": provider} for row in usage)
+    operations = await RouterOperation.objects.filter(company_id=company.company_id).all()
+    assert len(operations) == 6
+    assert all(bool((op.network_path or {}).get("settlement_digest")) == direct for op in operations)
+    assert all(op.receipt and op.pending_receipt is None and op.held_rub == 0 for op in operations)
     current = await Company.get(company.company_id)
     assert current and current.balance == 0
 
@@ -488,9 +494,9 @@ async def test_proxy_auto_via_router(
     assert sends == ["Bearer free-key", "Bearer free-key"]
 
 
-@pytest.mark.parametrize("replicas", [1, 3])
+@pytest.mark.parametrize(("replicas", "published"), [(1, False), (3, False), (3, True)])
 async def test_free_replica_load(
-    router_binary_sha256: str,
+    router_binary_sha256: str, published: bool, receipt_dsn: str, publication_release: str,
     replicas: int, platform_free_cache_key: str, free_catalog: FreeCatalog, frontend_di: FrontendDi,
     monkeypatch: pytest.MonkeyPatch, application_url: str, router_control_url: Router, control: RouterControl,
     platform_redis_client: RedisClient, unique_id: str, router_executable: Path, emulator_server: EmulatorServer,
@@ -514,10 +520,21 @@ async def test_free_replica_load(
     settings = get_settings()
     access = frontend_di.router_http.access
     assert access is not None
-    urls = [application_url]
+    urls: list[str] = []
     since = utcnow()
     async with AsyncExitStack() as stack:
-        for _ in range(replicas - 1):
+        if published:
+            env, access.publisher = published_identity(publication_release)
+            access.catalog_revision = publication_release
+            assert await refresh_catalogs(access) == 1
+            for _ in range(replicas):
+                url, _process = await stack.enter_async_context(running_router(
+                    router_executable, None, identity=env, receipt_dsn=receipt_dsn, isolate_to=origin,
+                ))
+                urls.append(url)
+        else:
+            urls.append(application_url)
+        for _ in range(replicas - len(urls)):
             redis = RedisClient(settings.database.redis_url)
             _ = stack.push_async_callback(redis.close)
             replica = RouterApplicationAccess(

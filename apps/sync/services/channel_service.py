@@ -14,6 +14,7 @@ from apps.sync.events import (
     event_channel_member_added,
     event_channel_read_updated,
     event_channel_typing,
+    event_channel_updated,
 )
 from apps.sync.models.call import SyncCall
 from apps.sync.models.call_participant import SyncCallParticipant
@@ -62,7 +63,7 @@ async def _update_channel_row(
     authz: AuthzService,
     channel_access: SyncChannelAccessService,
 ) -> ChannelRead:
-    data = body.model_dump(exclude_unset=True)
+    data = body.model_dump(exclude_unset=True, exclude={"expected_name"})
     if not data:
         raise WsCommandError(
             "ws_invalid_payload",
@@ -74,18 +75,15 @@ async def _update_channel_row(
     )
     entity = scope.channel
     require_unmanaged_channel(entity.channel_type)
-    if "name" in data:
-        entity.name = data["name"]
-    if "is_private" in data:
-        entity.is_private = data["is_private"]
-    if "avatar_url" in data:
-        entity.avatar_url = data["avatar_url"]
-    if "transcribe_voice_messages" in data:
-        entity.transcribe_voice_messages = data["transcribe_voice_messages"]
-    if "speech_to_chat_enabled" in data:
-        entity.speech_to_chat_enabled = data["speech_to_chat_enabled"]
-    saved = await SyncChannel.save_changed(entity)
-    return await channel_read_from_entity(saved, viewer_user_id=actor_user_id, channel_access=channel_access)
+    saved = await SyncChannel.save_changed(entity, data, expected_name=body.expected_name)
+    if saved is None:
+        raise WsCommandError("conflict", "Channel name changed", error_code="conflict")
+    result = await channel_read_from_entity(saved, viewer_user_id=actor_user_id, channel_access=channel_access)
+    recipients = await channel_access.list_member_user_ids(channel_id)
+    await publish_events([
+        event_channel_updated(result, company_id=scope.tenant_company_id, recipient_user_ids=recipients),
+    ])
+    return result
 
 
 async def _find_existing_direct_for_pair(

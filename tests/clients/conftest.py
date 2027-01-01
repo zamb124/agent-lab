@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
 from types import SimpleNamespace
 from typing import Any, AsyncIterator, Awaitable, Callable
+from unittest.mock import patch
 
 import pytest_asyncio
 from aiohttp import web
@@ -75,7 +75,7 @@ async def fake_speech_server() -> AsyncIterator[FakeSpeechServer]:
     server = FakeSpeechServer()
     await server.start()
     try:
-        scope = SimpleNamespace(user=SimpleNamespace(user_id="test"), active_company=SimpleNamespace(company_id="test"))
+        scope = SimpleNamespace(visitor_scope=None, user=SimpleNamespace(user_id="test"), active_company=SimpleNamespace(company_id="test"))
         with (patch("core.ai.inference.router_root", return_value=server.base_url + "/v1"),
               patch("core.ai.inference.get_context", return_value=scope)):
             yield server

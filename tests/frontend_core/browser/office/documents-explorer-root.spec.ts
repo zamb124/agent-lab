@@ -214,6 +214,31 @@ describe('office documents explorer root', function () {
         fixtureCleanup();
     });
 
+    it('reloads the catalog once for a change in the active company and namespace', async () => {
+        const page = await fixture(html`<office-documents-explorer-page></office-documents-explorer-page>`);
+        await waitUntil(() => qsa(shadow(page), 'platform-file-row[item-kind="catalog"]').length >= 2);
+        expect(shadow(page).textContent).not.to.include('1 files');
+        wsMock.calls.length = 0;
+        const notify = (company_id: string, namespace: string, kind: 'catalog' | 'document') =>
+            getPlatformBus().dispatch('office/entry/changed', { company_id, namespace, kind, entry_id: 'changed' });
+        notify('other', 'default', 'catalog');
+        notify('c1', 'design', 'catalog');
+        notify('c1', 'default', 'document');
+        await elementUpdated(page);
+        const loads = () => wsMock.calls.filter((call: {type: string}) => call.type === 'office/catalogs/list_requested');
+        expect(loads()).to.have.length(0);
+        notify('c1', 'default', 'catalog');
+        await waitUntil(() => loads().length > 0, 'reload current catalogs');
+        await elementUpdated(page);
+        expect(loads()).to.have.length(1);
+        getPlatformBus().dispatch('office/entry/changed', {
+            company_id: 'c1', namespace: 'default', kind: 'document', entry_id: 'new', counts_changed: true,
+        });
+        await waitUntil(() => loads().length === 2, 'refresh file counts after membership change');
+        await elementUpdated(page);
+        expect(loads()).to.have.length(2);
+    });
+
     it('leaves room for documents in the root catalog at desktop and phone widths', async function () {
         await ensureTokensLoaded();
         const page = await fixture<TestEl>(html`

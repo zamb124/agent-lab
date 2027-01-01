@@ -12,7 +12,7 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 const API_URL = '/wiki/api/v1';
 
-export const WIKI_COMMENT_EVENTS = ['wiki/comment/created', 'wiki/comment/resolved'];
+export const WIKI_COMMENT_EVENTS = ['wiki/comment/created', 'wiki/comment/resolved', 'wiki/comment/deleted'] as const;
 
 function unwrapWikiPageResult(state: AsyncOpSlice, event: PlatformEvent, events: Readonly<Record<string, string>>): AsyncOpSlice {
     if (event.type !== events.SUCCEEDED) {
@@ -165,6 +165,7 @@ export const wikiCommentResolveOp = createAsyncOp({
 
 export const wikiSearchOp = createAsyncOp({
     name: 'wiki/search',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,

@@ -16,6 +16,20 @@ from core.types import JsonObject, require_json_object
 from core.utils.time import Instant, format_instant, utcnow
 
 
+class EmbedExecution(StrictBaseModel):
+    """Public conversation authority forwarded in a signed scheduled turn."""
+
+    embed_id: str = Field(min_length=1)
+    session_id: str = Field(min_length=1)
+    issuer: str = Field(min_length=1)
+    company_id: str = Field(min_length=1)
+    visitor_id: str = Field(min_length=1)
+    flow_id: str = Field(min_length=1)
+    branch_id: str = Field(min_length=1)
+    revision: Instant
+    expires_at: Instant
+
+
 class Context(StrictBaseModel):
     """Глобальный контекст запроса с изолированными сервисами"""
 
@@ -105,6 +119,16 @@ class Context(StrictBaseModel):
         title="Trace ID",
         description="Идентификатор трассировки для межсервисного взаимодействия (формат: service:uuid)",
     )
+
+    @property
+    def public_embed(self) -> EmbedExecution | None:
+        raw = self.metadata.get("public_embed")
+        return EmbedExecution.model_validate(raw) if raw is not None else None
+
+    @property
+    def visitor_scope(self) -> EmbedExecution | None:
+        scope = self.public_embed
+        return scope if scope is not None and scope.visitor_id == self.user.user_id else None
 
     def to_dict(self) -> JsonObject:
         """

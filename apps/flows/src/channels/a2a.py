@@ -5,7 +5,7 @@ A2AChannel — реализация A2A Protocol 1.0 (protobuf / a2a-sdk 1.x).
 from __future__ import annotations
 
 import contextlib
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import override
 
@@ -460,21 +460,24 @@ class A2AChannel(BaseChannel):
             raise ValueError("A2A Part.raw/url requires message.context_id for FLOW_SESSION")
         session_id = f"{self.flow_id}:{context_id}"
 
-        actor = SessionPrincipal(user_id=self.context.user.user_id, company_id=company_id)
+        actor = SessionPrincipal.from_context(self.context, company_id)
         for part_index, inc in enumerate(incoming):
             data = inc.data
             content_type = inc.content_type
+            linked_file_id = file_id_from_download_url(inc.uri) if inc.uri and data is None else None
+            if linked_file_id:
+                record = await self._files_service.get_optional(linked_file_id)
+                if record is None or record.deleted_at is not None or record.company_id != company_id:
+                    raise ValueError("Part.url file is unavailable")
+                await authorize_file(record, actor, self._authz_service)
+                files_data.append(stored_file_ref(record))
+                continue
+            if actor.public_embed_session_id is not None:
+                # Reject before fetching or persisting bytes without an upload grant.
+                raise ValueError("Public attachments require a session upload")
             if data is None:
                 if not inc.uri:
                     raise ValueError("Part.url has no uri")
-                linked_file_id = file_id_from_download_url(inc.uri)
-                if linked_file_id:
-                    record = await self._files_service.get_optional(linked_file_id)
-                    if record is None or record.deleted_at is not None or record.company_id != company_id:
-                        raise ValueError("Part.url file is unavailable")
-                    await authorize_file(record, actor, self._authz_service)
-                    files_data.append(stored_file_ref(record))
-                    continue
                 # External URL: SSRF-safe fetch in channel persist path.
                 data, fetched_ct = await fetch_public_url_bytes(inc.uri)
                 if content_type is None or not content_type.strip():
@@ -521,6 +524,7 @@ class A2AChannel(BaseChannel):
         metadata: JsonObject | None,
         share_grant: FlowUIShareGrant | None,
         files: list[FileRef] | None,
+        admit: Callable[[], Awaitable[None]] | None,
     ) -> PreparedTaskParams:
         message = params.message
         content = get_message_text(message)
@@ -529,7 +533,14 @@ class A2AChannel(BaseChannel):
         if ui_action is not None and share_grant is not None:
             assert_fields_outside_redacted(ui_action.fields, share_grant.redacted_paths)
 
+        # Public sessions can only reference existing uploads. Validate their
+        # ownership before charging. Other callers can initiate an external fetch.
+        visitor = self.context is not None and self.context.visitor_scope is not None
+        if admit is not None and not visitor:
+            await admit()
         files_data, files_content_suffix = await self._persist_incoming_a2a_files(message)
+        if admit is not None and visitor:
+            await admit()
         if files_data:
             audio_transcript_suffix = await self._transcribe_incoming_audio(files_data)
             if audio_transcript_suffix:
@@ -586,11 +597,11 @@ class A2AChannel(BaseChannel):
     async def _start_message(
         self, params: SendMessageRequest, metadata: JsonObject | None, grant: FlowUIShareGrant | None,
         *, files: list[FileRef] | None = None, schedule_task_id: str | None = None,
-        trial_version: str | None = None,
+        trial_version: str | None = None, admit: Callable[[], Awaitable[None]] | None = None,
     ) -> tuple[Task, int | None]:
         """Кадр хода и позиция, с которой читать его обновления."""
         limit = _history_limit(params.configuration)
-        prepared = await self._prepare_a2a_params(params, metadata, grant, files)
+        prepared = await self._prepare_a2a_params(params, metadata, grant, files, admit)
         if trial_version is not None and (
             prepared.flow_id != self.flow_id or prepared.context_id != params.message.context_id
             or prepared.task_id != params.message.task_id or prepared.branch_id != "default"
@@ -612,10 +623,11 @@ class A2AChannel(BaseChannel):
 
     async def on_message_send(
         self, params: SendMessageRequest, *, trial_version: str | None = None,
+        admit: Callable[[], Awaitable[None]] | None = None,
     ) -> Task:
         metadata = _message_metadata(params)
         grant = await self._authorize_message_or_permissions(params, metadata)
-        task, sequence = await self._start_message(params, metadata, grant, trial_version=trial_version)
+        task, sequence = await self._start_message(params, metadata, grant, trial_version=trial_version, admit=admit)
         if sequence is None or params.configuration.return_immediately:
             return task
         async for _ in self._task_updates(task.id, after_sequence=sequence, grant=grant):
@@ -623,11 +635,11 @@ class A2AChannel(BaseChannel):
         return _limit_history(await self._projected_task(task.id), _history_limit(params.configuration))
 
     async def on_message_stream(
-        self, params: SendMessageRequest
+        self, params: SendMessageRequest, *, admit: Callable[[], Awaitable[None]] | None = None,
     ) -> AsyncGenerator[Message | Task | TaskStatusUpdateEvent | TaskArtifactUpdateEvent, None]:
         metadata = _message_metadata(params)
         grant = await self._authorize_message_or_permissions(params, metadata)
-        task, sequence = await self._start_message(params, metadata, grant)
+        task, sequence = await self._start_message(params, metadata, grant, admit=admit)
         yield task
         if sequence is None:
             return

@@ -12,6 +12,7 @@ import type {
 
 export const geoRouteOp = createAsyncOp<GeoRouteResponse>({
     name: 'geo/route',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,
@@ -21,6 +22,7 @@ export const geoRouteOp = createAsyncOp<GeoRouteResponse>({
 
 export const geoMatrixOp = createAsyncOp<GeoRouteMatrixResponse>({
     name: 'geo/route_matrix',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,
@@ -30,6 +32,7 @@ export const geoMatrixOp = createAsyncOp<GeoRouteMatrixResponse>({
 
 export const geoOrderOp = createAsyncOp<GeoRouteOrderResponse>({
     name: 'geo/route_order',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,
@@ -39,6 +42,7 @@ export const geoOrderOp = createAsyncOp<GeoRouteOrderResponse>({
 
 export const geoIsochroneOp = createAsyncOp<GeoIsochroneResponse>({
     name: 'geo/isochrone',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,

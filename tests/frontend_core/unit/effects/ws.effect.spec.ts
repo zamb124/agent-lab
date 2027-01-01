@@ -19,6 +19,17 @@ import { resetPlatformBusForTests, setPlatformBus } from '@platform/lib/events/b
 import { buildCtx, buildPlatformBus, type DispatchedRecord } from '../../helpers/bus-fixtures.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import { prop } from '../../helpers/prop.js';
+import { collectFactories, type CollectableFactory } from '@platform/lib/events/factories/register.js';
+import { flowsResource, flowStoreBundlesOp } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
+import { sessionsResource } from '../../../../apps/flows/ui/events/resources/sessions.resource.js';
+import { workItemCountsOp } from '@platform/lib/events/resources/work-items.resource.js';
+import { workQueuesResource } from '@platform/lib/events/resources/work-queues.resource.js';
+import { privateWsPayload } from '@platform/lib/events/factories/async-op.js';
+import { leadRequestsList } from '../../../../apps/frontend/ui/events/resources/leads.resource.js';
+import { syncSupportSearchOp, syncSupportConfirmOp } from '../../../../apps/sync/ui/events/resources/support.resource.js';
+import { namespaceIntegrationAuthorizeOp } from '../../../../apps/networkle/ui/events/resources/namespace-integrations.resource.js';
+import { personEntitySelfOp } from '../../../../apps/networkle/ui/events/resources/graph.resource.js';
+import { channelInvitesGetOp } from '../../../../apps/sync/ui/events/resources/channels.resource.js';
 
 function sessionJwt(userId: string, companyId: string) {
     const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
@@ -449,6 +460,211 @@ describe('platformWs.request: round-trip', () => {
         void eventId;
         await vi.advanceTimersByTimeAsync(50_000);
         await expectation;
+    });
+});
+
+async function connectedBus(...factories: CollectableFactory[]) {
+    const { slices, effects } = collectFactories(factories);
+    const bus = buildPlatformBus(slices);
+    setPlatformBus(bus);
+    bus.registerEffect(createPlatformWsEffect());
+    for (const effect of effects) bus.registerEffect(effect);
+    bus.dispatch(CoreEvents.AUTH_USER_LOADED, { user: { user_id: 'u1', company_id: 'c1' } });
+    await vi.advanceTimersByTimeAsync(0);
+    const client = MockCentrifuge.latest();
+    return { bus, client, drop: () => {
+        client.state = 'connecting';
+        client.handlers.connecting?.({ reason: 'transport closed' });
+    } };
+}
+
+describe('восстановление чтений через шину фабрик', () => {
+    it('восстанавливает первый экран, даже если connect сам обнаружил просроченную очередь', async () => {
+        const { bus, client, drop } = await connectedBus(sessionsResource);
+        drop();
+        bus.dispatch(sessionsResource.events.LIST_REQUESTED, { limit: 3 });
+        await vi.advanceTimersByTimeAsync(0);
+        vi.setSystemTime(Date.now() + 30_000);
+        client.connect();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(client.rpcCalls).toMatchObject([{ data: { payload: { limit: 3 } } }]);
+    });
+
+    it('сохраняет последние фильтры, отдельные карточки и курсор следующей страницы', async () => {
+        const { bus, client, drop } = await connectedBus(leadRequestsList, flowsResource, syncSupportSearchOp);
+        bus.dispatch(leadRequestsList.events.LOADED, { items: ['first'], next_cursor: 'more', has_more: true });
+        drop();
+        bus.dispatch(leadRequestsList.events.LOAD_REQUESTED, { append: true, cursor: 'more', limit: 3 });
+        for (const id of ['a', 'b', 'a']) bus.dispatch(flowsResource.events.ITEM_REQUESTED, { flow_id: id });
+        for (const text of ['old', 'new']) bus.dispatch(syncSupportSearchOp.events.REQUESTED, { text });
+        await vi.advanceTimersByTimeAsync(15_001);
+        client.connect();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(client.rpcCalls).toHaveLength(4);
+        expect(client.rpcCalls.map(call => call.data.payload)).toEqual(expect.arrayContaining([
+            { flow_id: 'a' }, { flow_id: 'b' }, { text: 'new' }, { cursor: 'more', limit: 3 },
+        ]));
+        const page = client.rpcCalls.find(call => call.data.type === leadRequestsList.commandType);
+        client.emitPublication({
+            type: 'frontend/lead_requests/list_succeeded', meta: { causation_id: page?.data.event_id },
+            payload: { items: ['second'], next_cursor: null, has_more: false },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(leadRequestsList.selectors.items(bus.getState())).toEqual(['first', 'second']);
+    });
+
+    it('не дублирует ручное обновление, доменную синхронизацию и запросы из очереди транспорта', async () => {
+        const { bus, client, drop } = await connectedBus(sessionsResource, workQueuesResource, leadRequestsList);
+        drop();
+        bus.dispatch(sessionsResource.events.LIST_REQUESTED, { limit: 8 });
+        bus.dispatch(workQueuesResource.events.LIST_REQUESTED, null);
+        bus.dispatch(leadRequestsList.events.LOAD_REQUESTED, { cursor: 'stale' });
+        await vi.advanceTimersByTimeAsync(15_001);
+        bus.dispatch(leadRequestsList.events.FILTERS_RESET, null);
+        bus.dispatch(sessionsResource.events.LIST_REQUESTED, { limit: 5 });
+        await vi.advanceTimersByTimeAsync(0);
+        client.connect();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(client.rpcCalls).toMatchObject([
+            { data: { type: sessionsResource.events.LIST_REQUESTED, payload: { limit: 5 } } },
+            { data: { type: workQueuesResource.events.LIST_REQUESTED } },
+        ]);
+    });
+
+    it('учитывает внешнее обновление списка и конкретной карточки во время обрыва', async () => {
+        const { bus, client, drop } = await connectedBus(flowsResource);
+        const { LIST_REQUESTED, LIST_LOADED, ITEM_REQUESTED, ITEM_LOADED } = flowsResource.events;
+        drop();
+        bus.dispatch(LIST_REQUESTED, null);
+        bus.dispatch(ITEM_REQUESTED, { flow_id: 'a' });
+        bus.dispatch(ITEM_REQUESTED, { flow_id: 'b' });
+        await vi.advanceTimersByTimeAsync(15_001);
+        bus.dispatch(LIST_LOADED, { items: [], total: 0 });
+        bus.dispatch(ITEM_LOADED, { item: { flow_id: 'a' } });
+        client.connect();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(client.rpcCalls).toMatchObject([{ data: { type: ITEM_REQUESTED, payload: { flow_id: 'b' } } }]);
+    });
+
+    it('не повторяет команды, GET с побочными эффектами, приватные данные и отказ сервера даже с кодом ws_timeout', async () => {
+        const { bus, client, drop } = await connectedBus(
+            sessionsResource, syncSupportConfirmOp, namespaceIntegrationAuthorizeOp, flowStoreBundlesOp,
+            personEntitySelfOp, channelInvitesGetOp,
+        );
+        bus.dispatch(sessionsResource.events.LIST_REQUESTED, null);
+        await vi.advanceTimersByTimeAsync(0);
+        client.emitPublication({
+            type: 'flows/sessions/list_failed', payload: { error_code: 'ws_timeout' },
+            meta: { causation_id: client.rpcCalls[0]?.data.event_id },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        drop();
+        bus.dispatch(namespaceIntegrationAuthorizeOp.events.REQUESTED, {});
+        bus.dispatch(personEntitySelfOp.events.REQUESTED, {});
+        bus.dispatch(channelInvitesGetOp.events.REQUESTED, { channel_id: 'a' });
+        bus.dispatch(flowStoreBundlesOp.events.REQUESTED, privateWsPayload({}, { private: 'once' }));
+        bus.dispatch(syncSupportConfirmOp.events.REQUESTED, { thread_id: 't' });
+        await vi.advanceTimersByTimeAsync(15_001);
+        client.connect();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(client.rpcCalls).toHaveLength(1);
+    });
+
+    it.each([
+        CoreEvents.ROUTER_ROUTE_CHANGED, CoreEvents.UI_NAMESPACE_CHANGED,
+        CoreEvents.AUTH_COMPANY_SWITCHED, CoreEvents.AUTH_LOGGED_OUT, CoreEvents.AUTH_UNAUTHORIZED,
+    ])('сбрасывает ожидание и игнорирует запоздалый отказ после %s', async type => {
+        const { bus, client, drop } = await connectedBus(sessionsResource, flowsResource);
+        drop();
+        bus.dispatch(sessionsResource.events.LIST_REQUESTED, {});
+        await vi.advanceTimersByTimeAsync(15_001);
+        bus.dispatch(flowsResource.events.LIST_REQUESTED, null);
+        await vi.advanceTimersByTimeAsync(0);
+        bus.dispatch(type, { pathname: '/other', company_id: 'c2', selection: 'new' });
+        await vi.advanceTimersByTimeAsync(15_001);
+        if (type === CoreEvents.AUTH_LOGGED_OUT || type === CoreEvents.AUTH_UNAUTHORIZED) {
+            bus.dispatch(CoreEvents.AUTH_USER_LOADED, { user: { user_id: 'u2', company_id: 'c2' } });
+        } else {
+            client.connect();
+        }
+        await vi.advanceTimersByTimeAsync(0);
+        expect(MockCentrifuge.latest().rpcCalls).toHaveLength(0);
+    });
+
+    it('не переносит чтение между выходом и входом в следующую сессию', async () => {
+        const { bus } = await connectedBus(sessionsResource);
+        bus.dispatch(CoreEvents.AUTH_LOGGED_OUT, null);
+        await vi.advanceTimersByTimeAsync(0);
+        bus.dispatch(sessionsResource.events.LIST_REQUESTED, null);
+        await vi.advanceTimersByTimeAsync(0);
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, { user: { user_id: 'u2', company_id: 'c2' } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(MockCentrifuge.latest().rpcCalls).toHaveLength(0);
+    });
+
+    it('при долгом ответе на запрос из очереди ждёт следующего подключения после отправки', async () => {
+        const { bus, client, drop } = await connectedBus(sessionsResource);
+        drop();
+        bus.dispatch(sessionsResource.events.LIST_REQUESTED, {});
+        await vi.advanceTimersByTimeAsync(1);
+        client.connect();
+        await vi.advanceTimersByTimeAsync(60_001);
+        expect(client.rpcCalls).toHaveLength(1);
+        drop();
+        client.connect();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(client.rpcCalls).toHaveLength(2);
+    });
+
+    it('ждёт завершения terminal lookup, после его таймаута повторяет только чтение', async () => {
+        const { bus, client, drop } = await connectedBus(sessionsResource, syncSupportConfirmOp);
+        bus.dispatch(sessionsResource.events.LIST_REQUESTED, { limit: 2 });
+        bus.dispatch(syncSupportConfirmOp.events.REQUESTED, { thread_id: 't' });
+        await vi.advanceTimersByTimeAsync(0);
+        drop();
+        client.connect();
+        await vi.advanceTimersByTimeAsync(44_999);
+        expect(client.rpcCalls).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(2);
+        expect(client.rpcCalls).toHaveLength(3);
+        expect(client.rpcCalls[2]?.data.type).toBe(sessionsResource.events.LIST_REQUESTED);
+    });
+
+    it('восстанавливает обзор Flows и счётчик WorkTracker после 15 с без соединения, без повтора создания', async () => {
+        const { bus, client, drop } = await connectedBus(flowsResource, sessionsResource, flowStoreBundlesOp, workItemCountsOp);
+        drop();
+        const first = bus.dispatch(flowsResource.events.LIST_REQUESTED, null);
+        bus.dispatch(sessionsResource.events.LIST_REQUESTED, { limit: 8, offset: 0 });
+        bus.dispatch(flowStoreBundlesOp.events.REQUESTED, {});
+        bus.dispatch(workItemCountsOp.events.REQUESTED, {});
+        bus.dispatch(flowsResource.events.CREATE_REQUESTED, { name: 'once' });
+        await vi.advanceTimersByTimeAsync(15_001);
+        expect(flowsResource.selectors.slice(bus.getState()).error).toBeTruthy();
+        expect(client.rpcCalls).toHaveLength(0);
+        client.connect();
+        await vi.advanceTimersByTimeAsync(0);
+        const commands = client.rpcCalls.map(call => call.data);
+        expect(commands.map(data => data.type).sort()).toEqual([
+            'flows/flows/list_requested', 'flows/flows/store_bundles_requested',
+            'flows/sessions/list_requested', 'worktracker/work_items/mine_summary_requested',
+        ]);
+        expect(commands.find(data => data.type === flowsResource.events.LIST_REQUESTED)?.event_id).not.toBe(first?.id);
+        expect(commands.find(data => data.type === sessionsResource.events.LIST_REQUESTED)?.payload).toEqual({ limit: 8, offset: 0 });
+        for (const command of commands) {
+            const type = String(command.type).replace(/_requested$/, '_succeeded');
+            const payload = type === 'worktracker/work_items/mine_summary_succeeded'
+                ? { assigned_open_count: 2, queue_inbox_count: 1 }
+                : { items: [{ flow_id: 'f', session_id: 's' }], total: 1 };
+            client.emitPublication({ type, payload, meta: { causation_id: command.event_id } });
+        }
+        await vi.advanceTimersByTimeAsync(0);
+        expect(flowsResource.selectors.slice(bus.getState())).toMatchObject({ error: null, byId: { f: { flow_id: 'f' } } });
+        expect(sessionsResource.selectors.slice(bus.getState()).byId.s).toBeDefined();
+        expect(workItemCountsOp.selectors.slice(bus.getState()).total_open_count).toBe(3);
+        drop();
+        client.connect();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(client.rpcCalls).toHaveLength(4);
     });
 });
 

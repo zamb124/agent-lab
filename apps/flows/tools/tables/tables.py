@@ -58,6 +58,8 @@ tables_create = sandbox_tool(
     tags=_TAGS,
     parameters_model=TablesCreateArgs,
     permission=_PERM,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 
 
@@ -70,4 +72,6 @@ tables_schema = sandbox_tool(
     tags=_TAGS,
     parameters_model=TablesSchemaArgs,
     permission=_PERM,
+    effects=["read", "update"],
+    confirmation_floor="preview",
 )

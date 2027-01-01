@@ -144,7 +144,6 @@ _DIALOGS = {
     "flows.sessions": "flows-sessions-modal",
     "flows.span_details": "flows-span-details-modal",
     "flows.state": "flows-state-modal",
-    "flows.tool_create": "flows-tool-create-modal",
     "flows.tool_picker": "flows-library-picker-modal",
     "flows.tracing": "flows-tracing-modal",
     "flows.trigger_editor": "flows-trigger-editor-modal",

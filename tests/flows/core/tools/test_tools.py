@@ -74,18 +74,17 @@ class TestAskUserTool:
         assert exc_info.value.question == "Как вас зовут?"
 
     @pytest.mark.asyncio
-    async def test_registry_materializes_builtin_contracts_without_source(self, di: FlowsDi) -> None:
-        """Builtin ids resolve to registered platform tools unless explicit inline code is supplied."""
-        from apps.flows.src.services.flows_loader import builtin_tool_reference
+    async def test_registry_materializes_complete_programs(self, di: FlowsDi) -> None:
         from apps.flows.src.tools.code_tool import CodeTool
-        from apps.flows.src.tools.decorator import FunctionTool
+        from apps.flows.src.tools.programs import tool_source, tool_template
         from apps.flows.tools.builtin_catalog import builtin_tools
 
         for tool_id in ("ask_user", "calculator"):
-            ref = builtin_tool_reference(builtin_tools()[tool_id])
-            assert ref.code is None
+            ref = tool_template(builtin_tools()[tool_id])
+            assert ref.code == tool_source(tool_id)
             tool = await di.tool_registry.materialize(ref)
-            assert isinstance(tool, FunctionTool)
+            assert isinstance(tool, CodeTool)
+            assert tool.direct is di.tool_registry.require_builtin(tool_id)
             assert tool.name == tool_id
 
             inline_tool = await di.tool_registry.materialize(
@@ -99,8 +98,8 @@ class TestAskUserTool:
             assert inline_tool.name == tool_id
 
     @pytest.mark.asyncio
-    async def test_registry_create_tool_from_repository_without_builtin(self, unique_id: str, di: FlowsDi) -> None:
-        """Если tool_id не зарегистрирован как builtin, подтягивается шаблон из tool_repository → CodeTool."""
+    async def test_registry_rejects_runtime_library_lookup(self, unique_id: str, di: FlowsDi) -> None:
+        """A saved graph cannot silently switch to a different library program."""
         from apps.flows.src.tools.code_tool import CodeTool
 
         tid = f"repo_only_{unique_id}"
@@ -111,7 +110,12 @@ class TestAskUserTool:
                 parameters_schema=EMPTY_PARAMETERS_SCHEMA,
             )
         )
-        tool = await di.tool_registry.materialize({"tool_id": tid})
+        from apps.flows.src.tools.programs import snapshot_tool
+
+        with pytest.raises(ValueError, match="requires 'code'"):
+            await di.tool_registry.materialize({"tool_id": tid})
+        document = await snapshot_tool({"tool_id": tid})
+        tool = await di.tool_registry.materialize(document)
         assert isinstance(tool, CodeTool)
         assert tool.name == tid
 

@@ -249,7 +249,7 @@
         "create": "New catalog",
         "edit": "Edit",
         "members": "Members",
-        "fileCount": "{{count}} files",
+        "fileCount": "Files · {{count}}",
         "manageAccess": "Manage access",
         "delete": "Delete",
         "emptyStateTitle": "No catalogs yet",

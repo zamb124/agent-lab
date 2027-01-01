@@ -6,13 +6,13 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
-from core.capabilities import CapabilityExecutionContext
+from core.capabilities import CapabilityExecutionContext, verify_execution_context
 from core.capabilities.models import DelegatedRead
 from core.context import reset_context, set_context
 from core.context.job_context import build_job_context
 from core.identity.membership_revocation import get_membership_revocation_registry
 from core.models.context_models import Context
-from core.models.identity_models import Company, User
+from core.models.identity_models import Company, User, UserStatus
 
 
 async def check_membership_revocation(user_id: str, company_id: str) -> None:
@@ -30,7 +30,12 @@ async def capability_context(execution: CapabilityExecutionContext | DelegatedRe
     if user is None or company is None:
         raise PermissionError("Capability actor is unavailable")
     await check_membership_revocation(user.user_id, company.company_id)
-    if company.company_id not in user.companies and user.user_id not in company.members:
+    if (isinstance(execution, CapabilityExecutionContext) and execution.public_embed_session_id is not None
+            and verify_execution_context(execution).is_search_attachment_reader):
+        if user.status != UserStatus.ACTIVE:
+            raise PermissionError("Public visitor is unavailable")
+        user = user.as_public_visitor(company.company_id)
+    elif company.company_id not in user.companies and user.user_id not in company.members:
         raise PermissionError("Company membership required")
     if isinstance(execution, DelegatedRead):
         context = build_job_context(

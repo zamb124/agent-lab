@@ -7,7 +7,6 @@ import json
 import uuid
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import timedelta
 from pathlib import Path
 
 from a2a.types import Message, Part, SendMessageConfiguration, SendMessageRequest
@@ -32,11 +31,11 @@ from apps.flows.src.models import (
     FlowVariableConfig,
     GraphNodeConfig,
     NodeConfig,
-    ToolReference,
     TriggerConfig,
     branch_payload_to_config,
 )
 from apps.flows.src.models.assistant_publication import AssistantPublication
+from apps.flows.src.models.branch_contracts import BranchPayload
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.exception_absorb_allow import list_exception_absorb_allow_values
 from apps.flows.src.models.execution_limits import get_graph_max_iterations
@@ -67,6 +66,7 @@ from apps.flows.src.models.flow_api import (
     ReloadFlowFromBundleResponse,
     ValidationErrorResponse,
 )
+from apps.flows.src.runners.tool_manifest import program_bindings
 from apps.flows.src.services.assistant_template import build_assistant_flow
 from apps.flows.src.services.flow_dataflow_inspector import inspect_flow_dataflow
 from apps.flows.src.services.flow_employee_provisioning import (
@@ -84,11 +84,12 @@ from apps.flows.src.services.flows_loader import (
     read_bundle_flow_config,
 )
 from apps.flows.src.services.platform_assistant_skills import seed_platform_assistant_skills
+from apps.flows.src.tools.programs import copy_tool, snapshot_tool
 from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.ai.runtime import resolve_voice_tts_ws_voice
 from core.authz.errors import AuthzDenied
 from core.authz.ids import PLATFORM_ADMIN_GROUP, parse_namespace_key
-from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject
+from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.types import AuthzConsistency, AuthzObjectType, AuthzRelation
 from core.capabilities import match_capability_language
 from core.clients.flows_models import (
@@ -109,9 +110,8 @@ from core.context import require_context
 from core.datasources.models import DatasourceConnectorSpec
 from core.errors.boundary import PlatformBoundaryError, PlatformConflictError, PlatformNotFoundError
 from core.events import publish_event_to_user
-from core.identity.embed_guest_turns import EMBED_SESSION_ID_METADATA_KEY
+from core.identity.embed_sessions import issue_public_embed_session
 from core.identity.flow_preview_handoff import store_flow_preview_handoff
-from core.identity.runtime_users import ensure_persisted_runtime_user
 from core.logging import get_logger
 from core.models.base import StrictBaseModel
 from core.models.embed_models import EmbedConfig, EmbedStatus
@@ -135,8 +135,7 @@ from core.types import (
     require_json_value,
 )
 from core.ui_document.document import FlowUIDocument
-from core.utils.time import format_instant, utcnow
-from core.utils.tokens import get_token_service
+from core.utils.time import format_instant
 from core.websocket import (
     EmptyPayload,
     raise_conflict,
@@ -283,29 +282,6 @@ async def require_view_tool(di: Di, tool_id: str) -> CompanyScope:
         )
     except AuthzDenied as exc:
         raise_forbidden(exc)
-    return scope
-
-
-async def require_view_tool_or_flow(di: Di, object_id: str) -> CompanyScope:
-    scope = company_scope()
-    allowed = await di.authz_service.batch_check(
-        [
-            AuthzCheckItem(
-                subject=AuthzSubject.user(scope.user_id),
-                relation=AuthzRelation.CAN_VIEW,
-                obj=AuthzObject.tool(object_id, company_id=scope.company_id),
-                correlation_id="tool",
-            ),
-            AuthzCheckItem(
-                subject=AuthzSubject.user(scope.user_id),
-                relation=AuthzRelation.CAN_VIEW,
-                obj=AuthzObject.flow(object_id, company_id=scope.company_id),
-                correlation_id="flow",
-            ),
-        ]
-    )
-    if not any(allowed):
-        raise_forbidden(AuthzDenied(f"denied user:{scope.user_id} can_view tool|flow:{object_id}"))
     return scope
 
 
@@ -537,11 +513,21 @@ async def inline_tools_list(
     return inlined
 
 
+async def inline_program_tools(tools: list[JsonValue], di: Di) -> list[JsonValue]:
+    """Resolve selected children once, before persisting a program or exposing its SDK."""
+    try:
+        children = await inline_tools_list(tools, di)
+        return list(program_bindings(children).values())
+    except ValueError as exc:
+        raise_invalid(exc)
+
+
 async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
     if isinstance(tool, str):
-        tool_ref = await ToolReference.get(ToolReference.row_id_for_active_company(tool))
+        tool_ref = await copy_tool(tool)
         if tool_ref is not None:
-            return tool_ref.model_dump(mode="json")
+            _ = await require_view_tool(di, tool)
+            return tool_ref.document()
         node = await NodeConfig.get(NodeConfig.node_row_id_for_active_company(tool))
         if node is not None:
             try:
@@ -561,7 +547,6 @@ async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
         raise_invalid(ValueError("Tool entry must be a string or object"))
 
     tool_obj = require_json_object(tool, "tool")
-    tool_id = tool_obj.get("tool_id")
 
     if tool_obj.get("node_type") == "flow":
         try:
@@ -586,13 +571,18 @@ async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
             tool_obj["tools"] = await inline_tools_list(nested_tools, di)
         return tool_obj
 
-    if isinstance(tool_id, str) and tool_id and "code" not in tool_obj:
-        tool_ref = await ToolReference.get(ToolReference.row_id_for_active_company(tool_id))
-        if tool_ref is not None and tool_ref.code:
-            merged = tool_ref.model_dump(mode="json")
-            merged.update(tool_obj)
-            return merged
-    return tool_obj
+    if tool_obj.get("node_type") not in (None, "code") or tool_obj.get("code_mode") == "mcp_tool":
+        return tool_obj
+    _ = tool_obj.pop("program_id", None)
+    if tool_obj.get("code") is None and isinstance(selection := tool_obj.get("tool_id"), str):
+        _ = await require_view_tool(di, selection)
+    children = tool_obj.get("tools")
+    if isinstance(children, list) and children:
+        tool_obj["tools"] = await inline_program_tools(children, di)
+    try:
+        return await snapshot_tool(tool_obj)
+    except ValueError as exc:
+        raise_invalid(exc)
 
 
 def _flow_config_to_inline_tool(flow_cfg: FlowConfig) -> JsonObject:
@@ -627,23 +617,29 @@ async def inline_tools_in_nodes(
             tool_id = node_config["tool_id"]
             if not isinstance(tool_id, str):
                 raise_invalid(ValueError(f"nodes.{node_id}.tool_id must be a string"))
-            tool_ref = await ToolReference.get(ToolReference.row_id_for_active_company(tool_id))
-            if tool_ref is not None:
-                source = tool_ref.code
-                if not source and listed_sandbox_tool(di, tool_id) is not None:
-                    # Builtins store metadata only. Publish the same SDK source as the editor.
-                    language = node_config.get("language", "python")
-                    known = match_capability_language(language) if isinstance(language, str) else None
-                    if known is None:
-                        raise_invalid(ValueError(f"Unsupported language: {language}"))
-                    [source] = await di.sandbox_client.tool_sources(known, [tool_id])
-                if not source:
-                    continue
-                node_config["code"] = source
-                if tool_ref.parameters_schema:
-                    node_config["parameters_schema"] = tool_ref.parameters_schema
-                if tool_ref.description and "description" not in node_config:
-                    node_config["description"] = tool_ref.description
+            tool_ref = await copy_tool(tool_id)
+            if tool_ref is None:
+                raise_invalid(ValueError(f"Tool '{tool_id}' not found in library"))
+            _ = await require_view_tool(di, tool_id)
+            source = tool_ref.code
+            if listed_sandbox_tool(di, tool_id) is not None:
+                # Code nodes have a distinct result envelope from LLM functions.
+                language = node_config.get("language", "python")
+                known = match_capability_language(language) if isinstance(language, str) else None
+                if known is None:
+                    raise_invalid(ValueError(f"Unsupported language: {language}"))
+                [source] = await di.sandbox_client.tool_sources(known, [tool_id])
+            else:
+                node_config["language"] = tool_ref.language
+                if tool_ref.entrypoint:
+                    node_config["entrypoint"] = tool_ref.entrypoint
+            if not source:
+                raise_invalid(ValueError(f"Tool '{tool_id}' has no code for this node"))
+            node_config["code"] = source
+            if tool_ref.parameters_schema:
+                node_config["parameters_schema"] = tool_ref.parameters_schema
+            if tool_ref.description and "description" not in node_config:
+                node_config["description"] = tool_ref.description
         nodes[node_id] = node_config
     return nodes
 
@@ -658,22 +654,11 @@ async def _build_validation_flow(
     )
 
 
-async def validate_tool_nodes(nodes: dict[str, JsonObject]) -> None:
-    for node_config in nodes.values():
-        if node_config.get("node_type") != "code":
-            continue
-        tool_id = node_config.get("tool_id")
-        has_code = "code" in node_config and node_config.get("code")
-        if isinstance(tool_id, str) and tool_id and not has_code:
-            tool = await ToolReference.get(ToolReference.row_id_for_active_company(tool_id))
-            if tool is not None:
-                continue
-            node = await NodeConfig.get(NodeConfig.node_row_id_for_active_company(tool_id))
-            if node is not None:
-                continue
-            flow_cfg = await FlowConfig.current_for_flow(tool_id)
-            if flow_cfg is None:
-                raise_invalid(ValueError(f"Tool '{tool_id}' not found in library"))
+async def _inline_branch(payload: BranchPayload, di: Di) -> BranchConfig:
+    branch = branch_payload_to_config(payload)
+    if branch.nodes:
+        branch.nodes = await inline_tools_in_nodes(branch.nodes, di)
+    return branch
 
 
 def _flow_item_response(
@@ -1010,7 +995,6 @@ async def _validated_flow(payload: FlowCreateRequest, di: Di) -> FlowConfig:
     except ValueError as exc:
         raise_invalid(exc)
     request_nodes = graph_nodes_payload(payload.nodes)
-    await validate_tool_nodes(request_nodes)
     nodes = await inline_tools_in_nodes(request_nodes, di)
     validator = FlowValidator(
         resolve_node_refs=True,
@@ -1027,7 +1011,7 @@ async def _validated_flow(payload: FlowCreateRequest, di: Di) -> FlowConfig:
         raise_invalid(ValueError("; ".join(errors)))
 
     branches_payload = {
-        branch_id: branch_payload_to_config(branch_req)
+        branch_id: await _inline_branch(branch_req, di)
         for branch_id, branch_req in payload.branches.items()
     }
     interface = payload.interface if payload.interface is not None else default_chat_document()
@@ -1080,7 +1064,7 @@ async def op_flows_update(
     except ValueError as exc:
         raise_invalid(exc)
     branches = {
-        branch_id: branch_payload_to_config(branch_req)
+        branch_id: await _inline_branch(branch_req, di)
         for branch_id, branch_req in payload.branches.items()
     }
     nodes = await inline_tools_in_nodes(graph_nodes_payload(payload.nodes), di)
@@ -1413,7 +1397,7 @@ async def op_flows_branch_create(
     if payload.branch_id in flow_config.branches:
         raise_conflict(PlatformConflictError(f"branch {payload.branch_id!r} already exists"))
     candidate = flow_config.model_copy(deep=True)
-    candidate.branches[payload.branch_id] = branch_payload_to_config(payload)
+    candidate.branches[payload.branch_id] = await _inline_branch(payload, di)
     await _validate_merged_branch(di, candidate, payload.branch_id)
     await persist_flow_with_authz(di, candidate, previous=flow_config)
     await publish_event_to_user(
@@ -1444,7 +1428,7 @@ async def op_flows_branch_update(
     if branch_id not in flow_config.branches:
         raise_not_found(PlatformNotFoundError(f"Branch '{branch_id}' not found. Use POST to create."))
     candidate = flow_config.model_copy(deep=True)
-    candidate.branches[branch_id] = branch_payload_to_config(payload)
+    candidate.branches[branch_id] = await _inline_branch(payload, di)
     await _validate_merged_branch(di, candidate, branch_id)
     await persist_flow_with_authz(di, candidate, previous=flow_config)
     await publish_event_to_user(
@@ -1575,38 +1559,14 @@ async def op_flows_preview_share(
     )
     _ = await EmbedConfig.set(config)
 
-    guest_id = f"flow_preview_{uuid.uuid4().hex}"
-    embed_session_id = f"embsess_{uuid.uuid4().hex}"
-    expires_at = utcnow() + timedelta(seconds=_FLOW_PREVIEW_SHARE_TTL_SECONDS)
-    _ = await ensure_persisted_runtime_user(
+    token, expires_at = await issue_public_embed_session(
         di.authz_service,
-        user_id=guest_id,
-        company_id=scope.company_id,
-        name="Flow Preview Guest",
-        roles=["guest"],
-        attributes={
-            "kind": "embed_session_guest",
-            "embed_id": embed_id,
-            "embed_flow_id": flow_id,
-            "embed_branch_id": branch_id,
-            "issued_by": "flows.preview_share",
-            "token_expires_at": format_instant(expires_at),
-            EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
-        },
-    )
-    token = get_token_service().create_embed_session_token(
-        user_id=guest_id,
-        company_id=scope.company_id,
-        roles=["guest"],
-        expires_in=_FLOW_PREVIEW_SHARE_TTL_SECONDS,
-        metadata={
-            "embed_id": embed_id,
-            "embed_flow_id": flow_id,
-            "embed_branch_id": branch_id,
-            "allowed_origin": "",
-            "issued_by": "flows.preview_share",
-            EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
-        },
+        config=config,
+        issuer="flows.preview_share",
+        origin="",
+        ttl=_FLOW_PREVIEW_SHARE_TTL_SECONDS,
+        guest_prefix="flow_preview",
+        guest_name="Flow Preview Guest",
     )
 
     handoff_id = str(uuid.uuid4())

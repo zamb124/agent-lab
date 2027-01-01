@@ -135,6 +135,21 @@ class User(PlatformModel):
         json_schema_extra={"readonly": True},
     )
 
+    def as_public_visitor(self, company_id: str) -> Self:
+        """Request-local projection for the published agent. Never persisted."""
+        return self.model_copy(update={
+            "groups": ["guest"], "companies": {company_id: ["guest"]}, "active_company_id": company_id,
+        })
+
+    @classmethod
+    async def lock_embed_visitor(cls, user_id: str, session_id: str) -> bool:
+        user = await cls.objects.filter(user_id=user_id).for_share().get_or_none()
+        if user is None or user.status != UserStatus.ACTIVE:
+            return False
+        if user.attributes.get("kind") == "embed_session_guest":
+            return user.attributes.get("embed_session_id") == session_id
+        return user.attributes.get("runtime_identity") is not True
+
     @classmethod
     async def exists_by_id(cls, user_id: str) -> bool:
         """Check that the principal still exists without loading their profile."""

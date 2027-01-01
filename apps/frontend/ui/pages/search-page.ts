@@ -903,6 +903,14 @@ export class PublicSearchPage extends PlatformPage {
                         <platform-icon name=${this._editing ? 'close' : 'edit'} size="17"></platform-icon>
                     </button>
                 </div>
+                ${stream.remaining_units !== null ? html`
+                    <p class="resolved-query" role="status">${stream.remaining_units === 0
+                        ? this.t('search_page.quota_spent')
+                        : this.t('search_page.quota_remaining', {
+                            remaining: String(stream.remaining_units),
+                            research: String(stream.research_units),
+                        })}</p>
+                ` : nothing}
                 ${this._trail.length && stream.effective_query && stream.effective_query !== stream.query ? html`
                     <p class="resolved-query">${this.t('search_page.searched_for', { query: stream.effective_query })}</p>
                 ` : nothing}

@@ -6,8 +6,11 @@ import asyncio
 
 from apps.flows.di import Di
 from apps.flows.realtime.operations import (
+    inline_program_tools,
     require_company_member,
+    require_view_tool,
 )
+from apps.flows.src.models.enums import CodeMode
 from apps.flows.src.models.node_config import (
     NodeConfig,
     NodeDeletedResponse,
@@ -15,6 +18,7 @@ from apps.flows.src.models.node_config import (
     NodeListPayload,
 )
 from apps.flows.src.models.tool_reference import ToolReference
+from apps.flows.src.tools.programs import select_tools
 from core.logging import get_logger
 from core.models.identity_models import User
 from core.pagination import OffsetPage
@@ -27,31 +31,37 @@ from core.websocket import (
 logger = get_logger(__name__)
 
 
-async def _require_catalog_tool(
-    tool_id: str,
-    *,
-    allow_node_id: str | None,
-) -> None:
-    if allow_node_id is not None and tool_id == allow_node_id:
-        return
-    tool = await ToolReference.get(ToolReference.row_id_for_active_company(tool_id))
-    if tool is not None:
-        return
-    node = await NodeConfig.get(NodeConfig.node_row_id_for_active_company(tool_id))
-    if node is None:
-        raise_invalid(ValueError(f"Tool '{tool_id}' not found"))
-
-
-async def _require_node_tools(
-    node: NodeConfig,
-    *,
-    allow_node_id: str | None,
-) -> None:
-    for tool_ref in node.tools:
-        await _require_catalog_tool(
-            tool_ref.tool_id,
-            allow_node_id=allow_node_id,
-        )
+async def _embed_node_tools(node: NodeConfig, di: Di, *, allow_self: bool = False) -> None:
+    """Only unresolved selections consult the library. Node links remain graph edges."""
+    pending = [
+        ref.tool_id for ref in node.tools
+        if isinstance(ref, ToolReference) and ref.code is None and ref.code_mode != CodeMode.MCP_TOOL
+    ]
+    library = await select_tools(pending) if pending else {}
+    for index, ref in enumerate(node.tools):
+        if not isinstance(ref, ToolReference) or ref.code_mode == CodeMode.MCP_TOOL:
+            continue
+        template = library.get(ref.tool_id)
+        if ref.code is None:
+            if template:
+                _ = await require_view_tool(di, ref.tool_id)
+            elif (allow_self and ref.tool_id == node.node_id) or await NodeConfig.get(
+                NodeConfig.node_row_id_for_active_company(ref.tool_id)
+            ):
+                continue
+            else:
+                raise_invalid(ValueError(f"Tool '{ref.tool_id}' not found"))
+        try:
+            doc = ref.selection_payload()
+            if template and ref.code is None:
+                doc = template.with_overrides(doc)
+            program = ToolReference.model_validate(doc)
+            _ = program.effective_parameters_schema()
+        except ValueError as exc:
+            raise_invalid(exc)
+        if program.tools:
+            program.tools = await inline_program_tools(program.tools, di)
+        node.tools[index] = program
 
 
 async def op_flows_nodes_catalog_list(
@@ -99,7 +109,7 @@ async def op_flows_nodes_catalog_create(
     existing = await NodeConfig.get(NodeConfig.node_row_id_for_active_company(payload.node_id))
     if existing is not None:
         raise_conflict(ValueError(f"Node '{payload.node_id}' already exists"))
-    await _require_node_tools(payload, allow_node_id=None)
+    await _embed_node_tools(payload, di)
     _ = await NodeConfig.set(payload)
     logger.info("flows.node.created", node_id=payload.node_id)
     return payload
@@ -116,7 +126,7 @@ async def op_flows_nodes_catalog_update(
     existing = await NodeConfig.get(NodeConfig.node_row_id_for_active_company(payload.node_id))
     if existing is None:
         raise_not_found(LookupError("Node not found"))
-    await _require_node_tools(payload, allow_node_id=payload.node_id)
+    await _embed_node_tools(payload, di, allow_self=True)
     _ = await NodeConfig.set(payload)
     logger.info("flows.node.updated", node_id=payload.node_id)
     return payload

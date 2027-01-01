@@ -8,6 +8,7 @@ mod identity;
 mod inference;
 mod permit;
 mod plan;
+mod publication;
 mod recovery;
 mod response;
 mod settlement;
@@ -38,10 +39,15 @@ use std::{env, net::SocketAddr, sync::Arc};
 
 const MAX_BODY: usize = 8 * 1024 * 1024;
 
+#[derive(Clone)]
+struct Control {
+    url: String,
+    token: String,
+}
+
 pub struct Config {
     pub listen: SocketAddr,
-    control: String,
-    service_key: String,
+    control: Option<Control>,
 }
 
 fn public_key(name: &str) -> Result<Option<linnex_capabilities::Verifier>, &'static str> {
@@ -60,6 +66,17 @@ impl Config {
             Err(env::VarError::NotPresent) => SocketAddr::from(([127, 0, 0, 1], 8030)),
             Err(e) => return Err(e.into()),
         };
+        if env::var_os("ROUTER_CONTROL_URL").is_none()
+            && env::var_os("ROUTER_CONTROL_TOKEN").is_none()
+        {
+            if env::var_os("ROUTER_PUBLICATION_KEY").is_none() {
+                return Err("Missing Router admission authority".into());
+            }
+            return Ok(Self {
+                listen,
+                control: None,
+            });
+        }
         let control = env::var("ROUTER_CONTROL_URL")?;
         let service_key = env::var("ROUTER_CONTROL_TOKEN")?;
         if (!trusted_url(&control)
@@ -71,8 +88,10 @@ impl Config {
         }
         Ok(Self {
             listen,
-            control: control.trim_end_matches('/').to_owned(),
-            service_key,
+            control: Some(Control {
+                url: control.trim_end_matches('/').to_owned(),
+                token: service_key,
+            }),
         })
     }
 }
@@ -99,8 +118,7 @@ struct Gateway {
     identity: Option<identity::Identity>,
     recovery: Option<recovery::Recovery>,
     transport: Transport,
-    control: String,
-    service_key: String,
+    control: Option<Control>,
 }
 
 type Shared = Arc<Gateway>;
@@ -129,11 +147,15 @@ pub fn router(config: &Config, drain: &Drain) -> Result<Router, Box<dyn std::err
         callers,
         transport: Transport::new(telemetry.proxy_connect.clone())?,
         metrics: telemetry,
-        identity: identity::Identity::configured()?,
-        recovery: recovery::Recovery::configured()?,
+        identity: identity::Identity::configured(config.control.is_some())?,
+        recovery: recovery::Recovery::configured(config.control.is_some())?,
         control: config.control.clone(),
-        service_key: config.service_key.clone(),
     });
+    if env::var_os("ROUTER_PUBLICATION_KEY").is_some()
+        && (gateway.recovery.is_none() || gateway.identity.is_none())
+    {
+        return Err("Published invocation requires identity and receipt roles".into());
+    }
     if gateway.recovery.is_some() {
         drain.pending.spawn(recovery::run(gateway.clone()));
     }
@@ -145,6 +167,8 @@ pub fn router(config: &Config, drain: &Drain) -> Result<Router, Box<dyn std::err
         .route("/internal/inference/v1/{*method}", post(inference::execute))
         .route("/health", get(|| async { StatusCode::OK }))
         .route("/ready", get(ready))
+        .route("/ready/applications", get(control::ready_applications))
+        .route("/ready/turns", get(control::ready_turns))
         .route("/ready/inference", get(inference::ready))
         .route("/metrics", get(metrics))
         .route("/v1/models", get(models))
@@ -339,6 +363,26 @@ async fn dispatch(
             ));
         }
     }
+    // The verified turn identifies a provider. The granting service must bind the
+    // receipt to an actual Free operation before we can use the local writer.
+    let mut free = None;
+    if g.control.is_some()
+        && !turn.as_ref().is_some_and(|t| {
+            g.identity
+                .as_ref()
+                .is_some_and(|reader| reader.published_turn(t))
+        })
+        && let (Some(provider), Some(store)) = (
+            turn.as_ref().and_then(permit::Turn::free_provider),
+            g.recovery.as_ref(),
+        )
+    {
+        let mut grant =
+            store.settlement_grant(call["operation_id"].as_str().ok_or(UNAVAILABLE)?, path);
+        grant.free(provider);
+        call["free_receipt_digest"] = json!(grant.binding());
+        free = Some(grant);
+    }
     // Reuse the fingerprint buffer. Even with a list, the first attempt never
     // clones the JSON tree. Only a confirmed refusal needs the pristine input.
     let original = chain.as_ref().map(|_| normalized);
@@ -349,10 +393,12 @@ async fn dispatch(
     let mut proxy_replaced = false;
     loop {
         let next = chain.as_ref().and_then(|plan| plan.models.get(index + 1));
-        let (mut admission, expected) =
-            tokio::time::timeout_at(deadline, g.control_decision("admit", Some(&headers), &call))
-                .await
-                .map_err(|_| UNAVAILABLE)??;
+        let (mut admission, expected) = tokio::time::timeout_at(
+            deadline,
+            g.control_decision("admit", Some(&headers), &call, turn.as_ref()),
+        )
+        .await
+        .map_err(|_| UNAVAILABLE)??;
         let op = call["operation_id"].as_str().ok_or(UNAVAILABLE)?;
         if admission
             .as_object_mut()
@@ -364,6 +410,20 @@ async fn dispatch(
             return Err(UNAVAILABLE);
         }
         let mut receipt = Receipt::new(g.clone(), context.clone(), op.to_owned(), &shape);
+        if let Some(binding) = admission
+            .as_object_mut()
+            .and_then(|row| row.remove("free_receipt_digest"))
+        {
+            let grant = free.take().ok_or(UNAVAILABLE)?;
+            if binding != grant.binding()
+                || admission["free_pool"] != true
+                || admission["cost_origin"] != "platform"
+                || !admission["reservation_id"].is_string()
+            {
+                return Err(UNAVAILABLE);
+            }
+            receipt.direct = Some(grant);
+        }
         let local_chat = admission.get("local").is_some() && call.get("inference_digest").is_some();
         let bound = if let Some(plan) = expected {
             plan.bind(admission, &shape, path, &mut data, &mut receipt)

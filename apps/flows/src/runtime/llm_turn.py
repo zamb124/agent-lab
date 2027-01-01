@@ -4,6 +4,7 @@ from apps.flows.src.state import ExecutionState
 from core.ai.router_flow import FlowPurpose, FlowTurn, router_api_url
 from core.clients.llm import LLMClient, MockLLM
 from core.context import get_context
+from core.identity.embed_sessions import current_public_embed
 
 
 def scheduled_turn(
@@ -42,6 +43,7 @@ def require_scheduled_turn(
     if ctx is None or ctx.active_company is None or schedule is None or not branch_id:
         raise RuntimeError("A scheduled workflow and active company are required for Router")
     return FlowTurn(
+        publication=current_public_embed(),
         url=router_api_url(),
         company_id=ctx.active_company.company_id, initiator=state.initiator_user_id or state.user_id,
         executor=state.user_id, flow_id=state.session_flow_id, branch_id=state.branch_id,

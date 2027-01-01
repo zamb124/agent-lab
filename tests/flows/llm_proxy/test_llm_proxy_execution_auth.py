@@ -7,7 +7,6 @@ from httpx2 import AsyncClient, Request
 
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from tests.flows.llm_proxy._helpers import (
-    FLOWS_HTTP_BASE,
     LLM_CHAT_COMPLETIONS_PATH,
     LLM_MODELS_PATH,
     company_id_from_auth_token,
@@ -76,7 +75,7 @@ async def test_llm_proxy_execution_token_test_scope_without_header(
         unique_id=unique_id,
         test_scope=platform_test_scope,
     )
-    url = f"{FLOWS_HTTP_BASE}{LLM_CHAT_COMPLETIONS_PATH}"
+    url = flows_client_http.base_url.join(LLM_CHAT_COMPLETIONS_PATH)
     # Send the raw request so build_request cannot inject X-Test-Scope.
     request = Request(
         "POST", url, headers={"Authorization": f"Bearer {bearer}"},

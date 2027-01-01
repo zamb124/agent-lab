@@ -10,6 +10,7 @@
 
 import { expect, fixture, html, aTimeout, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 
 import { WikiApp } from '../../../../apps/wiki/ui/app/wiki-app.js';
@@ -125,6 +126,45 @@ describe('wiki page save — WS транспорт и форма ответа', 
         expect(view._page).to.equal(PAGE);
         expect(view._page.content).to.deep.equal(PAGE_CONTENT);
         expect(view._page.page).to.equal(undefined);
+    });
+
+    it('applies the newest visible revision and marks only changed paragraphs', async () => {
+        const view = await mountPageView();
+        await waitUntil(() => !!view.shadowRoot?.querySelector('.pm-editor'));
+        const page = buildPage('wpg_1', { updated_at: '2026-10-09T00:00:00Z', content: {
+            type: 'doc', content: [...PAGE_CONTENT.content, { type: 'paragraph', content: [{ type: 'text', text: 'добавлено' }] }],
+        } });
+        const broadcast = (update: typeof PAGE) => getPlatformBus().dispatch('wiki/page/updated', { page: update });
+        wsHandlers['wiki/pages/item_requested'] = { ...PAGE_RESPONSE, page };
+        broadcast({ ...page, namespace: 'unrelated' });
+        broadcast({ ...page, wiki_page_id: 'wpg_2' });
+        broadcast(PAGE);
+        broadcast(page);
+        const changed = () => view.shadowRoot!.querySelectorAll('[data-remote-change]');
+        await waitUntil(() => changed().length === 1);
+        expect(changed()[0]!.textContent).to.equal('добавлено');
+        expect(wsCalls.filter(({ type }) => type === 'wiki/pages/item_requested')).to.have.length(2);
+        expect(view._pendingContent).to.equal(null);
+        expect(view._saveState).to.equal('remote');
+        const author = view.shadowRoot!.querySelector<TestEl>('[data-wiki-edited-by] platform-user-chip');
+        expect(author!.interactive).to.equal(false);
+    });
+
+    it('keeps a local draft started while an external refresh is in flight', async () => {
+        const view = await mountPageView();
+        const page = buildPage('wpg_1', { updated_at: '2026-10-09T00:00:00Z', title: 'Другой' });
+        let finish!: () => void;
+        wsHandlers['wiki/pages/item_requested'] = () => new Promise(resolve => {
+            finish = () => resolve({ ...PAGE_RESPONSE, page });
+        });
+        getPlatformBus().dispatch('wiki/page/updated', { page });
+        await waitUntil(() => !!finish);
+        view._pendingTitle = 'Мой черновик';
+        finish();
+        await waitUntil(() => !view._read.busy);
+        await aTimeout(0);
+        expect(view._page).to.equal(PAGE);
+        expect(view._pendingTitle).to.equal('Мой черновик');
     });
 
     it('читатель видит страницу без доступных только редактору действий', async () => {

@@ -3,9 +3,10 @@
  * редакторов, что и у standalone-ноды на канве.
  */
 
+import { sanitizeToolName } from '@platform/lib/utils/sanitize-tool-name.js';
 import { asString, isPlainObject } from './flows-resolvers.js';
 import { isMcpToolRegistryItem, parseMcpToolIdToNodeConfig } from './flows-mcp-tool-registry.js';
-import { normalizeFlowCodeLanguage } from './flows-code-languages.js';
+import { normalizeFlowCodeLanguage, starterCodeForLanguage } from './flows-code-languages.js';
 
 function _mcpFieldsFromRef(raw: Record<string, unknown>, toolId: string) {
     let serverId = asString(raw.server_id);
@@ -39,7 +40,76 @@ export function normalizeToolRef(ref: unknown) {
     return { tool_id: toolId, key, raw };
 }
 
-/** Preserve the MCP contract from discovery. Ordinary tools resolve from the catalog by id. */
+function availableName(id: string, names: ReadonlySet<string>, nextSuffix = new Map<string, number>()) {
+    const key = sanitizeToolName(id);
+    if (!names.has(key)) return id;
+    let suffix = nextSuffix.get(key) ?? 2;
+    while (names.has(sanitizeToolName(`${id}_${suffix}`))) suffix++;
+    nextSuffix.set(key, suffix + 1);
+    return `${id}_${suffix}`;
+}
+
+/** One draft and one save callback for a new program, a copy, or an embedded node. */
+export function toolEditorOptions(
+    read: () => readonly unknown[], ref: unknown, commit: (tools: unknown[]) => void,
+) {
+    const current = ref === undefined ? null : normalizeToolRef(ref);
+    const reservedNames = read().map(normalizeToolRef).filter(row => row.key !== current?.key)
+        .map(row => sanitizeToolName(row.tool_id));
+    const toolRef = current?.raw ?? {
+        tool_id: availableName('new_tool', new Set(reservedNames)),
+        language: 'python', code: starterCodeForLanguage('python'),
+        parameters_schema: { type: 'object', properties: {} },
+    };
+    return {
+        toolRef, reservedNames,
+        onSave(updated: Record<string, unknown>) {
+            const tools = [...read()];
+            if (!current) {
+                commit([...tools, updated]);
+                return;
+            }
+            const index = tools.findIndex(entry => normalizeToolRef(entry).key === current.key);
+            if (index < 0) throw new Error('flows-tool-ref: edited tool no longer exists');
+            tools[index] = updated;
+            commit(tools);
+        },
+    };
+}
+
+/** Allocate local call names once for the whole selection, including aliases normalized by the provider. */
+export function selectedToolBindings(existing: readonly unknown[], items: readonly unknown[]) {
+    const names = new Set(existing.map(entry => sanitizeToolName(normalizeToolRef(entry).tool_id)));
+    const added: Record<string, unknown>[] = [];
+    const nextSuffix = new Map<string, number>();
+    for (const item of items) {
+        if (!isPlainObject(item)) continue;
+        const id = asString(item.tool_id);
+        if (!id) continue;
+        const local = typeof item.code === 'string' ? availableName(id, names, nextSuffix) : id;
+        const name = sanitizeToolName(local);
+        if (names.has(name)) continue;
+        names.add(name);
+        added.push(toolBindingFromLibrary(local, item));
+    }
+    return added;
+}
+
+/** Shared picker callbacks for single, multi-select and server groups. */
+export function programPickerOptions(
+    read: () => readonly unknown[], commit: (tools: unknown[]) => void, pickMode: 'skill' | 'dependency',
+) {
+    const pick = (detail: unknown) => {
+        if (!isPlainObject(detail)) return;
+        const existing = read();
+        const items = Array.isArray(detail.items) ? detail.items : [detail.item];
+        const added = selectedToolBindings(existing, items);
+        if (added.length) commit([...existing, ...added]);
+    };
+    return { pickMode, onPick: pick, onPickBatch: pick };
+}
+
+/** Detach the complete program from the catalog at insertion. Never retain publication ids. */
 export function toolBindingFromLibrary(toolId: string, item: unknown): Record<string, unknown> {
     const ref: Record<string, unknown> = { tool_id: toolId };
     const source = isPlainObject(item) ? item : {};
@@ -53,66 +123,26 @@ export function toolBindingFromLibrary(toolId: string, item: unknown): Record<st
             'mcp_schema_hash', 'mcp_schema_version', 'mcp_output_schema', 'mcp_annotations', 'mcp_execution']) {
             if (source[key] !== undefined && source[key] !== null) ref[key] = source[key];
         }
-    } else if (typeof source.code === 'string' && source.code.length > 0
-        && typeof source.language === 'string' && source.language.length > 0) {
-        ref.language = source.language;
+    } else {
+        if (typeof source.code !== 'string' || !source.code.trim() || !isPlainObject(source.parameters_schema)) {
+            throw new Error('flows-tool-ref: a complete program and parameters_schema are required');
+        }
+        for (const key of CODE_TOOL_REF_KEYS) {
+            if (source[key] != null) ref[key] = source[key];
+        }
     }
-    return ref;
+    return structuredClone(ref);
 }
 
 const EMBEDDED_NODE_TYPES = new Set([
     'channel', 'code_agent', 'datasource', 'external_api', 'remote_flow', 'hitl_node',
 ]);
 
-/**
- * true — в ref нет inline-тела, нужен GET /flows/api/v1/tools/{tool_id}.
- */
-export function toolRefNeedsRegistryFetch(raw: unknown) {
-    if (typeof raw === 'string' && raw.length > 0) {
-        return true;
-    }
-    if (!isPlainObject(raw)) {
-        return true;
-    }
-    if (raw.prompt) {
-        return false;
-    }
-    if (raw.node_type === 'llm_node') {
-        return false;
-    }
-    if (raw.mcp_server_id) {
-        return false;
-    }
-    if (asString(raw.tool_id).startsWith('mcp:')) {
-        return false;
-    }
-    const toolType = asString(raw.node_type);
-    if (toolType === 'mcp' || toolType === 'flow' || EMBEDDED_NODE_TYPES.has(toolType)) {
-        return false;
-    }
-    if (typeof raw.code === 'string' && raw.code.length > 0) {
-        return false;
-    }
-    return true;
-}
-
-/**
- * @param {Record<string, unknown>} raw
- * @param {string} toolId
- * @returns {Record<string, unknown>}
- */
 export function toolRefToInitialNode(raw: unknown, toolId: string): Record<string, unknown> {
-    if (toolRefNeedsRegistryFetch(raw)) {
-        throw new Error('flows-tool-ref: use registry path for this ref');
-    }
     if (!isPlainObject(raw)) {
         throw new Error('flows-tool-ref: raw must be an object');
     }
     const rid = asString(raw.tool_id).length > 0 ? asString(raw.tool_id) : toolId;
-
-    if (raw.prompt || raw.node_type === 'llm_node') {
-        return { ...raw, node_id: rid, node_type: 'llm_node' };
-    }
 
     const explicitType = asString(raw.node_type);
     if (
@@ -139,172 +169,29 @@ export function toolRefToInitialNode(raw: unknown, toolId: string): Record<strin
         const outSkill = sid.length > 0 ? sid : 'default';
         return { ...base, flow_id: outFlowId, branch_id: outSkill };
     }
-    if (EMBEDDED_NODE_TYPES.has(explicitType)) {
-        return { ...raw, node_id: rid, node_type: explicitType };
+    if (explicitType === 'llm_node' || raw.prompt || EMBEDDED_NODE_TYPES.has(explicitType)) {
+        return structuredClone({ ...raw, node_id: rid, node_type: explicitType || 'llm_node' });
     }
     if (explicitType === 'code' || (typeof raw.code === 'string' && raw.code.length > 0)) {
-        const nameFromName = asString(raw.name);
-        const nameFromTitle = asString(raw.title);
-        const displayName =
-            nameFromName.length > 0
-                ? nameFromName
-                : nameFromTitle.length > 0
-                    ? nameFromTitle
-                    : rid;
-        const out: Record<string, unknown> = {
+        const node = toolBindingFromLibrary(rid, raw);
+        return {
+            ...node,
             node_id: rid,
             node_type: 'code',
-            name: displayName,
-            description: typeof raw.description === 'string' ? raw.description : '',
-            code: typeof raw.code === 'string' ? raw.code : '',
-            language: normalizeFlowCodeLanguage(raw.language),
-            parameters_schema: isPlainObject(raw.parameters_schema)
-                ? raw.parameters_schema
-                : { type: 'object', properties: {}, required: [] },
+            name: asString(node.name) || asString(node.title) || rid,
+            description: asString(node.description),
+            language: normalizeFlowCodeLanguage(node.language),
         };
-        if (typeof raw.entrypoint === 'string' && raw.entrypoint.length > 0) {
-            out.entrypoint = raw.entrypoint;
-        }
-        if (isPlainObject(raw.input_mapping)) {
-            out.input_mapping = raw.input_mapping;
-        }
-        if (isPlainObject(raw.output_mapping)) {
-            out.output_mapping = raw.output_mapping;
-        }
-        if (isPlainObject(raw.state_mapping)) {
-            out.state_mapping = raw.state_mapping;
-        }
-        if (Array.isArray(raw.files)) {
-            out.files = raw.files;
-        }
-        if (isPlainObject(raw.resources)) {
-            out.resources = raw.resources;
-        }
-        return out;
     }
     throw new Error('flows-tool-ref: cannot build inline node from ref');
-}
-
-/**
- * Ответ GET /tools/{id} (элемент) -> node для code-редактора.
- * @param {Record<string, unknown>} t
- * @returns {Record<string, unknown>}
- */
-export function registryToolItemToNode(t: unknown): Record<string, unknown> {
-    if (!isPlainObject(t)) {
-        throw new Error('flows-tool-ref: tool item must be an object');
-    }
-    const toolId = asString(t.tool_id);
-    if (toolId.length === 0) {
-        throw new Error('flows-tool-ref: tool item missing tool_id');
-    }
-    const displayTitle = asString(t.title).length > 0 ? t.title : toolId;
-    const itemType = asString(t.item_type);
-    if (itemType === 'flow') {
-        return {
-            node_id: toolId,
-            node_type: 'flow',
-            name: displayTitle,
-            description: typeof t.description === 'string' ? t.description : '',
-            flow_id: toolId,
-            branch_id: 'default',
-        };
-    }
-    if (isMcpToolRegistryItem(t)) {
-        const { serverId, toolName } = _mcpFieldsFromRef(t, toolId);
-        if (serverId.length === 0 || toolName.length === 0) {
-            throw new Error('flows-tool-ref: MCP tool item missing server_id or tool_name');
-        }
-        return {
-            node_id: toolId,
-            node_type: 'mcp',
-            name: displayTitle,
-            description: typeof t.description === 'string' ? t.description : '',
-            server_id: serverId,
-            tool_name: toolName,
-            headers: {},
-            input_mapping: {},
-            state_mapping: {},
-        };
-    }
-    if (t.builtin === true) {
-        const effects: string[] = [];
-        if (Array.isArray(t.effects)) {
-            for (const effect of t.effects) {
-                if (typeof effect === 'string') effects.push(effect);
-            }
-        }
-        const confirmationFloor =
-            typeof t.confirmation_floor === 'string' && t.confirmation_floor.length > 0
-                ? t.confirmation_floor
-                : 'none';
-        return {
-            node_id: toolId,
-            node_type: 'builtin',
-            builtin: true,
-            tool_id: toolId,
-            name: displayTitle,
-            description: typeof t.description === 'string' ? t.description : '',
-            parameters_schema: isPlainObject(t.parameters_schema)
-                ? t.parameters_schema
-                : { type: 'object', properties: {}, required: [] },
-            output_schema: isPlainObject(t.output_schema) ? t.output_schema : null,
-            effects,
-            confirmation_floor: confirmationFloor,
-        };
-    }
-    const out: Record<string, unknown> = {
-        node_id: toolId,
-        node_type: 'code',
-        name: displayTitle,
-        description: typeof t.description === 'string' ? t.description : '',
-        code: typeof t.code === 'string' ? t.code : '',
-        tool_id: '',
-        language: normalizeFlowCodeLanguage(t.language),
-        parameters_schema: isPlainObject(t.parameters_schema)
-            ? t.parameters_schema
-            : { type: 'object', properties: {}, required: [] },
-    };
-    if (typeof t.entrypoint === 'string' && t.entrypoint.length > 0) {
-        out.entrypoint = t.entrypoint;
-    }
-    return out;
-}
-
-/**
- * Заменяет tool в llm_node.tools по tool_id (строка или object-ref).
- * @param {unknown} tools
- * @param {Record<string, unknown>} updated
- * @returns {unknown[]}
- */
-export function replaceToolRefInToolsList(tools: unknown, updated: unknown): unknown[] {
-    if (!isPlainObject(updated)) {
-        throw new Error('flows-tool-ref: updated tool ref must be an object');
-    }
-    const updatedId = asString(updated.tool_id);
-    if (updatedId.length === 0) {
-        throw new Error('flows-tool-ref: updated.tool_id required');
-    }
-    const current = Array.isArray(tools) ? tools : [];
-    let replaced = false;
-    const next = current.map((entry) => {
-        const id = typeof entry === 'string' ? entry : (isPlainObject(entry) ? asString(entry.tool_id) : '');
-        if (id === updatedId) {
-            replaced = true;
-            return updated;
-        }
-        return entry;
-    });
-    if (!replaced) {
-        next.push(updated);
-    }
-    return next;
 }
 
 const STRIP_NODE_KEYS = new Set(['position', 'layout']);
 
 /** Поля ToolReference (+ mapping) для code/inline tool; type=code — GraphNodeConfig, не ToolReference. */
 const CODE_TOOL_REF_KEYS = new Set([
+    'tool_exception_as_response',
+    'output_schema',
     'name',
     'title',
     'description',
@@ -314,6 +201,7 @@ const CODE_TOOL_REF_KEYS = new Set([
     'language',
     'entrypoint',
     'code',
+    'tools',
     'permission',
     'tags',
     'react_role',
@@ -340,7 +228,7 @@ export function nodeConfigToToolRef(node: unknown, binding?: unknown): Record<st
     if (isPlainObject(binding) && typeof binding.tool_exception_as_response === 'boolean') {
         ref.tool_exception_as_response = binding.tool_exception_as_response;
     }
-    return ref;
+    return structuredClone(ref);
 }
 
 function toolDefinitionFromNode(node: unknown): Record<string, unknown> {
@@ -375,13 +263,6 @@ function toolDefinitionFromNode(node: unknown): Record<string, unknown> {
         return out;
     }
     const nodeType = asString(node.node_type);
-    if (nodeType === 'builtin' || node.builtin === true) {
-        const params = node.params;
-        if (isPlainObject(params) && Object.keys(params).length > 0) {
-            return { tool_id: nid, params: { ...params } };
-        }
-        return { tool_id: nid };
-    }
     if (nodeType === 'code' || (typeof node.code === 'string' && node.code.length > 0 && nodeType.length === 0)) {
         const out: Record<string, unknown> = { tool_id: nid };
         for (const key of CODE_TOOL_REF_KEYS) {

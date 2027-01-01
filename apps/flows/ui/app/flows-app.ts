@@ -95,7 +95,7 @@ import { modelsListOp } from '../events/resources/models.resource.js';
 import { providersListOp } from '../events/resources/providers.resource.js';
 import { codeLspSessionOp, codeDocumentationOp, codeTemplatesOp,
          codeAllowanceOp, codeEditorStateOp, codeSourceOp, codeFlowFunctionsOp,
-         codeToolSourceOp, codeAnalyzeOp, codeParseSignatureOp, codeValidateOp,
+         codeAnalyzeOp, codeParseSignatureOp, codeValidateOp,
          codeDebugOp, codeExecuteOp } from '../events/resources/code.resource.js';
 import { promptRenderOp } from '../events/resources/prompts.resource.js';
 import { dataflowInspectOp } from '../events/resources/dataflow.resource.js';
@@ -358,7 +358,6 @@ export class FlowsApp extends PlatformApp {
         codeEditorStateOp,
         codeSourceOp,
         codeFlowFunctionsOp,
-        codeToolSourceOp,
         codeAnalyzeOp,
         codeParseSignatureOp,
         codeValidateOp,

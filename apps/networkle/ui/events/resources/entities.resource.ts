@@ -236,6 +236,7 @@ export const entityBulkUpdateOp = createAsyncOp({
 
 export const entitiesLookupOp = createAsyncOp({
     name: 'networkle/entities_lookup',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
@@ -245,6 +246,7 @@ export const entitiesLookupOp = createAsyncOp({
 
 export const entitySearchOp = createAsyncOp({
     name: 'networkle/entity_search',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,

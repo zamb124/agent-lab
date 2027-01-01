@@ -25,7 +25,7 @@ from apps.flows.src.tools.base import (
     ToolResult,
 )
 from apps.flows.src.tools.json_schema_parameters import pydantic_model_to_parameters_schema
-from core.types import JsonObject, JsonValue, require_json_object, require_json_value
+from core.types import JsonObject, require_json_object, require_json_value
 
 if TYPE_CHECKING:
     from apps.flows.src.tools.builtin_dependencies import BuiltinToolClient
@@ -75,8 +75,6 @@ class FunctionTool(BaseTool):
         codegen_capability: str | None = None,
     ):
         self._codegen_capability: str | None = codegen_capability
-        self._defaults: JsonObject = {}
-        self._conditions: JsonObject = {}
         self._func: ToolFunction | None = func
         self._declaration: object = object()
         self._clients: tuple[BuiltinToolClient, ...] = tuple(clients)
@@ -162,65 +160,6 @@ class FunctionTool(BaseTool):
             return None
         return self._codegen_capability
 
-    def with_defaults(self, params: JsonObject) -> FunctionTool:
-        """Bind editor settings to this reference without mutating the shared tool."""
-        properties = require_json_object(self.parameters.get("properties"), "tool.properties")
-        defaults: JsonObject = {}
-        conditions: JsonObject = {}
-
-        def setting_value(path: str, label: JsonValue, candidate: JsonValue) -> str:
-            if not isinstance(label, str) or not label:
-                raise ValueError(f"{self.name}: {path} is not a configurable tool setting")
-            if not isinstance(candidate, str) or not candidate.strip():
-                raise ValueError(f"{self.name}: {path} requires non-empty text")
-            return candidate.strip()
-
-        for key, value in params.items():
-            schema = properties.get(key)
-            setting = schema.get("x-tool-setting") if isinstance(schema, dict) else None
-            if isinstance(setting, dict) and isinstance(fields := setting.get("fields"), dict):
-                profile = require_json_object(value, f"{self.name}.{key}")
-                if profile:
-                    defaults[key] = {
-                        name: setting_value(f"{key}.{name}", fields.get(name), entry)
-                        for name, entry in profile.items()
-                    }
-                    conditions[key] = setting.get("when")
-            else:
-                defaults[key] = setting_value(key, setting, value)
-        bound = copy(self)
-        bound._defaults = defaults
-        bound._conditions = conditions
-        return bound
-
-    def effective_arguments(self, args: ToolArguments) -> ToolArguments:
-        if not self._defaults:
-            return args
-        merged = args.copy()
-        for key, value in self._defaults.items():
-            supplied = args.get(key)
-            if not isinstance(value, dict):
-                if supplied in (None, ""):
-                    merged[key] = value
-                continue
-            # Settings cannot turn on an optional operation. Fill an explicit
-            # profile, or a profile already selected by a declared discriminator.
-            condition = self._conditions.get(key)
-            if supplied is None:
-                if not isinstance(condition, dict) or not condition or not all(
-                    isinstance(choices, list) and args.get(name) in choices
-                    for name, choices in condition.items()
-                ):
-                    continue
-                supplied = {}
-            if isinstance(supplied, dict):
-                profile = supplied.copy()
-                for name, default in value.items():
-                    if profile.get(name) in (None, ""):
-                        profile[name] = default
-                merged[key] = profile
-        return merged
-
     def validated_arguments(self, args: ToolArguments) -> JsonObject:
         if self.parameters_model is None:
             raise RuntimeError(f"Tool '{self.name}' requires parameters_model")
@@ -249,10 +188,8 @@ class FunctionTool(BaseTool):
                 inspect.Parameter.VAR_KEYWORD,
             }:
                 continue
-            client = _client_of_type(
-                self._clients,
-                _declared_parameter_type(self.source_function, parameter_name),
-            )
+            dependency = _declared_parameter_type(self.source_function, parameter_name)
+            client = self.bound_client(dependency) if dependency is not None else None
             if client is not None:
                 injected[parameter_name] = client
                 continue
@@ -268,6 +205,10 @@ class FunctionTool(BaseTool):
         if inspect.isawaitable(result):
             result = await result
         return require_json_value(result, f"tool.{self.name}.result")
+
+    def bound_client[T](self, kind: type[T]) -> T | None:
+        """Resolve only a client already bound to this tool by the process registry."""
+        return next((client for client in self._clients if type(client) is kind), None)
 
     def same_declaration(self, other: FunctionTool) -> bool:
         """Only dependency and settings bindings retain the original identity."""
@@ -304,16 +245,4 @@ def _declared_parameter_type(func: FunctionType, parameter_name: str) -> type[Bu
     annotation = hints.get(parameter_name)
     if isinstance(annotation, type):
         return annotation
-    return None
-
-
-def _client_of_type(
-    clients: Sequence[BuiltinToolClient],
-    annotation: type[BuiltinToolClient] | None,
-) -> BuiltinToolClient | None:
-    if annotation is None:
-        return None
-    for client in clients:
-        if type(client) is annotation:
-            return client
     return None

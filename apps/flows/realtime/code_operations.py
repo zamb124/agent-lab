@@ -945,6 +945,7 @@ _TOOL_REFERENCE_EXECUTE_STRIP_KEYS: frozenset[str] = frozenset(
         "permission",
         "public_fields",
         "react_role",
+        "tool_exception_as_response",
         "tags",
         "title",
         "tool_id",

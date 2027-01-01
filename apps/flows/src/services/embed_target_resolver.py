@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from core.models.embed_models import EmbedConfig, EmbedInterfaceLook, EmbedStatus
 from core.models.identity_models import Company
 from core.ui_document.document import FlowUIConversationSettings, FlowUIPageId
+from core.utils.time import Instant
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,7 @@ class EmbedTarget:
     branch_id: str
     allowed_origins: list[str]
     active: bool
+    revision: Instant
     guest_max_user_messages: int | None
     look: EmbedInterfaceLook
     conversation: FlowUIConversationSettings | None
@@ -42,6 +44,7 @@ async def resolve_embed_target(embed_id: str) -> EmbedTarget | None:
         branch_id=config.branch_id,
         allowed_origins=list(config.allowed_origins),
         active=config.status == EmbedStatus.ACTIVE,
+        revision=config.updated_at,
         guest_max_user_messages=guest_cap,
         look=EmbedInterfaceLook.from_embed_config(config),
         conversation=config.conversation,

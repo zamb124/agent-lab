@@ -18,6 +18,8 @@ import {
     createResourceCollection,
     createForm,
 } from '@platform/lib/events/index.js';
+import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { changedOfficeEntry } from '../documents.types.js';
 
 export const catalogsResource = createResourceCollection({
     name: 'office/catalogs',
@@ -27,6 +29,18 @@ export const catalogsResource = createResourceCollection({
     transport: 'ws',
     wsTimeoutMs: 8_000,
     listQuery: () => ({}),
+    latestListOnly: true,
+    extraEffect(event, ctx, events) {
+        if (event.type !== 'office/entry/changed' || !events.LIST_REQUESTED) return false;
+        const state = ctx.getState();
+        if (!isPlainRecord(state) || !isPlainRecord(state.auth) || !isPlainRecord(state.auth.user)) return false;
+        const entry = changedOfficeEntry(event, state.auth.user.company_id);
+        // Notifications contain no catalog names or permissions. Re-read only an active collection.
+        if (!entry || (entry.kind === 'document' && !entry.counts_changed)) return false;
+        if (!isPlainRecord(state.officeCatalogs) || !state.officeCatalogs.lastListQuery) return false;
+        ctx.dispatch(events.LIST_REQUESTED, null, {causation_id: event.id, source: 'local'});
+        return true;
+    },
     restMirror: {
         list:   { method: 'GET',    path: '/documents/api/v1/catalogs' },
         get:    { method: 'GET',    path: '/documents/api/v1/catalogs/:catalog_id' },

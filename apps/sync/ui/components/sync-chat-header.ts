@@ -8,6 +8,9 @@
  *           useOp('sync/calls_invite'), dispatch overlay_expanded.
  */
 
+import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
+import { inlineIconAction } from '@platform/lib/styles/shared/button.styles.js';
+import { changedValue } from '@platform/lib/styles/shared/records.styles.js';
 import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { regularIconAction, inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
@@ -103,6 +106,14 @@ export class SyncChatHeader extends PlatformElement {
             flex: 1;
             min-width: 0;
             gap: 2px;
+        }
+        .title-line { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+        .restore-change { ${inlineIconAction} flex: none; color: var(--accent); }
+        .title[data-remote-change] {
+            ${changedValue}
+            width: fit-content;
+            max-width: 100%;
+            padding-inline: var(--space-2);
         }
         .title {
             font-weight: var(--font-semibold);
@@ -209,6 +220,7 @@ export class SyncChatHeader extends PlatformElement {
     private _presenceSel: SelectController<SyncPresenceSlice | undefined>;
     private _callUi: ControllerFor<'sync/call_ui'>;
     private _wsSel: SelectController<NetworkState>;
+    private _rename?: OpController;
     private _callInvite: OpController;
     private _callAccept: OpController;
     private readonly avatar = new UserAvatar(this);
@@ -408,7 +420,20 @@ export class SyncChatHeader extends PlatformElement {
                     label: this.t('chat_view.peer_profile_aria'), open: () => this._onPeerClick(channel),
                 })}
                 <div class="text">
-                    <div class="title">${title}</div>
+                    <div class="title-line">${changeHighlight(channel.channel_id, title,
+                        (changed, undo) => html`<div class="title" ?data-remote-change=${changed}>${title}</div>${undo}`,
+                        channel.created_by_user_id === myUserId && channel.name === title &&
+                            (channel.type === 'group' || channel.type === 'topic') ? {
+                                label: this.t('chat_header.restore_title'),
+                                version: title,
+                                restore: async expected => {
+                                    this._rename ??= this.useOp('sync/channel_update');
+                                    return await this._rename.run({
+                                        channel_id: channel.channel_id, body: {name: title, expected_name: expected},
+                                    }) !== null;
+                                },
+                            } : undefined,
+                    )}</div>
                     ${chatSubtitle(subtitle, peer, key => this.t(key))}
                 </div>
             `}

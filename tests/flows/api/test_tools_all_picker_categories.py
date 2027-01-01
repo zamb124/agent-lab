@@ -189,6 +189,21 @@ async def test_picker_category_filters_code_and_mcp(client, app, unique_id, di):
 
 
 @pytest.mark.asyncio
-async def test_picker_can_attach_codegen_without_duplicate_sdk_wrapper(client, app):
-    body = await _get_tools_all(client, picker_category="code", q="sandbox_codegen")
-    assert [item["tool_id"] for item in body["items"]].count("sandbox_codegen") == 1
+async def test_picker_does_not_offer_retired_codeless_templates(client, app, unique_id, di):
+    name = f"retired_{unique_id}"
+    row = _inline_tool_reference(name)
+    row.code = None
+    await _persist_tool(di, row)
+    for category in ("all", "code", "dependency"):
+        body = await _get_tools_all(client, picker_category=category, q=name)
+        assert not body["items"] and body["total"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["sandbox_codegen", "load_agent_skill", "read_agent_skill_reference"])
+async def test_graph_actions_have_no_public_sdk_program(client, app, di, name):
+    body = await _get_tools_all(client, picker_category="code", q=name)
+    assert name not in {item["tool_id"] for item in body["items"]}
+    action = await di.tool_registry.materialize({"tool_id": name})
+    assert action is di.tool_registry.require_builtin(name)
+    assert not action.listed_in_platform_tool_docs

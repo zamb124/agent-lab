@@ -18,6 +18,7 @@ export const namespaceIntegrationsListOp = createAsyncOp({
 
 export const namespaceIntegrationAuthorizeOp = createAsyncOp({
     name: 'networkle/namespace_integration_authorize',
+    readOnly: false, // Starts OAuth authorization.
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,

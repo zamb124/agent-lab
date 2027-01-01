@@ -149,6 +149,7 @@ async def _apply_document_mutation(
     tags=_TAGS,
     parameters_model=DocumentsOpenFileArgs,
     permission=_PERM,
+    effects=["read"],
 )
 async def documents_open_file(
     file_id: str | None = None,
@@ -192,6 +193,8 @@ async def documents_open_file(
     tags=_TAGS,
     parameters_model=DocumentsReplaceTextArgs,
     permission=_PERM,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 async def documents_replace_text(
     find: str,
@@ -237,6 +240,8 @@ async def documents_replace_text(
     tags=_TAGS,
     parameters_model=DocumentsAppendTextArgs,
     permission=_PERM,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 async def documents_append_text(
     text: str,
@@ -278,6 +283,8 @@ async def documents_append_text(
     tags=_TAGS,
     parameters_model=DocumentsUpdateCellsArgs,
     permission=_PERM,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 async def documents_update_cells(
     cells: dict[str, CellValue],

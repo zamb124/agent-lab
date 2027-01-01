@@ -25,6 +25,7 @@ export const geoLayersOp = createAsyncOp<GeoLayerListResponse>({
 
 export const geoLayerFeaturesOp = createAsyncOp<GeoFeatureCollectionResponse>({
     name: 'geo/layer_features',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,

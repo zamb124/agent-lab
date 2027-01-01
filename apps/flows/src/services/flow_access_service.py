@@ -18,11 +18,16 @@ from apps.flows.authz.tuples import (
     tool_permission_tuples,
 )
 from apps.flows.src.models.flow_config import FlowConfig
+from core.authz.company_sync import company_role_tuples
+from core.authz.errors import AuthzDenied
+from core.authz.group_sync import group_member_tuple
 from core.authz.ids import parse_namespace_key
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.service import AuthzService
 from core.authz.types import AuthzObjectType, AuthzRelation
 from core.context import require_active_company
+from core.identity.embed_sessions import current_public_embed
+from core.utils.time import utcnow
 
 
 async def require_visible_flow(
@@ -30,14 +35,25 @@ async def require_visible_flow(
 ) -> FlowConfig | None:
     """Одна проверка графа и его ветки для входящего сообщения и передачи управления."""
     company_id = require_active_company().company_id
-    await authz.require_can_view(
-        AuthzObject.flow(flow_id, company_id=company_id), user_id=user_id,
-    )
+    scope = current_public_embed()
+    contextual: list[AuthzTuple] = []
+    if scope is not None:
+        if (scope.flow_id != flow_id or scope.branch_id != branch_id or scope.visitor_id != user_id
+                or scope.company_id != company_id or scope.expires_at <= utcnow()):
+            raise AuthzDenied("Outside the published conversation")
+        # Only these two Check calls see the guest. Keep the published flow's own ACL.
+        contextual = company_role_tuples(company_id, user_id, ["guest"])
+        contextual.append(group_member_tuple("guest", user_id, company_id=company_id))
+
+    async def require_view(target: AuthzObject) -> None:
+        await authz.require(
+            AuthzSubject.user(user_id), AuthzRelation.CAN_VIEW, target, contextual_tuples=contextual or None,
+        )
+
+    await require_view(AuthzObject.flow(flow_id, company_id=company_id))
     config = await FlowConfig.current_for_flow(flow_id)
     if config is not None and config.execution_branch(branch_id) is not None:
-        await authz.require_can_view(
-            AuthzObject.flow_branch(flow_id, branch_id, company_id=company_id), user_id=user_id,
-        )
+        await require_view(AuthzObject.flow_branch(flow_id, branch_id, company_id=company_id))
     return config
 
 

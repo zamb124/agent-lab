@@ -6,6 +6,8 @@ Upload/register идут на Files API **целевого сервиса** (н�
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from core.clients.service_client import ServiceClient
 from core.files.create_spec import FileCreateSpec
 from core.files.file_ref import FileRef
@@ -33,6 +35,11 @@ class FilesClient:
         """
         self._http: ServiceClient = service_client
         self._http_service, self._prefix = files_api_target(service)
+
+    async def get_metadata(self, file_id: str) -> FileRef:
+        """Read a reference via the service's normal file access checks."""
+        raw = await self._http.get(self._http_service, f"{self._prefix}/{quote(file_id, safe='')}")
+        return FileRef.model_validate(raw)
 
     async def get_record(self, file_id: str) -> FileRecord:
         if file_id.strip() == "":

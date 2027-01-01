@@ -203,7 +203,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
     _ = await ledger.billing.update_router_project_limits(company, principal, RouterProjectLimits(
         project_id="inference", revision=0, managed_daily_limit_rub=Decimal("0.25"), byok_daily_requests=None,
     ))
-    scope = SimpleNamespace(user=SimpleNamespace(user_id=principal), active_company=SimpleNamespace(company_id=company))
+    scope = SimpleNamespace(visitor_scope=None, user=SimpleNamespace(user_id=principal), active_company=SimpleNamespace(company_id=company))
     deployment = RouterDeployment(
         service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference",
     )
@@ -360,7 +360,7 @@ async def test_router_shared_vad_streams(
     company = (await admission(system_user_id)).company_id
     await sync_company_member_roles(authz_service, company_id=company, user_id=system_user_id, roles=["owner"])
     await BillingResourcePrice.replace_catalog(company, {"vad": {"inference": 0.0}})
-    scope = SimpleNamespace(user=SimpleNamespace(user_id=system_user_id), active_company=SimpleNamespace(company_id=company))
+    scope = SimpleNamespace(visitor_scope=None, user=SimpleNamespace(user_id=system_user_id), active_company=SimpleNamespace(company_id=company))
     deployment = RouterDeployment(
         service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference",
     )

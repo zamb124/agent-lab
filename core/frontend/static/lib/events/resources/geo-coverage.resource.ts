@@ -80,6 +80,7 @@ export const geoImportStatusOp = createAsyncOp<GeoImportStatusResponse>({
 
 export const geoEnrichOp = createAsyncOp<GeoEnrichListResponse>({
     name: 'geo/enrich',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,

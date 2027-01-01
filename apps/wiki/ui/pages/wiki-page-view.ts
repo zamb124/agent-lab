@@ -13,7 +13,8 @@
  * состояние и выбранная вкладка запоминаются, как ширина дерева.
  */
 
-import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
+import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
+import { changedValue, inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { MOBILE_SHELL_MQ } from '@platform/lib/utils/viewport-breakpoints.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { pageTitleTypography } from '@platform/lib/styles/shared/page-title.styles.js';
@@ -21,6 +22,7 @@ import '@platform/lib/components/platform-price-chip.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
+import { before } from '@platform/lib/utils/instant.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { buildServiceEntryUrl } from '@platform/lib/utils/build-service-entry-url.js';
@@ -131,6 +133,7 @@ const PANEL_DEFAULT_TAB = 'outline';
 const SAVE_IDLE = 'idle';
 const SAVE_PENDING = 'pending';
 const SAVE_DONE = 'done';
+const SAVE_REMOTE = 'remote';
 const SAVE_FAILED = 'failed';
 
 export class WikiPageView extends PlatformPage {
@@ -156,6 +159,7 @@ export class WikiPageView extends PlatformPage {
     private _markdownImport: OpControllerOf<PlatformFactoryRegistry['wiki/page_markdown_import']>;
     private _markdownParse: OpControllerOf<PlatformFactoryRegistry['wiki/markdown_parse']>;
     private _pages: ResourceController;
+    private _observedRevision = '';
     private _locale: SelectController<unknown>;
     private _routerSearchSel: SelectController<unknown>;
     private _accessModalOpened: boolean;
@@ -369,6 +373,12 @@ export class WikiPageView extends PlatformPage {
                 font-size: var(--text-xs);
             }
 
+            .save-state[data-state='remote'], .edited[data-updated] { color: var(--wiki-accent); }
+            .full-width-switch[data-remote-change],
+            .pm-editor > [data-remote-change] {
+                --change-accent: var(--wiki-accent);
+                ${changedValue}
+            }
             .save-state[data-state='failed'] {
                 display: inline-flex;
                 align-items: flex-start;
@@ -502,6 +512,18 @@ export class WikiPageView extends PlatformPage {
     override updated(changed: PropertyValues<this>) {
         super.updated(changed);
         this._maybeOpenAccessModal();
+        // The collection reducer already reconciles broadcasts and rejects stale revisions.
+        const summary = this._pages.byId[this.pageId];
+        const page = this._page;
+        if (page && page.wiki_page_id === this.pageId && isPlainRecord(summary)
+            && summary.namespace === page.namespace && typeof summary.updated_at === 'string'
+            && before(page.updated_at, summary.updated_at)) {
+            const revision = JSON.stringify([page.namespace, this.pageId, summary.updated_at]);
+            if (this._observedRevision !== revision) {
+                this._observedRevision = revision;
+                void this._refreshChangedPage(page);
+            }
+        }
     }
 
     private _maybeOpenAccessModal() {
@@ -542,6 +564,27 @@ export class WikiPageView extends PlatformPage {
         }
         this._canEdit = response?.can_edit === true;
         this._page = response === null ? null : response.page;
+    }
+
+    private async _refreshChangedPage(current: WikiPageDoc) {
+        const clean = () => this.isConnected && this.pageId === current.wiki_page_id && this._page === current
+            && this._pendingContent === null && this._pendingTitle === null && this._saveTimer === null
+            && !this._save.busy && !this._properties.busy && !this._deletePage.busy;
+        if (!clean()) return;
+        // The broadcast carries only metadata. Fetch the body with the viewer's own permissions.
+        const response = await this._read.run({ wiki_page_id: current.wiki_page_id });
+        if (!response || !clean() || response.page.wiki_page_id !== current.wiki_page_id
+            || response.page.namespace !== current.namespace || !before(current.updated_at, response.page.updated_at)) return;
+        this._canEdit = response.can_edit === true;
+        this._page = response.page;
+        this._saveState = SAVE_REMOTE;
+        await this.updateComplete;
+        const editor = this.renderRoot.querySelector<PlatformRichEditor>('platform-rich-editor');
+        await editor?.updateComplete;
+        if (editor?.isConnected && this._page === response.page && this._saveState === SAVE_REMOTE) {
+            editor.highlightChangesFrom(current.content);
+            this._refreshOutline();
+        }
     }
 
     // --- боковая панель ---
@@ -1205,7 +1248,7 @@ export class WikiPageView extends PlatformPage {
                                 @input=${this._onTitleInput}
                             ></textarea>
                         </div>
-                        <div class="save-state" data-state=${this._saveState} role=${this._saveState === SAVE_FAILED ? 'alert' : nothing}>
+                        <div class="save-state" data-state=${this._saveState} role=${this._saveState === SAVE_FAILED ? 'alert' : 'status'}>
                             ${this._saveState === SAVE_FAILED
                                 ? html`<platform-icon name="alert-circle" size="16"></platform-icon>`
                                 : nothing}
@@ -1256,6 +1299,7 @@ export class WikiPageView extends PlatformPage {
     private _saveLabel() {
         if (!this._canEdit) return this.t('page.read_only');
         if (this._saveState === SAVE_PENDING) return this.t('page.saving');
+        if (this._saveState === SAVE_REMOTE) return this.t('page.updated_elsewhere');
         if (this._saveState === SAVE_DONE) return this.t('page.saved');
         if (this._saveState === SAVE_FAILED) {
             const message = this._save.error;
@@ -1289,6 +1333,7 @@ export class WikiPageView extends PlatformPage {
                     class="full-width-switch"
                     size="sm"
                     data-wiki-full-width
+                    ?data-remote-change=${changeHighlight(this.pageId, String(this._requirePage().is_full_width === true))}
                     ?checked=${this._fullWidthChecked()}
                     ?disabled=${!this._canEdit || this._propertyBusy('is_full_width')}
                     label=${this.t('page.full_width')}
@@ -1345,11 +1390,12 @@ export class WikiPageView extends PlatformPage {
                 class="edited"
                 type="button"
                 data-wiki-edited-by
+                ?data-updated=${this._saveState === SAVE_REMOTE}
                 title=${this.t('history.title')}
                 @click=${() => this._togglePanel('history')}
             >
                 <span>${this.t('page.edited_label')}</span>
-                <platform-user-chip user-id=${page.last_edited_by_user_id} size="sm"></platform-user-chip>
+                <platform-user-chip .interactive=${false} user-id=${page.last_edited_by_user_id} size="sm"></platform-user-chip>
                 <span>${formatPlatformDateTime(updatedAt, textOrEmpty(this._locale.value))}</span>
             </button>
         `;

@@ -3,9 +3,9 @@ import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { collectFactories } from '@platform/lib/events/factories/register.js';
 import { registerFactory } from '@platform/lib/events/factory-registry.js';
-import { getPlatformBus } from '@platform/lib/events/index.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
+import { platformWs, WsConnectionError } from '@platform/lib/events/effects/ws.effect.js';
 import { flowsResource, flowStoreBundlesOp } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
 import { sessionsResource } from '../../../../apps/flows/ui/events/resources/sessions.resource.js';
 import { resourcesBundleResource } from '../../../../apps/flows/ui/events/resources/resources-bundle.resource.js';
@@ -77,6 +77,33 @@ describe('flows-home-page HITL / operator link to worktracker', () => {
     afterEach(() => {
         platformWs.request = originalWsRequest;
         fixtureCleanup();
+    });
+
+    it('восстанавливает каталог, диалоги и счётчики на том же экране без ручного повтора', async () => {
+        bootstrapHomeBus();
+        const bus = getPlatformBus();
+        const reply = platformWs.request;
+        const recovered: string[] = [];
+        let online = false;
+        platformWs.request = async opts => {
+            if (!online) throw new WsConnectionError('offline', 'ws_timeout');
+            recovered.push(opts.type);
+            if (opts.type === flowsResource.events.LIST_REQUESTED) {
+                return { items: [{ flow_id: 'orders', name: 'Orders' }], total: 1 };
+            }
+            return reply(opts);
+        };
+        const el = await fixture<TestEl>(html`<flows-home-page></flows-home-page>`);
+        const root = shadow(el);
+        bus.dispatch(flowsResource.events.LIST_REQUESTED, null);
+        await waitUntil(() => Boolean(el._sessions.error) && Boolean(root.querySelector('[data-action="retry"]')));
+        online = true;
+        bus.dispatch(CoreEvents.WS_CONNECTED, null, { source: 'ws' });
+        await waitUntil(() => qsa(root, '.flow-card').length === 1 && el._workItemCounts.state.total_open_count === 7);
+        expect(qsa(root, '[data-action="retry"]')).to.have.length(0);
+        expect(el._sessions.error).to.equal(null);
+        expect(qs(root, '.readiness-row-link .metric-value').textContent.trim()).to.equal('7');
+        expect(recovered.sort()).to.deep.equal([...HOME_WS_LISTS, 'worktracker/work_items/mine_summary_requested'].sort());
     });
 
     it('loads the second page before reporting a completed catalog', async () => {

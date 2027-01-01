@@ -41,6 +41,7 @@ flows_editor_get_selection = sandbox_tool(
     ),
     tags=[FLOWS_EDITOR_TAG],
     parameters_model=FlowsEditorGetSelectionArgs,
+    effects=["read"],
 )
 
 
@@ -114,6 +115,7 @@ flows_editor_read_interface = sandbox_tool(
     ),
     tags=[FLOWS_EDITOR_TAG],
     parameters_model=_ReadInterface,
+    effects=["read"],
 )
 
 
@@ -126,6 +128,7 @@ flows_editor_propose_interface = sandbox_tool(
     ),
     tags=[FLOWS_EDITOR_TAG],
     parameters_model=_ProposeInterface,
+    effects=["update"],
 )
 
 

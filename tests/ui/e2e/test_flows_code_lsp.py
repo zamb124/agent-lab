@@ -12,6 +12,7 @@ from typing import cast
 import pytest
 from playwright.async_api import Locator, Page, Request, expect
 
+from core.types import require_json_array, require_json_object
 from tests.sandbox.debug_samples import (
     DEBUG_SOURCES,
     EXCEPTION_SOURCES,
@@ -26,6 +27,8 @@ from tests.ui.e2e.flows_e2e_helpers import (
     GREEN_GARDEN_AGENT_NAME,
     flows_api_create_flow,
     flows_api_delete_flow,
+    flows_api_get_flow,
+    flows_click_platform_button,
     flows_close_floating_panel,
     flows_code_assert_lsp_connected,
     flows_code_caret_after,
@@ -39,9 +42,11 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_code_wait_editor_mounted,
     flows_code_wait_lsp_ready,
     flows_doc_flow_id,
+    flows_llm_add_named_tool_from_library,
     flows_open_editor,
     flows_open_node_editor,
     flows_open_raw_json_modal,
+    flows_publish_editor,
     flows_select_canvas_node,
     flows_set_code_node_source,
     flows_switch_code_language,
@@ -514,6 +519,76 @@ async def test_reconnect_restores_suggestions_without_losing_source(
         _ = await flows_code_wait_completion_labels(page, "create", timeout_ms=15_000)
     finally:
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.sandbox_vm
+@pytest.mark.timeout(180)
+async def test_debug_saved_tool_from_llm_node(
+    flows_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
+) -> None:
+    """Open the local copy, debug the untouched SDK call, then debug an unsaved change."""
+    page = ui_page_system
+    flow_id = flows_doc_flow_id("tool_debug", unique_id)
+    payload = flows_code_echo_payload(flow_id, name=GREEN_GARDEN_AGENT_NAME)
+    payload["nodes"]["echo"] = {
+        "node_type": "llm_node", "name": "Assistant", "prompt": "Calculate.",
+        "tools": [{"tool_id": "calculator", "input_mapping": {"expression": "7 * 6"}}],
+    }
+    _ = await flows_api_create_flow(flows_ui.origin, auth_token_system, payload)
+    modal = page.locator("flows-embedded-tool-config-modal")
+    editor = modal.locator("flows-code-workbench flows-code-editor").first
+    try:
+        await flows_open_editor(page, flows_ui, flow_id)
+        panel = await flows_open_node_editor(page, "echo")
+        await panel.locator('flows-tool-list [data-tool-id="calculator"] .edit').first.click()
+        content = editor.locator(".cm-content")
+        await expect(content).to_contain_text('tools.call("calculator", **args)', timeout=30_000)
+        start = editor.locator('[data-debug="start"]')
+        active = editor.locator(".cm-debug-line")
+        await editor.locator(".cm-lineNumbers").get_by_text("2", exact=True).click()
+        await start.click()
+        await expect(active).to_contain_text("tools.call", timeout=FIRST_START_SECONDS * 1000)
+        await expect(editor.locator(".debug-state .line").filter(has=page.get_by_text("args", exact=True))).to_be_visible()
+        await editor.locator('[data-debug="continue"]').click()
+        await expect(start).to_be_visible(timeout=15_000)
+        await content.click()
+        await page.keyboard.press("ControlOrMeta+a")
+        edited = 'async def run(args, state):\n    value = await tools.call("calculator", **args)\n    return value\n'
+        await page.keyboard.insert_text(edited)
+        await start.click()
+        await expect(active).to_contain_text("value =", timeout=FIRST_START_SECONDS * 1000)
+        await editor.locator('[data-debug="over"]').click()
+        row = editor.locator(".debug-state .line").filter(has=page.get_by_text("value", exact=True))
+        await expect(row.locator(".value")).to_contain_text("42", timeout=10_000)
+        await editor.locator('[data-debug="continue"]').click()
+        await expect(start).to_be_visible(timeout=15_000)
+        await expect(active).to_have_count(0)
+        await flows_click_platform_button(modal, "Сохранить", "Save")
+        await expect(modal).to_have_count(0)
+        await flows_llm_add_named_tool_from_library(page, "ask_user")
+        await expect(panel.locator('flows-tool-list [data-tool-id="ask_user"]')).to_be_visible()
+        await flows_publish_editor(page)
+        saved = require_json_object(await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id))
+        node = require_json_object(require_json_object(saved["nodes"])["echo"])
+        calculator, ask = [require_json_object(t) for t in require_json_array(node["tools"])]
+        assert calculator["tool_id"] == "calculator" and calculator.get("program_id")
+        assert calculator["code"] == edited
+        assert ask["tool_id"] == "ask_user"
+        assert ask["code"] == 'async def run(args, state):\n    return await tools.call("ask_user", **args)\n'
+        assert "program_id" not in ask and "builtin" not in ask
+        await flows_open_editor(page, flows_ui, flow_id)
+        reopened = await flows_open_node_editor(page, "echo")
+        await reopened.locator('flows-tool-list [data-tool-id="ask_user"] .edit').first.click()
+        await expect(content).to_contain_text('tools.call("ask_user", **args)')
+    finally:
+        try:
+            stop = editor.locator('[data-debug="stop"]')
+            if not page.is_closed() and await stop.is_visible():
+                await stop.click(timeout=2500)
+        finally:
+            await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)
 
 
 @pytest.mark.asyncio

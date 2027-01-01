@@ -5,10 +5,10 @@ from uuid import uuid4
 
 from apps.flows.src.models.flow_api import AssistantCreateRequest, FlowCreateRequest
 from apps.flows.src.services.flows_loader import (
-    builtin_tool_reference,
     inline_bundle_prompt,
     read_bundle_flow_config,
 )
+from apps.flows.src.tools.programs import tool_template
 from apps.flows.tools.misc.agent_session_tools import ask_user
 from core.types import require_json_object
 
@@ -41,7 +41,7 @@ def build_assistant_flow(
             )},
             "name": request.name,
             "prompt": prompt,
-            "tools": [builtin_tool_reference(ask_user).model_dump(mode="json", exclude_none=True)],
+            "tools": [tool_template(ask_user).document()],
         }},
         "edges": [{"from_node": "main", "to_node": None}],
         "variables": {

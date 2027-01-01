@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from apps.flows.src.models.tool_contracts import ToolDefinition
 from apps.flows.src.tools.base import BaseTool, sanitize_tool_name
-
-BUILTIN_TOOL_DEFINITION_VERSION = 1
-BUILTIN_TOOL_DEFINITION_SEMVER = "1.0.0"
+from apps.flows.src.tools.mcp_wrapper import MCPTool
+from apps.flows.src.tools.node_wrapper import NodeAsToolWrapper
 
 
 def build_tool_definition_from_base_tool(tool: BaseTool) -> ToolDefinition:
@@ -29,7 +28,6 @@ def build_tool_definition_from_base_tool(tool: BaseTool) -> ToolDefinition:
     return ToolDefinition.model_validate(
         {
             "definition_id": tool_name,
-            "version": BUILTIN_TOOL_DEFINITION_VERSION,
             "machine_name": sanitize_tool_name(tool_name),
             "title": tool_name,
             "description": description,
@@ -39,11 +37,10 @@ def build_tool_definition_from_base_tool(tool: BaseTool) -> ToolDefinition:
             "effects": tool.effects,
             "confirmation_floor": tool.confirmation_floor,
             "idempotency": tool.idempotency,
-            "executor_kind": "trusted_builtin",
-            "provenance": {
-                "owner": "platform",
-                "trust": "platform",
-                "semver": BUILTIN_TOOL_DEFINITION_SEMVER,
-            },
+            "executor_kind": (
+                "mcp" if isinstance(tool, MCPTool)
+                else "flow" if isinstance(tool, NodeAsToolWrapper)
+                else "sandbox_code"
+            ),
         },
     )

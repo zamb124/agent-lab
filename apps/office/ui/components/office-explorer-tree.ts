@@ -3,6 +3,8 @@
  */
 
 import { html, css, nothing } from 'lit';
+import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
+import { changedValue } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -53,6 +55,7 @@ export class OfficeExplorerTree extends PlatformElement {
         PlatformElement.styles,
         surfaceActionStyles,
         css`
+            .item-main[data-remote-change] { ${changedValue} }
             :host {
                 display: flex;
                 flex-direction: column;
@@ -275,6 +278,7 @@ export class OfficeExplorerTree extends PlatformElement {
                 >
                     <button
                         class="item-main surface-action"
+                        ?data-remote-change=${changeHighlight(catalog.catalog_id, JSON.stringify([catalog.title, ragEnabled, catalog.file_count]))}
                         type="button"
                         @click=${() => this._selectCatalog(catalog.catalog_id)}
                     >

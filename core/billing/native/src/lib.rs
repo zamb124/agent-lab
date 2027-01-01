@@ -1,7 +1,8 @@
 //! Pure, exact metering. No provider, database or Python runtime in the Router build.
 pub mod admission;
+pub mod image;
 pub mod settlement;
-use bigdecimal::BigDecimal;
+pub use bigdecimal::BigDecimal;
 use std::{collections::HashMap, str::FromStr};
 
 pub type Rates = [Option<BigDecimal>; 8];

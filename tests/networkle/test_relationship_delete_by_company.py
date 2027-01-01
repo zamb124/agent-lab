@@ -478,7 +478,7 @@ async def test_update_source_and_target_entity_id_updates_both_ends(unique_id: s
             namespace="default",
         )
     )
-    updated = await Relationship.update_source_and_target_entity_id(company_id, from_entity_id, to_entity_id)
+    updated = await Relationship.merge_endpoints_in_serialization_order(company_id, from_entity_id, to_entity_id)
     assert updated == 2
     source_row = await Relationship.get(as_source.relationship_id)
     target_row = await Relationship.get(as_target.relationship_id)
@@ -486,9 +486,9 @@ async def test_update_source_and_target_entity_id_updates_both_ends(unique_id: s
     assert source_row is not None and source_row.source_entity_id == to_entity_id
     assert target_row is not None and target_row.target_entity_id == to_entity_id
     assert foreign_row is not None and foreign_row.source_entity_id == from_entity_id
-    assert await Relationship.update_source_and_target_entity_id(company_id, from_entity_id, to_entity_id) == 0
+    assert await Relationship.merge_endpoints_in_serialization_order(company_id, from_entity_id, to_entity_id) == 0
     with pytest.raises(ValueError, match="from_entity_id and to_entity_id must differ"):
-        _ = await Relationship.update_source_and_target_entity_id(company_id, to_entity_id, to_entity_id)
+        _ = await Relationship.merge_endpoints_in_serialization_order(company_id, to_entity_id, to_entity_id)
     assert (
         await Relationship.delete_by_company_and_relationship_id(
             company_id,
@@ -516,7 +516,7 @@ async def test_update_source_and_target_entity_id_updates_both_ends(unique_id: s
 async def test_merge_removes_collisions_before_rewriting_both_ends(unique_id: str) -> None:
     company = f"merge-{unique_id}"
     other = f"foreign-{unique_id}"
-    old, new, peer = (f"{key}-{unique_id}" for key in ("old", "new", "peer"))
+    absorbed, survivor, peer = (f"{key}-{unique_id}" for key in ("old", "new", "peer"))
 
     async def edge(key: str, source: str, target: str, *, namespace: str = "default",
                    tenant: str = company, kind: str = "link") -> str:
@@ -527,25 +527,25 @@ async def test_merge_removes_collisions_before_rewriting_both_ends(unique_id: st
         return value.relationship_id
 
     # Exercise both cases: the winning edge may belong to either record.
-    outgoing = await edge("a", old, peer)
-    incoming = await edge("b", peer, new)
-    namespace = await edge("c", old, peer, namespace="archive")
-    separate = await edge("d", peer, old, kind="mentions")
-    foreign = await edge("e", old, peer, tenant=other)
+    outgoing = await edge("a", absorbed, peer)
+    incoming = await edge("b", peer, survivor)
+    namespace = await edge("c", absorbed, peer, namespace="archive")
+    separate = await edge("d", peer, absorbed, kind="mentions")
+    foreign = await edge("e", absorbed, peer, tenant=other)
     redundant = [
-        await edge("x", new, peer), await edge("y", peer, old),
-        await edge("forward", old, new), await edge("backward", new, old),
-        await edge("loop", new, new), await edge("self", old, old),
+        await edge("x", survivor, peer), await edge("y", peer, absorbed),
+        await edge("forward", absorbed, survivor), await edge("backward", survivor, absorbed),
+        await edge("loop", survivor, survivor), await edge("self", absorbed, absorbed),
     ]
-    assert await Relationship.update_source_and_target_entity_id(company, old, new) == 3
+    assert await Relationship.merge_endpoints_in_serialization_order(company, absorbed, survivor) == 3
     for key in redundant:
         assert await Relationship.get(key) is None
     for key, source, target in (
-        (incoming, peer, new), (outgoing, new, peer), (namespace, new, peer),
-        (separate, peer, new), (foreign, old, peer),
+        (incoming, peer, survivor), (outgoing, survivor, peer), (namespace, survivor, peer),
+        (separate, peer, survivor), (foreign, absorbed, peer),
     ):
         saved = await Relationship.get(key)
         assert saved and (saved.source_entity_id, saved.target_entity_id) == (source, target)
-    assert await Relationship.update_source_and_target_entity_id(company, old, new) == 0
-    assert await Relationship.delete_touching_in_company(new, company) == 4
-    assert await Relationship.delete_touching_in_company(old, other) == 1
+    assert await Relationship.merge_endpoints_in_serialization_order(company, absorbed, survivor) == 0
+    assert await Relationship.delete_touching_in_company(survivor, company) == 4
+    assert await Relationship.delete_touching_in_company(absorbed, other) == 1

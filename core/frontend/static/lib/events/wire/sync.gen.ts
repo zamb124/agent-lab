@@ -722,6 +722,19 @@ export interface ChannelUpdate {
 }
 
 /**
+ * Only channel settings shared by members. Read positions and preferences belong to the viewer.
+ */
+export interface ChannelUpdatedPayload {
+    "channel_id": string;
+    "name": string | null;
+    "is_private": boolean;
+    "avatar_url": string | null;
+    "transcribe_voice_messages": boolean;
+    "speech_to_chat_enabled": boolean;
+    [key: string]: unknown;
+}
+
+/**
  * ChannelsAddMemberPayload
  */
 export interface ChannelsAddMemberPayload {
@@ -2395,6 +2408,7 @@ export interface SyncEventMap {
     "sync/channel/pins_changed": ChannelPinsChangedPayload,
     "sync/channel/read_updated": SyncChannelReadUpdatedPayload,
     "sync/channel/typing": SyncChannelTypingPayload,
+    "sync/channel/updated": ChannelUpdatedPayload,
     "sync/channel_company_grants/list_failed": PlatformCommandEventPayload,
     "sync/channel_company_grants/list_requested": PlatformCommandEventPayload,
     "sync/channel_company_grants/list_succeeded": PlatformCommandEventPayload,

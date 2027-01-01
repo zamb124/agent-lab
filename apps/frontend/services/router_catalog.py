@@ -19,8 +19,28 @@ async def refresh_catalogs(access: RouterApplicationAccess) -> int:
     if not revision or access.deployment.draining:
         return 0
     count = 0
+    if access.publisher is not None:
+        for pool in access.deployment.flow_pools:
+            try:
+                count += await access.publish_pool(pool)
+            except (RouterAccessDenied, PlatformAccessDeniedError):
+                continue
+            except Exception as exc:
+                logger.error("router.pool.publish_failed", reason=type(exc).__name__)
+        for route in access.deployment.routes:
+            if route.internal_scope is None:
+                continue
+            try:
+                if await access.publish_turn(route):
+                    count += 1
+            except (RouterAccessDenied, PlatformAccessDeniedError):
+                continue
+            except Exception as exc:
+                logger.error("router.turn.publish_failed", target=route.publication_ref, reason=type(exc).__name__)
     after = ""
-    while keys := await ApiKeyRecord.pending_router_catalogs_by_key_id_asc(revision, after, _BATCH):
+    while keys := await ApiKeyRecord.pending_router_catalogs_by_key_id_asc(
+        revision, after, _BATCH, executable=access.publisher is not None,
+    ):
         for key_id in keys:
             try:
                 await access.publish_catalog(key_id)

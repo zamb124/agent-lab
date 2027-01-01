@@ -15,6 +15,7 @@ import importlib
 import inspect
 import mimetypes
 from collections.abc import Awaitable, Callable
+from graphlib import TopologicalSorter
 from pathlib import Path
 from types import FunctionType
 from urllib.parse import urlparse
@@ -34,9 +35,8 @@ from apps.flows.src.services.agent_memory_provisioner import AgentMemoryNamespac
 from apps.flows.src.services.bundle_upgrade import require_safe_bundle_update
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.tools.decorator import FunctionTool
-from apps.flows.src.tools.json_schema_parameters import pydantic_model_to_parameters_schema
+from apps.flows.src.tools.programs import select_tools, tool_template
 from apps.flows.tools.builtin_catalog import builtin_tools
-from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.context import get_context
 from core.files.file_ref import stored_file_ref
 from core.files.models import FileRecord
@@ -255,11 +255,11 @@ class FlowsLoader:
         if not missing_tool_lookup:
             return
 
-        resolved_tools = await ToolReference.found_unique_by_tool_ids(missing_tool_lookup)
+        resolved_tools = await select_tools(missing_tool_lookup)
         for ref_id, tool_ref in resolved_tools.items():
             if tool_ref.tool_id.startswith("mcp:"):
                 continue
-            if not tool_ref.code and ref_id not in builtin_tool_ids():
+            if not tool_ref.code and ref_id not in builtin_tools():
                 raise ValueError(
                     f"Tool '{tool_ref.tool_id}' in the database has no code. "
                     + "Custom code tools must have inline code for the isolated runner."
@@ -567,15 +567,24 @@ class FlowsLoader:
         with open(nodes_path, "r", encoding="utf-8") as f:
             nodes_list = parse_json_array(f.read(), "nodes.json")
 
+        # Resolve local references before consulting persisted definitions. A fresh
+        # bundle and an upgrade over a previous snapshot must load the same tools.
+        nodes: dict[str, JsonObject] = {}
         for raw_node in nodes_list:
             if not isinstance(raw_node, dict):
-                logger.warning("flows.loader.node_not_object", nodes_path=str(nodes_path))
-                continue
+                raise ValueError(f"Expected a node object in {nodes_path}")
             node_id = raw_node.get("id")
-            if not isinstance(node_id, str) or not node_id.strip():
-                logger.warning("flows.loader.node_missing_id", nodes_path=str(nodes_path))
-                continue
-
+            if not isinstance(node_id, str) or not node_id.strip() or node_id in nodes:
+                raise ValueError(f"Missing or duplicate node id in {nodes_path}: {node_id}")
+            nodes[node_id] = raw_node
+        dependencies = {
+            key: sorted(self._collect_reference_ids_from_tools(
+                require_json_array(node.get("tools", []), f"nodes.{key}.tools"),
+            ).intersection(nodes))
+            for key, node in nodes.items()
+        }
+        for node_id in TopologicalSorter(dependencies).static_order():
+            raw_node = nodes[node_id]
             # Инлайним промпт и схему structured output из файлов
             raw_node = inline_bundle_prompt(raw_node, bundle_dir)
             raw_node = self._inline_output_schema_file(raw_node, bundle_dir)
@@ -583,7 +592,7 @@ class FlowsLoader:
             raw_node = await self._materialize_node_files(raw_node, node_id, bundle_dir.name)
 
             # Конвертируем tools в List[ToolReference]
-            tools = self._convert_tools(
+            tools = await self._convert_tools(
                 require_json_array(raw_node.get("tools", []), f"nodes.{node_id}.tools")
             )
 
@@ -744,20 +753,21 @@ class FlowsLoader:
         node["files"] = materialized
         return node
 
-    def _convert_tools(
-        self,
-        tools_list: JsonArray,
-    ) -> list[FlowToolReference | ToolReference]:
-        """Конвертирует список tools в List[ToolReference]."""
+    async def _convert_tools(self, tools_list: JsonArray) -> list[FlowToolReference | ToolReference]:
+        """Bundle nodes and flow nodes own the same complete programs."""
+        await self._ensure_references_resolved(self._collect_reference_ids_from_tools(tools_list))
         result: list[FlowToolReference | ToolReference] = []
-        for tool in tools_list:
-            if isinstance(tool, str):
-                result.append(ToolReference(tool_id=tool))
-            elif isinstance(tool, dict):
-                if tool.get("node_type") == "flow":
-                    result.append(FlowToolReference.model_validate(tool))
-                else:
-                    result.append(ToolReference.model_validate(tool))
+        for entry in tools_list:
+            raw: JsonObject = {"tool_id": entry} if isinstance(entry, str) else require_json_object(entry, "nodes.tools")
+            if raw.get("node_type") == "flow":
+                result.append(FlowToolReference.model_validate(raw))
+                continue
+            # A node can reference another node declared later in the same file.
+            # Expand those edges only after every node has been loaded.
+            name = raw.get("tool_id")
+            if isinstance(name, str) and name in self._tools_cache and raw.get("code") is None:
+                raw = self._tools_cache[name].with_overrides(raw)
+            result.append(ToolReference.model_validate(raw))
         return result
 
     async def _load_nodes_with_prompts(
@@ -1063,7 +1073,7 @@ class FlowsLoader:
             # Сначала ищем в tools_cache
             tool_ref = self._tools_cache.get(tool)
             if tool_ref:
-                result = tool_ref.model_dump(mode="json", exclude_none=True)
+                result = tool_ref.document()
                 logger.debug("flows.loader.tool_ref_resolved", context=context, tool_id=tool)
                 return result
 
@@ -1108,13 +1118,7 @@ class FlowsLoader:
                 # Сначала в tools_cache
                 tool_ref = self._tools_cache.get(tool_id)
                 if tool_ref:
-                    merged = tool_ref.model_dump(mode="json", exclude_none=True)
-                    # Переопределения из tool - только непустые значения
-                    for key, value in tool_payload.items():
-                        if value is not None and value != {} and value != []:
-                            merged[key] = value
-                    logger.debug("flows.loader.tool_ref_resolved", context=context, tool_id=tool_id)
-                    return merged
+                    return tool_ref.with_overrides(tool_payload)
 
                 # Если не нашли как tool - ищем в nodes_cache (node как tool)
                 node_config = self._nodes_cache.get(tool_id)
@@ -1356,26 +1360,6 @@ class FlowsLoader:
         )
 
 
-def builtin_tool_reference(tool_instance: FunctionTool) -> ToolReference:
-    """Use the same trusted contract for catalog seeding and inline agent templates."""
-    tool_id = tool_instance.name
-    parameters_model = tool_instance.parameters_model
-    if parameters_model is None:
-        raise ValueError(
-            f"Tool '{tool_id}' has no parameters_model — cannot derive JSON Schema"
-        )
-    parameters_schema_full = pydantic_model_to_parameters_schema(parameters_model)
-
-    return ToolReference(
-        tool_id=tool_id,
-        title=tool_id,
-        description=tool_instance.description,
-        parameters_schema=parameters_schema_full,
-        tags=tool_instance.tags,
-        react_role=tool_instance.react_role,
-    )
-
-
 async def load_tools_to_db(
     modules: list[str] | None = None,
     *,
@@ -1414,7 +1398,7 @@ async def load_tools_to_db(
         _ = by_id.setdefault(tool.name, tool)
 
     async def save(tool_id: str) -> str:
-        reference = builtin_tool_reference(by_id[tool_id])
+        reference = tool_template(by_id[tool_id])
         _ = await ToolReference.set(reference)
         await flow_access_service.sync_tool_saved(
             tool_id, company_id=company_id, permission=reference.permission

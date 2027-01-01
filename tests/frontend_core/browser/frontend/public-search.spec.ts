@@ -1,6 +1,6 @@
 import { initialPlatformTheme } from '@platform/lib/utils/platform-theme-dom.js';
 import { expect, fixture, fixtureCleanup, html, nextFrame, waitUntil } from '../helpers/render.js';
-import { setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { PLATFORM_LOCALE_STORAGE_KEY } from '@platform/lib/utils/i18n-initial-locale.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { extendSearchTrail, fitSearchTrail, parentSearchRoutes, parseSearchRoute, publicSearchUrl, type SearchTurn } from '../../../../apps/frontend/ui/_helpers/public-search-route.js';
@@ -64,6 +64,50 @@ describe('Публичный поиск', () => {
         fixtureCleanup();
         if (initialLocale === null) localStorage.removeItem(PLATFORM_LOCALE_STORAGE_KEY);
         else localStorage.setItem(PLATFORM_LOCALE_STORAGE_KEY, initialLocale);
+    });
+
+    it('показывает остаток гостю, включая ноль, и убирает его при входе или возврате к истории', async () => {
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        const quota = () => root.querySelector('.question [role="status"]')?.textContent;
+        expect(quota()).to.be.undefined;
+        const guest = { ...stream, query: 'Как открыть кофейню?', remaining_units: 0, research_units: 5 };
+        dispatch('frontend/public_search_run/stream_event', { stream: guest });
+        await nextFrame();
+        expect(quota()).to.include('Гостевой лимит исчерпан');
+        dispatch('frontend/public_search_run/stream_event', { stream: { ...guest, remaining_units: 15 } });
+        await nextFrame();
+        expect(quota()).to.include('Осталось 15').and.include('исследование — 5');
+        const viewport = { width: innerWidth, height: innerHeight };
+        try {
+            for (const width of [320, 1280]) {
+                await setViewport({ width, height: 800 });
+                await document.fonts.ready;
+                await nextFrame();
+                const question = root.querySelector('.question');
+                if (!(question instanceof HTMLElement)) throw new Error('missing search question');
+                expect(question.scrollWidth).to.be.at.most(question.clientWidth + 1);
+                const title = question.querySelector('h1')?.getBoundingClientRect();
+                const caption = question.querySelector('[role="status"]')?.getBoundingClientRect();
+                if (!title || !caption) throw new Error('missing search allowance');
+                expect(caption.top).to.be.at.least(title.bottom);
+                expect(caption.left).to.be.closeTo(title.left, 1);
+                const box = question.getBoundingClientRect();
+                await executeServerCommand('review-screenshot', {
+                    path: `/tmp/public-search-guest-${width}.png`,
+                    x: 0, y: Math.max(0, box.top - 10), width, height: box.height + 70,
+                });
+            }
+        } finally {
+            await setViewport(viewport);
+        }
+        dispatch(search.events.SUCCEEDED, { result: { ...guest, completed: true } });
+        dispatch(search.events.REQUESTED, request);
+        dispatch('frontend/public_search_run/stream_event', { stream });
+        await nextFrame();
+        expect(quota()).to.be.undefined;
+        dispatch('frontend/public_search_run/restore', { key: request.cacheKey });
+        await nextFrame();
+        expect(quota()).to.be.undefined;
     });
 
     it('измеряет обновления DOM во время поиска без накопления записей или текста', async () => {

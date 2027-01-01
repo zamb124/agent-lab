@@ -83,6 +83,10 @@ from core.worktracker.queue_access import WorkQueueAccessPort, WorkQueueMemberRe
 logger = get_logger(__name__)
 
 
+class WorkItemTitleConflict(ValueError):
+    """The title changed since the user saw the action."""
+
+
 class WorkItemClaimConflict(ValueError):
     """Версия назначения известна только участнику с правом захвата."""
 
@@ -532,6 +536,7 @@ class WorkItemService:
         work_item_id: str,
         actor_user_id: str | None = None,
         title: str | None = None,
+        expected_title: str | None = None,
         description: str | None = None,
         priority: WorkItemPriority | None = None,
         due_date: datetime | None = None,
@@ -542,6 +547,8 @@ class WorkItemService:
     ) -> WorkItem:
         async with WorkItem.for_change(company_id, work_item_id) as item:
             await self._require_claim(item, actor_user_id)
+            if expected_title is not None and item.title != expected_title:
+                raise WorkItemTitleConflict("Task title changed. Refresh the task before retrying.")
             if item.response and due_date is not None and due_date != item.due_date:
                 raise ValueError("Response deadlines are set by the queue")
             if links is not None and links != item.links:
@@ -960,22 +967,23 @@ class WorkItemService:
             created_at=now,
             updated_at=now,
         )
+        # A concurrent register audit must not see the queue before its
+        # operator is visible. A losing insert waits for this transaction.
         try:
-            saved = await WorkQueue.create(queue)
+            async with atomic(using="worktracker"):
+                saved = await WorkQueue.create(queue)
+                try:
+                    await self._queue_access.sync_queue_created(
+                        saved.work_queue_id, company_id=company_id, owner_user_id=owner_user_id,
+                    )
+                except Exception:
+                    await self._queue_access.sync_queue_deleted(saved.work_queue_id)
+                    raise
         except IntegrityError as exc:
+            # Re-read only after rollback, outside the aborted transaction.
             raced = await WorkQueue.by_slug(company_id, slug)
             if raced is not None:
                 raise ValueError(f"Queue with slug {slug!r} already exists") from exc
-            raise
-        try:
-            await self._queue_access.sync_queue_created(
-                saved.work_queue_id,
-                company_id=company_id,
-                owner_user_id=owner_user_id,
-            )
-        except Exception:
-            await self._queue_access.sync_queue_deleted(saved.work_queue_id)
-            _ = await WorkQueue.delete_for_company(company_id, saved.work_queue_id)
             raise
         return saved
 
@@ -1349,4 +1357,4 @@ class WorkItemService:
                 ),
             )
 
-__all__ = ["WorkItemService", "WorkItemClaimConflict", "WorkItemCompletion", "WorkItemMineSummary"]
+__all__ = ["WorkItemService", "WorkItemTitleConflict", "WorkItemClaimConflict", "WorkItemCompletion", "WorkItemMineSummary"]

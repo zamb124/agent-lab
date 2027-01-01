@@ -28,6 +28,7 @@
  *     (например `X-Platform-Namespace` для office BFF).
  */
 
+import { readFailure, wsReadRecovery, type WsReadSlice } from './ws-read-recovery.js';
 import { errorFeedback } from '../../utils/support-diagnostic.js';
 import { CoreEvents } from '../contract.js';
 import { isPlainRecord, isStaleOpResult } from '../payload.js';
@@ -134,7 +135,7 @@ export interface ResourceItem {
     [key: string]: unknown;
 }
 
-export interface ResourceCollectionSlice<TItem = ResourceItem> {
+export interface ResourceCollectionSlice<TItem = ResourceItem> extends WsReadSlice {
     items: readonly TItem[];
     byId: Readonly<Record<string, TItem>>;
     loading: boolean;
@@ -479,12 +480,26 @@ export function createResourceCollection<
         return freeze({ ...state, lastError: freeze({ ...state.lastError, [op]: message }) });
     }
 
+    const recovery = transport === 'ws' ? wsReadRecovery(_readSlice, [
+        { requested: events.LIST_REQUESTED, outcomes: [events.LIST_LOADED, events.LIST_FAILED] },
+        {
+            requested: events.ITEM_REQUESTED,
+            outcomes: [events.ITEM_LOADED, events.ITEM_FAILED],
+            key(event) {
+                if (event.type === events.ITEM_LOADED) return String(_requireItem(event, 'ITEM_LOADED')[idField]);
+                if (event.type === events.ITEM_REQUESTED) return String(_requireId(event, 'ITEM_REQUESTED'));
+                return undefined;
+            },
+        },
+    ]) : null;
+
     function reducer(state: S = initialSlice, event: PlatformEvent): S {
         if (options.latestListOnly && (event.type === events.LIST_LOADED || event.type === events.LIST_FAILED)) {
             const id = state.lastListQuery?.requestId;
             if (id !== undefined && isStaleOpResult(event, id)) return state;
         }
-        const next = _baseReducer(state, event);
+        const base = _baseReducer(state, event);
+        const next = recovery ? recovery.reduce(base, event) : base;
         if (extraReducer) {
             const extended = extraReducer(next, event, events);
             if (extended && extended !== next) {
@@ -710,6 +725,7 @@ export function createResourceCollection<
                 return;
             }
         }
+        recovery?.resume(event, ctx);
         switch (event.type) {
             case events.LIST_REQUESTED: {
                 if (!operations.includes('list')) return;
@@ -779,7 +795,7 @@ export function createResourceCollection<
                     if (!_isTransportError(err)) throw err;
                     const code = err instanceof WsTransportError ? err.code
                         : err.status === 403 ? 'forbidden' : err.error_code;
-                    ctx.dispatch(events.LIST_FAILED, { message: err.message, error_code: code }, { causation_id: event.id, source: _transportSource() });
+                    ctx.dispatch(events.LIST_FAILED, { message: err.message, error_code: code, ...readFailure(err) }, { causation_id: event.id, source: _transportSource() });
                     return;
                 }
                 const d = listResponse(data, `createResourceCollection(${name}): list response`);
@@ -813,7 +829,7 @@ export function createResourceCollection<
                     ctx.dispatch(events.ITEM_LOADED, { item }, { causation_id: event.id, source: _transportSource() });
                 } catch (err) {
                     if (!_isTransportError(err)) throw err;
-                    ctx.dispatch(events.ITEM_FAILED, { [idField]: id, message: err.message }, { causation_id: event.id, source: _transportSource() });
+                    ctx.dispatch(events.ITEM_FAILED, { [idField]: id, message: err.message, ...readFailure(err) }, { causation_id: event.id, source: _transportSource() });
                 }
                 return;
             }

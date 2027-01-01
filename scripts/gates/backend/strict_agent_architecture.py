@@ -62,9 +62,9 @@ UI_CODE_AGENT_CONTRACTS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "apps/flows/ui/components/nodes/flows-code-agent-editor.ts",
         (
             'data-testid="code-agent-import-source"',
-            "dataRole: 'code-agent-file'",
-            "dataRole: 'code-agent-folder'",
-            "renderFileInput({",
+            "sourceFiles = new FileDropZone(",
+            "sourceFiles.renderInput(false, { dataRole: 'code-agent-file' })",
+            "sourceFiles.renderInput(false, { dataRole: 'code-agent-folder', directory: true })",
             'data-testid="code-agent-rebuild"',
             'data-testid="code-agent-logs"',
             'data-testid="code-agent-language"',

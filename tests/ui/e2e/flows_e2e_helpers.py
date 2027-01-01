@@ -2117,7 +2117,8 @@ async def flows_open_durable_history_modal(page: Page) -> Locator:
 
 
 async def flows_chat_wait_reply(chat: Locator, text: str, *, timeout: float) -> Locator:
-    reply = chat.locator("article.task").get_by_text(text, exact=True)
+    # The same request may be repeated after undo. Only the current turn can complete it.
+    reply = chat.locator("article.task").last.get_by_text(text, exact=True)
     failure = chat.locator('.bubble.error[role="alert"]:visible')
     await expect(reply.or_(failure).first).to_be_visible(timeout=timeout)
     if await failure.count():

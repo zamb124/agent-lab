@@ -18,6 +18,7 @@ import { toolbarIconAction } from '@platform/lib/styles/shared/button.styles.js'
 import '@platform/lib/components/platform-modal-search-field.js';
 import { html, css } from 'lit';
 import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
@@ -263,10 +264,13 @@ export class WikiSidebar extends PlatformServiceNavigation {
         this._treeMenuItems = this._treeMenuItems.bind(this);
     }
 
+    private readonly changes = new ChangedEntries(this);
+
     override connectedCallback() {
         super.connectedCallback();
         bindWorkspaceSelection(this, this._namespaces, 'first');
         this.useEvent(CoreEvents.UI_NAMESPACE_CHANGED, () => {
+            this.changes.clear();
             this._pages.load();
         });
     }
@@ -454,6 +458,11 @@ export class WikiSidebar extends PlatformServiceNavigation {
         const companyId = this._companyId();
         const options = workspaceOptions(items, companyId);
         const selected = this.workspace.value;
+        const {items: pages, loading, error, lastListQuery} = this._pages.state;
+        if (!loading && !error && lastListQuery && pages.every(page => page.namespace === selected)) {
+            this.changes.observe(JSON.stringify([companyId, selected]), pages, page => page.wiki_page_id,
+                page => JSON.stringify([page.title, page.icon, page.parent_page_id, page.position]));
+        }
         const nodes = this._nodes();
         const recent = this._recentPages();
         return this.renderServiceSidebar(
@@ -545,6 +554,7 @@ export class WikiSidebar extends PlatformServiceNavigation {
                           ></platform-empty-state>`
                         : html`<platform-tree
                               .nodes=${nodes}
+                              .changes=${this.changes}
                               selected-id=${this.activePageId}
                               draggable-nodes
                               aria-label=${this.t('sidebar.pages')}

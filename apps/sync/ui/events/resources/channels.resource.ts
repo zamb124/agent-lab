@@ -5,7 +5,7 @@
  * typing, addMember, notifications, members list) — отдельные `createAsyncOp`
  * с restMirror на соответствующие REST-эндпоинты `apps/sync/api/channels.py`.
  *
- * Push-события: 'sync/channel/created',
+ * Push-события: 'sync/channel/created', 'sync/channel/updated',
  * 'sync/channel/read_updated', 'sync/channel/member_added',
  * 'sync/channel/pins_changed' — обрабатываются в extraReducer.
  */
@@ -218,6 +218,10 @@ export const channelsResource = createResourceCollection({
                 const item = _normalizeChannel(raw);
                 return { ...s, items: Object.freeze([...s.items, item]) };
             }
+            case 'sync/channel/updated': {
+                if (!isPlatformEventType(event, 'sync/channel/updated')) return state;
+                return _mergeChannelReadIntoItems(s, event.payload);
+            }
             case 'sync/channels/read_received': {
                 const p = eventRecord(event.payload);
                 if (!p || typeof p.channel_id !== 'string' || typeof p.message_id !== 'string'
@@ -364,6 +368,7 @@ export const channelInviteJoinOp = createAsyncOp({
 
 export const channelInvitesGetOp = createAsyncOp({
     name: 'sync/channel_invites_get',
+    readOnly: false, // GET can issue a channel invite link.
     transport: 'ws',
     wsTimeoutMs: 5_000,
     silent: true,

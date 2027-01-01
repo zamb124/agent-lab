@@ -96,6 +96,8 @@ def channel_registry() -> ChannelRegistryProtocol:
 @recipe
 def tool_registry(
     schedule_service: ScheduleService,
+    work_item_service: WorkItemService,
+    mail_service: MailService,
     hitl_work_item_service: HitlWorkItemService,
     oauth_service: OAuthService,
     company_credentials: CompanyIntegrationCredentialService,
@@ -112,6 +114,8 @@ def tool_registry(
         sandbox_runner=sandbox_runner,
         clients=builtin_tool_clients(
             schedule_service=schedule_service,
+            work_item_service=work_item_service,
+            mail_service=mail_service,
             hitl_work_item_service=hitl_work_item_service,
             oauth_service=oauth_service,
             company_credentials=company_credentials,

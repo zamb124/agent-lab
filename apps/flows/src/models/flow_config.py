@@ -30,6 +30,7 @@ from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.assistant_publication import AssistantPublication
 from apps.flows.src.models.execution_limits import get_flow_execution_wall_time_cap_seconds
 from apps.flows.src.models.node_config import GraphNodeConfig
+from apps.flows.src.models.tool_reference import ToolReference
 from apps.flows.src.models.urn import extract_resource_id
 from core.capabilities.models import CapabilityLanguage, ProgramSource
 from core.context.context import get_context, require_active_company
@@ -779,6 +780,12 @@ class FlowConfig(CompanyScopedModel):
     async def create_version(
         cls, entity: Self, *, base_version: str | None = None, allow_audience_revocation: bool = True,
     ) -> bool:
+        # Also covers graph writes from imports and API clients outside the editor.
+        roots: list[JsonValue] = list((entity.nodes or {}).values())
+        for branch in entity.branches.values():
+            if branch.nodes:
+                roots.extend(branch.nodes.values())
+        _ = await ToolReference.embed_selections(roots)
         _require_canonical_graph_nodes(entity.nodes, "nodes")
         for branch_key, branch in entity.branches.items():
             _require_canonical_graph_nodes(branch.nodes, f"branches.{branch_key}.nodes", fragments=True)

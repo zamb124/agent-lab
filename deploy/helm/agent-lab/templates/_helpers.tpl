@@ -873,5 +873,28 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
 
 {{/* Immutable namespace shared only by the catalog publisher and the reader. */}}
 {{- define "agentlab.routerCatalogRevision" -}}
-{{- printf "%s/%s/%v/%s" .Release.Namespace .Release.Name .Release.Revision (include "agentlab.imageTag" .) | sha256sum -}}
+{{- /* A staged upgrade increments Helm revision once per batch. All batches must agree. */ -}}
+{{- $epoch := required "router.catalogGeneration is required" .Values.router.catalogGeneration -}}
+{{- $publisher := include "agentlab.secretRevision" (list . "frontend") -}}
+{{- $reader := include "agentlab.secretRevision" (list . "router") -}}
+{{- list .Release.Namespace .Release.Name (include "agentlab.imageTag" .) $epoch $publisher $reader .Values.router.publicationSecretName | toJson | sha256sum -}}
 {{- end -}}
+
+{{- define "agentlab.routerPublication" -}}
+{{- with .Values.router.publicationSecretName }}
+{{- if not (and $.Values.router.identitySecretName $.Values.router.receiptSecretName) }}
+{{- fail "Router publications require identity and receipt secrets" }}
+{{- end }}
+- name: ROUTER_PUBLICATION_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ . | quote }}
+      key: router-publication-key
+{{- end }}
+{{- if .Values.router.applicationOnly }}
+{{- fail "Replace router.applicationOnly with router.dedicatedApplications and use the router-applications Service" }}
+{{- end }}
+{{- if and .Values.router.dedicatedApplications (not .Values.router.publicationSecretName) }}
+{{- fail "Application-only Router requires a publication secret" }}
+{{- end }}
+{{- end }}

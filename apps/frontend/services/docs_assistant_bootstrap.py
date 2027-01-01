@@ -26,7 +26,6 @@ from core.models.i18n_models import Language
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
 from core.types import JsonObject
 from core.utils.background import run_with_log_context
-from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
@@ -80,7 +79,8 @@ async def ensure_docs_assistant_embed_config() -> EmbedConfig:
     _ = await _set_system_context(session_id="docs_assistant_embed_bootstrap")
     try:
         previous = await EmbedConfig.get(DOCS_ASSISTANT_EMBED_ID)
-        now = utcnow()
+        if previous is not None:
+            return previous
         config = EmbedConfig(
             embed_id=DOCS_ASSISTANT_EMBED_ID,
             company_id=SYSTEM_COMPANY_ID,
@@ -99,24 +99,9 @@ async def ensure_docs_assistant_embed_config() -> EmbedConfig:
             branding=True,
             landing_visible=False,
             guest_max_user_messages=20,
-            usage_count=previous.usage_count if previous is not None else 0,
-            last_used_at=previous.last_used_at if previous is not None else None,
-            created_at=previous.created_at if previous is not None else now,
-            created_by=(
-                previous.created_by
-                if previous is not None
-                else "apps.frontend.services.docs_assistant_bootstrap"
-            ),
-            updated_at=now,
+            created_by="apps.frontend.services.docs_assistant_bootstrap",
         )
-        _ = await EmbedConfig.set(config)
-        logger.info(
-            "docs_assistant_embed_upserted",
-            embed_id=config.embed_id,
-            flow_id=config.flow_id,
-            branch_id=config.branch_id,
-        )
-        return config
+        return await EmbedConfig.create_if_missing(config)
     finally:
         clear_context()
 

@@ -94,6 +94,9 @@ export class WsTransportError extends Error {
     }
 }
 
+/** Local connection loss or expired delivery budget. Never constructed from a server frame. */
+export class WsConnectionError extends WsTransportError {}
+
 function _hostname(): string {
     if (typeof location.hostname === 'string' && location.hostname.length > 0) {
         return location.hostname;
@@ -352,11 +355,12 @@ function _connectionLost(ctxRaw: unknown): void {
 }
 
 function disconnectedError(): WsTransportError {
-    return new WsTransportError(formatPlatformError('ws_disconnected'), 'ws_disconnected');
+    const ErrorType = _intentionalClose ? WsTransportError : WsConnectionError;
+    return new ErrorType(formatPlatformError('ws_disconnected'), 'ws_disconnected');
 }
 
 function connectionTimeout(): WsTransportError {
-    return new WsTransportError(formatPlatformError('ws_connect_timeout'), 'ws_timeout');
+    return new WsConnectionError(formatPlatformError('ws_connect_timeout'), 'ws_timeout');
 }
 
 function _close(): void {
@@ -507,7 +511,7 @@ async function _terminalLookupLoop(eventId: string): Promise<void> {
     }
     _pending.delete(eventId);
     clearTimeout(current.timeoutHandle);
-    current.reject(new WsTransportError(
+    current.reject(new WsConnectionError(
         formatPlatformError('ws_terminal_timeout'),
         'ws_timeout',
     ));

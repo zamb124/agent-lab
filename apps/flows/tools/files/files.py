@@ -328,6 +328,7 @@ files_locate_image_regions = sandbox_tool(
     parameters_model=LocateImageRegionsArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
     effects=["create"],
+    confirmation_floor="preview",
 )
 
 
@@ -343,4 +344,5 @@ files_materialize_image_regions = sandbox_tool(
     parameters_model=MaterializeImageRegionsArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
     effects=["create"],
+    confirmation_floor="preview",
 )

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-import uuid
 
 from fastapi import Request
 
 from core.clients.redis_client import RedisClient
 from core.logging import get_logger
+from core.search.guest_quota import reserve_search
+from core.search.public import PublicSearchMode
 from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
@@ -22,13 +23,7 @@ PUBLIC_SEARCH_FAVICON_CLIENT_HOURLY_LIMIT = 240
 PUBLIC_SEARCH_FAVICON_CLIENT_DAILY_LIMIT = 800
 PUBLIC_SEARCH_FAVICON_SCOPE_DAILY_LIMIT = 20000
 
-PUBLIC_SEARCH_ANONYMOUS_DAILY_LIMIT = 20
-PUBLIC_SEARCH_QUOTA_REDIS_PREFIX = "public_search:quota:client_day"
 PUBLIC_SEARCH_QUOTA_EXHAUSTED_DETAIL = "search_quota_exhausted"
-# Deep research стоит дороже quick/deep (несколько провайдерных поисков, чтение
-# страниц и несколько LLM-вызовов), поэтому один research-запуск списывает больше
-# единиц дневной анонимной квоты.
-PUBLIC_SEARCH_RESEARCH_QUOTA_COST = 5
 
 _RATE_LIMIT_LUA = """
 for i = 1, #KEYS do
@@ -46,24 +41,6 @@ for i = 1, #KEYS do
 end
 return 1
 """
-
-_SEARCH_RUN_QUOTA_LUA = """
-local cur = tonumber(redis.call("GET", KEYS[1]) or "0")
-local cost = tonumber(ARGV[3])
-if cur + cost > tonumber(ARGV[1]) then
-  return 0
-end
-local n = redis.call("INCRBY", KEYS[1], cost)
-if n == cost then
-  redis.call("EXPIRE", KEYS[1], tonumber(ARGV[2]))
-end
-return n
-"""
-
-
-def generate_embed_session_id() -> str:
-    return f"embsess_{uuid.uuid4().hex}"
-
 
 def _key_part(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:32]
@@ -114,32 +91,20 @@ async def enforce_public_session_issue_rate_limit(
         raise WsCommandError("rate_limited", "Too many public sessions. Try again later", error_code="rate_limited")
 
 
-async def enforce_public_search_run_quota(
-    *,
-    redis_client: RedisClient,
-    request: Request,
-    cost: int = 1,
-) -> None:
-    if cost < 1:
-        raise ValueError("public_search quota cost must be >= 1")
-    scope_key = _key_part("public_search")
-    client_key = _key_part(_client_identity(request))
-    quota_key = f"{PUBLIC_SEARCH_QUOTA_REDIS_PREFIX}:{scope_key}:{client_key}"
+async def reserve_public_search_run(
+    *, redis_client: RedisClient, request: Request, mode: PublicSearchMode,
+    session_id: str, run_id: str, ttl: int,
+) -> int:
     try:
-        raw = await redis_client.eval(
-            _SEARCH_RUN_QUOTA_LUA,
-            1,
-            quota_key,
-            str(PUBLIC_SEARCH_ANONYMOUS_DAILY_LIMIT),
-            "86400",
-            str(cost),
+        remaining = await reserve_search(
+            redis_client, client=f"{_key_part('public_search')}:{_key_part(_client_identity(request))}",
+            mode=mode, session_id=session_id, run_id=run_id, ttl=ttl,
         )
     except Exception:
         logger.exception("public_search_run_quota_unavailable")
         raise WsCommandError("unavailable", "Public sessions are temporarily unavailable", error_code="unavailable")
-
-    if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
-        logger.error("public_search_run_quota_bad_reply", raw=raw)
-        raise WsCommandError("unavailable", "Public sessions are temporarily unavailable", error_code="unavailable")
-    if int(raw) == 0:
+    if remaining == -2:
+        raise WsCommandError("forbidden", "Search already started", error_code="forbidden")
+    if remaining < 0:
         raise WsCommandError("rate_limited", PUBLIC_SEARCH_QUOTA_EXHAUSTED_DETAIL, error_code="rate_limited")
+    return remaining

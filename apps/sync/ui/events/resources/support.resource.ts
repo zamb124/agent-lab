@@ -13,6 +13,7 @@ export const syncSupportResolveOp = createAsyncOp<ChannelRead>({
 
 export const syncSupportSearchOp = createAsyncOp<QuestionResults>({
     name: 'sync/support_search',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,
@@ -40,6 +41,7 @@ export const syncSupportDeskOp = createAsyncOp<SupportDeskRead>({
 
 export const syncSupportPreviewsOp = createAsyncOp<SupportPreviewsRead>({
     name: 'sync/support_previews',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 10_000,

@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from core.capabilities.models import CapabilityExecutionContext
 from core.config import get_settings
 from core.models.flow_speech_settings import FlowSpeechSettings
+from core.search.public import PUBLIC_SEARCH_FLOW_ID
 from core.secrets.signing import derive_execution_key
 from core.secrets.signing import encode as _b64url_encode
 from core.secrets.signing import private_key as _decode_private_key
@@ -40,6 +41,7 @@ class CapabilityExecutionTokenClaims(SignedClaims):
     """Claims, которые подписывает flows перед запуском в sandbox."""
 
     company_id: str = Field(..., min_length=1)
+    public_embed_session_id: str | None = Field(default=None, min_length=1)
     user_id: str | None = None
     flow_id: str = Field(..., min_length=1)
     branch_id: str = Field(..., min_length=1)
@@ -58,9 +60,16 @@ class CapabilityExecutionTokenClaims(SignedClaims):
     allowed_capabilities: list[str] = Field(default_factory=list)
     restrict_capabilities: bool = False
     max_calls: int = Field(default=0, ge=0)
+    # Opaque, invocation-local handle issued only by the owner of the saved program.
+    tool_scope: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     approved_argument_hash: str | None = Field(default=None, min_length=1)
     audience: str = Field(default=SANDBOX_CAPABILITY_TOKEN_AUDIENCE, min_length=1)
     test_scope: str | None = Field(default=None, min_length=1)
+
+    @property
+    def is_search_attachment_reader(self) -> bool:
+        return (self.public_embed_session_id is not None and self.user_id is not None
+                and self.flow_id == PUBLIC_SEARCH_FLOW_ID and self.allowed_capabilities == ["tools.read_file"])
 
 
 def derive_ed25519_public_key_b64(private_key_b64: str) -> str:
@@ -141,6 +150,8 @@ def verify_execution_context(context: CapabilityExecutionContext) -> CapabilityE
     mismatches: list[str] = []
     if claims.company_id != context.company_id:
         mismatches.append("company_id")
+    if claims.public_embed_session_id != context.public_embed_session_id:
+        mismatches.append("public_embed_session_id")
     if claims.user_id != context.user_id:
         mismatches.append("user_id")
     if claims.flow_id != context.flow_id:
@@ -193,6 +204,8 @@ def execution_identity_digest(context: CapabilityExecutionContext) -> str:
         "source_node_id": context.source_node_id,
         "source_tool_call_id": context.source_tool_call_id,
     }
+    if context.public_embed_session_id:
+        payload["public_embed_session_id"] = context.public_embed_session_id
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

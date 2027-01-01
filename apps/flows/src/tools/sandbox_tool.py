@@ -19,12 +19,15 @@ from apps.flows.src.runners.capability_context import (
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.flow_interface_context import current_flow_interface
 from apps.flows.src.services.flow_ui_cards import show_files
+from apps.flows.src.services.review_targets import review_targets
 from apps.flows.src.state import ExecutionState, parse_interrupt_body_from_external_dict
 from apps.flows.src.tools.base import Permission
 from apps.flows.src.tools.decorator import FunctionTool
 from core.capabilities import CapabilityCallRequest
 from core.clients.sandbox_client import FlowCommand, SandboxClient
+from core.context import get_context
 from core.files.file_ref import FileRef
+from core.search.attachments import can_use_search_attachments
 from core.types import JsonObject, JsonValue
 from core.ui_document.protocol import FlowUIEvent, FlowUINavigate, FlowUIRender
 
@@ -44,6 +47,10 @@ BindFiles = Callable[[JsonObject, list[FileRef]], JsonObject]
 
 class SandboxTool(FunctionTool):
     """A graph declaration whose only executor is Sandbox."""
+
+    @override
+    async def review_targets(self, state: ExecutionState, args: JsonObject) -> JsonObject:
+        return await review_targets(self, state, args)
 
     bind_files: BindFiles | None = None
     file_ids_argument: str | None = None
@@ -70,6 +77,18 @@ class SandboxTool(FunctionTool):
 
     def bind_arguments(self, arguments: JsonObject, files: list[FileRef]) -> JsonObject:
         return self.bind_files(arguments, files) if self.bind_files is not None else arguments
+
+    @override
+    async def _check_permission(self, state: ExecutionState) -> str | None:
+        context = get_context()
+        scope = context.visitor_scope if context is not None else None
+        if scope is not None and self.codegen_capability == "files.read" and not self.permission:
+            if (state.user_id == scope.visitor_id and state.session_flow_id == scope.flow_id
+                    and state.branch_id == scope.branch_id and await can_use_search_attachments(scope)):
+                # The file store checks the signed session and owner for each requested file.
+                return None
+            return "Вложение недоступно в этой сессии."
+        return await super()._check_permission(state)
 
     @override
     async def _run_impl(self, args: JsonObject, state: ExecutionState) -> JsonValue:

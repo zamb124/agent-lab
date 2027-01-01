@@ -251,6 +251,7 @@ local_read = sandbox_tool(
     ),
     tags=[WORKSPACE_TAG],
     parameters_model=LocalReadArgs,
+    effects=["read"],
 )
 
 
@@ -263,6 +264,7 @@ local_write = sandbox_tool(
     tags=[WORKSPACE_TAG],
     parameters_model=LocalWriteArgs,
     confirmation_floor="preview",
+    effects=["create", "update"],
 )
 
 
@@ -275,6 +277,7 @@ local_edit = sandbox_tool(
     tags=[WORKSPACE_TAG],
     parameters_model=LocalEditArgs,
     confirmation_floor="preview",
+    effects=["update"],
 )
 
 
@@ -286,6 +289,7 @@ local_glob = sandbox_tool(
     ),
     tags=[WORKSPACE_TAG],
     parameters_model=LocalGlobArgs,
+    effects=["read"],
 )
 
 
@@ -297,6 +301,7 @@ local_grep = sandbox_tool(
     ),
     tags=[WORKSPACE_TAG],
     parameters_model=LocalGrepArgs,
+    effects=["read"],
 )
 
 
@@ -311,6 +316,7 @@ local_shell = sandbox_tool(
     tags=[WORKSPACE_TAG],
     parameters_model=LocalShellArgs,
     confirmation_floor="approval",
+    effects=["code_execute"],
 )
 
 
@@ -324,6 +330,7 @@ local_upload_file = sandbox_tool(
     tags=[WORKSPACE_TAG],
     parameters_model=LocalUploadFileArgs,
     confirmation_floor="preview",
+    effects=["create"],
 )
 
 
@@ -335,6 +342,7 @@ local_list_dir = sandbox_tool(
     ),
     tags=[WORKSPACE_TAG],
     parameters_model=LocalListDirArgs,
+    effects=["read"],
 )
 
 
@@ -347,6 +355,7 @@ local_move = sandbox_tool(
     tags=[WORKSPACE_TAG],
     parameters_model=LocalMoveArgs,
     confirmation_floor="preview",
+    effects=["update"],
 )
 
 
@@ -359,6 +368,7 @@ local_delete = sandbox_tool(
     tags=[WORKSPACE_TAG],
     parameters_model=LocalDeleteArgs,
     confirmation_floor="approval",
+    effects=["delete"],
 )
 
 
@@ -368,6 +378,7 @@ local_mkdir = sandbox_tool(
     tags=[WORKSPACE_TAG],
     parameters_model=LocalMkdirArgs,
     confirmation_floor="preview",
+    effects=["create"],
 )
 
 
@@ -380,4 +391,5 @@ local_download_file = sandbox_tool(
     tags=[WORKSPACE_TAG],
     parameters_model=LocalDownloadFileArgs,
     confirmation_floor="preview",
+    effects=["create"],
 )

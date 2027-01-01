@@ -1,4 +1,8 @@
-{{- $services := list "router" }}
+{{- $deployments := list "router" }}
+{{- if .Values.router.dedicatedApplications }}
+{{- $deployments = append $deployments "router-applications" }}
+{{- end }}
+{{- $services := $deployments }}
 {{- if .Values.inference.enabled }}
 {{- $services = append $services "router-warmup" }}
 {{- end }}
@@ -15,27 +19,30 @@ spec:
   publishNotReadyAddresses: true
   {{- end }}
   selector:
-    app: router
+    app: {{ ternary "router" $name (eq $name "router-warmup") }}
   ports:
     - {name: http, port: 8030, targetPort: 8030}
 ---
 {{- end }}
 {{- $held := $.Values.rolloutHold | default dict }}
-{{- if hasKey $held "router" }}
-{{ index $held "router" }}
+{{- range $name := $deployments }}
+{{- $standalone := eq $name "router-applications" }}
+{{- with $ }}
+{{- if hasKey $held $name }}
+{{ index $held $name }}
 {{- else }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: router
+  name: {{ $name }}
   namespace: {{ .Values.namespace }}
 spec:
-  replicas: 1
+  replicas: {{ ternary 2 1 $standalone }}
   selector:
-    matchLabels: {app: router}
+    matchLabels: {app: {{ $name }}}
   template:
     metadata:
-      labels: {app: router}
+      labels: {app: {{ $name }}}
       {{- with (include "agentlab.secretRevision" (list $ "router")) }}
       annotations:
         {{- . | nindent 8 }}
@@ -54,6 +61,16 @@ spec:
             - {name: http, containerPort: 8030}
           env:
             - {name: ROUTER_LISTEN, value: "0.0.0.0:8030"}
+            {{- include "agentlab.routerPublication" . | nindent 12 }}
+            {{- with .Values.router.publicationSecretName }}
+            - name: ROUTER_PUBLICATION_PREVIOUS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: router-publication-previous-key
+                  optional: true
+            {{- end }}
+            {{- if not $standalone }}
             - name: ROUTER_CONTROL_URL
               value: {{ printf "http://%s:%v/frontend/api/internal/router" .Values.applications.frontend.serviceName .Values.applications.frontend.port | quote }}
             - name: ROUTER_CONTROL_TOKEN
@@ -61,6 +78,7 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.platformSecretName }}
                   key: router-control-token
+            {{- end }}
             {{- if .Values.router.identitySecretName }}
             {{- if not (and .Values.openfga.enabled .Values.openfga.storeId .Values.openfga.authorizationModelId) }}
             {{- fail "Router identity requires a pinned OpenFGA store and model" }}
@@ -68,7 +86,11 @@ spec:
             - name: ROUTER_CATALOG_REVISION
               value: {{ include "agentlab.routerCatalogRevision" $ | quote }}
             {{- include "agentlab.openFgaClient" . | nindent 12 }}
-            {{- range $field, $key := dict "ROUTER_IDENTITY_DSN" "router-identity-dsn" "ROUTER_IDENTITY_PRIVATE_KEY" "router-identity-private-key" }}
+            {{- $identity := dict "ROUTER_IDENTITY_DSN" "router-identity-dsn" }}
+            {{- if not $standalone }}
+            {{- $_ := set $identity "ROUTER_IDENTITY_PRIVATE_KEY" "router-identity-private-key" }}
+            {{- end }}
+            {{- range $field, $key := $identity }}
             - name: {{ $field }}
               valueFrom:
                 secretKeyRef:
@@ -93,13 +115,21 @@ spec:
                   name: {{ . | quote }}
                   key: router-receipt-previous-public-key
                   optional: true
+            - name: ROUTER_RECEIPT_PREVIOUS_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: router-receipt-previous-private-key
+                  optional: true
             {{- end }}
+            {{- if not $standalone }}
             - name: ROUTER_INTENT_PUBLIC_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.platformSecretName }}
                   key: execution-token-public-key
-            {{- if .Values.inference.enabled }}
+            {{- end }}
+            {{- if and .Values.inference.enabled (not $standalone) }}
             - {name: ROUTER_INFERENCE_URL, value: "http://inference:8014"}
             - name: ROUTER_INFERENCE_TOKEN
               valueFrom:
@@ -123,7 +153,7 @@ spec:
                   key: router-warmup-public-key
             {{- end }}
           readinessProbe:
-            httpGet: {path: /ready, port: http}
+            httpGet: {path: {{ ternary "/ready/applications" "/ready" $standalone }}, port: http}
           livenessProbe:
             httpGet: {path: /health, port: http}
           securityContext:
@@ -132,4 +162,7 @@ spec:
             runAsNonRoot: true
             capabilities:
               drop: ["ALL"]
+{{- end }}
+---
+{{- end }}
 {{- end }}

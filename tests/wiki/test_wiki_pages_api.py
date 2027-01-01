@@ -264,6 +264,14 @@ async def test_delete_page_removes_subtree_from_tree(wiki_client, create_page, u
     trashed = {item["wiki_page_id"] for item in deleted.json()["items"]}
     assert {parent["wiki_page_id"], child["wiki_page_id"]} <= trashed
 
+    # The assistant must explain which objects come back with one restore.
+    assert (await wiki_client.post(f"{PAGES_URL}/{parent['wiki_page_id']}/restore")).status_code == 200
+    restored = {item["wiki_page_id"] for item in (await wiki_client.get(PAGES_URL)).json()["items"]}
+    assert parent["wiki_page_id"] in restored and child["wiki_page_id"] not in restored
+    assert (await wiki_client.post(f"{PAGES_URL}/{child['wiki_page_id']}/restore")).status_code == 200
+    branch = await wiki_client.get(f"{PAGES_URL}/{parent['wiki_page_id']}/children")
+    assert child["wiki_page_id"] in {item["wiki_page_id"] for item in branch.json()["items"]}
+
 
 async def test_restore_page_returns_it_to_tree(wiki_client, wiki_page):
     page_id = wiki_page["wiki_page_id"]

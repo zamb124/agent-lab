@@ -85,9 +85,15 @@ class SyncChannel(PlatformModel):
         return channel
 
     @classmethod
-    async def save_changed(cls, channel: Self) -> Self:
-        _ = await channel.save(using="sync")
-        return channel
+    async def save_changed(
+        cls, channel: Self, changes: dict[str, str | bool | None], *, expected_name: str | None,
+    ) -> Self | None:
+        """Write just the reviewed fields. A concurrent rename invalidates a restore."""
+        target = cls.objects.filter(company_id=channel.company_id, channel_id=channel.channel_id)
+        if expected_name is not None:
+            target = target.filter(name=expected_name)
+        rows = await target.update(using="sync", returning=True, client=None, **changes)
+        return rows[0] if rows else None
 
     @classmethod
     async def support_channels(cls) -> list[Self]:

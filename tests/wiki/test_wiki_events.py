@@ -12,13 +12,15 @@ import pytest
 
 from apps.wiki.events import (
     WIKI_COMMENT_CREATED,
+    WIKI_COMMENT_DELETED,
+    WIKI_COMMENT_RESOLVED,
     WIKI_PAGE_ACCESS_CHANGED,
     WIKI_PAGE_CREATED,
     WIKI_PAGE_DELETED,
     WIKI_PAGE_MOVED,
     WIKI_PAGE_UPDATED,
 )
-from tests.wiki.conftest import PAGES_URL
+from tests.wiki.conftest import API_PREFIX, PAGES_URL
 
 pytestmark = pytest.mark.no_test_doubles
 
@@ -161,12 +163,24 @@ async def test_comment_publishes_event(wiki_client, wiki_page, platform_events_l
     )
     assert response.status_code == 201, response.text
 
-    events = await platform_events_listener(
-        WIKI_COMMENT_CREATED, None, EVENT_TIMEOUT,
-        match=lambda payload: payload["comment"]["wiki_page_id"] == page_id,
-    )
+    comment_id = response.json()["wiki_comment_id"]
 
-    assert any(event["payload"]["comment"]["wiki_page_id"] == page_id for event in events)
+    async def verify(kind: str) -> None:
+        events = await platform_events_listener(
+            kind, None, EVENT_TIMEOUT,
+            match=lambda payload: payload["comment"]["wiki_comment_id"] == comment_id,
+        )
+        expected = {"comment": {"wiki_page_id": page_id, "wiki_comment_id": comment_id}}
+        assert any(event["payload"] == expected for event in events)
+
+    await verify(WIKI_COMMENT_CREATED)
+    url = f"{API_PREFIX}/comments/{comment_id}"
+    resolved = await wiki_client.post(f"{url}/resolve", json={"resolved": True})
+    assert resolved.status_code == 200
+    await verify(WIKI_COMMENT_RESOLVED)
+    deleted = await wiki_client.delete(url)
+    assert deleted.status_code == 204
+    await verify(WIKI_COMMENT_DELETED)
 
 
 async def test_wiki_event_types_are_registered_in_catalog():
@@ -181,4 +195,6 @@ async def test_wiki_event_types_are_registered_in_catalog():
         WIKI_PAGE_DELETED,
         WIKI_PAGE_ACCESS_CHANGED,
         WIKI_COMMENT_CREATED,
+        WIKI_COMMENT_RESOLVED,
+        WIKI_COMMENT_DELETED,
     } <= registered

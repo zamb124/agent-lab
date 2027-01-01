@@ -77,6 +77,8 @@ def test_launch_scopes_model_credentials(name: str, monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("ROUTER_CONTROL", '{"network":"local","inference_project":"inference"}')
     monkeypatch.setenv("ROUTER_CONTROL__SERVICE_TOKEN", "other")
     monkeypatch.setenv("ROUTER_CATALOG_REVISION", "immutable-release")
+    monkeypatch.setenv("ROUTER_PUBLICATION_KEY", "active")
+    monkeypatch.setenv("ROUTER_PUBLICATION_PREVIOUS_KEY", "decrypt-only")
     monkeypatch.setenv("ROUTER_CONTROL_TOKEN", "control")
     monkeypatch.setenv("ROUTER_INFERENCE_TOKEN", "replica")
     monkeypatch.setenv("ROUTER_INFERENCE_URL", "http://127.0.0.1:8014")
@@ -87,6 +89,8 @@ def test_launch_scopes_model_credentials(name: str, monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("LLM__VENDOR__API_KEY", "caller")
     env = run.build_env(name)
     assert ("ROUTER_CATALOG_REVISION" in env) == (name in {"router", "frontend"})
+    assert ("ROUTER_PUBLICATION_KEY" in env) == (name in {"router", "frontend"})
+    assert ("ROUTER_PUBLICATION_PREVIOUS_KEY" in env) == (name == "router")
     assert ("ROUTER_PERMIT_PRIVATE_KEY" in env) == (name == "router")
     assert ("ROUTER_WARMUP_PRIVATE_KEY" in env) == (name == "inference")
     if name in {"router", "inference"}:

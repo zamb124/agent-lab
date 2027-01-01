@@ -114,6 +114,18 @@ class DocumentsClient:
             params={"checksum": checksum}, headers=self._ns_headers(), timeout=150.0,
         )
 
+    async def get_catalog(self, catalog_id: str) -> JsonObject:
+        raw = await self._http.get(
+            "office", f"{_API}/catalogs/{quote(catalog_id, safe='')}", headers=self._ns_headers(),
+        )
+        return require_json_object(raw, "documents.catalog")
+
+    async def get_metadata(self, file_id: str) -> JsonObject:
+        raw = await self._http.get(
+            "office", f"{_API}/documents/{quote(file_id, safe='')}/metadata", headers=self._ns_headers(),
+        )
+        return require_json_object(raw, "documents.metadata")
+
     async def list_catalog_items(self, catalog_id: str | DocumentsCatalogIdArgs) -> JsonObject:
         cid = self._catalog_id(catalog_id)
         raw = await self._http.get(

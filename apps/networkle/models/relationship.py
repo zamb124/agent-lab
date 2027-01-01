@@ -267,7 +267,7 @@ class Relationship(PlatformModel):
         return CursorPage[Relationship](items=page, next_cursor=next_cursor, has_more=has_more)
 
     @classmethod
-    async def update_source_and_target_entity_id(
+    async def merge_endpoints_in_serialization_order(
         cls,
         company_id: str,
         from_entity_id: str,

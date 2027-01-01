@@ -180,6 +180,8 @@ RAG.declare(
     "Регистрирует новое пространство имён (namespace) для документов RAG в текущей компании.\n\nОтвет: поля API (name, company_id, description, is_default и т.д. — как в POST /rag/api/v1/namespaces).\nОшибки HTTP/ServiceClient пробрасываются.\n\nПараметры:\n- name (строка): уникальное имя namespace внутри компании (как правило латиница, цифры, подчёркивание).\n- description (строка, опционально): человекочитаемое описание.\n\nКогда вызывать: нужно отдельное хранилище знаний под задачу; дальше в него клади текст через rag_add_text и ищи через rag_search.",
     RagCreateNamespaceArgs,
     _create_namespace,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 RAG.declare(
     "ingest_text",
@@ -188,6 +190,8 @@ RAG.declare(
     RagAddTextArgs,
     _ingest_text,
     tool="rag_add_text",
+    effects=("create",),
+    confirmation_floor="preview",
 )
 RAG.declare(
     "index_file",

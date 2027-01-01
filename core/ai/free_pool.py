@@ -442,7 +442,6 @@ class FreePoolSnapshot:
 async def fetch_platform_free_pool(
     settings: BaseSettings,
     *,
-    redis: RedisClient,
     overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay] | None = None,
     artificial_analysis: Mapping[str, ArtificialAnalysisIndices] | None = None,
     persist_artificial_analysis: bool = False,
@@ -453,7 +452,7 @@ async def fetch_platform_free_pool(
     pool_config = settings.llm.platform_free_pool
     all_records: list[PlatformFreeModelRecord] = []
     proxy = await scoped_proxy(settings.proxy)
-    policies = await free_spend_policies(settings.llm, redis)
+    policies = await free_spend_policies(settings.llm)
     for provider_slug in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
         active = eligible_for_free_pool(settings.llm, proxy, provider_slug, policies[provider_slug])
         if not active and not include_inactive_catalog:
@@ -738,13 +737,13 @@ class PlatformFreeModelsCache:
         self._settings: BaseSettings = settings
 
     async def refresh_limits(self) -> None:
-        await refresh_free_limits(self._redis, self._settings.llm)
+        await refresh_free_limits(self._settings.llm)
 
     async def policies(self, llm: LLMConfig) -> dict[str, FreeSpendPolicy]:
-        return await free_spend_policies(llm, self._redis)
+        return await free_spend_policies(llm)
 
     async def lock_policy(self, llm: LLMConfig, provider: str, operation_id: str) -> FreeSpendPolicy:
-        return await lock_free_spend_policy(llm, provider, redis=self._redis, operation_id=operation_id)
+        return await lock_free_spend_policy(llm, provider, operation_id=operation_id)
 
     async def _diagnostics(self, snapshot: FreePoolSnapshot) -> dict[str, FreeProviderDiagnostics]:
         """System-only summary of the actual selection. No network probes or credentials."""
@@ -844,7 +843,7 @@ class PlatformFreeModelsCache:
         """Explain discovery without granting access or publishing candidates."""
         llm = self._settings.llm
         pool = llm.platform_free_pool
-        snapshot = await fetch_platform_free_pool(self._settings, redis=self._redis, overlays=overlays, include_inactive_catalog=True)
+        snapshot = await fetch_platform_free_pool(self._settings, overlays=overlays, include_inactive_catalog=True)
         diagnostics = await self._diagnostics(snapshot)
         selected = {(r.provider, r.id) for r in snapshot.records}
         published = {(r.provider, r.id): r for r in await self._read_records(llm, snapshot.policies)}
@@ -920,7 +919,6 @@ class PlatformFreeModelsCache:
         artificial_analysis = await fetch_artificial_analysis_indices(settings)
         snapshot = await fetch_platform_free_pool(
             settings,
-            redis=self._redis,
             overlays=overlays,
             artificial_analysis=artificial_analysis,
             persist_artificial_analysis=True,
@@ -952,7 +950,7 @@ class PlatformFreeModelsCache:
                     await LLMModelScore.list_unordered_for_capability(AICapability.LLM_CHAT),
                 )
             )
-            snapshot = await fetch_platform_free_pool(self._settings, redis=self._redis, overlays=resolved_overlays)
+            snapshot = await fetch_platform_free_pool(self._settings, overlays=resolved_overlays)
             records = snapshot.records
             try:
                 await self._write(records, expected=expected)

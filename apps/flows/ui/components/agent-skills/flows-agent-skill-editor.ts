@@ -3,7 +3,7 @@
  */
 
 import '../common/flows-tool-list.js';
-import { replaceToolRefInToolsList, toolBindingFromLibrary } from '../../_helpers/flows-tool-ref.js';
+import { programPickerOptions, toolEditorOptions } from '../../_helpers/flows-tool-ref.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css, nothing } from 'lit';
@@ -19,11 +19,6 @@ import { asArray, asString, isPlainObject } from '../../_helpers/flows-resolvers
 import { buildPlatformAuxiliaryFileCreateSpecJson } from '@platform/lib/utils/file-create-spec.js';
 import { AGENT_SKILL_ICON, mapAgentSkillItem, mapAgentSkillTools, buildAgentSkillDuplicatePayload, suggestAgentSkillCopyId, isValidAgentSkillId, replaceAttachedAgentSkillId } from '../../_helpers/agent-skill-map.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
-const EMPTY_SCHEMA = Object.freeze({
-    type: 'object',
-    properties: {},
-    additionalProperties: false,
-});
 
 interface SkillDraft {
     agent_skill_id: string;
@@ -298,10 +293,6 @@ export class FlowsAgentSkillEditor extends PlatformElement {
         this._dirty = this.skill ? !_draftEqual(this._draft, _cloneSkill(this.skill)) : true;
     }
 
-    _toolIds() {
-        return this._draft === null ? [] : this._draft.tool_refs.map(ref => ref.tool_id);
-    }
-
     _skillLabel(agentSkillId: unknown) {
         const id = asString(agentSkillId);
         const found = asArray(this.catalogItems).find((item) => isPlainObject(item) && asString(item.agent_skill_id) === id);
@@ -312,59 +303,20 @@ export class FlowsAgentSkillEditor extends PlatformElement {
     }
 
     _onPickTools() {
-        this.openModal('flows.tool_picker', {
-            pickMode: 'all',
-            onPickBatch: (detail: unknown) => {
-                const batch = Array.isArray(detail)
-                    ? detail
-                    : (isPlainObject(detail) && Array.isArray(detail.items) ? detail.items : []);
-                const existing = new Set(this._toolIds());
-                const nextRefs = [...(this._draft === null ? [] : this._draft.tool_refs)];
-                for (const item of batch) {
-                    if (!isPlainObject(item)) {
-                        continue;
-                    }
-                    const toolId = asString(item.tool_id).length > 0 ? asString(item.tool_id) : asString(item.id);
-                    if (toolId.length === 0 || existing.has(toolId)) continue;
-                    existing.add(toolId);
-                    nextRefs.push({
-                        ...toolBindingFromLibrary(toolId, item),
-                        tool_id: toolId,
-                        description: typeof item.description === 'string' ? item.description : toolId,
-                        parameters_schema: isPlainObject(item.parameters_schema)
-                            ? item.parameters_schema
-                            : { ...EMPTY_SCHEMA },
-                    });
-                }
-                this._patchDraft({ tool_refs: nextRefs });
-            },
-        });
+        this.openModal('flows.tool_picker', programPickerOptions(
+            () => this._draft?.tool_refs ?? [],
+            tools => this._patchDraft({ tool_refs: mapAgentSkillTools(tools) }), 'skill',
+        ));
     }
 
-    _onEditTool(ref: unknown) {
-        if (!isPlainObject(ref)) {
-            return;
-        }
-        const toolId = asString(ref.tool_id);
-        if (toolId.length === 0) return;
+    _onEditTool(ref?: unknown) {
         this.openModal('flows.embedded_tool_config', {
-            toolRef: ref,
-            nodeId: '',
-            onSaved: null,
-            focusMode: false,
-            flowId: '',
-            branchId: 'base',
-            onSave: (updated: unknown) => {
-                if (!isPlainObject(updated)) return;
-                const currentRefs = this._draft === null ? [] : this._draft.tool_refs;
-                const nextRefs = replaceToolRefInToolsList(currentRefs, {
-                    description: ref.description,
-                    parameters_schema: ref.parameters_schema,
-                    ...updated,
-                    tool_id: toolId,
-                });
-                this._patchDraft({ tool_refs: mapAgentSkillTools(nextRefs) });
-            },
+            ...toolEditorOptions(
+                () => this._draft?.tool_refs ?? [],
+                ref,
+                tools => this._patchDraft({ tool_refs: mapAgentSkillTools(tools) }),
+            ),
+            hostNodeId: this._draft?.agent_skill_id ?? '',
         });
     }
 
@@ -825,15 +777,10 @@ export class FlowsAgentSkillEditor extends PlatformElement {
                 </div>
                 <flows-tool-list
                     .tools=${draft.tool_refs}
-                    .onEdit=${(ref: unknown) => this._onEditTool(ref)}
+                    .onEdit=${(ref?: unknown) => this._onEditTool(ref)}
+                    .onPick=${() => this._onPickTools()}
                     .onUpdate=${(tools: unknown[]) => this._patchDraft({ tool_refs: mapAgentSkillTools(tools) })}
                 ></flows-tool-list>
-                <div class="chip-actions">
-                    <platform-button variant="secondary" density="compact" @click=${this._onPickTools}>
-                        <platform-icon name="plus" size="14"></platform-icon>
-                        ${this.t('agent_skills.tools_add')}
-                    </platform-button>
-                </div>
             </div>
 
             <div class="field">

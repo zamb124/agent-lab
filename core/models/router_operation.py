@@ -103,17 +103,7 @@ class RouterOperation(PlatformModel):
         if not providers:
             return {}
         rows = await execute_raw(
-            """
-            SELECT tariff->>'provider' AS provider,
-                   ceil(extract(epoch FROM max(updated_at + (receipt->>'provider_retry_after')::int
-                       * interval '1 second') - statement_timestamp()))::integer AS retry_after
-              FROM router_operations
-             WHERE tariff->>'source' = 'platform_free'
-               AND tariff->>'provider' IN (SELECT jsonb_array_elements_text($1::jsonb))
-               AND state = 'rejected' AND receipt ? 'provider_retry_after'
-               AND updated_at > statement_timestamp() - interval '24 hours'
-             GROUP BY tariff->>'provider'
-            """,
+            "SELECT provider, retry_after FROM router_free_pauses($1::jsonb)",
             [json.dumps(providers)], using="shared",
         )
         waits: dict[str, int] = {}
@@ -138,14 +128,7 @@ class RouterOperation(PlatformModel):
     async def count_free_since(cls, provider: str, since: datetime, *, exclude: str | None) -> int:
         """Charge in-flight admissions to a newly observed upstream allowance too."""
         rows = await execute_raw(
-            """
-            SELECT count(*) AS requests FROM router_operations
-             WHERE tariff->>'source' = 'platform_free' AND tariff->>'provider' = $1
-               AND created_at > $2::text::timestamptz - interval '24 hours'
-               AND (state = 'admitted' OR created_at >= $2::text::timestamptz
-                    OR updated_at >= $2::text::timestamptz)
-               AND operation_id IS DISTINCT FROM $3::text
-            """,
+            "SELECT router_free_since($1,$2::text::timestamptz,$3::text) AS requests",
             [provider, since.isoformat(), exclude], using="shared",
         )
         requests = require_json_object(rows[0], "Free usage")["requests"]

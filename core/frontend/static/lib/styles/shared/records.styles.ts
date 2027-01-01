@@ -1,6 +1,13 @@
 import { css } from 'lit';
 import { cardSurface } from './glass.styles.js';
 
+/** Highlight the changed value without shifting its neighbours. */
+export const changedValue = css`
+    background: color-mix(in srgb, var(--change-accent, var(--accent)) 11%, transparent);
+    box-shadow: -3px 0 var(--change-accent, var(--accent));
+    border-radius: var(--radius-sm);
+`;
+
 export const sectionCaption = css`
     font-size: var(--text-xs);
     font-weight: var(--font-semibold);

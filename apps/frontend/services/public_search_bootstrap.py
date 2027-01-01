@@ -5,22 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from core.config import get_settings
-from core.context import clear_context, set_context
 from core.identity.system_bootstrap import ensure_system_company_exists
-from core.logging import get_logger
-from core.models.context_models import Context
-from core.models.embed_models import EmbedConfig, EmbedStatus
-from core.models.i18n_models import Language
-from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
+from core.models.embed_models import EmbedConfig
+from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.search import (
     PUBLIC_SEARCH_FLOW_ID,
     PublicSearchMode,
     public_search_branch_id,
     public_search_embed_id,
 )
-from core.utils.time import utcnow
-
-logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -48,19 +41,19 @@ def _public_search_embed_specs() -> tuple[PublicSearchEmbedSpec, ...]:
             mode="quick",
             name=f"{platform_name} Search",
             placeholder=f"Спросите {platform_name} Search...",
-            guest_max_user_messages=20,
+            guest_max_user_messages=1,
         ),
         PublicSearchEmbedSpec(
             mode="deep",
             name=f"{platform_name} Deep Search",
             placeholder="Запустить глубокий поиск...",
-            guest_max_user_messages=20,
+            guest_max_user_messages=1,
         ),
         PublicSearchEmbedSpec(
             mode="research",
             name=f"{platform_name} Research",
             placeholder="Сформулируйте исследовательский запрос...",
-            guest_max_user_messages=20,
+            guest_max_user_messages=1,
         ),
         PublicSearchEmbedSpec(
             mode="source",
@@ -78,78 +71,24 @@ PUBLIC_SEARCH_SPEC_BY_MODE: dict[PublicSearchMode, PublicSearchEmbedSpec] = {
 }
 
 
-def _system_user() -> User:
-    return User(
-        user_id="system",
-        name="System",
-        groups=["admin"],
-        companies={SYSTEM_COMPANY_ID: ["admin"]},
-        active_company_id=SYSTEM_COMPANY_ID,
-        emails=["system@linnex.local"],
-    )
-
-
-async def _set_system_context(*, session_id: str) -> Company:
-    company = await ensure_system_company_exists(
-    )
-    _ = set_context(
-        Context(
-            user=_system_user(),
-            active_company=company,
-            session_id=session_id,
-            channel="system",
-            language=Language.RU,
-            trace_id=f"system:{session_id}",
-        )
-    )
-    return company
-
-
-async def ensure_public_search_embed_configs() -> dict[PublicSearchMode, EmbedConfig]:
-    """Создаёт или обновляет фиксированные embed-конфигурации public search."""
-    _ = await _set_system_context(session_id="public_search_embed_bootstrap")
-    try:
-        now = utcnow()
-        configs: dict[PublicSearchMode, EmbedConfig] = {}
-
-        for spec in PUBLIC_SEARCH_EMBED_SPECS:
-            previous = await EmbedConfig.get(spec.embed_id)
-            config = EmbedConfig(
-                embed_id=spec.embed_id,
-                company_id=SYSTEM_COMPANY_ID,
-                name=spec.name,
-                flow_id=PUBLIC_SEARCH_FLOW_ID,
-                branch_id=spec.branch_id,
-                allowed_origins=[],
-                status=EmbedStatus.ACTIVE,
-                theme="dark",
-                position="bottom-right",
-                show_launcher=False,
-                primary_color="#8BA3FF",
-                assistant_title=spec.name,
-                interface_locale="auto",
-                placeholder=spec.placeholder,
-                branding=True,
-                landing_visible=False,
-                guest_max_user_messages=spec.guest_max_user_messages,
-                usage_count=previous.usage_count if previous is not None else 0,
-                last_used_at=previous.last_used_at if previous is not None else None,
-                created_at=previous.created_at if previous is not None else now,
-                created_by=(
-                    previous.created_by
-                    if previous is not None
-                    else "apps.frontend.services.public_search_bootstrap"
-                ),
-                updated_at=now,
-            )
-            _ = await EmbedConfig.set(config)
-            configs[spec.mode] = config
-            logger.info(
-                "public_search_embed_upserted",
-                embed_id=config.embed_id,
-                flow_id=config.flow_id,
-                branch_id=config.branch_id,
-            )
-        return configs
-    finally:
-        clear_context()
+async def public_search_publication(mode: PublicSearchMode) -> EmbedConfig:
+    """Bootstrap only the requested publication. Never overwrite an administrator's edits."""
+    spec = PUBLIC_SEARCH_SPEC_BY_MODE[mode]
+    existing = await EmbedConfig.get(spec.embed_id)
+    if existing is not None:
+        return existing
+    _ = await ensure_system_company_exists()
+    return await EmbedConfig.create_if_missing(EmbedConfig(
+        embed_id=spec.embed_id,
+        company_id=SYSTEM_COMPANY_ID,
+        name=spec.name,
+        flow_id=PUBLIC_SEARCH_FLOW_ID,
+        branch_id=spec.branch_id,
+        theme="dark",
+        show_launcher=False,
+        primary_color="#8BA3FF",
+        assistant_title=spec.name,
+        placeholder=spec.placeholder,
+        guest_max_user_messages=spec.guest_max_user_messages,
+        created_by="apps.frontend.services.public_search_bootstrap",
+    ))

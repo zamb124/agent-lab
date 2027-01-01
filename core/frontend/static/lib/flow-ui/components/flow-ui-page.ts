@@ -30,7 +30,8 @@ export function pageFillsViewport(page: { blocks?: unknown }): boolean {
     const blocks = pageBlockList(page.blocks);
     if (blocks === null) return false;
     const content = blocks.filter((block) => block.type !== 'agent_identity');
-    if (content.length === 2 && content[0]?.type === 'html' && content[0].height === 'auto') {
+    const top = content[0];
+    if (content.length === 2 && (top?.type === 'text' || (top?.type === 'html' && top.height === 'auto'))) {
         return content[1]?.type === 'conversation';
     }
     return content.length > 0 && content.every((block) => block.type === 'conversation');
@@ -85,7 +86,7 @@ export class FlowUIPage extends LitElement {
         :host([editing]) .page[data-fill='true'] .fu-block[data-block-type='agent_identity'] {
             display: flex; justify-content: center; padding: 12px max(16px, min(96px, 12vw)) 8px;
         }
-        :host(:not([editing], [fluid])) .page[data-fill='true'] > .content > .fu-block[data-block-type='html'] {
+        :host(:not([editing], [fluid])) .page[data-fill='true'] > .content > .fu-block:is([data-block-type='html'], [data-block-type='text']) {
             flex: 0 1 auto; min-height: 0; max-height: 40%; overflow: auto;
             width: min(100% - 24px, var(--flow-ui-feed-width)); align-self: center;
         }

@@ -1,7 +1,10 @@
 """Two real Router processes, real admission locks and journal, a local upstream."""
 
+import asyncio
+import base64
 import hashlib
-from asyncio import gather
+import secrets
+from asyncio import gather, sleep, timeout
 from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
@@ -9,11 +12,13 @@ from pathlib import Path
 import pytest
 from httpx2 import AsyncClient
 from openai import APIStatusError, AsyncOpenAI, InternalServerError, PermissionDeniedError
+from pydantic import SecretStr
 
 from apps.frontend.di import FrontendDi
 from core.ai.router_access import AdmissionTiming, RouterApplicationAccess
 from core.ai.router_control import RouterCall, RouterControl
 from core.ai.router_identity import ApplicationIdentity
+from core.ai.router_publication import RoutePublisher
 from core.config.router_egress import ProviderEgress
 from core.db.postgres_service_databases import open_postgres_connection
 from core.http.router_egress import ConnectionPlan, NetworkPath
@@ -22,20 +27,25 @@ from core.models.billing_models import UsageRecord
 from core.models.billing_resource_price import BillingResourcePrice
 from core.models.identity_models import Company
 from core.models.router_operation import RouterOperation
+from core.secrets.signing import derive_execution_token_keypair_from_secret
 from core.types import JsonObject, parse_json_object, require_json_object
+from core.utils.time import utcnow
 from scripts.testing.router_console import project_pair
-from tests.fixtures.auth import Principal
+from tests.fixtures.auth import Principal, seed_principal
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.financial import post_test_movement
 from tests.fixtures.router_gateway import serve_router_control
+from tests.fixtures.router_identity import active_router_key
 from tests.fixtures.test_database_env import TEST_DATABASE_ENV, router_identity_env
 from tests.router.application import (
+    KEYS,
     application_access,
     attach_chat_provider,
     policy,
     seed_application_key,
 )
-from tests.router.client import Router, sdk
+from tests.router.client import Router, running_router, sdk
+from tests.router.egress import ProxyPeer, setup_proxy
 
 pytestmark = pytest.mark.usefixtures("openai_chat_deployment")
 
@@ -63,13 +73,16 @@ async def _publish(
 @pytest.mark.parametrize("mode", ["managed", "byok"])
 async def test_two_gateways_share_one_admission(
     frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi,
-    planned_url: str, publication_release: str, router_control_url: Router, control: RouterControl,
+    admission_gateway: tuple[str, RoutePublisher | None], publication_release: str, router_control_url: Router, control: RouterControl,
     router_executable: Path, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch, mode: str,
 ) -> None:
     origin, sends, _ = router_control_url
     access, key, secret = await _publish(
         auth_principal, frontend_di, control, origin, mode, publication_release, frontend_client, monkeypatch,
     )
+    planned_url, access.publisher = admission_gateway
+    if access.publisher:
+        await access.publish_catalog(key.key_id)
     async with (
         serve_router_control(router_executable, emulator_server, access) as other,
         sdk(planned_url, secret) as first,
@@ -357,3 +370,290 @@ async def test_no_control_required_to_deny_unapproved_fallback(
             )
         current = await ApiKeyRecord.get(key.key_id)
         assert current and current.last_used is None and not sends
+
+
+@pytest.mark.parametrize("mode", ["managed", "byok"])
+async def test_cold_replicas_without_control_credentials(
+    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, control: RouterControl,
+    publication_release: str, router_control_url: Router, router_executable: Path,
+    receipt_dsn: str, monkeypatch: pytest.MonkeyPatch, mode: str,
+) -> None:
+    origin, sends, _ = router_control_url
+    access, key, secret = await _publish(
+        auth_principal, frontend_di, control, origin, mode, publication_release, frontend_client, monkeypatch,
+    )
+    before = await Company.get(auth_principal.company_id)
+    assert before
+    credential = "Bearer client-key" if mode == "byok" else "Bearer provider-key"
+    price = Decimal(0) if mode == "byok" else Decimal("0.105")
+    material = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+    access.publisher = RoutePublisher(SecretStr(material))
+    await access.publish_catalog(key.key_id)
+    env = {**router_identity_env(), "ROUTER_CATALOG_REVISION": publication_release, "ROUTER_PUBLICATION_KEY": material}
+    wrong = {**env, "ROUTER_PUBLICATION_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()}
+
+    async def invoke(client: AsyncOpenAI, text: str = "token-price") -> str:
+        try:
+            response = await client.chat.completions.with_raw_response.create(
+                model="test/chat", messages=[{"role": "user", "content": text}],
+                extra_headers={"Idempotency-Key": "one-intent"},
+            )
+        except APIStatusError as failure:
+            assert failure.status_code == 409 and failure.code in ("operation_conflict", "operation_already_admitted")
+            return str(failure.code)
+        return response.headers["x-request-id"]
+
+    # A previous verifier alone cannot recreate a settlement grant without control.
+    _, verifier = derive_execution_token_keypair_from_secret("previous-verifier-only")
+    incomplete = {**env, "ROUTER_RECEIPT_PREVIOUS_PUBLIC_KEY": verifier}
+    reason = "Standalone receipt recovery requires the previous settlement key"
+    with pytest.raises(RuntimeError, match=reason):
+        async with running_router(
+            router_executable, None, identity=incomplete, receipt_dsn=receipt_dsn, expected_error=reason,
+        ):
+            pytest.fail("A standalone replica must be able to settle receipts from both generations")
+
+    async with (
+        running_router(router_executable, None, identity=wrong, receipt_dsn=receipt_dsn, isolate_to=origin) as (address, _),
+        sdk(address, secret) as client,
+    ):
+        async with AsyncClient(trust_env=False) as probe:
+            root = address.removesuffix("/v1")
+            assert (await probe.get(root + "/health")).status_code == 200
+            assert (await probe.get(root + "/ready/applications")).status_code == 503
+        with pytest.raises(InternalServerError):
+            _ = await client.chat.completions.create(
+                model="test/chat", messages=[{"role": "user", "content": "secret"}],
+            )
+        assert sends == []
+        assert not await RouterOperation.objects.filter(principal_id=key.key_id).all()
+    async with (
+        running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn, isolate_to=origin) as (url, _),
+        running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn, isolate_to=origin) as (other, _),
+        sdk(url, secret) as first,
+        sdk(other, secret) as second,
+    ):
+        async with AsyncClient(trust_env=False) as probe:
+            for base in (url, other):
+                root = base.removesuffix("/v1")
+                assert (await probe.get(root + "/health")).status_code == 200
+                async with timeout(6):
+                    while (await probe.get(root + "/ready")).status_code != 200:
+                        await sleep(0.05)
+        catalog = (await first.models.list()).model_dump_json()
+        assert "test/chat" in catalog and all(s not in catalog for s in ("client-key", "execution", material, origin))
+        if mode == "managed":
+            # Changing even one rate invalidates both replicas before the next hold.
+            await BillingResourcePrice.replace_catalog(key.company_id, {"llm": {"*": 0.002}})
+            async with AsyncClient(trust_env=False) as probe:
+                assert (await probe.get(url.removesuffix("/v1") + "/ready/applications")).status_code == 503
+            for replica in (first, second):
+                with pytest.raises(InternalServerError) as stale:
+                    _ = await replica.chat.completions.create(
+                        model="test/chat", messages=[{"role": "user", "content": "token-price"}],
+                        extra_headers={"Idempotency-Key": "one-intent"},
+                    )
+                assert stale.value.status_code == 503
+            assert not sends and not await RouterOperation.objects.filter(principal_id=key.key_id).all()
+            unchanged = await Company.get(key.company_id)
+            assert unchanged and unchanged.balance_version == before.balance_version
+            await access.publish_catalog(key.key_id)
+            price = Decimal("0.210")
+        attempts = await gather(*(invoke(client) for client in (first, second) * 4))
+        assert attempts.count("operation_already_admitted") == 7
+        assert await invoke(second, "changed") == "operation_conflict"
+        assert sends == [credential]
+        record, = await RouterOperation.objects.filter(principal_id=key.key_id).all()
+        assert record.operation_id in attempts and record.state == "settled"
+        assert record.usage_id and record.held_rub == 0 and record.charged_rub == price
+        assert "client-key" not in record.model_dump_json()
+        usage = await UsageRecord.by_span_and_rule(record.operation_id, "router:inference")
+        assert usage and usage.usage_id == record.usage_id and usage.cost == price
+        stream = await second.chat.completions.create(
+            model="test/chat", messages=[{"role": "user", "content": "token-price"}],
+            stream=True, stream_options={"include_usage": True},
+        )
+        chunks = [chunk async for chunk in stream]
+        assert chunks[-1].usage and chunks[-1].usage.total_tokens == 105
+        records = await RouterOperation.objects.filter(principal_id=key.key_id).all()
+        assert len(records) == 2 and len({row.usage_id for row in records}) == 2
+        assert all(row.state == "settled" and row.usage_id and row.held_rub == 0 and row.charged_rub == price for row in records)
+    # A broken control upstream in a mixed deployment must not evict healthy application routes.
+    async with (
+        running_router(router_executable, "http://127.0.0.1:1", identity=env, receipt_dsn=receipt_dsn) as (mixed, _),
+        AsyncClient(base_url=mixed.removesuffix("/v1"), trust_env=False) as health,
+        sdk(mixed, secret) as independent,
+    ):
+        async with timeout(6):
+            while (await health.get("/ready/applications")).status_code != 200:
+                await sleep(0.05)
+        assert (await health.get("/ready")).status_code == 503
+        assert await invoke(independent) == "operation_already_admitted"
+        assert len(sends) == 2
+
+    # A fresh process with a rotated key can consume the previous publication but cannot re-dispatch.
+    async with (
+        running_router(router_executable, None, identity={
+            **wrong, "ROUTER_PUBLICATION_PREVIOUS_KEY": material,
+        }, receipt_dsn=receipt_dsn, isolate_to=origin) as (url, _),
+        sdk(url, secret) as restarted,
+    ):
+        assert await invoke(restarted) == "operation_already_admitted"
+        # A project limit must also fence a previously published catalog.
+        updated = await frontend_client.put(f"{KEYS}/project-limits", headers=auth_principal.headers, json={
+            "project_id": "support" if mode == "byok" else "paid", "revision": 0,
+            "managed_daily_limit_rub": "1", "byok_daily_requests": 1,
+        })
+        assert updated.status_code == 200
+        with pytest.raises(APIStatusError) as exhausted:
+            _ = await restarted.chat.completions.create(
+                model="test/chat", messages=[{"role": "user", "content": "new intent"}],
+            )
+        assert exhausted.value.status_code == (429 if mode == "byok" else 402)
+        assert exhausted.value.code == (
+            "project_byok_quota_exceeded" if mode == "byok" else "project_daily_limit_exceeded"
+        )
+        # Revocation must win even if the request exactly matches a committed operation.
+        assert (await frontend_client.delete(f"{KEYS}/{key.key_id}", headers=auth_principal.headers)).status_code == 200
+        with pytest.raises(APIStatusError) as revoked:
+            _ = await restarted.chat.completions.create(
+                model="test/chat", messages=[{"role": "user", "content": "token-price"}],
+                extra_headers={"Idempotency-Key": "one-intent"},
+            )
+        assert revoked.value.status_code == 401
+        assert sends == [credential, credential]
+        assert len(await RouterOperation.objects.filter(principal_id=key.key_id).all()) == 2
+    after = await Company.get(auth_principal.company_id)
+    assert after and after.balance == before.balance - price * 2
+    assert after.balance_version == before.balance_version + 2 * int(mode == "managed")
+
+
+async def test_another_company_can_commit_during_an_admission_lock(
+    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, control: RouterControl,
+    publication_release: str, router_control_url: Router, router_executable: Path,
+    receipt_dsn: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    origin, sends, _ = router_control_url
+    other = await seed_principal(frontend_di, unique_id=secrets.token_hex(12))
+    material = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+    env = {**router_identity_env(), "ROUTER_CATALOG_REVISION": publication_release, "ROUTER_PUBLICATION_KEY": material}
+    tokens: list[str] = []
+    for owner, mode in ((auth_principal, "managed"), (other, "byok")):
+        access, key, secret = await _publish(
+            owner, frontend_di, control, origin, mode, publication_release, frontend_client, monkeypatch,
+        )
+        access.publisher = RoutePublisher(SecretStr(material))
+        await access.publish_catalog(key.key_id)
+        tokens.append(secret)
+    writer = await open_postgres_connection(TEST_DATABASE_ENV["DATABASE__SHARED_URL"], command_timeout=5)
+    waiting = """SELECT EXISTS(SELECT FROM pg_locks
+                 WHERE NOT granted AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))"""
+    try:
+        async with (
+            running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn) as (url, _),
+            AsyncClient(base_url=url, trust_env=False) as client,
+        ):
+            async def submit(token: str) -> str:
+                response = await client.post("chat/completions", headers={"authorization": f"Bearer {token}"}, json={
+                    "model": "test/chat", "messages": [{"role": "user", "content": "token-price"}],
+                })
+                assert response.status_code == 200
+                return response.headers["x-request-id"]
+
+            async with asyncio.TaskGroup() as group:
+                async with writer.transaction():
+                    _ = await writer.execute("SELECT FROM companies WHERE company_id=$1 FOR UPDATE", auth_principal.company_id)
+                    blocked = group.create_task(submit(tokens[0]))
+                    async with timeout(3):
+                        while not await writer.fetchval(waiting):
+                            await sleep(0.005)
+                    completed = await submit(tokens[1])
+                    assert not blocked.done() and await writer.fetchval(waiting)
+                    assert sends == ["Bearer client-key"]
+            assert sends == ["Bearer client-key", "Bearer provider-key"]
+            for op_id, expected in ((completed, other), (blocked.result(), auth_principal)):
+                operation = await RouterOperation.get(op_id)
+                assert operation and operation.state == "settled" and operation.company_id == expected.company_id
+    finally:
+        await writer.close()
+
+
+@pytest.mark.parametrize("balance_lost", [False, True])
+@pytest.mark.parametrize("rotated", [False, True])
+async def test_published_debit_recovers_after_kill(
+    balance_lost: bool, rotated: bool,
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
+    control: RouterControl, publication_release: str, router_executable: Path, receipt_dsn: str,
+) -> None:
+    """Hold only this tenant after dispatch. Recovery must not replay the HTTP request."""
+    peer = ProxyPeer()
+    connected, reply = asyncio.Event(), asyncio.Event()
+
+    async def stalled(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        connected.set()
+        await reply.wait()
+        await peer.serve(reader, writer)
+
+    material = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+    env = {**router_identity_env(), "ROUTER_CATALOG_REVISION": publication_release, "ROUTER_PUBLICATION_KEY": material}
+    async with await asyncio.start_server(stalled, "127.0.0.1", 0) as server:
+        proxy = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        access, secret = await setup_proxy(frontend_client, auth_headers, frontend_di, control, "managed", [proxy])
+        key = await active_router_key(secret)
+        assert key
+        access.catalog_revision = publication_release
+        access.publisher = RoutePublisher(SecretStr(material))
+        await access.publish_catalog(key.key_id)
+        before = await Company.get(key.company_id)
+        assert before
+        writer = await open_postgres_connection(TEST_DATABASE_ENV["DATABASE__SHARED_URL"], command_timeout=8)
+        try:
+            async with (
+                running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn) as (url, process),
+                AsyncClient(base_url=url, trust_env=False, timeout=15) as client,
+                writer.transaction(),
+            ):
+                task = asyncio.create_task(client.post("chat/completions", headers={
+                    "authorization": f"Bearer {secret}", "idempotency-key": "crash",
+                }, json={"model": "test/chat", "messages": [{"role": "user", "content": "private question"}]}))
+                try:
+                    await asyncio.wait_for(connected.wait(), timeout=6)
+                    await writer.execute("SELECT FROM companies WHERE company_id=$1 FOR UPDATE", key.company_id)
+                    reply.set()
+                    response = await task
+                finally:
+                    reply.set()
+                    if not task.done():
+                        task.cancel()
+                        _ = await gather(task, return_exceptions=True)
+                assert response.status_code == 502
+                operation_id = response.headers["x-request-id"]
+                pending = await RouterOperation.get(operation_id)
+                assert pending and pending.pending_receipt and pending.receipt_proof
+                assert pending.usage_id is None and pending.held_rub == 1
+                assert all(v not in pending.pending_receipt for v in (proxy, secret, material, "private question"))
+                process.kill()
+                _ = await process.wait()
+        finally:
+            await writer.close()
+        if balance_lost:
+            before = await post_test_movement(key.company_id, -before.balance)
+            assert before.balance == 0
+        _ = await RouterOperation.objects.filter(operation_id=operation_id).update(receipt_retry_at=utcnow())
+        async with (
+            running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn, rotated=rotated),
+            running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn, rotated=rotated),
+            timeout(12),
+        ):
+            while not (settled := await RouterOperation.get(operation_id)) or settled.pending_receipt:
+                await sleep(0.05)
+            assert settled.receipt_wire_digest == hashlib.sha256(pending.pending_receipt.encode()).hexdigest()
+            if balance_lost:
+                assert settled.state == "reconciliation" and settled.usage_id is None
+                assert settled.held_rub == 1 and settled.charged_rub is None
+            else:
+                assert settled.state == "settled" and settled.usage_id
+                assert settled.charged_rub == Decimal("0.002") and settled.held_rub == 0
+        after = await Company.get(key.company_id)
+        assert after and after.balance == before.balance - (0 if balance_lost else Decimal("0.002"))
+        assert after.balance_version == before.balance_version + int(not balance_lost) and len(peer.requests) == 1

@@ -1,10 +1,10 @@
 //! Restricted receipt commands and redelivery. No admission or provider requests here.
-use super::storage::{Connection, Database, LIMIT};
+use super::storage::{ClaimLanes, Connection, Database, LIMIT};
 use super::{
     Shared,
     control::Ack,
     public_key,
-    settlement::{Command, Direct},
+    settlement::{Command, SettlementGrant},
 };
 use crate::metrics::Metrics;
 use futures_util::{StreamExt, stream};
@@ -18,6 +18,7 @@ use tokio::{
     sync::Semaphore,
     time::{sleep, timeout},
 };
+use zeroize::Zeroizing;
 pub(super) enum Stored {
     Recorded,
     Pending,
@@ -27,8 +28,9 @@ pub(super) enum Stored {
 
 const ACCESS: &str = "
        AND NOT has_function_privilege('public.router_identity(text)','EXECUTE')
-       AND has_function_privilege('public.router_pending_byok(text,text)','EXECUTE')
        AND has_function_privilege('public.router_finish_byok(text,text,text)','EXECUTE')
+       AND has_function_privilege('public.router_finish_published(text,text,text,text)','EXECUTE')
+       AND has_function_privilege('public.router_claim_batch(boolean)','EXECUTE')
        AND NOT has_function_privilege('public.router_add_usage(public.router_operations,text,text,jsonb,jsonb)','EXECUTE')
        AND has_function_privilege('public.router_defer_receipt(text,text,integer)','EXECUTE')
        AND has_function_privilege('public.router_claim_receipts()','EXECUTE')
@@ -38,9 +40,11 @@ const ACCESS: &str = "
 pub(super) struct Recovery {
     signer: Issuer,
     previous: Option<Verifier>,
+    // Optional only during an overlap. Never used to sign new receipts.
+    previous_settlement: Option<Issuer>,
     database: Database,
     // Keep recovery independent from a burst of failed foreground confirmations.
-    direct: Connection,
+    direct: ClaimLanes,
     writer: Connection,
     worker: Connection,
     writes: Semaphore,
@@ -55,14 +59,15 @@ fn fingerprint(id: &str, body: &[u8]) -> String {
 }
 
 impl Recovery {
-    pub(super) fn direct_grant(&self, id: &str, endpoint: &str) -> Direct {
-        Direct::issue(&self.signer, id, endpoint)
+    pub(super) fn settlement_grant(&self, id: &str, endpoint: &str) -> SettlementGrant {
+        SettlementGrant::issue(&self.signer, id, endpoint)
     }
 
-    pub(super) fn configured() -> Result<Option<Self>, &'static str> {
+    pub(super) fn configured(control: bool) -> Result<Option<Self>, &'static str> {
         let raw = match env::var("ROUTER_RECEIPT_DSN") {
             Err(env::VarError::NotPresent)
                 if env::var_os("ROUTER_RECEIPT_PRIVATE_KEY").is_none()
+                    && env::var_os("ROUTER_RECEIPT_PREVIOUS_PRIVATE_KEY").is_none()
                     && env::var_os("ROUTER_RECEIPT_PREVIOUS_PUBLIC_KEY").is_none() =>
             {
                 return Ok(None);
@@ -72,9 +77,26 @@ impl Recovery {
         };
         let database = Database::new(&raw, "linnex-router-receipts", ACCESS)?;
         let invalid = "Invalid Router receipt signing key";
-        let key = env::var("ROUTER_RECEIPT_PRIVATE_KEY").map_err(|_| invalid)?;
+        let key = Zeroizing::new(env::var("ROUTER_RECEIPT_PRIVATE_KEY").map_err(|_| invalid)?);
         let signer = Issuer::from_encoded(&key).map_err(|_| invalid)?;
         let previous = public_key("ROUTER_RECEIPT_PREVIOUS_PUBLIC_KEY")?;
+        let previous_settlement = match env::var("ROUTER_RECEIPT_PREVIOUS_PRIVATE_KEY") {
+            Err(env::VarError::NotPresent) if previous.is_some() && !control => {
+                return Err("Standalone receipt recovery requires the previous settlement key");
+            }
+            Err(env::VarError::NotPresent) => None,
+            Err(_) => return Err(invalid),
+            Ok(raw) => {
+                let encoded = Zeroizing::new(raw);
+                let old = Issuer::from_encoded(&encoded).map_err(|_| invalid)?;
+                if Some(old.verifier()) != previous
+                    || env::var("ROUTER_CONTROL_TOKEN").as_ref() == Ok(&*encoded)
+                {
+                    return Err(invalid);
+                }
+                Some(old)
+            }
+        };
         for name in [
             "ROUTER_PERMIT_PUBLIC_KEY",
             "ROUTER_WARMUP_PUBLIC_KEY",
@@ -87,15 +109,16 @@ impl Recovery {
             }
         }
         if previous == Some(signer.verifier())
-            || env::var("ROUTER_CONTROL_TOKEN").as_ref() == Ok(&key)
+            || env::var("ROUTER_CONTROL_TOKEN").as_ref() == Ok(&*key)
         {
             return Err(invalid);
         }
         Ok(Some(Self {
             signer,
             previous,
+            previous_settlement,
             database,
-            direct: Connection::default(),
+            direct: ClaimLanes::default(),
             writer: Connection::default(),
             worker: Connection::default(),
             writes: Semaphore::new(16),
@@ -108,27 +131,32 @@ impl Recovery {
     }
 
     /// A single typed statement. Delivery and recovery keep independent connections.
-    pub(super) async fn finish_byok(
+    pub(super) async fn finish_published(
         &self,
+        id: &str,
         body: &[u8],
         command: &Command<'_>,
         budget: Duration,
         metrics: &Metrics,
     ) -> Ack {
         use tokio_postgres::types::Type;
+        let Ok((lane, _owner)) = self.direct.select(id) else {
+            metrics.recovery_errors.inc();
+            return Ack::Transient;
+        };
         let send = async {
-            let session = self.direct.acquire(&self.database).await?;
+            let session = lane.acquire(&self.database).await?;
             let wire = std::str::from_utf8(body).map_err(|_| ())?;
+            let amount = command.charge.as_deref().unwrap_or("");
+            let input: [(&(dyn tokio_postgres::types::ToSql + Sync), Type); 4] = [
+                (&wire, Type::TEXT),
+                (&command.proof, Type::TEXT),
+                (&command.state, Type::TEXT),
+                (&amount, Type::TEXT),
+            ];
             let row = session
                 .client
-                .query_typed_one(
-                    "SELECT public.router_finish_byok($1,$2,$3)",
-                    &[
-                        (&wire, Type::TEXT),
-                        (&command.proof, Type::TEXT),
-                        (&command.state, Type::TEXT),
-                    ],
-                )
+                .query_typed_one("SELECT public.router_finish_published($1,$2,$3,$4)", &input)
                 .await
                 .map_err(|_| ())?;
             row.try_get::<_, bool>(0).map_err(|_| ())
@@ -140,7 +168,7 @@ impl Recovery {
             }
             Ok(Ok(false)) => Ack::Refused,
             _ => {
-                self.direct.discard();
+                lane.discard();
                 metrics.recovery_errors.inc();
                 Ack::Transient
             }
@@ -228,15 +256,13 @@ impl Recovery {
         }
     }
 
-    async fn claim(&self) -> Result<Vec<tokio_postgres::Row>, ()> {
+    async fn claim(&self, published_only: bool) -> Result<Vec<tokio_postgres::Row>, ()> {
         let client = self.worker.acquire(&self.database).await?;
         client
             .client
             .query(
-                "SELECT c.operation_id,c.body,c.proof,c.attempt,c.last_attempt,d.method,d.binding
-                 FROM public.router_claim_receipts() c
-                 LEFT JOIN LATERAL public.router_pending_byok(c.operation_id,c.proof) d ON true",
-                &[],
+                "SELECT * FROM public.router_claim_batch($1)",
+                &[&published_only],
             )
             .await
             .map_err(|_| ())
@@ -249,7 +275,7 @@ pub(super) async fn run(gateway: Shared) {
     };
     let stopping = &gateway.drain.stopping;
     while !stopping.is_cancelled() {
-        let result = timeout(LIMIT, store.claim()).await;
+        let result = timeout(LIMIT, store.claim(gateway.control.is_none())).await;
         store
             .healthy
             .store(matches!(result, Ok(Ok(_))), Ordering::Release);
@@ -279,7 +305,7 @@ pub(super) async fn run(gateway: Shared) {
 }
 
 async fn replay(gateway: &Shared, store: &Recovery, row: tokio_postgres::Row) {
-    let (Ok(id), Ok(wire), Ok(proof), Ok(attempt), Ok(last), Ok(method), Ok(binding)) = (
+    let (Ok(id), Ok(wire), Ok(proof), Ok(attempt), Ok(last), Ok(method), Ok(binding), Ok(pricing)) = (
         row.try_get::<_, &str>(0),
         row.try_get::<_, &str>(1),
         row.try_get::<_, &str>(2),
@@ -287,6 +313,7 @@ async fn replay(gateway: &Shared, store: &Recovery, row: tokio_postgres::Row) {
         row.try_get::<_, bool>(4),
         row.try_get::<_, Option<&str>>(5),
         row.try_get::<_, Option<&str>>(6),
+        row.try_get::<_, Option<&str>>(7),
     ) else {
         gateway.metrics.recovery_errors.inc();
         return;
@@ -297,18 +324,23 @@ async fn replay(gateway: &Shared, store: &Recovery, row: tokio_postgres::Row) {
             .is_ok_and(|bytes| bytes == expected.as_bytes())
     };
     let current = verified(store.signer.verifier());
+    let settlement = if current {
+        Some(&store.signer)
+    } else {
+        store.previous_settlement.as_ref()
+    };
     let ack = if !current && !store.previous.is_some_and(verified) {
         Ack::Refused
-    } else if current && let (Some(method), Some(binding)) = (method, binding) {
-        let grant = store.direct_grant(id, method);
-        let command = serde_json::from_str(wire)
-            .ok()
-            .and_then(|v| grant.command(&v).ok());
-        if let Some(command) = command
+    } else if let (Some(signer), Some(method), Some(binding)) = (settlement, method, binding) {
+        let mut grant = SettlementGrant::issue(signer, id, method);
+        let valid = pricing.is_none_or(|raw| grant.priced(raw).is_ok());
+        if valid
             && grant.binding() == binding
+            && let Ok(v) = serde_json::from_str(wire)
+            && let Ok(command) = grant.command(&v)
         {
             store
-                .finish_byok(wire.as_bytes(), &command, LIMIT, &gateway.metrics)
+                .finish_published(id, wire.as_bytes(), &command, LIMIT, &gateway.metrics)
                 .await
         } else {
             Ack::Refused

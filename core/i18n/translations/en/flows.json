@@ -1,4 +1,12 @@
 {
+  "embed_turn": {
+    "limit_unavailable": "We couldn't check the message limit. Please try again later.",
+    "limit_reached": "You've reached the message limit for this chat. Contact the agent owner.",
+    "search_unavailable": "We couldn't check the search limit. Please try again later.",
+    "search_started": "The search has already started or the session has expired.",
+    "invalid_session": "Reopen the chat to start a new session.",
+    "search_disabled": "Open the search page to ask a new question."
+  },
   "llm_proxy": {
     "duplicate": "A request with this key was already accepted. Check the original operation before retrying.",
     "route_denied": "Route unavailable. Ask an administrator to check model access for this document or workflow.",
@@ -156,7 +164,6 @@
     "stat_body": "Body: {{n}} chars",
     "stat_refs": "References: {{n}}",
     "stat_tools": "Tools: {{n}}",
-    "tools_add": "From library",
     "back_to_list": "Back to skills",
     "list_start": "Create a skill or import SKILL.md",
     "load_error": "Could not load skills",
@@ -409,26 +416,6 @@
     "frame_title": "Interactive browser preview",
     "frame_title_with_url": "Interactive browser preview: {url}",
     "title": "Browser preview"
-  },
-  "builtin_tool_editor": {
-    "confirmation_approval": "approval required",
-    "confirmation_none": "no confirmation",
-    "confirmation_preview": "preview required",
-    "defaults": "Defaults for this connection",
-    "defaults_hint": "These values apply when the agent omits them. Clear a field to restore the default.",
-    "instructions": "How to use this tool",
-    "model_placeholder": "Company default · provider:model",
-    "parameters": "Parameters (JSON Schema)",
-    "prompt_placeholder": "Leave blank for the standard instruction",
-    "settings": {
-      "image_model": "Image model",
-      "summarization_model": "Page summary model",
-      "summarization_prompt": "What to include in the summary",
-      "vision_model": "Vision model",
-      "comparison_model": "Semantic comparison model",
-      "comparison_prompt": "Instructions for explaining changes",
-      "vision_prompt": "Recognition and description instructions"
-    }
   },
   "canvas": {
     "context_menu": {
@@ -2562,7 +2549,32 @@
     "inherited_capture": "Capture is already configured in agent resources.",
     "choose_hint": "Search public references and company banks. Connect as many as you need."
   },
+  "tool_settings": {
+    "dependencies": "Functions called from code · {{n}}",
+    "dependencies_hint": "Add a function here and call it by name with tools.call. Its code stays here and is hidden from the model. SDK operations are already available.",
+    "invalid_id": "Use up to 64 letters, digits, hyphens and underscores.",
+    "duplicate_id": "This tool name is taken. Choose a different name.",
+    "invalid_schema": "Check the parameter JSON schema.",
+    "empty_code": "Enter the tool code.",
+    "id": "Tool ID",
+    "id_hint": "The model calls the tool by this name.",
+    "defaults": "Defaults for this connection",
+    "defaults_hint": "These values apply when the agent omits them. Clear a field to restore the default.",
+    "model_placeholder": "Company default · provider:model",
+    "prompt_placeholder": "Leave blank for the standard instruction",
+    "settings": {
+      "image_model": "Image model",
+      "summarization_model": "Page summary model",
+      "summarization_prompt": "What to include in the summary",
+      "vision_model": "Vision model",
+      "comparison_model": "Semantic comparison model",
+      "comparison_prompt": "Instructions for explaining changes",
+      "vision_prompt": "Recognition and description instructions"
+    }
+  },
   "tool_list": {
+    "library": "From library",
+    "create": "Write code",
     "edit": "Edit {{name}}",
     "remove": "Remove {{name}} from this list",
     "settings": "{{name}} settings. On error — {{mode}}",
@@ -2657,7 +2669,6 @@
     "section_structured": "Structured output",
     "section_tools": "Tools",
     "structured_output": "Enable structured output",
-    "tools_add_library": "From library",
     "tools_section_help": "Select the tool name to edit it or the gear to configure error handling. If names match, a directly attached tool takes precedence over a skill tool."
   },
   "logs_modal": {
@@ -3306,16 +3317,6 @@
     "workspace_company_save_error": "Failed to save company SA",
     "workspace_company_saved": "Company Google Workspace SA saved",
     "sticky_save_error": "Notes were not saved. Check your connection and repeat the edit."
-  },
-  "tool_create_modal": {
-    "action_create": "Create",
-    "field_code": "Code",
-    "field_description": "Description",
-    "field_id": "Tool ID",
-    "field_name": "Name",
-    "field_schema": "Parameters schema (JSON)",
-    "title": "New tool",
-    "toast_schema_invalid": "Parameters schema must be a valid JSON object"
   },
   "tool_picker_modal": {
     "action_manage_mcp": "MCP servers",

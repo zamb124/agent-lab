@@ -147,6 +147,8 @@ DOCUMENTS.declare(
     "Creates a blank Office document in a catalog (word/cell/slide). Prefer this over create_file when the user wants an empty OOXML in Documents. Requires catalog_id. Returns file_id, catalog_id, editor_url.",
     DocumentsCreateEmptyArgs,
     DocumentsClient.create_empty,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 DOCUMENTS.declare(
     "rename",
@@ -154,6 +156,8 @@ DOCUMENTS.declare(
     "Renames a Documents binding title by file_id. Does not rewrite file bytes. Returns file_id and title.",
     DocumentsRenameArgs,
     DocumentsClient.rename,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 DOCUMENTS.declare(
     "move",
@@ -161,6 +165,8 @@ DOCUMENTS.declare(
     "Moves a Documents binding into another catalog_id. Requires access to source and destination catalogs. Returns document brief.",
     DocumentsMoveArgs,
     DocumentsClient.move,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 DOCUMENTS.declare(
     "copy",
@@ -168,6 +174,8 @@ DOCUMENTS.declare(
     "Copies a Documents file into catalog_id (new file_id). Optional title. Returns file_id, catalog_id, editor_url.",
     DocumentsCopyArgs,
     DocumentsClient.copy,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 DOCUMENTS.declare(
     "delete",
@@ -175,6 +183,8 @@ DOCUMENTS.declare(
     "Soft-deletes a Documents binding (moves to trash). Use documents_restore or documents_permanent_delete next. Returns file_id.",
     DocumentsFileIdArgs,
     DocumentsClient.delete,
+    effects=("delete",),
+    confirmation_floor="approval",
 )
 DOCUMENTS.declare(
     "list_deleted",
@@ -182,6 +192,7 @@ DOCUMENTS.declare(
     "Lists soft-deleted Documents bindings in the active namespace (trash). Returns items[] with file_id, title, catalog_id.",
     DocumentsEmptyArgs,
     lambda client, _: client.list_deleted(),
+    effects=("read",),
 )
 DOCUMENTS.declare(
     "restore",
@@ -189,6 +200,8 @@ DOCUMENTS.declare(
     "Restores a soft-deleted Documents binding from trash. Returns document brief.",
     DocumentsFileIdArgs,
     DocumentsClient.restore,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 DOCUMENTS.declare(
     "permanent_delete",
@@ -196,6 +209,8 @@ DOCUMENTS.declare(
     "Permanently deletes a Documents binding that is already in trash. Not for active documents — soft-delete first. Returns file_id.",
     DocumentsFileIdArgs,
     DocumentsClient.permanent_delete,
+    effects=("delete",),
+    confirmation_floor="approval",
 )
 DOCUMENTS.declare(
     "list_catalog",
@@ -227,6 +242,7 @@ DOCUMENTS.declare(
     "Return a Documents UI link for a document: editor path or preview_url. Public share links are not created by this tool.",
     DocumentsGetLinkArgs,
     DocumentsClient.get_link,
+    effects=("read",),
 )
 DOCUMENTS.declare(
     "create_catalog",
@@ -234,6 +250,8 @@ DOCUMENTS.declare(
     "Creates a Documents catalog (folder). Optional parent_catalog_id for nesting. Returns catalog_id, title, company_visible.",
     DocumentsCreateCatalogArgs,
     DocumentsClient.create_catalog,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 DOCUMENTS.declare(
     "update_catalog",
@@ -241,6 +259,8 @@ DOCUMENTS.declare(
     "Updates catalog title and/or company_visible. Owner only. Provide at least one of title/company_visible.",
     DocumentsUpdateCatalogArgs,
     DocumentsClient.update_catalog,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 DOCUMENTS.declare(
     "list_catalog_members",
@@ -248,6 +268,7 @@ DOCUMENTS.declare(
     "Lists explicit members of a catalog (not the whole company). Returns items[] with user_id, display_name.",
     DocumentsCatalogIdArgs,
     DocumentsClient.list_catalog_members,
+    effects=("read",),
 )
 DOCUMENTS.declare(
     "add_catalog_member",
@@ -255,6 +276,8 @@ DOCUMENTS.declare(
     "Adds a user_id to catalog members. Resolve user via team_resolve_user first. Returns updated members list.",
     DocumentsAddCatalogMemberArgs,
     DocumentsClient.add_catalog_member,
+    effects=("update",),
+    confirmation_floor="approval",
 )
 DOCUMENTS.declare(
     "get_access",
@@ -262,6 +285,7 @@ DOCUMENTS.declare(
     "Reads unified access for a catalog or document: company_visible, members, link_enabled, public_url. Not the same as documents_get_link (SPA path).",
     DocumentsAccessArgs,
     DocumentsClient.get_access,
+    effects=("read",),
 )
 DOCUMENTS.declare(
     "patch_access",
@@ -269,6 +293,8 @@ DOCUMENTS.declare(
     "Patches catalog/document access: company_visible, link_enabled, link_permission, members (full replace when set). After enabling link, call documents_rotate_public_link for a fresh public_url.",
     DocumentsPatchAccessArgs,
     DocumentsClient.patch_access,
+    effects=("update",),
+    confirmation_floor="approval",
 )
 DOCUMENTS.declare(
     "rotate_public_link",
@@ -276,6 +302,8 @@ DOCUMENTS.declare(
     "Rotates the public link token for a catalog or document and returns public_url (/documents/p/…). Enable link via documents_patch_access first. Not documents_get_link (SPA editor path).",
     DocumentsAccessArgs,
     DocumentsClient.rotate_public_link,
+    effects=("update",),
+    confirmation_floor="approval",
 )
 DOCUMENTS.declare(
     "catalog_rag_status",
@@ -295,6 +323,8 @@ DOCUMENTS.declare(
     "Enables semantic RAG index for a catalog (creates office-catalog-{id} namespace and enqueues initial index). Then use documents_find(mode=semantic).",
     DocumentsCatalogIdArgs,
     DocumentsClient.catalog_rag_enable,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 DOCUMENTS.declare(
     "catalog_rag_disable",
@@ -302,6 +332,8 @@ DOCUMENTS.declare(
     "Disables catalog RAG index and removes vector index for that catalog namespace. Use only when the user explicitly asks to turn semantic search off.",
     DocumentsCatalogIdArgs,
     DocumentsClient.catalog_rag_disable,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 DOCUMENTS.declare(
     "catalog_rag_rebuild",
@@ -309,4 +341,6 @@ DOCUMENTS.declare(
     "Rebuilds the catalog RAG index (TaskIQ job). Catalog must already have rag_index_enabled. Returns task_id.",
     DocumentsCatalogIdArgs,
     DocumentsClient.catalog_rag_rebuild,
+    effects=("update",),
+    confirmation_floor="preview",
 )

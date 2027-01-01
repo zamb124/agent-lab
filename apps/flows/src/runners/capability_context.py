@@ -22,6 +22,8 @@ from core.capabilities.tokens import (
 from core.context import get_context
 from core.logging import get_log_context
 from core.models.flow_speech_settings import FlowSpeechSettings
+from core.search.public import PUBLIC_SEARCH_SESSION_ISSUER
+from core.utils.time import epoch_seconds
 
 _PARENT_EXECUTION: ContextVar[CapabilityExecutionContext | None] = ContextVar(
     "flows_parent_execution", default=None,
@@ -88,10 +90,19 @@ def capability_execution_context(
     grant = list(allowed_capabilities) if allowed_capabilities is not None else []
     ttl = settings.capability_execution_token_ttl_seconds
     exp = execution_token_exp(ttl) if lifetime_seconds is None else execution_expiry(state, min(ttl, lifetime_seconds))
+    scope = context.visitor_scope
+    search_session = None
+    if scope is not None and scope.issuer == PUBLIC_SEARCH_SESSION_ISSUER:
+        if (scope.company_id != company_id or scope.flow_id != state.session_flow_id
+                or scope.branch_id != state.branch_id):
+            raise PermissionError("Search capability does not match the published conversation")
+        search_session = scope.session_id
+        exp = min(exp, epoch_seconds(scope.expires_at))
     speech = FlowSpeechSettings.from_metadata(context.metadata)
     claims = CapabilityExecutionTokenClaims(
         company_id=company_id,
         user_id=user_id,
+        public_embed_session_id=search_session,
         flow_id=state.session_flow_id,
         branch_id=state.branch_id,
         session_id=state.session_id,
@@ -115,6 +126,7 @@ def capability_execution_context(
         execution_token=token,
         company_id=company_id,
         user_id=user_id,
+        public_embed_session_id=search_session,
         flow_id=state.session_flow_id,
         branch_id=state.branch_id,
         session_id=state.session_id,

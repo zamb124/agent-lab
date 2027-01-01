@@ -3,6 +3,7 @@
  */
 
 import { html, css, nothing, type PropertyValues } from 'lit';
+import { changedValue } from '../styles/shared/records.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 
 import {keyed} from 'lit/directives/keyed.js';
@@ -90,6 +91,13 @@ export class WorktrackerActivityThread extends PlatformElement {
                 color: var(--text-tertiary);
                 margin-bottom: var(--space-1);
             }
+            .wt-comment-text[data-remote-change] {
+                ${changedValue}
+                padding-inline: var(--space-2);
+                width: fit-content;
+                max-width: 100%;
+                box-sizing: border-box;
+            }
             .wt-comment-text {
                 font-size: var(--text-sm);
                 color: var(--text-primary);
@@ -139,6 +147,7 @@ export class WorktrackerActivityThread extends PlatformElement {
     private readonly company = this.select(state => state.auth.activeCompanyId);
     private current = '';
     private revision = 0;
+    private latestComment = '';
 
     constructor() {
         super();
@@ -154,7 +163,12 @@ export class WorktrackerActivityThread extends PlatformElement {
             if (isPlatformEventType(event, 'worktracker/work_item/comment_created')
                 && this.current === this.identity && this.failure !== 'load'
                 && event.payload.work_item_id === this.workItemId && this.accepts(event.payload.comment)) {
-                this.merge([event.payload.comment]);
+                const comment = event.payload.comment;
+                const incoming = !this.busy && !this.comments.some(row => row.comment_id === comment.comment_id);
+                this.merge([comment]);
+                if (incoming && this.comments.at(-1)?.comment_id === comment.comment_id) {
+                    this.latestComment = comment.comment_id;
+                }
             }
         });
     }
@@ -178,6 +192,7 @@ export class WorktrackerActivityThread extends PlatformElement {
         super.willUpdate(changed);
         if (this.current === this.identity) return;
         this.current = this.identity;
+        this.latestComment = '';
         this.comments = [];
         this.commentDraft = '';
         this.commentFiles = [];
@@ -281,7 +296,9 @@ export class WorktrackerActivityThread extends PlatformElement {
                                 : nothing}
                             <div class="wt-comment-body">
                                 ${createdAt ? html`<div class="wt-comment-meta">${createdAt}</div>` : nothing}
-                                <div class="wt-comment-text">${comment.text}</div>
+                                <div class="wt-comment-text"
+                                    ?data-remote-change=${this.latestComment === comment.comment_id}
+                                >${comment.text}</div>
                                 ${files.length > 0 ? html`
                                     <div class="wt-comment-files">
                                         <platform-file-attachments

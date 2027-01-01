@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from linnex_native import router_scope_digest, router_selection_digest
+from linnex_native import router_scope_digest, router_selection_digest, router_turn_key
 
 from scripts.gates.backend.billing_span import router_journal_errors
 from scripts.gates.backend.http_transport import violations
@@ -43,6 +43,7 @@ def test_billing_gate_rejects_an_independent_journal_formula() -> None:
         ("core/billing/router.py", "router_scope_digest"),
         ("core/billing/router.py", "router_settlement"),
         ("core/ai/router_access.py", "router_selection_digest"),
+        ("core/ai/router_flow.py", "router_turn_key"),
     ):
         code = (ROOT / path).read_text()
         assert not router_journal_errors(path, ast.parse(code))
@@ -60,6 +61,26 @@ def test_native_admission_preserves_existing_journal_keys() -> None:
     terms = [("группа\x7f", "a" * 64, "None", "0.00100"), ('модель"\\\n', "b" * 64, "None", "2")]
     assert router_selection_digest(terms) == persisted(terms)
     assert router_selection_digest(terms[::-1]) != persisted(terms)
+
+    for purpose in ("summary", "chat", "reflection", "image"):
+        index = 2 if purpose == "image" else 0
+        claims = {
+            "audience": "router.flows", "flow_id": "агент", "session_id": "агент:☎", "context_id": "☎",
+            "request_id": "сообщение", "task_id": "📎", "durable_execution_branch_id": "главная",
+            "source_node_id": "узел", "durable_node_schedule_sequence": 4, "turn": 1, "purpose": purpose,
+            "route": {"image_index": index},
+        }
+        key = persisted(["flows-v1", "агент", "агент:☎", "📎", "главная", "узел", 4, purpose, 1,
+                         "сообщение" if purpose == "summary" else None, 2])
+        assert router_turn_key(json.dumps(claims), 2) == (
+            "flows:агент", persisted([key, "image", index]) if index else key,
+        )
+    principal = "execution:" + persisted(["владелец", "пространство", "🎯"])
+    proxy = {
+        "audience": "router.proxy", "user_id": "владелец", "request_digest": "b" * 64, "route": {"image_index": 0},
+        "scope": {"kind": "execution", "namespace": "пространство", "resource_id": "🎯"},
+    }
+    assert router_turn_key(json.dumps(proxy), 0) == (principal, persisted(["proxy-v1", principal, "b" * 64, 0]))
 
 
 def test_http_transport_gate_detects_independent_connectors(tmp_path: Path) -> None:

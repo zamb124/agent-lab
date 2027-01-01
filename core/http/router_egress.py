@@ -96,7 +96,7 @@ class RouterEgress:
 
     async def plan(
         self, endpoint: str, mode: ProviderEgress, pool: Sequence[str], *, previous: NetworkPath | None = None,
-        catalog_provider: str | None = None, prebind: bool = False,
+        catalog_provider: str | None = None, prebind: bool = False, publishing: bool = False,
     ) -> ConnectionPlan:
         """Rank once per origin. Only the first candidate participates in the probe lease."""
         order = router_order(mode)
@@ -131,7 +131,7 @@ class RouterEgress:
 
         routes = list(candidates)
         # A standby tunnel is only a candidate. Do not mark an unattempted connection as a probe.
-        reserve_probe = primary == "proxy"
+        reserve_probe = primary == "proxy" and not publishing
         ranked = await self.preference.fastest(path.pool_key, routes, reserve_probe=reserve_probe)
         if not ranked:
             ranked = self.pool.routes(path.pool_key, routes, 2, reserve_probe=reserve_probe)

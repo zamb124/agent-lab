@@ -112,6 +112,7 @@
     "cancel": "Cancel"
   },
   "detail_page": {
+    "restore_title": "Restore title",
     "team_notes": "Team notes",
     "team_private": "Only the support team can read this. The requester cannot see notes or attachments.",
     "save_note": "Save note",

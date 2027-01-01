@@ -17,6 +17,7 @@ from apps.frontend.models import ApiKeyCreated, ApiKeyRotated
 from apps.frontend.services.router_catalog import refresh_catalogs
 from core.ai.models.model_record import AIModelRecord
 from core.ai.providers import AICapability
+from core.ai.router_publication import RoutePublisher
 from core.ai.router_access import (
     AdmissionTiming,
     RouterAccessDenied,
@@ -837,9 +838,10 @@ async def test_managed_publication_confirms_every_recipient_and_charges_only_the
 async def test_byok_application_uses_only_requested_backups(
     published: bool, auth_principal: Principal,
     frontend_client: AsyncClient, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
-    planned_url: str, publication_release: str, router_control_url: Router, control: RouterControl,
+    admission_gateway: tuple[str, RoutePublisher | None], publication_release: str, router_control_url: Router, control: RouterControl,
 ) -> None:
     origin, sends, _ = router_control_url
+    planned_url, publisher = admission_gateway
     before = await _application_counts(planned_url)
     models = ["test/busy", "test/chat"]
     auth_headers = auth_principal.headers
@@ -865,6 +867,7 @@ async def test_byok_application_uses_only_requested_backups(
     else:
         access.deployment.routes = [primary, backup]
     record, secret = await seed_application_key(auth_headers, grant)
+    access.publisher = publisher
     access.catalog_revision = publication_release
     await access.publish_catalog(record.key_id)
     monkeypatch.setattr(frontend_di.router_http, "access", access)
@@ -1301,6 +1304,7 @@ def test_reference_limits_are_inclusive_and_require_measured_dimensions() -> Non
 
 async def test_managed_image_catalog_and_billing(
     auth_headers: dict[str, str], frontend_di: FrontendDi, usd_rub_rate: ExchangeRate,
+    admission_gateway: tuple[str, RoutePublisher | None], publication_release: str,
     application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     origin, sends, _ = router_control_url
@@ -1321,7 +1325,11 @@ async def test_managed_image_catalog_and_billing(
     access = application_access(target, frontend_di, control)
     access.llm.openrouter = OpenRouterProviderConfig(api_key="provider-key", base_url=target.endpoint)
     monkeypatch.setattr(frontend_di.router_http, "access", access)
-    async with sdk(application_url, secret) as client:
+    planned, access.publisher = admission_gateway
+    if access.publisher:
+        access.catalog_revision = publication_release
+        await access.publish_catalog(owner.key_id)
+    async with sdk(planned if access.publisher else application_url, secret) as client:
         async def generate() -> str:
             result = await client.images.with_raw_response.generate(
                 model=model, prompt="landscape", n=2, size="1024x1024", quality="high", response_format="b64_json",
@@ -1331,6 +1339,8 @@ async def test_managed_image_catalog_and_billing(
         assert not (await client.models.list()).data
         try:
             _ = await AIModelRecord.set(item)
+            if access.publisher:
+                await access.publish_catalog(owner.key_id)
             assert not (await client.models.list()).data
             with pytest.raises(PermissionDeniedError):
                 _ = await generate()
@@ -1343,6 +1353,8 @@ async def test_managed_image_catalog_and_billing(
                 "input_references": {"type": "range", "min": 0, "max": 3, "min_edge": 1, "max_pixels": 1},
             }
             _ = await AIModelRecord.set(item)
+            if access.publisher:
+                await access.publish_catalog(owner.key_id)
             metadata = (await client.models.retrieve(model)).to_dict()
             assert metadata["capabilities"] == ["image_gen", "image_edit"]
             assert metadata["image_edit_parameters"] == {
@@ -1379,6 +1391,8 @@ async def test_managed_image_catalog_and_billing(
                 "input_references": {"type": "range", "min": 1, "max": 3, "min_edge": 256},
             }
             _ = await AIModelRecord.set(item)
+            if access.publisher:
+                await access.publish_catalog(owner.key_id)
             with pytest.raises(BadRequestError) as too_small:
                 _ = await client.images.edit(model=model, prompt="retouch", image=[source, source])
             assert too_small.value.code == "image_edge_too_short"
@@ -1387,6 +1401,8 @@ async def test_managed_image_catalog_and_billing(
                 "input_references": {"type": "range", "min": 1, "max": 3, "min_edge": 1, "max_pixels": 1},
             }
             _ = await AIModelRecord.set(item)
+            if access.publisher:
+                await access.publish_catalog(owner.key_id)
             edited = await client.images.with_raw_response.edit(model=model, prompt="retouch", image=[source, source])
             edit_operation = await RouterOperation.get(edited.headers["x-request-id"])
             assert edit_operation and edit_operation.state == "settled" and edit_operation.endpoint == "images/edits"
@@ -1398,6 +1414,7 @@ async def test_managed_image_catalog_and_billing(
 
 async def test_managed_usd_from_project_to_settlement(
     auth_headers: dict[str, str], frontend_di: FrontendDi, usd_rub_rate: ExchangeRate,
+    admission_gateway: tuple[str, RoutePublisher | None], publication_release: str,
     application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     origin, sends, _ = router_control_url
@@ -1414,7 +1431,11 @@ async def test_managed_usd_from_project_to_settlement(
     access = application_access(target, frontend_di, control)
     access.llm.openrouter = OpenRouterProviderConfig(api_key="provider-key", base_url=target.endpoint)
     monkeypatch.setattr(frontend_di.router_http, "access", access)
-    async with sdk(application_url, secret) as client:
+    planned, access.publisher = admission_gateway
+    if access.publisher:
+        access.catalog_revision = publication_release
+        await access.publish_catalog(record.key_id)
+    async with sdk(planned if access.publisher else application_url, secret) as client:
         async def ask() -> str:
             result = await client.chat.completions.with_raw_response.create(
                 extra_headers={"Idempotency-Key": "usd-1"}, model="test/chat",

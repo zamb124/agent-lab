@@ -52,3 +52,73 @@ pub fn destination_digest(adapter: &str, endpoint: &str, model: &str) -> String 
             .expect("string array"),
     )
 }
+
+/// Identity of a signed workflow step or service action. The credential, selected
+/// provider and prompt cannot create a fresh first attempt after a restart.
+pub fn turn_key(claims: &serde_json::Value, attempt: u64) -> Option<(String, String)> {
+    use serde_json::{Value, json};
+    let text = |value: &Value| value.as_str().filter(|v| !v.is_empty()).map(str::to_owned);
+    let digest = |parts: Value| journal_digest(parts.to_string());
+    let (principal, parts) = match claims["audience"].as_str()? {
+        "router.proxy" => {
+            let scope = &claims["scope"];
+            let principal = format!(
+                "{}:{}",
+                text(&scope["kind"])?,
+                digest(json!([
+                    text(&claims["user_id"])?,
+                    text(&scope["namespace"])?,
+                    text(&scope["resource_id"])?,
+                ]))
+            );
+            let parts = json!([
+                "proxy-v1",
+                principal,
+                text(&claims["request_digest"])?,
+                attempt
+            ]);
+            (principal, parts)
+        }
+        "router.flows" => {
+            let flow = text(&claims["flow_id"])?;
+            let session = text(&claims["session_id"])?;
+            let request = text(&claims["request_id"])?;
+            if session != format!("{}:{}", flow, text(&claims["context_id"])?) {
+                return None;
+            }
+            let purpose = text(&claims["purpose"])?;
+            if !matches!(
+                purpose.as_str(),
+                "chat" | "image" | "summary" | "reflection"
+            ) {
+                return None;
+            }
+            let parts = json!([
+                "flows-v1",
+                flow,
+                session,
+                text(&claims["task_id"])?,
+                text(&claims["durable_execution_branch_id"])?,
+                text(&claims["source_node_id"])?,
+                claims["durable_node_schedule_sequence"].as_u64()?,
+                purpose,
+                claims["turn"].as_u64()?,
+                (purpose == "summary").then_some(request),
+                attempt
+            ]);
+            (format!("flows:{flow}"), parts)
+        }
+        _ => return None,
+    };
+    let key = digest(parts);
+    let key = match claims["route"]["image_index"].as_u64()? {
+        0 => key,
+        index @ 1..=3 => digest(json!([key, "image", index])),
+        _ => return None,
+    };
+    Some((principal, key))
+}
+
+pub fn turn_key_wire(wire: &str, attempt: u64) -> Option<(String, String)> {
+    turn_key(&serde_json::from_str(wire).ok()?, attempt)
+}

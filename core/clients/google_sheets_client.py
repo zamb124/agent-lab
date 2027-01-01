@@ -289,7 +289,7 @@ class GoogleSheetsClient:
             f"{self._sheets_base}/spreadsheets/{sid}",
             params={"fields": fields},
         )
-        return self._parse_metadata(raw, fallback_id=sid)
+        return self._parse_metadata(raw, expected_id=sid)
 
     async def list_sheets(self, spreadsheet_id: str) -> SheetListResult:
         meta = await self.get_metadata(spreadsheet_id)
@@ -298,12 +298,10 @@ class GoogleSheetsClient:
             titles=[sheet.title for sheet in meta.sheets],
         )
 
-    def _parse_metadata(
-        self, raw: JsonObject, *, fallback_id: str
-    ) -> SpreadsheetMetadata:
+    def _parse_metadata(self, raw: JsonObject, *, expected_id: str) -> SpreadsheetMetadata:
         spreadsheet_id = raw.get("spreadsheetId")
-        if not isinstance(spreadsheet_id, str) or spreadsheet_id == "":
-            spreadsheet_id = fallback_id
+        if not isinstance(spreadsheet_id, str) or spreadsheet_id != expected_id:
+            raise GoogleSheetsApiError(502, "metadata spreadsheetId does not match the request")
         title = ""
         props = raw.get("properties")
         if isinstance(props, Mapping):

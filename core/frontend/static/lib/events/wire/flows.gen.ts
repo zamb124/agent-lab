@@ -717,6 +717,7 @@ export interface CapabilityDefinition {
 export interface CapabilityExecutionContext {
     "execution_token": string;
     "company_id": string;
+    "public_embed_session_id"?: string | null | undefined;
     "user_id"?: string | null | undefined;
     "flow_id": string;
     "branch_id": string;
@@ -7694,7 +7695,7 @@ export interface PendingAction {
 /**
  * PickerCategory
  */
-export type PickerCategory = "all" | "code" | "flow" | "mcp";
+export type PickerCategory = "all" | "code" | "dependency" | "flow" | "mcp";
 
 /**
  * Payload `_requested` / `_succeeded` / `_failed` в каталоге шины.
@@ -8474,21 +8475,22 @@ export interface ToolCreateRequest {
     "tool_id": string;
     "title"?: string | null | undefined;
     "description"?: string | null | undefined;
-    "code"?: string | null | undefined;
+    "code": string;
+    "tools"?: JsonValue[] | undefined;
     "language"?: string | undefined;
     "entrypoint"?: string | null | undefined;
     "parameters_schema": Record<string, JsonValue>;
+    "output_schema"?: Record<string, JsonValue> | null | undefined;
     "tags"?: string[] | undefined;
     "react_role"?: string | null | undefined;
     [key: string]: unknown;
 }
 
 /**
- * Immutable versioned platform capability contract.
+ * Execution contract for the program or external target.
  */
 export interface ToolDefinition {
     "definition_id": string;
-    "version": number;
     "machine_name": string;
     "title": string;
     "description": string;
@@ -8499,9 +8501,8 @@ export interface ToolDefinition {
     "required_scopes"?: string[] | undefined;
     "confirmation_floor"?: "none" | "preview" | "approval" | undefined;
     "idempotency"?: "none" | "supported" | "required" | undefined;
-    "executor_kind": "trusted_builtin" | "sandbox_code" | "mcp" | "flow";
+    "executor_kind": "sandbox_code" | "mcp" | "flow";
     "limits"?: Record<string, JsonValue> | null | undefined;
-    "provenance"?: Record<string, JsonValue> | null | undefined;
     [key: string]: unknown;
 }
 
@@ -8582,6 +8583,8 @@ export interface ToolReference {
      * Полная JSON Schema объекта параметров для LLM (type object, properties, required, minLength, default, items и т.д.).
      */
     "parameters_schema"?: Record<string, JsonValue> | null | undefined;
+    "output_schema"?: Record<string, JsonValue> | null | undefined;
+    "program_id"?: string | null | undefined;
     /**
      * Параметры инструмента
      */
@@ -8598,6 +8601,7 @@ export interface ToolReference {
      * Имя точки входа обязательно, если в коде несколько функций верхнего уровня
      */
     "entrypoint"?: string | null | undefined;
+    "tools"?: JsonValue[] | undefined;
     /**
      * Код инструмента
      */
@@ -8658,13 +8662,23 @@ export interface ToolResponse {
     "title": string | null;
     "description": string | null;
     "code"?: string | null | undefined;
+    "tools"?: JsonValue[] | undefined;
     "language"?: string | undefined;
     "entrypoint"?: string | null | undefined;
     "parameters_schema"?: Record<string, JsonValue> | null | undefined;
     "output_schema"?: Record<string, JsonValue> | null | undefined;
     "effects"?: string[] | undefined;
     "confirmation_floor"?: string | null | undefined;
-    "builtin"?: boolean | undefined;
+    "name"?: string | null | undefined;
+    "params"?: Record<string, JsonValue> | undefined;
+    "resources"?: Record<string, JsonValue> | undefined;
+    "input_mapping"?: Record<string, JsonValue> | undefined;
+    "output_mapping"?: Record<string, string> | null | undefined;
+    "state_mapping"?: Record<string, JsonValue> | undefined;
+    "tool_exception_as_response"?: boolean | undefined;
+    "public_fields"?: string[] | null | undefined;
+    "mcp_annotations"?: Record<string, JsonValue> | null | undefined;
+    "mcp_execution"?: Record<string, JsonValue> | null | undefined;
     "tags"?: string[] | undefined;
     "permission"?: string | string[] | null | undefined;
     "item_type"?: string | undefined;

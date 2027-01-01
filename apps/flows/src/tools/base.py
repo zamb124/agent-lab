@@ -14,7 +14,8 @@ import hashlib
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable
-from typing import TYPE_CHECKING, TypeAlias, override
+from copy import copy
+from typing import TYPE_CHECKING, Self, TypeAlias, override
 
 from pydantic import BaseModel
 
@@ -102,6 +103,82 @@ class BaseTool(ABC):
     confirmation_floor: str = "none"
     idempotency: str = "none"
     argument_sources: dict[str, str] = {}
+
+    async def review_targets(self, state: "ExecutionState", args: JsonObject) -> JsonObject:
+        """Only tools with authoritative metadata can resolve labels for a confirmation."""
+        _ = state, args
+        return {}
+
+    _defaults: JsonObject = {}
+    _conditions: JsonObject = {}
+
+    @property
+    def operation_name(self) -> str:
+        """Policy checks use the actual SDK operation, independently of the LLM alias."""
+        return self.name
+
+    @property
+    def has_bound_settings(self) -> bool:
+        return bool(self._defaults)
+
+    def with_defaults(self, params: JsonObject) -> Self:
+        """Bind editor settings to this reference without mutating the shared tool."""
+        properties = require_json_object(self.parameters.get("properties"), "tool.properties")
+        defaults: JsonObject = {}
+        conditions: JsonObject = {}
+
+        def setting_value(path: str, label: JsonValue, candidate: JsonValue) -> str:
+            if not isinstance(label, str) or not label:
+                raise ValueError(f"{self.name}: {path} is not a configurable tool setting")
+            if not isinstance(candidate, str) or not candidate.strip():
+                raise ValueError(f"{self.name}: {path} requires non-empty text")
+            return candidate.strip()
+
+        for key, value in params.items():
+            schema = properties.get(key)
+            setting = schema.get("x-tool-setting") if isinstance(schema, dict) else None
+            if isinstance(setting, dict) and isinstance(fields := setting.get("fields"), dict):
+                profile = require_json_object(value, f"{self.name}.{key}")
+                if profile:
+                    defaults[key] = {
+                        name: setting_value(f"{key}.{name}", fields.get(name), entry)
+                        for name, entry in profile.items()
+                    }
+                    conditions[key] = setting.get("when")
+            else:
+                defaults[key] = setting_value(key, setting, value)
+        bound = copy(self)
+        bound._defaults = defaults
+        bound._conditions = conditions
+        return bound
+
+    def effective_arguments(self, args: ToolArguments) -> ToolArguments:
+        if not self._defaults:
+            return args
+        merged = args.copy()
+        for key, value in self._defaults.items():
+            supplied = args.get(key)
+            if not isinstance(value, dict):
+                if supplied in (None, ""):
+                    merged[key] = value
+                continue
+            # Settings cannot turn on an optional operation. Fill an explicit
+            # profile, or a profile already selected by a declared discriminator.
+            condition = self._conditions.get(key)
+            if supplied is None:
+                if not isinstance(condition, dict) or not condition or not all(
+                    isinstance(choices, list) and args.get(name) in choices
+                    for name, choices in condition.items()
+                ):
+                    continue
+                supplied = {}
+            if isinstance(supplied, dict):
+                profile = supplied.copy()
+                for name, default in value.items():
+                    if profile.get(name) in (None, ""):
+                        profile[name] = default
+                merged[key] = profile
+        return merged
 
     @property
     def input_schema(self) -> JsonObject:

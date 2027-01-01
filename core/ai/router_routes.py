@@ -18,6 +18,7 @@ from core.ai.company_settings.schema import (
     CUSTOM_PROVIDER_SLUG,
     CompanyAIProviders,
     CompanyLLMOverride,
+    task_connection_id,
 )
 from core.ai.llm_config import llm_connection_error, router_connection_id
 from core.ai.providers import (
@@ -268,6 +269,20 @@ class PublishedRoutes:
         return self.publication.model_copy(update={"choices": choices})
 
 
+class PublicFlowGrant(StrictBaseModel):
+    """Delegate a subset of a single existing workflow grant to one publication."""
+
+    embed_id: Identifier
+    issuer: Identifier
+    branch_id: Identifier
+    company_id: Identifier
+    flow_id: Identifier
+    user_id: Identifier
+    project_id: RouterProjectId
+    payment: Literal["free", "platform", "company"]
+    local_search_rerank: StrictBool = False
+
+
 class RouterDeployment(StrictBaseModel):
     service_token: SecretStr = Field(repr=False, min_length=32)
     network: Identifier
@@ -275,8 +290,13 @@ class RouterDeployment(StrictBaseModel):
     inference_project: RouterProjectId | None = None
     routes: list[RouterTarget] = Field(default_factory=list)
     flow_pools: list[FlowPoolGrant] = Field(default_factory=list)
+    public_flows: list[PublicFlowGrant] = Field(default_factory=list)
+    _embeds: dict[tuple[str, str], PublicFlowGrant] = PrivateAttr(default_factory=dict)
     _pools: PoolIndex = PrivateAttr(default_factory=dict)
     _flows: FlowIndex = PrivateAttr(default_factory=dict)
+
+    def public_flow(self, embed_id: str, issuer: str) -> PublicFlowGrant | None:
+        return self._embeds.get((embed_id, issuer))
 
     def free_pool(self, company: str, user: str, flow: InternalScope) -> FlowPoolGrant | None:
         return self._pools.get((company, user, flow))
@@ -404,6 +424,20 @@ class RouterDeployment(StrictBaseModel):
             for scope, routes in index.items() for model, members in routes.items()
             if any(item.binding is not None for item in members)
         }
+        embeds: dict[tuple[str, str], PublicFlowGrant] = {}
+        for grant in self.public_flows:
+            binding = (grant.embed_id, grant.issuer)
+            owner = (grant.company_id, grant.user_id, grant.flow_id)
+            if binding in embeds or projects.get(owner) != grant.project_id:
+                raise ValueError("Missing or ambiguous public workflow principal")
+            if grant.payment == "free":
+                if owner not in pools:
+                    raise ValueError("Public workflow requires an explicit Free grant")
+            elif not any(key[:3] == owner and key[3] == grant.payment and key[6] == "chat/completions"
+                         for key in flows):
+                raise ValueError("Public workflow has no matching chat grant")
+            embeds[binding] = grant
+        self._embeds = embeds
         self._flows = flows
         self._pools = pools
         self._publications = publications
@@ -435,6 +469,13 @@ class RouterConnection:
         # BYOK uses the stored ciphertext. Never decrypt a secret to compare revisions.
         return hmac.digest(self.credential.get_secret_value().encode(), identity, "sha256").hex()
 
+    @property
+    def turn_connection(self) -> str:
+        key = self.credential.get_secret_value()
+        if task := self.target.byok_task:
+            return task_connection_id(AICapability(task), self.target.provider, key)
+        return router_connection_id(self.target.provider, key)
+
     def wire_credential(self) -> JsonObject:
         value = self.credential.get_secret_value()
         if self.target.cost_origin == "company":
@@ -456,6 +497,21 @@ def resolve_connection(
     """Resolve an explicit reference, never pick a replacement key from another payer."""
     if (target.internal_scope is not None) != (connection is not None):
         return None
+    return _resolve(target, providers, llm, connection)
+
+
+def publication_connection(
+    target: RouterTarget, providers: CompanyAIProviders, llm: LLMConfig,
+) -> RouterConnection | None:
+    """Only the out-of-band publisher may discover the active signed-turn generation."""
+    if target.internal_scope is None or isinstance(target, VerifiedPoolTarget):
+        raise ValueError("Expected an explicit internal Router grant")
+    return _resolve(target, providers, llm, None)
+
+
+def _resolve(
+    target: RouterTarget, providers: CompanyAIProviders, llm: LLMConfig, connection: Digest | None,
+) -> RouterConnection | None:
     if target.connection_ref is not None:
         saved = providers.connections.get(target.connection_ref)
         if (saved is None or saved.provider != target.provider or target.binding is None

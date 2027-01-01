@@ -26,6 +26,7 @@ WIKI_PAGE_RESTORED = "wiki/page/restored"
 WIKI_PAGE_ACCESS_CHANGED = "wiki/page/access_changed"
 WIKI_COMMENT_CREATED = "wiki/comment/created"
 WIKI_COMMENT_RESOLVED = "wiki/comment/resolved"
+WIKI_COMMENT_DELETED = "wiki/comment/deleted"
 
 
 class WikiPageEventPayload(BaseModel):
@@ -67,10 +68,15 @@ class WikiPageAccessChangedEventPayload(BaseModel):
     affected_page_ids: list[str]
 
 
-class WikiCommentEventPayload(BaseModel):
-    """Payload событий комментариев."""
+class WikiCommentRef(BaseModel):
+    wiki_page_id: str
+    wiki_comment_id: str
 
-    comment: WikiComment
+
+class WikiCommentEventPayload(BaseModel):
+    """A company broadcast identifies the thread. Reading the text requires page access."""
+
+    comment: WikiCommentRef
 
 
 register_platform_event(
@@ -116,7 +122,12 @@ register_platform_event(
 register_platform_event(
     WIKI_COMMENT_RESOLVED,
     WikiCommentEventPayload,
-    description="Комментарий на странице wiki закрыт.",
+    description="Состояние комментария wiki изменено.",
+)
+register_platform_event(
+    WIKI_COMMENT_DELETED,
+    WikiCommentEventPayload,
+    description="Комментарий wiki удалён.",
 )
 
 
@@ -187,7 +198,10 @@ async def publish_wiki_access_changed(
 async def publish_wiki_comment_event(
     event_type: str, comment: WikiComment, company_id: str
 ) -> None:
-    payload = WikiCommentEventPayload(comment=comment)
+    payload = WikiCommentEventPayload(comment=WikiCommentRef(
+        wiki_page_id=comment.wiki_page_id,
+        wiki_comment_id=comment.wiki_comment_id,
+    ))
     await publish_event_to_company(
         company_id=company_id,
         type=event_type,
@@ -197,6 +211,7 @@ async def publish_wiki_comment_event(
 
 __all__ = [
     "WIKI_COMMENT_CREATED",
+    "WIKI_COMMENT_DELETED",
     "WIKI_COMMENT_RESOLVED",
     "WIKI_PAGE_ACCESS_CHANGED",
     "WIKI_PAGE_CREATED",

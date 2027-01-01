@@ -8,6 +8,7 @@ import type { LlmContextResolveParentResponse } from '../wire/flows.gen.js';
 
 export const llmContextResolveParentOp = createAsyncOp<LlmContextResolveParentResponse>({
     name: 'flows/llm_context_resolve_parent',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,

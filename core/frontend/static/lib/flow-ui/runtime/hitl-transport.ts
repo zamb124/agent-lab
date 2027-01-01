@@ -11,7 +11,7 @@ import { A2aRejection, A2aTransportError } from '../../a2a/a2a-stream.js';
 import { randomUuid } from '../../utils/uuid.js';
 import { flowUIText } from '../utils/text.js';
 import type { FlowUiBlock, FlowUiRecord } from './flow-ui-store.js';
-import { templatePaths } from './templating.js';
+import { stringifyTemplateValue, templatePaths } from './templating.js';
 import type { FlowUIClient } from './flow-ui-client.js';
 
 type FlowUiLocale = 'ru' | 'en';
@@ -38,9 +38,7 @@ function fieldValueText(value: unknown, locale: FlowUiLocale): string {
     if (Array.isArray(value)) return value.map((item) => fieldValueText(item, locale)).join(', ');
     if (typeof value === 'boolean') return flowUIText(locale, value ? 'value_yes' : 'value_no');
     if (isPlatformFileRef(value)) return value.original_name;
-    if (value === null || value === undefined) return '';
-    if (typeof value === 'object') return JSON.stringify(value);
-    return String(value);
+    return stringifyTemplateValue(value);
 }
 
 /**

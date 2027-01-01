@@ -199,6 +199,7 @@ async def _search_docs(
     description=_DOCS_SEARCH_DESCRIPTION,
     tags=["knowledge"],
     parameters_model=DocsSearchArgs,
+    effects=["read"],
 )
 async def docs_search(
     query: str,
@@ -221,6 +222,7 @@ async def docs_search(
     ),
     tags=["knowledge"],
     parameters_model=DocsPrepareContextArgs,
+    effects=["read"],
 )
 async def docs_prepare_context(
     query: str,

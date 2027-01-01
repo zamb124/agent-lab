@@ -26,6 +26,7 @@ from core.worktracker.models import WorkItemState
 
 EventType = Literal[
     "sync/channel/created",
+    "sync/channel/updated",
     "sync/channel/member_added",
     "sync/channel/read_updated",
     "sync/channel/typing",
@@ -116,6 +117,30 @@ class MessageDeletedEventPayload(BaseModel):
     thread_id: str | None = None
     message_id: str
     channel_id: str
+
+
+class ChannelUpdatedPayload(BaseModel):
+    """Only channel settings shared by members. Read positions and preferences belong to the viewer."""
+
+    channel_id: str
+    name: str | None
+    is_private: bool
+    avatar_url: str | None
+    transcribe_voice_messages: bool
+    speech_to_chat_enabled: bool
+
+
+def event_channel_updated(
+    channel: ChannelRead, *, company_id: str, recipient_user_ids: list[str],
+) -> PlatformEvent:
+    settings = ChannelUpdatedPayload.model_validate(channel, from_attributes=True)
+    return sync_platform_event(
+        type="sync/channel/updated",
+        channel_id=channel.channel_id,
+        payload=parse_json_object(settings.model_dump_json(), "ChannelUpdatedPayload"),
+        company_id=company_id,
+        recipient_user_ids=recipient_user_ids,
+    )
 
 
 def event_channel_created(
@@ -587,6 +612,11 @@ register_platform_event(
     "sync/channel/created",
     ChannelRead,
     description="Создан канал Sync (direct/group/topic/calendar_meeting).",
+)
+register_platform_event(
+    "sync/channel/updated",
+    ChannelUpdatedPayload,
+    description="Обновлены общие настройки канала Sync.",
 )
 register_platform_event(
     "sync/channel/member_added",

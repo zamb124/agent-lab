@@ -105,13 +105,18 @@ export const platformFlowUIStyles = css`
         }
         .review-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 15px 4px; }
         .tool-review strong { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 620; }
-        .tool-review strong svg { flex: none; color: var(--flow-ui-accent); }
+        .tool-review strong img { flex: none; filter: var(--flow-ui-glyph-filter); }
         .tool-review dl { margin: 9px 0; display: grid; grid-template-columns: fit-content(36%) minmax(0,1fr);
             gap: 6px 12px; font-size: 13px; overflow-wrap: anywhere; }
+        .tool-review summary { font-size: 13px; color: var(--flow-ui-muted); cursor: pointer; }
         .tool-review dt { color: var(--flow-ui-muted); }
         .tool-review dd { margin: 0; white-space: pre-wrap; user-select: text; }
         .tool-review mark { background: color-mix(in srgb, var(--flow-ui-success) 11%, transparent);
             color: inherit; border-radius: var(--flow-ui-radius-xs); padding: 1px 3px; box-decoration-break: clone; }
+        .tool-review mark[data-target] {
+            color: inherit; background: color-mix(in srgb, var(--flow-ui-accent) 12%, transparent);
+            font-weight: 600; white-space: pre-line;
+        }
         .review-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; padding: 8px 11px 11px; }
         .review-actions button {
             display: inline-flex; gap: 5px; align-items: center; justify-content: center;
@@ -120,6 +125,9 @@ export const platformFlowUIStyles = css`
             color: var(--flow-ui-text); border-radius: var(--flow-ui-radius-full); cursor: pointer;
         }
         .review-actions button[data-choice="accept"] { color: var(--flow-ui-on-accent); background: var(--flow-ui-accent); border-color: transparent; }
+        .review-actions button[data-danger] {
+            color: var(--flow-ui-danger-text); background: var(--flow-ui-danger-fill); border-color: var(--flow-ui-danger-fill);
+        }
         .review-actions button:focus-visible { outline: none; box-shadow: var(--flow-ui-focus-ring); }
         .review-actions button:not(:disabled):hover { filter: brightness(.91); }
         .review-actions button:disabled { opacity: .58; cursor: default; }

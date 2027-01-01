@@ -24,6 +24,10 @@ from core.utils.time import parse_instant
 from core.worktracker.models.response import ReplyDecision
 
 
+class MessageEditConflict(ValueError):
+    """The version displayed to the editor has been superseded."""
+
+
 class SyncMessage(PlatformModel):
     """Строка ``sync_messages``, алиас ``sync``, ``__global_model__``.
 
@@ -390,14 +394,13 @@ class SyncMessage(PlatformModel):
         message_id: str,
         contents: list[MessageContentModel],
         edited_at: datetime,
+        *,
+        expected_edited_at: datetime | None = None,
     ) -> None:
         async with atomic(using="sync"):
-            live = await execute_raw(
-                "SELECT message_id FROM sync_messages WHERE message_id=$1 AND deleted_at IS NULL FOR UPDATE",
-                [message_id], using="sync",
-            )
-            if not live:
-                raise ValueError("Message is no longer available")
+            current = await cls._lock_live(message_id)
+            if expected_edited_at is not None and current.edited_at != expected_edited_at:
+                raise MessageEditConflict("Message changed")
             _ = await SyncMessageContent.objects.filter(message_id=message_id).delete()
             for block in contents:
                 _ = await SyncMessageContent.objects.create(
@@ -411,6 +414,26 @@ class SyncMessage(PlatformModel):
             _ = await cls.objects.filter(message_id=message_id).update(
                 using="sync", edited_at=edited_at
             )
+
+    @classmethod
+    async def _lock_live(cls, message_id: str) -> Self:
+        current = await cls.objects.filter(message_id=message_id, deleted_at__isnull=True).for_update().get_or_none()
+        if current is None:
+            raise ValueError("Message is no longer available")
+        return current
+
+    @classmethod
+    async def set_reaction(
+        cls, message_id: str, user_id: str, emoji: str | None, now: datetime,
+    ) -> list[ReactionEntry]:
+        # Serialize the whole read-modify-write so simultaneous votes cannot erase each other.
+        async with atomic(using="sync"):
+            current = await cls._lock_live(message_id)
+            reactions = [ReactionEntry.model_validate(r) for r in current.reactions if r.get("user_id") != user_id]
+            if emoji is not None:
+                reactions.append(ReactionEntry(user_id=user_id, emoji=emoji, created_at=now))
+            await cls.update_reactions(message_id, reactions)
+            return reactions
 
     @classmethod
     async def soft_delete(cls, message_id: str, deleted_at: datetime, *, support: bool = False) -> str | None:

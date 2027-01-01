@@ -240,6 +240,7 @@ class DocumentOperations(Operations):
 
     def _execution_file_principal(self, request: CapabilityCallRequest) -> ExecutionPrincipal:
         return ExecutionPrincipal(
+            public_embed_session_id=request.context.public_embed_session_id,
             session_id=request.context.session_id,
             company_id=request.context.company_id,
             flow_id=request.context.flow_id,

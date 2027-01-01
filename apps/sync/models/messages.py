@@ -295,6 +295,8 @@ class MessageCreate(BaseModel):
 class MessageEdit(BaseModel):
     """Тело редактирования сообщения."""
 
+    expected_edited_at: Instant | None = Field(default=None, description="Версия сообщения перед возвратом.")
+
     contents: list[MessageContentModel] = Field(
         description="Новый набор блоков контента.",
     )

@@ -16,6 +16,9 @@
  *   - flows/branch_remove — удаление ветки.
  */
 
+import '@platform/lib/components/platform-draft-review.js';
+import { draftFeedbackStyles, renderDraftFeedback } from './draft-feedback.js';
+import { agentFeedback } from './flows-node-draft.js';
 import { labelBadge, updateIndicator } from '@platform/lib/styles/shared/badge.styles.js';
 import { actionRow, pageHeaderActionFrame } from '@platform/lib/styles/shared/button.styles.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -175,6 +178,7 @@ export class FlowsEditorHeader extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        draftFeedbackStyles,
         headerMenuStyles,
         css`
             :host {
@@ -240,6 +244,33 @@ export class FlowsEditorHeader extends PlatformElement {
                 gap: var(--space-2);
                 min-width: 0;
                 flex: 1 1 auto;
+            }
+
+            .flow-name-field[data-lara-change] {
+                border-radius: var(--radius-md);
+                padding-inline: var(--space-1);
+                box-sizing: border-box;
+            }
+            .title-group .draft-feedback[slot] {
+                margin: 0;
+                padding: 0;
+                flex: none;
+            }
+            .title-group .draft-feedback > :is(strong, platform-icon) { display: none; }
+            :host([compact-header]) .title-group .draft-feedback platform-button span { display: none; }
+            :host([compact-header]) .title-group:has(.draft-feedback) .status-badge {
+                width: var(--space-2);
+                height: var(--space-2);
+                min-height: 0;
+                align-self: center;
+                padding: 0;
+                background: var(--warning);
+            }
+            :host([compact-header]) .title-group:has(.draft-feedback) .status-badge > span {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                clip-path: inset(50%);
             }
 
             .flow-name-field {
@@ -1108,6 +1139,7 @@ export class FlowsEditorHeader extends PlatformElement {
         employeeActive: boolean,
     ) {
         const showBranches = typeof this.flowId === 'string' && this.flowId.length > 0;
+        const feedback = agentFeedback(this._editor);
         const statusBadge = html`<span class="status-badge" data-status=${status.key} title=${this.t(status.textKey)}><span>${this.t(status.textKey)}</span></span>`;
         const tools = html`
             <div class="row-center" slot=${this._compactHeader ? 'tools' : nothing}>
@@ -1187,6 +1219,8 @@ export class FlowsEditorHeader extends PlatformElement {
                         <div class="title-group">
                             <platform-field
                                 class="flow-name-field"
+                                ?data-lara-change=${feedback?.renamed}
+                                title=${flowName}
                                 type="string"
                                 mode="edit"
                                 label=""
@@ -1197,6 +1231,8 @@ export class FlowsEditorHeader extends PlatformElement {
                                 @change=${this._onNameChange}
                             ></platform-field>
                             ${statusBadge}
+                            ${feedback ? renderDraftFeedback({ target: this.flowId, labels: feedback.labels },
+                                key => this.t(key), feedback.undo, true) : nothing}
                         </div>
                     </div>
 
@@ -1260,6 +1296,7 @@ export class FlowsEditorHeader extends PlatformElement {
         return html`
             ${this._renderPrimaryRow(state, flowName, workspace, saving, status, hasBundleUpdate, branchItems, issues, employeeActive)}
             ${this._renderBranchesRow(branchItems)}
+            <platform-draft-review .revision=${flowConfig}></platform-draft-review>
         `;
     }
 }

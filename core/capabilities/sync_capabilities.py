@@ -119,6 +119,8 @@ SYNC.declare(
     "Edits own Sync message text (full contents replace with one text/plain). Use message_id from list/send. Returns updated message brief.",
     SyncEditMessageArgs,
     SyncClient.edit_message,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 SYNC.declare(
     "delete_message",
@@ -126,6 +128,8 @@ SYNC.declare(
     "Soft-deletes a Sync message by message_id (usually own). Not for hiding history from others without cause. Returns message_id.",
     SyncDeleteMessageArgs,
     SyncClient.delete_message,
+    effects=("delete",),
+    confirmation_floor="approval",
 )
 SYNC.declare(
     "react_message",
@@ -133,6 +137,8 @@ SYNC.declare(
     "Adds or clears an emoji reaction on a Sync message. Pass emoji to set; omit/null emoji to clear own reaction. Returns message brief with reactions.",
     SyncReactMessageArgs,
     SyncClient.react_message,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 SYNC.declare(
     "mark_message_read",
@@ -140,6 +146,8 @@ SYNC.declare(
     "Marks a specific message as read (status event). Does not clear channel unread_count — use sync_mark_channel_read for that. Returns message_id.",
     SyncMarkMessageReadArgs,
     SyncClient.mark_message_read,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 SYNC.declare(
     "list_channels",
@@ -158,6 +166,7 @@ SYNC.declare(
     "Lists members of a Sync channel. Use before @mention or add_member. Not company roster — that is team_list_members. Returns items[] with user_id, role.",
     SyncListChannelMembersArgs,
     SyncClient.list_channel_members,
+    effects=("read",),
 )
 SYNC.declare(
     "mark_channel_read",
@@ -165,6 +174,8 @@ SYNC.declare(
     "Marks the channel root lane as read for the current actor (updates last_read_at / clears unread_count). Call after reading messages. Returns channel_id.",
     SyncMarkChannelReadArgs,
     SyncClient.mark_channel_read,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 SYNC.declare(
     "create_channel",
@@ -172,6 +183,8 @@ SYNC.declare(
     "Creates a Sync channel: type=direct (DM with one peer user_id) or type=topic. Resolve peer via team_resolve_user first. Returns channel brief.",
     SyncCreateChannelArgs,
     SyncClient.create_channel,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 SYNC.declare(
     "update_channel",
@@ -179,6 +192,8 @@ SYNC.declare(
     "Updates Sync channel name and/or is_private. Omit fields you do not change. Returns channel brief.",
     SyncUpdateChannelArgs,
     SyncClient.update_channel,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 SYNC.declare(
     "add_channel_member",
@@ -186,6 +201,8 @@ SYNC.declare(
     "Adds a company member to a Sync channel. Resolve user_id via team_resolve_user first. Returns member row.",
     SyncAddChannelMemberArgs,
     SyncClient.add_channel_member,
+    effects=("update",),
+    confirmation_floor="approval",
 )
 SYNC.declare(
     "channel_notification_settings",
@@ -193,6 +210,8 @@ SYNC.declare(
     "Mutes or unmutes Sync channel toast notifications for the current actor. Returns channel_id and notifications_muted.",
     SyncChannelNotificationSettingsArgs,
     SyncClient.channel_notification_settings,
+    effects=("update",),
+    confirmation_floor="preview",
 )
 SYNC.declare(
     "list_threads",
@@ -211,6 +230,7 @@ SYNC.declare(
     "Gets one Sync thread by thread_id. Returns thread_id, channel_id, root_message_id.",
     SyncGetThreadArgs,
     SyncClient.get_thread,
+    effects=("read",),
 )
 SYNC.declare(
     "create_thread",
@@ -218,6 +238,8 @@ SYNC.declare(
     "Creates a Sync thread from a root_message_id in the channel lane. Then send replies with sync_send_message(thread_id=...). Returns thread brief.",
     SyncCreateThreadArgs,
     SyncClient.create_thread,
+    effects=("create",),
+    confirmation_floor="preview",
 )
 SYNC.declare(
     "list_thread_messages",

@@ -257,6 +257,12 @@ export class ResourceController<S extends ResourceCollectionSlice<unknown> = Res
             const offFailure = this.bus.subscribeType(failure, finish);
         });
     }
+    async updateAndWait(id: string | number, payload: Record<string, unknown>): Promise<boolean> {
+        const request = this.update(id, payload);
+        if (!request) return false;
+        const { events } = this.resource;
+        return (await this.waitForMutation(request, events.UPDATED, events.UPDATE_FAILED)) !== null;
+    }
     async removeAndWait(id: string | number): Promise<boolean> {
         if (!this.resource.operations.includes('remove')) {
             throw new Error(`ResourceController(${this.resource.name}): remove is not supported`);

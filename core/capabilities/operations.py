@@ -114,7 +114,13 @@ async def admitted_action(
     call = command.request
     claims = verify_execution_context(call.context)
     assert_capability_allowed(claims, call.name)
-    if call.name.startswith("tools."):
+    if owner == "office" and claims.public_embed_session_id is not None:
+        # The visitor receives only this operation. Office checks the owner and
+        # signed upload session on every file, including continuation cursors.
+        if (not claims.is_search_attachment_reader or call.name != "tools.read_file"
+                or command.operation != "files.read"):
+            raise HTTPException(status_code=403, detail="Invalid search attachment operation")
+    elif call.name.startswith("tools."):
         if not claims.user_id:
             raise HTTPException(status_code=403, detail="Tool actor required")
         await authz.require_can_view(AuthzObject.company(claims.company_id), user_id=claims.user_id)

@@ -109,7 +109,7 @@ export function tagGroupIconName(tag: unknown) {
 }
 
 /**
- * Primary tag icon for builtin tool cards (без inline code).
+ * Primary tag icon for non-program cards.
  * @param {Record<string, unknown>} item
  * @returns {string}
  */

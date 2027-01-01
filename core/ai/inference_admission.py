@@ -265,6 +265,11 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         intent = verify_execution_claims(token, Intent)
     except ValueError as exc:
         raise InvalidRouterKey from exc
+    if intent.publication is not None and (
+        intent.purpose not in ("execute", "cache") or intent.method != "rerank"
+        or intent.byok or intent.provider != PROVIDER_INFERENCE
+    ):
+        raise RouterAccessDenied
     if call != {"method": intent.method, "digest": intent.digest}:
         raise RouterAccessDenied
     # User chat must have a signed Router turn with a free-pool grant and receipt.
@@ -331,7 +336,7 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         return {"attempt": intent.attempt, "external": probe}
     grants = None
     if intent.purpose in ("execute", "cache"):
-        grants = await access.authorize_inference(intent.company, intent.principal)
+        grants = await access.authorize_inference(intent.company, intent.principal, intent.publication)
     pinned = intent.purpose == "execute" and intent.method == "rerank"
     if not pinned and intent.target_generation is not None:
         raise RouterAccessDenied
@@ -400,7 +405,11 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
             ),
         )
 
+        authority = grants
+
         def bind(company: Company) -> tuple[RouterAdmission, None]:
+            if authority.publication is not None:
+                authority.check(company)
             if company.status != "active" or intent.expired():
                 raise RouterAccessDenied
             if profile is not None and profile != CompanyAIProviders.from_metadata(company.metadata):

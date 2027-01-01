@@ -22,6 +22,7 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import { html, css, nothing } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
+import { myReaction, toggleReaction } from './_helpers/sync-reactions.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-menu.js';
 import '@platform/lib/components/platform-popover.js';
@@ -66,6 +67,7 @@ export class SyncMessageContextMenu extends PlatformElement {
             border-radius: var(--radius-full);
             line-height: 1;
         }
+        .reactions button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--accent); }
         .reactions button:hover { background: var(--glass-tint-medium); }
     `;
     private _messagesStore: ControllerFor<'sync/messages_store'>;
@@ -168,31 +170,12 @@ export class SyncMessageContextMenu extends PlatformElement {
         this._chatUi.failDeletion({ messageId, message: error });
     }
 
-    private async _onReact(emoji: unknown) {
-        const t = this._currentTarget();
-        if (!t) return;
-        const channelId = this._resolveChannelId();
-        if (channelId === '') return;
-        const messageId = t.messageId;
-        if (typeof messageId !== 'string' || messageId === '' || typeof emoji !== 'string' || emoji === '') {
-            throw new Error('sync context menu: reaction target required');
-        }
-        this._chatUi.startReaction({ messageId, emoji });
+    private async _onReact(emoji: string) {
+        const message = this._currentMessage();
+        const userId = this._authSel.value?.user_id;
+        if (!message || typeof userId !== 'string' || !userId) return;
         this._dismiss();
-        const saved = await this._react.run({
-            channel_id: channelId,
-            message_id: messageId,
-            emoji,
-        });
-        if (saved !== null) {
-            this._chatUi.finishReaction({ messageId });
-            return;
-        }
-        const error = this._react.error;
-        if (error === null || error === '') {
-            throw new Error('sync context menu: reaction failure message required');
-        }
-        this._chatUi.failReaction({ messageId, message: error });
+        await toggleReaction(this._chatUi, this._react, message, userId, emoji);
     }
 
     _onPin() {
@@ -329,7 +312,8 @@ export class SyncMessageContextMenu extends PlatformElement {
             <div class="menu">
                 <div class="reactions">
                     ${QUICK_REACTIONS.map((emoji) => html`
-                        <button type="button" @click=${() => this._onReact(emoji)}>${emoji}</button>
+                        <button type="button" aria-pressed=${String(myReaction(message, myId) === emoji)}
+                            @click=${() => this._onReact(emoji)}>${emoji}</button>
                     `)}
                 </div>
                 <platform-menu

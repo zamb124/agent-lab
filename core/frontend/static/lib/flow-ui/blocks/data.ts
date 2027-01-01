@@ -5,7 +5,7 @@ import { html, nothing, svg } from 'lit';
 import { resolveFileIconBasename, resolveFileIconKey } from '../../utils/file-icons.js';
 import { platformStaticSrc } from '../shell/brand-logo.js';
 import { formatFileSize } from '../../utils/format-file-size.js';
-import { shown, blockText as text, valueAtPath } from '../runtime/templating.js';
+import { shown, blockText as text, stringifyTemplateValue, valueAtPath } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 import { openSessionFile } from '../../utils/open-platform-file.js';
 import { flowUIText } from '../utils/text.js';
@@ -34,7 +34,7 @@ function dataTable(rows: FlowUiRecord[], columns: { key: string; label: unknown 
         <thead><tr>${columns.map(column => html`<th scope="col">${column.label}</th>`)}</tr></thead>
         <tbody>${rows.map((row, index) => html`<tr data-row-index=${index} data-clickable=${select ? 'true' : nothing}
             @click=${select ? () => select(row) : nothing}>
-            ${columns.map(({ key }) => html`<td>${cellText(row[key])}</td>`)}
+            ${columns.map(({ key }) => html`<td>${stringifyTemplateValue(row[key])}</td>`)}
         </tr>`)}</tbody>
     </table></div>`;
 }
@@ -42,12 +42,6 @@ function dataTable(rows: FlowUiRecord[], columns: { key: string; label: unknown 
 export function fileRecord(file: unknown): FlowUiRecord {
     if (!isPlainRecord(file) || typeof file.original_name !== 'string') throw new Error('flow-ui: expected FileRef with original_name');
     return file;
-}
-
-function cellText(value: unknown): string {
-    if (value === null || value === undefined) return '';
-    if (typeof value === 'object') return JSON.stringify(value);
-    return String(value);
 }
 
 function sessionFile(ctx: FlowUiRenderContext, template: unknown) {
@@ -87,14 +81,14 @@ function pieChart(points: FlowUiRecord[], x: string, y: string) {
     const total = points.reduce((sum, point) => sum + Number(point[y]), 0);
     if (!Number.isFinite(total) || !total || points.some(point => Number(point[y]) < 0)) return null;
     let offset = 0;
-    const legend = points.map((point, index) => ({ label: cellText(point[x]), color: PALETTE[index % PALETTE.length], dashed: false }));
+    const legend = points.map((point, index) => ({ label: stringifyTemplateValue(point[x]), color: PALETTE[index % PALETTE.length], dashed: false }));
     const slices = legend.map(({ label, color }, index) => {
         const share = Number(points[index]?.[y]) / total * 100;
         const start = offset;
         offset += share;
         return svg`<circle cx="50" cy="50" r="31" pathLength="100" stroke-width="24" fill="none" transform="rotate(-90 50 50)"
             stroke=${color} stroke-dasharray=${`${share} 100`} stroke-dashoffset=${-start}>
-            <title>${label}: ${cellText(points[index]?.[y])}</title></circle>`;
+            <title>${label}: ${stringifyTemplateValue(points[index]?.[y])}</title></circle>`;
     });
     return { svg: html`<svg viewBox="0 0 100 100">${slices}</svg>`, legend };
 }
@@ -124,7 +118,7 @@ function xyChart(kind: string, points: FlowUiRecord[], x: string, ys: string[], 
     const limit = Math.max(3, Math.floor(Math.min(step * stride, step + 35) / 8));
     const labels = points.map((point, i) => {
         if (i % stride) return nothing;
-        const label = cellText(point[x]);
+        const label = stringifyTemplateValue(point[x]);
         const pos = Math.min(385, center(i));
         return svg`<text x=${pos} y="151" text-anchor="middle">${label.length > limit ? label.slice(0, limit - 1) + '…' : label}</text>`;
     });
@@ -134,7 +128,7 @@ function xyChart(kind: string, points: FlowUiRecord[], x: string, ys: string[], 
         const width = Math.min(32, step * .78 / ys.length);
         const marks = points.map((point, i) => {
             const y = scale(Number(point[key]));
-            const tip = svg`<title>${cellText(point[x])} · ${key}: ${cellText(point[key])}</title>`;
+            const tip = svg`<title>${stringifyTemplateValue(point[x])} · ${key}: ${stringifyTemplateValue(point[key])}</title>`;
             return kind === 'bar' ? svg`<rect x=${center(i) + (j - ys.length / 2) * width} width=${width * .94}
                 y=${Math.min(y, scale(0))} height=${Math.abs(y - scale(0))} rx="2" fill=${color}>${tip}</rect>`
                 : svg`<circle cx=${center(i)} cy=${y} r=${Math.min(3, step * .35)} fill=${color} stroke="var(--flow-ui-card)">${tip}</circle>`;

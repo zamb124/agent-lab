@@ -849,6 +849,7 @@ dependencies = [
  "linnex-http-transport",
  "prometheus",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -858,6 +859,7 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

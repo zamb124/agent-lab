@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
-from datetime import timedelta
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Request
@@ -11,16 +9,13 @@ from pydantic import BaseModel, Field
 
 from apps.frontend.api.public_session_security import (
     enforce_public_session_issue_rate_limit,
-    generate_embed_session_id,
 )
 from apps.frontend.di import Di
-from core.identity.embed_guest_turns import EMBED_SESSION_ID_METADATA_KEY
-from core.identity.runtime_users import ensure_persisted_runtime_user
+from core.identity.embed_sessions import issue_public_embed_session
 from core.logging import get_logger
 from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.models.identity_models import Company
-from core.utils.time import Instant, format_instant, utcnow
-from core.utils.tokens import get_token_service
+from core.utils.time import Instant
 from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
@@ -103,38 +98,14 @@ async def issue_embed_page_session(
         scope="public_embed_page",
     )
 
-    guest_id = f"embed_page_guest_{uuid.uuid4().hex}"
-    embed_session_id = generate_embed_session_id()
-    expires_at = utcnow() + timedelta(seconds=body.expires_in_seconds)
-    _ = await ensure_persisted_runtime_user(
+    token, expires_at = await issue_public_embed_session(
         di.authz_service,
-        user_id=guest_id,
-        company_id=company.company_id,
-        name="Embed Page Guest",
-        roles=["guest"],
-        attributes={
-            "kind": "embed_session_guest",
-            "embed_id": embed_id,
-            "embed_flow_id": config.flow_id,
-            "embed_branch_id": config.branch_id,
-            "issued_by": EMBED_PAGE_PUBLIC_SESSION_ISSUER,
-            "token_expires_at": format_instant(expires_at),
-            EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
-        },
-    )
-    token = get_token_service().create_embed_session_token(
-        user_id=guest_id,
-        company_id=company.company_id,
-        roles=["guest"],
-        expires_in=body.expires_in_seconds,
-        metadata={
-            "embed_id": embed_id,
-            "embed_flow_id": config.flow_id,
-            "embed_branch_id": config.branch_id,
-            "allowed_origin": origin,
-            "issued_by": EMBED_PAGE_PUBLIC_SESSION_ISSUER,
-            EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
-        },
+        config=config,
+        issuer=EMBED_PAGE_PUBLIC_SESSION_ISSUER,
+        origin=origin,
+        ttl=body.expires_in_seconds,
+        guest_prefix="embed_page_guest",
+        guest_name="Embed Page Guest",
     )
     flows_base_url = f"{page_origin}/flows"
     logger.info(

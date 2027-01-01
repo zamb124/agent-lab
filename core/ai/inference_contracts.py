@@ -7,6 +7,7 @@ from pydantic import Field
 
 from core.ai.providers import PROVIDER_INFERENCE
 from core.capabilities.tokens import SignedClaims
+from core.models.context_models import EmbedExecution
 from core.models.inference_model import InferenceModelKind
 from core.types import JsonObject
 
@@ -31,6 +32,7 @@ MAX_AUDIO_BYTES = MAX_BODY_BYTES - MAX_AUDIO_METADATA_BYTES - 1024
 
 
 class Intent(SignedClaims):
+    publication: EmbedExecution | None = None
     provider: str = Field(default=PROVIDER_INFERENCE, min_length=1, max_length=128)
     byok: bool = Field(default=False, strict=True)
     units: int | None = Field(default=None, strict=True, ge=0, le=2**31-1)

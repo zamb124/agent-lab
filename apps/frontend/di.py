@@ -14,6 +14,7 @@ from core.ai.free_pool import PlatformFreeModelsCache
 from core.ai.llm_models_service import LLMModelsService
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
+from core.ai.router_publication import RoutePublisher
 from core.api.router_control import RouterControlHttp
 from core.authz.service import AuthzService
 from core.billing.service import BillingService
@@ -54,6 +55,8 @@ def router_control_http(
     egress_route_preference: EgressRoutePreference, platform_free_models_cache: PlatformFreeModelsCache,
 ) -> RouterControlHttp:
     deployment = settings.router_control
+    if settings.router_publication_key is not None and not settings.router_catalog_revision:
+        raise ValueError("Router publication requires a pinned release")
     if settings.router_catalog_revision and (deployment is None or not settings.router_identity_public_key):
         raise ValueError("Router catalog publication requires deployment and Identity")
     if deployment is None:
@@ -65,6 +68,7 @@ def router_control_http(
     return RouterControlHttp(RouterApplicationAccess(
         authz_service, control, deployment, settings.llm, settings.proxy, platform_free_models_cache,
         catalog_revision=settings.router_catalog_revision,
+        publisher=RoutePublisher(settings.router_publication_key) if settings.router_publication_key is not None else None,
     ), identity_public_key=settings.router_identity_public_key)
 
 

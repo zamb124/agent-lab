@@ -179,6 +179,7 @@ MAIL.declare(
     MailboxBindingArgs,
     _set_default_binding,
     effects=("update",),
+    confirmation_floor="preview",
 )
 
 
@@ -378,6 +379,7 @@ MAIL.declare(
     MailboxBindingArgs,
     _sync_now,
     effects=("update",),
+    confirmation_floor="preview",
 )
 
 
@@ -468,6 +470,7 @@ MAIL.declare(
     MailSetFlagsArgs,
     _set_flags,
     effects=("update",),
+    confirmation_floor="preview",
 )
 
 

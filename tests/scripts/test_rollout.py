@@ -22,10 +22,13 @@ from scripts.gates.repo.router_chart import entries, identifier, section
 CHART = Path("deploy/helm/agent-lab")
 
 
-def render(tag: str, held: dict[str, str]) -> dict[str, Workload]:
+def render(tag: str, held: dict[str, str], *, dedicated: bool = False) -> dict[str, Workload]:
     manifest = subprocess.check_output([
         "helm", "template", "agent-lab", str(CHART), "--is-upgrade",
-        "-f", str(CHART / "values-prod.yaml"), "--set-string", f"image.tag={tag}", "-f", "-",
+        "-f", str(CHART / "values-prod.yaml"),
+        *(["--set", "router.dedicatedApplications=true,router.publicationSecretName=p,router.identitySecretName=i,"
+           "router.receiptSecretName=r,openfga.storeId=s,openfga.authorizationModelId=m"] if dedicated else []),
+        "--set-string", f"image.tag={tag}", "-f", "-",
     ], input=json.dumps({"rolloutHold": held}), text=True)
     items = workloads(manifest)
     frontend, = entries(section(require_json_object(items["frontend"].template), "spec"), "containers")
@@ -157,3 +160,17 @@ def test_payment_migration_resumes_public_checks_on_first_live_phase() -> None:
     assert public_checks(set(), drain) == ("frontend", "realtime")
     for _, held in schedule:
         assert public_checks(writers, held) == ("frontend", "realtime")
+
+
+def test_application_replicas_stay_live_until_the_new_publisher_is_ready() -> None:
+    previous = render("0000001", {}, dedicated=True)
+    target = render("0000002", {}, dedicated=True)
+    paused = drain_writers(previous, target, {"frontend"})
+    reader = "router-applications"
+    assert paused[reader] == previous[reader]
+    for writers in (set(), {"frontend", "router"}):
+        steps = list(phases(paused if writers else previous, target, writers))
+        assert steps[-1][0] == (reader,)
+        assert all(held[reader] == previous[reader].manifest for _, held in steps[:-1])
+        assert render("0000002", steps[-2][1], dedicated=True)[reader] == previous[reader]
+        assert render("0000002", steps[-1][1], dedicated=True)[reader] == target[reader]

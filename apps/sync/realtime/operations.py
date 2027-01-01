@@ -481,6 +481,7 @@ async def op_messages_edit(
         channel_id=payload.channel_id,
         message_id=payload.message_id,
         contents=payload.body.contents,
+        expected_edited_at=payload.body.expected_edited_at,
     )
 
 

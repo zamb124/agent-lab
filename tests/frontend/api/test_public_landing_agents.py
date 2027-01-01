@@ -465,7 +465,8 @@ async def test_embed_guest_limit_on_public_landing_session(
             assert "result" in body
         r6 = await flows_client.post(
             f"/flows/api/v1/embed/{embed_id}",
-            headers={"Authorization": f"Bearer {token}", "Origin": "http://testserver", "A2A-Version": "1.0"},
+            headers={"Authorization": f"Bearer {token}", "Origin": "http://testserver",
+                     "A2A-Version": "1.0", "Accept-Language": "ru"},
             json={
                 "jsonrpc": "2.0",
                 "id": "rpc-6",

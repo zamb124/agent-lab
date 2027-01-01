@@ -687,6 +687,42 @@ export class PlatformRichEditor extends PlatformElement {
         this._view.updateState(state);
     }
 
+    /** Show the changed blocks until the next edit, without undo entries or focus changes. */
+    highlightChangesFrom(previous: Record<string, unknown>): void {
+        const view = this._view;
+        const pm = this._pm;
+        if (!view || !this._schema || !pm) return;
+        const doc = view.state.doc;
+        const blocks = (root: PmNodeLike) => {
+            const items: { node: PmNodeLike; pos: number }[] = [];
+            root.descendants((node, pos) => {
+                items.push({ node, pos });
+                return false;
+            });
+            return items;
+        };
+        const before = blocks(this._schema.nodeFromJSON(previous));
+        const after = blocks(doc);
+        let start = 0;
+        while (before[start] && after[start]?.node.eq(before[start]!.node)) start++;
+        let end = after.length;
+        let previousEnd = before.length;
+        if (start === end && start === previousEnd) return;
+        while (previousEnd > start && end > start && after[end - 1]!.node.eq(before[previousEnd - 1]!.node)) {
+            end--;
+            previousEnd--;
+        }
+        const removed = start === end;
+        const anchor = Math.min(start, after.length - 1);
+        const changed = removed ? after.slice(anchor, anchor + 1) : after.slice(start, end)
+            .filter(({ node }, i) => end !== previousEnd || !node.eq(before[start + i]!.node));
+        const marks = pm.DecorationSet.create(doc, changed.map(({ node, pos }) =>
+            pm.Decoration.node(pos, pos + node.nodeSize, { 'data-remote-change': removed ? 'removed' : 'updated' })));
+        view.setProps({ decorations: (state: PmStateLike) => state.doc === doc ? marks : null });
+        const first = changed[0] && view.nodeDOM(changed[0].pos);
+        if (first instanceof HTMLElement) first.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+
     // --- команды по слэшу ---
 
     _filteredSlashItems(): SlashItem[] {

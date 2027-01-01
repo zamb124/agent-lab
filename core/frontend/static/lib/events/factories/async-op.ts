@@ -36,6 +36,7 @@
  *     которые OpController обязан выставить как методы (`ctl.methodName()`).
  */
 
+import { readFailure, wsReadRecovery, type WsReadSlice } from './ws-read-recovery.js';
 import { errorFeedback } from '../../utils/support-diagnostic.js';
 import { CoreEvents, assertEventType } from '../contract.js';
 import { isPlainRecord, isStaleOpResult } from '../payload.js';
@@ -112,7 +113,7 @@ const INITIAL_SLICE = freeze({
     lastRequest: null,
 });
 
-export interface AsyncOpSlice<TResult = unknown> {
+export interface AsyncOpSlice<TResult = unknown> extends WsReadSlice {
     busy: boolean;
     error: string | null;
     lastResult: TResult | null;
@@ -137,6 +138,8 @@ export interface AsyncOpOptions<
     commandType?: string | null;
     request?: AsyncOpRequest<TResult>;
     silent?: boolean;
+    /** GET is a read unless explicitly excluded (e.g. OAuth). POST requires explicit opt-in. */
+    readOnly?: boolean;
     /** Single current read. Only the latest request updates the slice. Each run still receives its own result. */
     latestResultOnly?: boolean;
     successToastKey?: string | null;
@@ -227,6 +230,11 @@ export function createAsyncOp<
         request = requireFunction<AsyncOpRequest<TResult>>(requireField(options, 'request', 'createAsyncOp'), 'createAsyncOp.request');
     }
 
+    if (options.readOnly !== undefined && (typeof options.readOnly !== 'boolean'
+        || transport !== 'ws' || request || (restMirror?.method !== 'GET' && restMirror?.method !== 'POST'))) {
+        throw new Error(`createAsyncOp(${name}): readOnly requires a WS operation with a GET or POST mirror`);
+    }
+    const readOnly = options.readOnly === undefined ? restMirror?.method === 'GET' : options.readOnly;
     const silent = options.silent === true;
     const successToastKey = options.successToastKey === undefined || options.successToastKey === null || options.successToastKey.length === 0
         ? null
@@ -321,10 +329,15 @@ export function createAsyncOp<
     }
     const initialSlice = freeze(mergedSlice);
 
+    const recovery = transport === 'ws' && !request && readOnly
+        ? wsReadRecovery(_readSlice, [{ requested: events.REQUESTED, outcomes: [events.SUCCEEDED, events.FAILED] }])
+        : null;
+
     function reducer(state: S = initialSlice, event: PlatformEvent): S {
         if (options.latestResultOnly && (event.type === events.SUCCEEDED || event.type === events.FAILED)
             && isStaleOpResult(event, state.lastRequestId)) return state;
-        const next = _baseReducer(state, event);
+        const base = _baseReducer(state, event);
+        const next = recovery ? recovery.reduce(base, event) : base;
         if (extraReducer) {
             const extended = extraReducer(next, event, events);
             if (extended && extended !== next) {
@@ -398,6 +411,7 @@ export function createAsyncOp<
         wsCommandType,
         wsExpectedSucceeded,
         wsExpectedFailed,
+        recoverRead: recovery !== null,
         silent,
         successToastKey,
         errorToastKey,
@@ -412,6 +426,7 @@ export function createAsyncOp<
                 return;
             }
         }
+        recovery?.resume(event, ctx);
         return _runEffect(event, ctx, opCtx);
     }
 
@@ -446,6 +461,7 @@ interface _OpCtx {
     wsCommandType: string;
     wsExpectedSucceeded: string;
     wsExpectedFailed: string;
+    recoverRead: boolean;
     silent: boolean;
     successToastKey: string | null;
     errorToastKey: string | null;
@@ -466,12 +482,13 @@ export function privateWsPayload(publicData: Record<string, unknown>, fields: Re
 async function _runEffect(event: PlatformEvent, ctx: EffectCtx, opts: _OpCtx): Promise<void> {
     if (event.type !== opts.events.REQUESTED) return;
     const payload = event.payload;
+    const hasPrivateFields = isPlainRecord(payload) && privateFields.has(payload);
     let result;
     try {
         if (opts.transport === 'ws' && !opts.request) {
             // Presentation flags belong to this operation, never to the WS command contract.
             let body = payload;
-            if (isPlainRecord(payload) && (privateFields.has(payload)
+            if (isPlainRecord(payload) && (hasPrivateFields
                 || 'suppressSuccessToast' in payload || 'suppressErrorToast' in payload)) {
                 const fields = { ...payload, ...privateFields.get(payload) };
                 privateFields.delete(payload);
@@ -497,7 +514,8 @@ async function _runEffect(event: PlatformEvent, ctx: EffectCtx, opts: _OpCtx): P
         const failurePayload = err instanceof HttpError
             ? { message, status: err.status, body: err.body, ...(err.error_code && {code: err.error_code}),
                 ...(err.error_params && {error_params: err.error_params}) }
-            : { message, code: err.code, ...(err.error_params && {error_params: err.error_params}) };
+            : { message, code: err.code, ...(opts.recoverRead && !hasPrivateFields && readFailure(err)),
+                ...(err.error_params && {error_params: err.error_params}) };
         ctx.dispatch(
             opts.events.FAILED,
             failurePayload,

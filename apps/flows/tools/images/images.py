@@ -27,6 +27,7 @@ images_generate = sandbox_tool(
     parameters_model=ImagesGenerateArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
     effects=["create"],
+    confirmation_floor="preview",
 )
 
 
@@ -46,4 +47,5 @@ images_edit = sandbox_tool(
     parameters_model=ImagesEditArgs,
     permission=list(STANDARD_USER_TOOL_GROUPS),
     effects=["create"],
+    confirmation_floor="preview",
 )

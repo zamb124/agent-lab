@@ -112,6 +112,34 @@ describe('Personal task workspace', function () {
                 await executeServerCommand('review-screenshot', { path: `/tmp/task-workspace-${width}-${theme}.png` });
             }
         }
+        const current = items[0]!;
+        const push = (title: string, time: string) => bus.dispatch('worktracker/work_item/updated', {
+            work_item: { ...current, title, updated_at: time },
+        });
+        push('Уточнить адрес', '2026-01-02T00:00:00Z');
+        await waitUntil(() => content.querySelector('[data-restore-title]') !== null, 'restore action missing');
+        expect(qs(content, '[data-restore-title]').title).to.equal(current.title);
+        expect(getComputedStyle(qs(content, 'platform-field[heading]')).backgroundColor).not.to.equal('rgba(0, 0, 0, 0)');
+        await setViewport({ width: 390, height: 900 });
+        for (const theme of ['light', 'dark']) {
+            document.documentElement.dataset.theme = theme;
+            await nextFrame();
+            const restore = qs(content, '[data-restore-title]');
+            expect(qs(shadow(restore), 'button').innerText.trim()).to.equal('Вернуть название');
+            const rect = restore.getBoundingClientRect();
+            expect(rect.left).to.be.at.least(0);
+            expect(rect.right).to.be.at.most(390);
+            expect(rect.height).to.be.greaterThan(0);
+            await executeServerCommand('review-screenshot', { path: `/tmp/task-changed-${theme}.png` });
+        }
+        push('Устаревшая версия', current.updated_at);
+        await nextFrame();
+        expect((title as HTMLTextAreaElement).value).to.equal('Уточнить адрес');
+        qs(content, 'platform-field[heading]').dispatchEvent(new CustomEvent('change', { detail: { value: 'Мой черновик' } }));
+        push('Правка коллеги', '2026-01-03T00:00:00Z');
+        await nextFrame();
+        expect((title as HTMLTextAreaElement).value).to.equal('Мой черновик');
+        expect(content.querySelector('[data-restore-title]')).to.equal(null);
         const escape = () => new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true });
         title.dispatchEvent(escape());
         await nextFrame();

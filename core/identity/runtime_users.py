@@ -25,10 +25,10 @@ def _clean_roles(roles: Sequence[str]) -> list[str]:
 
 
 def _dual_write_runtime_authz(*, user_id: str, attributes: JsonObject) -> bool:
-    """Share visitor — AuthN only; ACL живёт на ``flow_ui_share``, не company#member."""
+    """Права посетителей задаёт публикация. Гость не входит в состав компании."""
     if not is_openfga_user_subject_id(user_id):
         return False
-    return attributes.get("kind") != "flow_ui_share_viewer"
+    return attributes.get("kind") not in ("flow_ui_share_viewer", "embed_session_guest")
 
 
 async def ensure_persisted_runtime_user(

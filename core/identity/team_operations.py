@@ -80,12 +80,16 @@ class TeamResolveUserArgs(StrictBaseModel):
 
 
 async def team_members(
-    company: Company, search: TeamResolveUserArgs | None = None,
+    company: Company, search: TeamResolveUserArgs | None = None, *, user_id: str | None = None,
 ) -> list[TeamMemberResponse]:
     needle = search.query.casefold() if search is not None else ""
-    users_by_id = await User.get_many(list(company.members.keys()))
+    if user_id is not None and user_id not in company.members:
+        return []
+    ids = list(company.members) if user_id is None else [user_id]
+    users_by_id = await User.get_many(ids)
     members: list[TeamMemberResponse] = []
-    for member_user_id, roles in company.members.items():
+    for member_user_id in ids:
+        roles = company.members[member_user_id]
         member_user = users_by_id.get(member_user_id)
         if member_user is None:
             continue

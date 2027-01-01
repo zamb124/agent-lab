@@ -119,6 +119,12 @@ class SyncClient:
         items = require_json_array(value, label)
         return [require_json_object(item, f"{label}[{index}]") for index, item in enumerate(items)]
 
+    async def locate_message(self, channel_id: str, message_id: str) -> JsonObject:
+        raw = await self._http.get(
+            "sync", f"{_API}/channels/{quote(channel_id, safe='')}/messages/{quote(message_id, safe='')}/address",
+        )
+        return require_json_object(raw, "sync.locate_message")
+
     async def list_messages(
         self,
         channel_id: str | SyncListMessagesArgs,

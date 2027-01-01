@@ -103,6 +103,7 @@ export const stockScanAdhocCommitOp = createAsyncOp<StockTransfer>({
 
 export const stockPutawaySuggestOp = createAsyncOp<StockPutawaySuggestResponse>({
     name: 'stock/putaway_suggest',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 15_000,

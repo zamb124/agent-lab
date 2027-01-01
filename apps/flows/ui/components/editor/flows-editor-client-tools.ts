@@ -23,7 +23,9 @@ export const FLOWS_EDITOR_CLIENT_TOOL_NAMES: readonly string[] = [
     'flows_list_nodes',
     'flows_read_context',
     'flows_patch_node',
+    'flows_patch_flow',
 ];
+const nodeTools = FLOWS_EDITOR_CLIENT_TOOL_NAMES.filter(name => name !== 'flows_patch_flow');
 
 function asStringList(value: unknown): string[] {
     if (!Array.isArray(value)) return [];
@@ -134,7 +136,12 @@ export function createFlowsEditorClientTools(
         return okResult(toolCallId, JSON.stringify({ node_id: nodeId, upstream, downstream }));
     };
 
-    return browserEditorTools(() => current() ? FLOWS_EDITOR_CLIENT_TOOL_NAMES : [], (call, taskId, signal) => {
+    const available = () => {
+        const scope = current();
+        if (!scope) return [];
+        return scope.nodeId || !editor.state.flowConfig ? nodeTools : FLOWS_EDITOR_CLIENT_TOOL_NAMES;
+    };
+    return browserEditorTools(available, (call, taskId, signal) => {
         const context = current();
         if (!context) throw new Error('The graph editor is no longer open.');
         if (!call.name.startsWith('flows_editor_')) return draft(call, taskId, signal);

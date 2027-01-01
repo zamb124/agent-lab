@@ -11,9 +11,7 @@ from oxyde import Field as DbField
 from oxyde import atomic, execute_raw
 from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from apps.flows.src.models.enums import CodeMode
 from apps.flows.src.models.tool_reference import ToolReference
-from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.context.context import require_active_company
 from core.files.file_ref import FileRef
 from core.logging import get_logger
@@ -28,11 +26,6 @@ _FRONTMATTER_RE = re.compile(
     r"\A---\s*\n(?P<frontmatter>.*?)\n---\s*\n(?P<body>.*)\Z",
     re.DOTALL,
 )
-_EMPTY_OBJECT_SCHEMA: JsonObject = {
-    "type": "object",
-    "properties": {},
-    "additionalProperties": False,
-}
 
 
 class AgentSkillIndexEntry(StrictBaseModel):
@@ -161,8 +154,8 @@ class AgentSkill(CompanyScopedModel):
         expected = type(self).skill_row_id_for_active_company(self.agent_skill_id)
         if self.company_id == "" or self.agent_skill_row_id != expected:
             raise ValueError("agent_skill_row_id does not match the active company")
-        await self._validate_tool_refs(self.tool_refs)
-        await self._validate_depends_on_exist(self.depends_on)
+        _ = await self.resolve_tool_refs(self.tool_refs)
+        await self.validate_dependencies()
 
     def to_index_entry(self) -> AgentSkillIndexEntry:
         return AgentSkillIndexEntry(
@@ -214,30 +207,20 @@ class AgentSkill(CompanyScopedModel):
             raise LookupError(f"AgentSkill not found: {agent_skill_id}")
         return skill
 
-    @classmethod
-    async def _validate_depends_on_exist(cls, depends_on: list[str]) -> None:
-        for dep_id in depends_on:
-            dep = await cls.get(cls.skill_row_id_for_active_company(dep_id))
+    async def validate_dependencies(self) -> None:
+        for dep_id in self.depends_on:
+            dep = await self.get(self.skill_row_id_for_active_company(dep_id))
             if dep is None:
                 raise ValueError(f"depends_on AgentSkill not found: {dep_id}")
 
-    @classmethod
-    async def _validate_tool_refs(cls, tool_refs: list[ToolReference]) -> None:
-        builtins = builtin_tool_ids()
-        for tool_ref in tool_refs:
-            if tool_ref.code is not None and tool_ref.code.strip():
-                continue
-            if tool_ref.code_mode == CodeMode.MCP_TOOL:
-                continue
-            if tool_ref.tool_id in builtins:
-                continue
-            catalog_tool = await ToolReference.objects.filter(
-                tool_row_id=ToolReference.row_id_for_active_company(tool_ref.tool_id)
-            ).get_or_none()
-            if catalog_tool is None:
-                raise ValueError(
-                    f"tool_refs tool_id not found in catalog or builtins: {tool_ref.tool_id}"
-                )
+    @staticmethod
+    async def resolve_tool_refs(tool_refs: list[ToolReference]) -> set[str]:
+        documents: list[JsonValue] = [ref.selection_payload() for ref in tool_refs]
+        selected = await ToolReference.embed_selections(documents)
+        tool_refs[:] = [ToolReference.model_validate(doc) for doc in documents]
+        for ref in tool_refs:
+            _ = ref.effective_parameters_schema()
+        return selected
 
     @classmethod
     async def create(cls, payload: Self) -> Self:
@@ -291,21 +274,6 @@ class AgentSkill(CompanyScopedModel):
             skill = await cls.require_by_agent_skill_id(normalized)
             entries.append(skill.to_index_entry())
         return entries
-
-    @classmethod
-    async def import_skill_md(
-        cls,
-        markdown: str,
-        *,
-        agent_skill_id: str | None = None,
-        persist: bool = True,
-    ) -> AgentSkill:
-        parsed = parse_skill_md(markdown, agent_skill_id=agent_skill_id)
-        if persist:
-            return await AgentSkill.create(parsed)
-        await cls._validate_tool_refs(parsed.tool_refs)
-        await cls._validate_depends_on_exist(parsed.depends_on)
-        return parsed
 
 
 def parse_skill_md(markdown: str, *, agent_skill_id: str | None = None) -> AgentSkill:
@@ -375,16 +343,7 @@ def _parse_allowed_tools(raw: JsonValue | None) -> list[ToolReference]:
     if raw is None:
         return []
     tool_ids = _parse_string_list(raw, field_name="allowed-tools")
-    refs: list[ToolReference] = []
-    for tool_id in tool_ids:
-        refs.append(
-            ToolReference(
-                tool_id=tool_id,
-                description=f"Skill-bound tool {tool_id}",
-                parameters_schema=dict(_EMPTY_OBJECT_SCHEMA),
-            )
-        )
-    return refs
+    return [ToolReference(tool_id=tool_id) for tool_id in tool_ids]
 
 
 class AgentSkillListPayload(StrictBaseModel):

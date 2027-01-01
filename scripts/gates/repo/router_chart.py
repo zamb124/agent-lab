@@ -86,9 +86,10 @@ def check_router_tokens(chart: Path) -> None:
         require(result.returncode != 0 and b"Router requires" in result.stderr, "Helm принял неверную пару токенов")
 
 
-def check(chart: Path, accelerator: str | None) -> None:
+def check(chart: Path, accelerator: str | None, *, dedicated: bool = False) -> None:
     local = accelerator is not None
-    print(f"Router · Inference {accelerator or 'off'}")
+    delivery = accelerator == "cpu" or dedicated
+    print(f"Router · Inference {accelerator or 'off'} · dedicatedApplications={dedicated}")
     placement: list[str] = []
     if accelerator == "cpu":
         placement = subprocess.check_output(
@@ -115,7 +116,9 @@ def check(chart: Path, accelerator: str | None) -> None:
             "--set",
             "inference.embeddingUseBf16=false",
             *(["--set", "router.receiptSecretName=delivery-db,router.identitySecretName=identity-db",
-               "--set", "openfga.storeId=store,openfga.authorizationModelId=model"] if accelerator == "cpu" else []),
+               "--set", "router.publicationSecretName=publication",
+               "--set", "openfga.storeId=store,openfga.authorizationModelId=model"] if delivery else []),
+            "--set", f"router.dedicatedApplications={str(dedicated).lower()}",
             *placement,
         ],
     )
@@ -128,6 +131,9 @@ def check(chart: Path, accelerator: str | None) -> None:
         ("NetworkPolicy", "inference-router-only"),
     ):
         require((key in manifests) == local, f"Неверный состав ресурсов {key}")
+    readers = {"router", "router-applications"} if dedicated else {"router"}
+    for kind in ("Service", "Deployment"):
+        require(((kind, "router-applications") in manifests) == dedicated, f"Неверный состав {kind} Router")
     envs: dict[str, dict[str, object]] = {}
     holders: dict[str, set[str]] = {}
     for (kind, name), spec in manifests.items():
@@ -153,6 +159,10 @@ def check(chart: Path, accelerator: str | None) -> None:
                 if claim == "inference-model-cache":
                     require(name == "inference", f"Тома моделей есть у {name}")
         for container in entries(workload, "containers"):
+            if name in readers:
+                probe = section(container, "readinessProbe", "httpGet")
+                require(probe.get("path") == ("/ready/applications" if name == "router-applications" else "/ready"),
+                        "Готовность опубликованных подключений не должна зависеть от Frontend")
             for entry in entries(container, "env"):
                 field = identifier(entry)
                 if "valueFrom" in entry:
@@ -164,12 +174,13 @@ def check(chart: Path, accelerator: str | None) -> None:
                     require(entry.get("value") == "http://router:8030", f"Обход готовности Router в {name}")
                 if field == "ROUTER_INFERENCE_URL":
                     require(local and name == "router", f"Прямой адрес Inference в {name}")
-                if name in {"router", "inference", "frontend", "flows"}:
+                if name in readers | {"inference", "frontend", "flows"}:
                     values = envs.setdefault(name, {})
                     require(field not in values, f"Повтор {name}.{field}")
                     values[field] = entry.get("value")
     require(
-        holders.get("router-control-token") == {"router", "frontend"}, "Нарушена граница допуска"
+        holders.get("router-control-token") == {"router", "frontend"},
+        "Нарушена граница допуска",
     )
     speech_keys = {"stt-cloud-ru-api-key", "tts-cloud-ru-api-key"}
     require({key for key in holders if key.startswith(("stt-", "tts-"))} == speech_keys, "Неверный набор ключей речи")
@@ -187,12 +198,10 @@ def check(chart: Path, accelerator: str | None) -> None:
         ("router-warmup-private-key", {"inference"}), ("router-warmup-public-key", {"router"}),
     ):
         require(holders.get(key, set()) == (allowed if local else set()), f"Нарушена изоляция {key}")
-    require("router" in holders.get("execution-token-public-key", set()), "Проверка подписи Router")
+    require(holders.get("execution-token-public-key", set()) & readers == {"router"},
+            "Неверная область проверки внутренних подписей Router")
     for key in ("execution-token-private-key", "auth-jwt-secret", "secrets-encryption-key"):
-        require(not holders.get(key, set()).intersection({"inference", "router"}), f"Избыточные права {key}")
-    service = manifests["Service", "router"]
-    require(service["type"] == "ClusterIP", "Router должен быть внутренним")
-    require(not service.get("publishNotReadyAddresses"), "Router принимает трафик до допуска")
+        require(not holders.get(key, set()).intersection(readers | {"inference"}), f"Избыточные права {key}")
     for name in ("frontend", "flows"):
         require(
             envs[name]["SERVER__ROUTER_SERVICE_URL"] == "http://router:8030", f"Нет Router в {name}"
@@ -203,33 +212,51 @@ def check(chart: Path, accelerator: str | None) -> None:
     else:
         require("nodeSelector" not in gateway, "Router должен допускать автоматическое размещение")
     router = envs["router"]
-    delivery = accelerator == "cpu"
+    for key, owners_for_key in (
+        ("router-publication-key", readers | {"frontend"}), ("router-publication-previous-key", readers),
+    ):
+        require(holders.get(key, set()) == (owners_for_key if delivery else set()), f"Ошибка изоляции {key}")
     revision = router.get("ROUTER_CATALOG_REVISION")
     require(bool(revision) == delivery and revision == envs["frontend"].get("ROUTER_CATALOG_REVISION"),
             "Публикация каталога и Router должны использовать одну ревизию")
     for owner, values in envs.items():
-        require(owner in {"frontend", "router"} or "ROUTER_CATALOG_REVISION" not in values,
+        require(owner in readers | {"frontend"} or "ROUTER_CATALOG_REVISION" not in values,
                 f"Лишний доступ к ревизии каталога у {owner}")
     for key, holder in (
         ("router-identity-dsn", "router"), ("router-identity-private-key", "router"),
         ("router-identity-public-key", "frontend"),
     ):
-        require(holders.get(key, set()) == ({holder} if delivery else set()), f"Ошибка изоляции {key}")
+        expected = readers if key == "router-identity-dsn" else {holder}
+        require(holders.get(key, set()) == (expected if delivery else set()), f"Ошибка изоляции {key}")
     if delivery:
         for field in ("OPENFGA__STORE_ID", "OPENFGA__AUTHORIZATION_MODEL_ID", "OPENFGA__API_URL"):
             require(bool(router.get(field)) and router[field] == envs["frontend"][field], f"Ошибка привязки {field}")
     require(("ROUTER_RECEIPT_DSN" in router) == delivery, "Ошибка настройки доставки квитанций")
-    for key in ("router-receipt-dsn", "router-receipt-private-key", "router-receipt-previous-public-key"):
-        require(holders.get(key, set()) == ({"router"} if delivery else set()),
+    for key in ("router-receipt-dsn", "router-receipt-private-key", "router-receipt-previous-public-key",
+                "router-receipt-previous-private-key"):
+        require(holders.get(key, set()) == (readers if delivery else set()),
                 "Ошибка изоляции доступа к квитанциям")
-    require(
-        router["ROUTER_CONTROL_URL"] == "http://frontend:8002/frontend/api/internal/router",
-        "Ошибка адреса допуска",
-    )
+    require(router["ROUTER_CONTROL_URL"] == "http://frontend:8002/frontend/api/internal/router",
+            "Ошибка адреса допуска")
+    for reader in readers:
+        service = manifests["Service", reader]
+        require(service["type"] == "ClusterIP" and not service.get("publishNotReadyAddresses")
+                and section(service, "selector") == {"app": reader}, f"Небезопасный адрес {reader}")
+        spec = manifests["Deployment", reader]
+        require(section(spec, "template", "metadata", "labels").get("app") == reader,
+                f"Селектор не соответствует {reader}")
+    if dedicated:
+        isolated = envs["router-applications"]
+        require(manifests["Deployment", "router-applications"]["replicas"] == 2, "Нужно две реплики приложений")
+        for field in ("ROUTER_CATALOG_REVISION", "OPENFGA__STORE_ID", "OPENFGA__AUTHORIZATION_MODEL_ID", "OPENFGA__API_URL"):
+            require(isolated[field] == router[field], f"Разные настройки реплик {field}")
+        for field in ("ROUTER_CONTROL_URL", "ROUTER_CONTROL_TOKEN", "ROUTER_INFERENCE_URL", "ROUTER_INFERENCE_TOKEN",
+                      "ROUTER_IDENTITY_PRIVATE_KEY", "ROUTER_PERMIT_PRIVATE_KEY", "ROUTER_INTENT_PUBLIC_KEY"):
+            require(field not in isolated, f"Ненужный доступ в автономном режиме {field}")
     if not local:
         return
     warmup = manifests["Service", "router-warmup"]
-    require(warmup == {**service, "publishNotReadyAddresses": True}, "Неверная маршрутизация прогрева")
+    require(warmup == {**manifests["Service", "router"], "publishNotReadyAddresses": True}, "Неверная маршрутизация прогрева")
     require(envs["inference"]["SERVER__ROUTER_SERVICE_URL"] == "http://router-warmup:8030",
             "Прогрев зависит от готовности Frontend")
     require(router["ROUTER_INFERENCE_URL"] == "http://inference:8014", "Ошибка адреса исполнения")
@@ -302,3 +329,15 @@ if __name__ == "__main__":
     check_router_tokens(Path(sys.argv[1]))
     for device in ("cuda", "cpu", None):
         check(Path(sys.argv[1]), device)
+    check(Path(sys.argv[1]), None, dedicated=True)
+    check(Path(sys.argv[1]), "cpu", dedicated=True)
+    for invalid_config in (
+        "router.dedicatedApplications=true,inference.enabled=false",
+        "router.publicationSecretName=sealed",
+        "router.applicationOnly=true",
+    ):
+        rendered = subprocess.run(
+            ["helm", "template", "invalid", sys.argv[1], "--set", f"image.tag=lint,{invalid_config}"],
+            capture_output=True,
+        )
+        require(rendered.returncode != 0, "Helm принял неполную конфигурацию Router")

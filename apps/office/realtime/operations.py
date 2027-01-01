@@ -17,6 +17,7 @@ from pydantic import Field
 
 from apps.office.config import get_office_settings
 from apps.office.di import Di
+from apps.office.events import publish_entry_changed
 from apps.office.models.api import (
     OfficeCatalogCreateRequest,
     OfficeCatalogDetailResponse,
@@ -1022,6 +1023,7 @@ async def op_catalogs_create(
         )
     except ValueError as exc:
         raise_not_found(exc, str(exc))
+    await publish_entry_changed(scope, "catalog", catalog.catalog_id)
     return await _build_catalog_detail_response(
         di,
         catalog=catalog,
@@ -1125,6 +1127,7 @@ async def op_catalogs_update(
             updated,
             company_visible=payload.company_visible,
         )
+    await publish_entry_changed(scope, "catalog", updated.catalog_id)
     return await _build_catalog_detail_response(
         di,
         catalog=updated,
@@ -1176,6 +1179,7 @@ async def op_catalogs_remove(
     if not deleted:
         raise WsCommandError("not_found", "Catalog not found", error_code='not_found')
     await di.office_access_service.sync_catalog_deleted(payload.catalog_id)
+    await publish_entry_changed(scope, "catalog", payload.catalog_id)
 
 
 async def op_catalogs_rag_enable(
@@ -1188,11 +1192,13 @@ async def op_catalogs_rag_enable(
     scope = await namespace_scope(di)
     await _require_catalog_admin(di, payload.catalog_id, scope.user_id)
     try:
-        return await di.catalog_rag_index_service.enable(payload.catalog_id)
+        result = await di.catalog_rag_index_service.enable(payload.catalog_id)
     except ServiceClientError as exc:
         raise_from_service_client("rag", exc)
     except ValueError as exc:
         raise_from_catalog_rag_value_error(exc)
+    await publish_entry_changed(scope, "catalog", payload.catalog_id)
+    return result
 
 
 async def op_catalogs_rag_disable(
@@ -1210,6 +1216,7 @@ async def op_catalogs_rag_disable(
         raise_from_service_client("rag", exc)
     except ValueError as exc:
         raise_from_catalog_rag_value_error(exc)
+    await publish_entry_changed(scope, "catalog", payload.catalog_id)
     return OfficeCatalogRagIndexDisableResponse()
 
 
@@ -1223,9 +1230,11 @@ async def op_catalogs_rag_rebuild(
     scope = await namespace_scope(di)
     await _require_catalog_admin(di, payload.catalog_id, scope.user_id)
     try:
-        return await di.catalog_rag_index_service.rebuild_catalog(payload.catalog_id)
+        result = await di.catalog_rag_index_service.rebuild_catalog(payload.catalog_id)
     except ValueError as exc:
         raise_from_catalog_rag_value_error(exc)
+    await publish_entry_changed(scope, "catalog", payload.catalog_id)
+    return result
 
 
 async def op_catalogs_rag_status(
@@ -1536,6 +1545,7 @@ async def op_documents_create_from_file(
         except ValueError as exc:
             raise_from_catalog_rag_value_error(exc)
         category, office_type = _record_meta(row)
+        await publish_entry_changed(scope, "document", row.file_id, counts_changed=True)
         return OfficeDocumentCreateResponse(
             file_id=row.file_id,
             catalog_id=resolved_catalog_id,
@@ -1566,6 +1576,7 @@ async def op_documents_create_from_file(
         raise_from_service_client("rag", exc)
     except ValueError as exc:
         raise_from_catalog_rag_value_error(exc)
+    await publish_entry_changed(scope, "document", row.file_id, counts_changed=True)
     return OfficeDocumentCreateResponse(
         file_id=row.file_id,
         catalog_id=row.catalog_id,
@@ -1662,6 +1673,7 @@ async def op_documents_empty(
     )
     if meta.catalog_id is None:
         raise WsCommandError("internal", "document was not placed in a catalog", error_code="internal")
+    await publish_entry_changed(scope, "document", meta.file_id, counts_changed=True)
     return OfficeDocumentCreateResponse(
         file_id=meta.file_id,
         catalog_id=meta.catalog_id,
@@ -1771,6 +1783,7 @@ async def _apply_document_bytes_mutation(
             content_type=meta.content_type or "application/octet-stream",
             expected_checksum=meta.checksum,
         )
+        await publish_entry_changed(scope, "document", row.file_id)
         return OfficeDocumentMutationResponse(
             file_id=row.file_id,
             checksum=updated.checksum,
@@ -1857,6 +1870,7 @@ async def op_documents_rename(
         conflict="fail",
         namespace=scope.namespace,
     )
+    await publish_entry_changed(scope, "document", payload.file_id)
     return OfficeDocumentRenameResponse(file_id=updated.file_id, title=document_title(updated))
 
 
@@ -1887,6 +1901,7 @@ async def op_documents_remove(
         user_id=scope.user_id,
         payload={},
     )
+    await publish_entry_changed(scope, "document", payload.file_id, counts_changed=True)
 
 
 async def op_documents_deleted_list(
@@ -1933,6 +1948,7 @@ async def op_documents_restore(
     except ValueError as exc:
         raise_from_catalog_rag_value_error(exc)
     restored = await records_to_items([row], di.catalog_rag_index_service)
+    await publish_entry_changed(scope, "document", payload.file_id, counts_changed=True)
     return restored[0]
 
 
@@ -1953,6 +1969,7 @@ async def op_documents_permanent_remove(
     except ValueError as exc:
         raise_from_catalog_rag_value_error(exc)
     await _purge_document(di, row)
+    await publish_entry_changed(scope, "document", payload.file_id)
 
 
 async def _document_snapshots(row: FileRecord, *, limit: int | None) -> list[OfficeDocumentRevision]:
@@ -2018,6 +2035,7 @@ async def op_documents_move(
     except ValueError as exc:
         raise_from_catalog_rag_value_error(exc)
     moved_items = await records_to_items([moved], di.catalog_rag_index_service)
+    await publish_entry_changed(scope, "document", payload.file_id, counts_changed=True)
     return moved_items[0]
 
 
@@ -2077,6 +2095,7 @@ async def op_documents_copy(
         created,
         owner_user_id=scope.user_id,
     )
+    await publish_entry_changed(scope, "document", created.file_id, counts_changed=True)
     return OfficeDocumentCreateResponse(
         file_id=created.file_id,
         catalog_id=_binding_catalog_id(created),

@@ -22,7 +22,6 @@ from core.ai.providers import (
     ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
 )
-from core.clients.redis_client import RedisClient, RedisOperationError
 from core.config.llm_openai_compat import (
     llm_provider_block,
     provider_is_configured_for_free_pool,
@@ -33,6 +32,7 @@ from core.config.models import FreeProviderQuota, LLMConfig, ZeroSpendApproval
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company
+from core.models.router_free_observation import RouterFreeObservation
 from core.models.router_operation import RouterOperation
 from core.utils.time import Instant, UTCInput, utcnow
 
@@ -50,10 +50,6 @@ def _proof_ttl(llm: LLMConfig) -> int:
     return min(llm.platform_free_pool.cache_ttl_seconds, 300)
 
 
-def _proof_key(llm: LLMConfig, provider: str) -> str:
-    return f"{FREE_STATUS_PREFIX}:proof:{free_connection_revision(llm, provider)}"
-
-
 class _Allowance(StrictBaseModel):
     blocked: StrictBool
     limit: int = Field(strict=True, gt=0, le=2**31 - 1)
@@ -68,13 +64,13 @@ class _Proof(_Allowance):
     observed_at: Instant
 
 
-async def refresh_free_limits(redis: RedisClient, llm: LLMConfig) -> None:
+async def refresh_free_limits(llm: LLMConfig) -> None:
     """Run inside the provider sync lock. A partial response cannot authorize any key."""
     provider = "openrouter"
     connections = free_limit_connections(llm)
     if not connections:
         return
-    key = _proof_key(llm, provider)
+    revision = free_connection_revision(llm, provider)
     start = await RouterOperation.free_observation_time()
     try:
         limits: list[_Limits] = []
@@ -87,7 +83,7 @@ async def refresh_free_limits(redis: RedisClient, llm: LLMConfig) -> None:
                     raise ValueError("Free limits unavailable")
                 limits.append(_Limits.model_validate_json(response.content))
     except (ValueError, HTTPError, OSError):
-        _ = await redis.delete(key)
+        await RouterFreeObservation.record_free_limits(revision, start, None)
         logger.warning("platform_free_models.limits_unavailable", provider=provider)
         return
     # Keys may share an account. Never add their allowances together.
@@ -96,8 +92,7 @@ async def refresh_free_limits(redis: RedisClient, llm: LLMConfig) -> None:
         limit=min(item.limit for item in limits),
         remaining=min(max(0, item.limit - item.used) for item in limits),
     )
-    if not await redis.set(key, proof.model_dump_json(), ttl=_proof_ttl(llm)):
-        raise RedisOperationError("Unable to save Free quota")
+    await RouterFreeObservation.record_free_limits(revision, start, proof.model_dump_json())
 
 
 class FreeSpendConfirmation(StrictBaseModel):
@@ -136,6 +131,8 @@ class FreeSpendPolicy(FreeSpendStatus):
 
     upstream_wait: int = Field(default=0, exclude=True)
     can_automate: bool = Field(exclude=True)
+    approval_id: str | None = Field(default=None, exclude=True)
+    observation: Instant | None = Field(default=None, exclude=True)
 
 
 class FreeSpendError(ValueError):
@@ -190,6 +187,7 @@ def _policy(llm: LLMConfig, provider: str, row: FreeProviderApproval | None) -> 
     identity = [provider, revision, row.change_id if row else None, managed,
                 quota.model_dump() if quota_managed and quota else None]
     return FreeSpendPolicy(
+        approval_id=row.change_id if row else None,
         can_automate=provider == "openrouter" and row is None and not managed,
         version=sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest(),
         managed=managed, key_count=len(resolve_provider_api_keys(llm, provider)) if configured else 0,
@@ -199,7 +197,7 @@ def _policy(llm: LLMConfig, provider: str, row: FreeProviderApproval | None) -> 
 
 
 async def _observe_limits(
-    llm: LLMConfig, policies: dict[str, FreeSpendPolicy], redis: RedisClient, *, operation_id: str | None = None,
+    llm: LLMConfig, policies: dict[str, FreeSpendPolicy], *, operation_id: str | None = None,
 ) -> None:
     configured = [p for p, policy in policies.items() if policy.key_count]
     if not configured:
@@ -209,7 +207,7 @@ async def _observe_limits(
     provider = "openrouter"
     if provider not in configured or not free_limit_connections(llm):
         return
-    raw = await redis.get(_proof_key(llm, provider))
+    raw = await RouterFreeObservation.read_free_limits(free_connection_revision(llm, provider))
     if not raw:
         return
     try:
@@ -221,6 +219,7 @@ async def _observe_limits(
     if proof.remaining > proof.limit or not proof.observed_at <= now < expires:
         return
     policy = policies[provider]
+    policy.observation = proof.observed_at
     # Billing holds the provider lock at final admission. Include concurrent
     # operations since the GET started but never count this operation twice.
     reserved = await RouterOperation.count_free_since(provider, proof.observed_at, exclude=operation_id)
@@ -238,16 +237,16 @@ async def _observe_limits(
             )
 
 
-async def free_spend_policies(llm: LLMConfig, redis: RedisClient) -> dict[str, FreeSpendPolicy]:
+async def free_spend_policies(llm: LLMConfig) -> dict[str, FreeSpendPolicy]:
     providers = PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
     rows = await FreeProviderApproval.get_many([p for p in providers if p not in llm.platform_free_pool.zero_spend])
     policies = {p: _policy(llm, p, rows.get(p)) for p in providers}
-    await _observe_limits(llm, policies, redis)
+    await _observe_limits(llm, policies)
     return policies
 
 
 async def lock_free_spend_policy(
-    llm: LLMConfig, provider: str, *, redis: RedisClient, operation_id: str | None = None,
+    llm: LLMConfig, provider: str, *, operation_id: str | None = None,
 ) -> FreeSpendPolicy:
     """Read after the company lock, inside the admission transaction."""
     if provider == "openrouter" and provider not in llm.platform_free_pool.zero_spend:
@@ -255,7 +254,7 @@ async def lock_free_spend_policy(
         _ = await Company.lock_by_id(SYSTEM_COMPANY_ID, shared=True)
     row = None if provider in llm.platform_free_pool.zero_spend else await FreeProviderApproval.lock_by_provider(provider, editing=False)
     policy = _policy(llm, provider, row)
-    await _observe_limits(llm, {provider: policy}, redis, operation_id=operation_id)
+    await _observe_limits(llm, {provider: policy}, operation_id=operation_id)
     return policy
 
 

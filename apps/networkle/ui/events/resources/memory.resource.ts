@@ -13,6 +13,7 @@ import { createAsyncOp } from '@platform/lib/events/index.js';
 
 export const memoryRecallOp = createAsyncOp({
     name: 'networkle/recall_memory',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 12_000,
@@ -22,6 +23,7 @@ export const memoryRecallOp = createAsyncOp({
 
 export const memoryCatalogOp = createAsyncOp({
     name: 'networkle/memory_catalog',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 12_000,
@@ -58,6 +60,7 @@ export const memoryWithdrawOp = createAsyncOp({
 
 export const memoryReadOp = createAsyncOp({
     name: 'networkle/memory_read',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 12_000,

@@ -221,7 +221,7 @@ class TestSchedulingTools:
         self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Tool schedule_one_time_task создает задачу."""
-        tool = await di.tool_registry.materialize({"tool_id": "schedule_one_time_task"})
+        tool = di.tool_registry.require_builtin("schedule_one_time_task")
         state = scheduled_state
         run_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=2)).isoformat()
         result = await tool.run(
@@ -244,7 +244,7 @@ class TestSchedulingTools:
         self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Tool schedule_cron_task создает периодическую задачу."""
-        tool = await di.tool_registry.materialize({"tool_id": "schedule_cron_task"})
+        tool = di.tool_registry.require_builtin("schedule_cron_task")
         state = scheduled_state
         result = await tool.run(
             {
@@ -267,7 +267,7 @@ class TestSchedulingTools:
         self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Tool schedule_interval_task создает интервальную задачу."""
-        tool = await di.tool_registry.materialize({"tool_id": "schedule_interval_task"})
+        tool = di.tool_registry.require_builtin("schedule_interval_task")
         state = scheduled_state
         result = await tool.run(
             {"interval_minutes": 60, "content_type": "message", "content": "Hourly check"}, state
@@ -282,8 +282,8 @@ class TestSchedulingTools:
         self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Tool list_scheduled_tasks показывает задачи."""
-        schedule_tool = await di.tool_registry.materialize({"tool_id": "schedule_one_time_task"})
-        list_tool = await di.tool_registry.materialize({"tool_id": "list_scheduled_tasks"})
+        schedule_tool = di.tool_registry.require_builtin("schedule_one_time_task")
+        list_tool = di.tool_registry.require_builtin("list_scheduled_tasks")
         state = scheduled_state
         run_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=3)).isoformat()
         _ = await schedule_tool.run(
@@ -302,8 +302,8 @@ class TestSchedulingTools:
         self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Tool cancel_scheduled_task отменяет задачу."""
-        schedule_tool = await di.tool_registry.materialize({"tool_id": "schedule_one_time_task"})
-        cancel_tool = await di.tool_registry.materialize({"tool_id": "cancel_scheduled_task"})
+        schedule_tool = di.tool_registry.require_builtin("schedule_one_time_task")
+        cancel_tool = di.tool_registry.require_builtin("cancel_scheduled_task")
         state = scheduled_state
         run_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=4)).isoformat()
         _ = await schedule_tool.run(
@@ -321,7 +321,7 @@ class TestSchedulingTools:
         self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Можно запланировать вызов tool."""
-        tool = await di.tool_registry.materialize({"tool_id": "schedule_one_time_task"})
+        tool = di.tool_registry.require_builtin("schedule_one_time_task")
         state = scheduled_state
         run_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=5)).isoformat()
         result = await tool.run(

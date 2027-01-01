@@ -1,5 +1,6 @@
 """Only an editor run collects diagnostics. Never put frames into workflow state."""
 
+from bisect import insort_right
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
@@ -21,8 +22,7 @@ class ExecutionDiagnostics:
         size = len(item.model_dump_json().encode())
         if size <= self._bytes_left:
             self._bytes_left -= size
-            self.failures.append(item)
-            self.failures.sort(key=lambda failure: failure.item_index or 0)
+            insort_right(self.failures, item, key=lambda failure: failure.item_index or 0)
 
 
 active_diagnostics: ContextVar[ExecutionDiagnostics | None] = ContextVar("active_diagnostics", default=None)

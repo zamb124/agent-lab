@@ -131,6 +131,20 @@ describe('Team-only discussion', () => {
         }
         await waitUntil(() => view().comments.length === 2);
         expect(view().comments.map(row => row.comment_id)).to.deep.equal(['older','note']);
+        await view().updateComplete;
+        expect(root.querySelector('[data-remote-change]')).to.equal(null);
+        const text = 'Проверить накладные\nза май.';
+        const incoming = {
+            company_id:'system', work_item_id:'first', comment_id:'new', text, created_at:'2026-03-01T10:01:00Z',
+        };
+        for (const comment of [incoming, incoming, {...incoming, comment_id:'late', created_at:'2026-03-01T09:30:00Z'}]) {
+            bus.dispatch('worktracker/work_item/comment_created', {comment, work_item_id:'first'});
+        }
+        await view().updateComplete;
+        const changes = root.querySelectorAll('.wt-comment-text[data-remote-change]');
+        expect(changes).to.have.length(1);
+        expect(changes[0]?.textContent).to.equal(text);
+        expect(view().comments).to.have.length(4);
     });
 
     it('rejects a late response and foreign rows after switching questions', async () => {

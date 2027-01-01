@@ -6,6 +6,7 @@ import { createAsyncOp } from '@platform/lib/events/index.js';
 
 export const catalogRagSearchOp = createAsyncOp({
     name: 'office/catalog_rag_search',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 12_000,

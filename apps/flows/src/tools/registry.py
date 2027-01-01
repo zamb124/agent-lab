@@ -1,11 +1,4 @@
-"""
-ToolRegistry - реестр инструментов.
-
-Zero-Guess Architecture:
-- Единственная точка создания и получения tools
-- Все tools регистрируются явно
-- Нет ToolFactory - логика перенесена сюда
-"""
+"""Создание инструментов из сохранённых документов и привязка адаптеров SDK."""
 
 from __future__ import annotations
 
@@ -20,10 +13,10 @@ from apps.flows.src.runtime.nodes import NodeConstructor
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.src.tools.builtin_dependencies import BuiltinToolClient
 from apps.flows.src.tools.code_tool import CodeTool
-from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.src.tools.materialize import ToolMaterializeInput
 from apps.flows.src.tools.mcp_wrapper import MCPTool
 from apps.flows.src.tools.node_wrapper import NodeAsToolWrapper
+from apps.flows.src.tools.programs import direct_operation
 from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.logging import get_logger
@@ -33,15 +26,7 @@ logger = get_logger(__name__)
 
 
 class ToolRegistry:
-    """
-    Реестр инструментов.
-
-    Единая точка для:
-    - Регистрации builtin tools
-    - Создания тулов из конфигов с полем code
-    - Создания node-as-tool wrappers
-    - Получения tools по имени
-    """
+    """Реестр хранит общие операции. Каждый вызов materialize создаёт локальную привязку."""
 
     def __init__(
         self,
@@ -194,69 +179,32 @@ class ToolRegistry:
         if ref.code_mode == CodeMode.MCP_TOOL:
             return await self._create_mcp_tool(ref)
 
-        tid = ref.tool_id
-        has_inline_code = bool(ref.code and ref.code.strip())
-
-        if not has_inline_code and tid in builtin_tool_ids():
-            tool = self.require_builtin(tid)
-            if not ref.params:
-                return tool
-            if not isinstance(tool, FunctionTool):
-                raise ValueError(f"Builtin {tid} does not accept settings")
-            return tool.with_defaults(ref.params)
-
-        if tid and not has_inline_code and not tid.startswith("mcp:"):
-            stored = await ToolReference.get(ToolReference.row_id_for_active_company(tid))
-            if stored is None:
-                raise ValueError(
-                    f"Tool '{tid}': no inline code in config and no template in tool_repository"
-                )
-            stored_payload = model_json_object(stored, "ToolReference", exclude_none=True)
-            override_payload = model_json_object(
-                ref,
-                "ToolReference",
-                exclude_unset=True,
-                exclude_none=True,
-            )
-            ref = ToolReference.model_validate({**stored_payload, **override_payload})
-            has_inline_code = bool(ref.code and ref.code.strip())
-            if not has_inline_code:
-                raise ValueError(f"Tool '{tid}': tool_repository template has no non-empty code field")
-
-        if has_inline_code:
-            return self._create_code_tool_from_config(ref)
-
-        raise ValueError(f"Tool config requires 'node_type' or 'code' field: {ref.tool_id}")
+        if ref.code is None and ref.tool_id in builtin_tool_ids():
+            operation = self.require_builtin(ref.tool_id)
+            if not operation.listed_in_platform_tool_docs:
+                return operation
+        return self._create_code_tool_from_config(ref)
 
     async def materialize_many(self, tool_refs: Sequence[str | ToolMaterializeInput]) -> list[BaseTool]:
         return [await self.materialize(ref) for ref in tool_refs]
 
     def _create_code_tool_from_config(self, config: ToolReference) -> BaseTool:
-        """
-        Создает CodeTool из dict-конфига (поле code).
-
-        Аргументы:
-            config: {
-                "tool_id": "my_tool",
-                "description": "...",
-                "parameters_schema": {"type": "object", "properties": {...}, "required": [...]},
-                "code": "def run(args, state): ..."
-            }
-
-        Возвращает:
-            CodeTool (только для списка ноды; в глобальный реестр не кладём, иначе
-            тулы с тем же именем затеняют встроенные FunctionTool между тестами/flow).
-        """
+        """Имя функции в LLM независимо от цели вызова в исходном коде."""
         tool_id = config.tool_id
         code = config.code
-        if not code:
+        if not code or not code.strip():
             raise ValueError(f"Code tool '{tool_id}' requires 'code' field")
 
+        operation = direct_operation(code, config.language, config.entrypoint)
         tool = CodeTool(
+            direct=self.require_builtin(operation) if operation else None,
+            program_id=config.program_id,
+            tools=config.tools,
+            output_schema=config.output_schema,
+            tags=config.tags,
             sandbox_runner=self._sandbox_runner,
             tool_id=tool_id,
             code=code,
-            title=config.title,
             description=config.description,
             parameters_schema=config.effective_parameters_schema(),
             permission=config.permission,
@@ -265,7 +213,7 @@ class ToolRegistry:
             entrypoint=config.entrypoint,
             resources=config.resources,
         )
-        return tool
+        return tool.with_defaults(config.params) if config.params else tool
 
     async def _create_mcp_tool(self, config: ToolReference) -> BaseTool:
         """

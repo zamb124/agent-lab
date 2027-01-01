@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
-from datetime import timedelta
 from typing import ClassVar
 from urllib.parse import urlparse
 
@@ -12,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from apps.frontend.api.public_session_security import (
     enforce_public_session_issue_rate_limit,
-    generate_embed_session_id,
 )
 from apps.frontend.di import Di
 from core.docs.assistant import (
@@ -21,13 +18,11 @@ from core.docs.assistant import (
     DOCS_ASSISTANT_FLOW_ID,
     DOCS_ASSISTANT_SESSION_ISSUER,
 )
-from core.identity.embed_guest_turns import EMBED_SESSION_ID_METADATA_KEY
-from core.identity.runtime_users import ensure_persisted_runtime_user
+from core.identity.embed_sessions import issue_public_embed_session
 from core.logging import get_logger
 from core.models.embed_models import EmbedConfig, EmbedStatus
 from core.models.identity_models import SYSTEM_COMPANY_ID
-from core.utils.time import Instant, format_instant, utcnow
-from core.utils.tokens import get_token_service
+from core.utils.time import Instant
 from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
@@ -114,38 +109,14 @@ async def issue_public_docs_assistant_session(
     if config.flow_id != DOCS_ASSISTANT_FLOW_ID or config.branch_id != DOCS_ASSISTANT_BRANCH_ID:
         raise WsCommandError("internal", "Widget configuration is corrupt", error_code="internal")
 
-    guest_id = f"docs_guest_{uuid.uuid4().hex}"
-    embed_session_id = generate_embed_session_id()
-    expires_at = utcnow() + timedelta(seconds=body.expires_in_seconds)
-    _ = await ensure_persisted_runtime_user(
+    token, expires_at = await issue_public_embed_session(
         di.authz_service,
-        user_id=guest_id,
-        company_id=SYSTEM_COMPANY_ID,
-        name="Documentation Guest",
-        roles=["guest"],
-        attributes={
-            "kind": "embed_session_guest",
-            "embed_id": embed_id,
-            "embed_flow_id": config.flow_id,
-            "embed_branch_id": config.branch_id,
-            "issued_by": DOCS_ASSISTANT_SESSION_ISSUER,
-            "token_expires_at": format_instant(expires_at),
-            EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
-        },
-    )
-    token = get_token_service().create_embed_session_token(
-        user_id=guest_id,
-        company_id=SYSTEM_COMPANY_ID,
-        roles=["guest"],
-        expires_in=body.expires_in_seconds,
-        metadata={
-            "embed_id": embed_id,
-            "embed_flow_id": config.flow_id,
-            "embed_branch_id": config.branch_id,
-            "allowed_origin": origin,
-            "issued_by": DOCS_ASSISTANT_SESSION_ISSUER,
-            EMBED_SESSION_ID_METADATA_KEY: embed_session_id,
-        },
+        config=config,
+        issuer=DOCS_ASSISTANT_SESSION_ISSUER,
+        origin=origin,
+        ttl=body.expires_in_seconds,
+        guest_prefix="docs_guest",
+        guest_name="Documentation Guest",
     )
     logger.info(
         "public_docs_assistant_session_issued",

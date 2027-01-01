@@ -14,6 +14,7 @@ from apps.flows.src.services.execution_identity import resolve_execution_context
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tasks.task_names import TASK_EXECUTE_SCHEDULED
 from apps.flows.src.tools.base import ToolArguments
+from apps.flows.src.tools.programs import copy_tool
 from core.a2a import task_to_json_dict
 from core.context import reset_context, set_context
 from core.context.job_context import build_job_context
@@ -238,8 +239,11 @@ async def _execute_tool_call_task(
     tool_name: str,
     tool_args: ToolArguments,
 ) -> JsonObject:
-    """Выполняет tool_call task — только инлайн-тулы из tool_repository."""
-    tool = await di.tool_registry.materialize({"tool_id": tool_name})
+    """Выполняет самостоятельную задачу по имени программы из библиотеки."""
+    document = await copy_tool(tool_name)
+    if document is None:
+        raise ValueError(f"Unknown scheduled tool {tool_name!r}")
+    tool = await di.tool_registry.materialize(document)
 
     state = ExecutionState(
         task_id=str(uuid.uuid4()),

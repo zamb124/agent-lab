@@ -73,6 +73,15 @@ export class SyncMessageList extends PlatformElement {
             align-items: stretch;
             gap: var(--space-3);
         }
+        /* The desktop lane reaches the right edge. A left-docked panel can also cover the sidebar. */
+        @media (min-width: 768px) {
+            .scroll {
+                --free-space: max(0px, 100% - 18rem);
+                padding-right: calc(var(--island-page-inset) + min(var(--free-space), var(--platform-drawer-right-inset, 0px)));
+                padding-left: calc(var(--island-page-inset) + clamp(0px,
+                    100% - 100vw + var(--platform-drawer-left-inset, 0px), var(--free-space)));
+            }
+        }
         .unread-jump { margin-block: var(--space-1); }
         .scroll > sync-message-bubble {
             flex: 0 0 auto;

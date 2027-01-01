@@ -465,6 +465,7 @@ async def test_router_identity_login_is_read_only_for_key_and_billing() -> None:
             "SELECT * FROM company_grant_epochs", "SELECT * FROM router_operations",
             "UPDATE api_keys SET paused=true WHERE false", "UPDATE companies SET balance=0 WHERE false",
             "SELECT public.router_key_access('absent', true)", "SELECT * FROM public.router_claim_receipts()",
+            "SELECT * FROM public.router_claim_batch(false)",
         ):
             with pytest.raises(InsufficientPrivilegeError):
                 _ = await client.execute(query)
@@ -501,6 +502,7 @@ async def test_identity_failures_never_reach_planning(
         running_router(router_executable, origin, identity=auth) as (url, _),
         AsyncClient(trust_env=False, timeout=8) as client,
     ):
+        assert (await client.get(url.removesuffix("/v1") + "/ready")).status_code == 503
         result = await client.get(url + "/models", headers={"authorization": f"Bearer {secret}"})
         assert result.status_code == 503
         assert secret not in result.text and record.key_id not in result.text

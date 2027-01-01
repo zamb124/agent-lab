@@ -1,5 +1,9 @@
 //! One authenticated, bounded PostgreSQL connection per independent role and lane.
-use std::{net::IpAddr, sync::Arc, time::Duration};
+use std::{
+    net::IpAddr,
+    sync::{Arc, Weak},
+    time::Duration,
+};
 use tokio::sync::Mutex;
 use tokio_postgres::{
     Client, Config,
@@ -48,6 +52,40 @@ impl Database {
 }
 #[derive(Default)]
 pub(super) struct Connection(Mutex<Option<Arc<Session>>>);
+
+// A company row lock must not block all other application admissions on the
+// same PostgreSQL socket. Keep three active companies apart. Further companies
+// share one overflow connection. PostgreSQL owns all correctness and ordering.
+const DEDICATED: usize = 3;
+
+#[derive(Default)]
+pub(super) struct ClaimLanes {
+    owners: std::sync::Mutex<[Weak<String>; DEDICATED]>,
+    connections: [Connection; DEDICATED + 1],
+}
+
+impl ClaimLanes {
+    /// Hold the returned owner across the DB operation. Cancellation releases
+    /// the assignment automatically, even if PostgreSQL has not replied.
+    pub(super) fn select(&self, company: &str) -> Result<(&Connection, Arc<String>), ()> {
+        let mut owners = self.owners.lock().map_err(|_| ())?;
+        let mut free = None;
+        for (i, slot) in owners.iter().enumerate() {
+            if let Some(owner) = slot.upgrade() {
+                if owner.as_str() == company {
+                    return Ok((&self.connections[i], owner));
+                }
+            } else if free.is_none() {
+                free = Some(i);
+            }
+        }
+        let owner = Arc::new(company.to_owned());
+        if let Some(i) = free {
+            owners[i] = Arc::downgrade(&owner);
+        }
+        Ok((&self.connections[free.unwrap_or(DEDICATED)], owner))
+    }
+}
 
 pub(super) struct Session {
     pub(super) client: Client,
@@ -134,5 +172,22 @@ mod tests {
         ] {
             assert!(database(raw).is_err());
         }
+    }
+
+    #[test]
+    fn claims_share_a_company_lane_until_its_last_inflight_request_leaves() {
+        let lanes = ClaimLanes::default();
+        let (a, first) = lanes.select("company:a").unwrap();
+        let (same, last) = lanes.select("company:a").unwrap();
+        assert!(std::ptr::eq(a, same));
+        drop(first);
+        let (b, _b) = lanes.select("company:b").unwrap();
+        let (c, _c) = lanes.select("company:c").unwrap();
+        let (overflow, _d) = lanes.select("company:d").unwrap();
+        assert!(!std::ptr::eq(a, b) && !std::ptr::eq(b, c) && !std::ptr::eq(a, c));
+        assert!([a, b, c].iter().all(|lane| !std::ptr::eq(*lane, overflow)));
+        assert!(std::ptr::eq(overflow, lanes.select("company:e").unwrap().0));
+        drop(last);
+        assert!(std::ptr::eq(a, lanes.select("company:f").unwrap().0));
     }
 }

@@ -4,6 +4,9 @@
  * через reducer и выставляет multiSelection живыми transition'ами состояния.
  */
 
+import type { FlowsNodeAiHelper } from '../../../../apps/flows/ui/components/editor/flows-node-ai-helper.js';
+import { createFlowsEditorClientTools } from '../../../../apps/flows/ui/components/editor/flows-editor-client-tools.js';
+import { agentFeedback } from '../../../../apps/flows/ui/components/editor/flows-node-draft.js';
 import { asObject } from '../../../../apps/flows/ui/_helpers/flows-resolvers.js';
 import { buildSendMessageBody } from '@platform/lib/a2a/a2a-codec.js';
 import type { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
@@ -65,7 +68,7 @@ describe('flows editor client tools — живой редактор', () => {
     async function mountHelper(kind = 'code') {
         const { bus, getState } = bootstrapFlowsEditor();
         seedEditorWithPositions(bus, kind);
-        const el = await fixture<HTMLElement>(html`
+        const el = await fixture<FlowsNodeAiHelper>(html`
             <flows-node-ai-helper flow-id="flow_editor_ct" branch-id="default" node-id="n1"></flows-node-ai-helper>
         `);
         return { el, bus, getState };
@@ -213,6 +216,56 @@ describe('flows editor client tools — живой редактор', () => {
         expect(q(document, 'platform-confirm-modal[open]')).to.equal(null);
         return qs(document, 'platform-draft-review[active]').renderRoot;
     }
+
+    it('проверяет область, ревизию, ход и состав правки настроек агента', async () => {
+        const { bus, el, getState } = await mountHelper();
+        const editor = el.useOp('flows/editor');
+        const target = { flow_id: 'flow_editor_ct', branch_id: 'base' };
+        const graph = createFlowsEditorClientTools(editor, () => ({ flowId: target.flow_id, branchId: 'default' }), key => key);
+        expect(graph.clientToolNames).to.include('flows_patch_flow');
+        expect(tools(el).clientToolNames).not.to.include('flows_patch_flow');
+        const send = async (name: string, args: Record<string, unknown>, task = 'turn') => {
+            const [reply] = await graph.execute(interruptOf([{ name, arguments: { ...target, ...args } }]), null, task);
+            return reply!;
+        };
+        const read = async () => {
+            const result = await send('flows_read_context', {});
+            expect(result.outcome).to.equal('ok');
+            const fields = JSON.parse(result.output!);
+            expect(fields.flow).not.to.have.property('variables');
+            expect(fields.flow_revision).to.be.a('string');
+            expect(fields).not.to.have.property('revision');
+            return { revision: fields.flow_revision, patch: { name: 'План', description: 'На неделю', tags: ['план'] } };
+        };
+        const draft = await read();
+        const patch = 'flows_patch_flow';
+        expect((await send(patch, draft, 'another')).outcome).to.equal('error');
+        for (const invalid of [{ name: '  ' }, { tags: [123] }, { variables: {} }, { nodes: {} }]) {
+            expect((await send(patch, { ...draft, patch: invalid })).outcome).to.equal('error');
+        }
+        const config = getState().flowsEditor.flowConfig;
+        await fixture(html`<platform-draft-review .revision=${config}></platform-draft-review>`);
+        const pending = send(patch, draft);
+        const root = await inlineReview();
+        expect(qs(root, '.review').textContent).to.include('На неделю');
+        bus.dispatch('flows/editor/name_set', { name: 'Ручная правка' });
+        qs(root, '[data-action="apply"]').click();
+        expect((await pending).outcome).to.equal('error');
+        expect(getState().flowsEditor.flowConfig?.name).to.equal('Ручная правка');
+        expect((await send(patch, draft)).outcome).to.equal('error');
+        const next = await read();
+        await fixture(html`<platform-draft-review .revision=${getState().flowsEditor.flowConfig}></platform-draft-review>`);
+        const accept = send(patch, next);
+        qs(await inlineReview(), '[data-action="apply"]').click();
+        expect((await accept).output).to.contain('applied_to_draft');
+        expect(editor.state.flowConfig).to.deep.include(next.patch);
+        const feedback = agentFeedback(editor);
+        expect(feedback?.renamed).to.equal(true);
+        bus.dispatch('flows/editor/name_set', { name: 'Новый план' });
+        feedback?.undo();
+        expect(editor.state.flowConfig?.name).to.equal('Новый план');
+        expect(agentFeedback(editor)).to.equal(undefined);
+    });
 
     it('читает код черновика только по запросу и применяет подтверждённую правку с отменой', async () => {
         const { bus, el, getState, code, snapshot, send, proposal } = await openDraft();

@@ -20,6 +20,7 @@ const ENTITY_MERGE_SUCCEEDED = 'networkle/entity_merge/succeeded';
 
 export const personEntitySelfOp = createAsyncOp({
     name: 'networkle/person_entity_self',
+    readOnly: false, // GET can provision a person and their membership.
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
@@ -29,6 +30,7 @@ export const personEntitySelfOp = createAsyncOp({
 
 export const overviewGraphOp = createAsyncOp({
     name: 'networkle/overview_graph',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,

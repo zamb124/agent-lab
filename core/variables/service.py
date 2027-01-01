@@ -31,6 +31,12 @@ from core.variables.resolver import VarResolver
 logger = get_logger(__name__)
 
 
+def _public_visitor() -> bool:
+    """A visitor has no company variable scope. An explicit employee still acts as itself."""
+    context = get_context()
+    return context is not None and context.visitor_scope is not None
+
+
 class VariablesService:
     """Фасад переменных компании поверх secrets-сервиса и движка резолвинга."""
 
@@ -55,6 +61,8 @@ class VariablesService:
         self, context: ResolutionContext
     ) -> list[PlatformVariable]:
         """Определения переменных компании, доступные исполнителю (секреты — по access policy)."""
+        if _public_visitor():
+            return []
         response = await self._secrets_client.resolve_bundle(
             VariableResolveRequest(
                 namespace=context.namespace,
@@ -146,6 +154,8 @@ class VariablesService:
 
     async def secret_variable_keys(self) -> list[str]:
         """Ключи секретных переменных компании (для аудита/маскирования; без значений)."""
+        if _public_visitor():
+            return []
         page = await self._secrets_client.list_variables(limit=1000, offset=0)
         return sorted(item.variable_key for item in page.items if item.secret)
 

@@ -110,6 +110,7 @@ features:
       - desktop/crates/linnex-core/src/workspace_jail.rs
     l3:
       - tests/ui/desktop/test_companion_scenarios.py::test_desktop_companion_local_execution
+      - tests/ui/desktop/test_companion_conversation_tools.py::test_lara_local_files
       - tests/ui/desktop/test_companion_workspace_files.py::test_desktop_workspace_read_list_edit_types
       - tests/ui/desktop/test_companion_workspace_files.py::test_workspace_move_and_delete_decisions
       - tests/ui/desktop/test_companion_workspace_files.py::test_workspace_files_round_trip

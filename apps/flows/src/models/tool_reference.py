@@ -7,7 +7,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Collection
 from enum import Enum
-from typing import ClassVar, Literal, Self, override
+from typing import ClassVar, Literal, Protocol, Self, override
 
 from oxyde import Field as DbField
 from oxyde import Q
@@ -15,6 +15,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from core.capabilities.models import ProgramSource
 from core.context.context import get_context
+from core.imports import lazy_module, module_sdk
 from core.integrations.mcp import (
     MCPDiscoveredTool,
     mcp_parameters_schema_hash,
@@ -27,6 +28,14 @@ from core.models.platform_model import CompanyScopedModel
 from core.types import JsonObject, JsonValue, require_json_object
 
 from .enums import CodeMode, ReactToolRole
+
+
+class _ToolLibrary(Protocol):
+    async def select_tools(self, names: Collection[str]) -> dict[str, ToolReference]: ...
+
+
+# Loading SDK implementations also loads executors that depend on the graph models.
+_library = module_sdk(lazy_module("apps.flows.src.tools.programs"), _ToolLibrary)
 
 ToolIndexMcpFilter = Literal["all", "exclude", "only"]
 
@@ -65,6 +74,8 @@ class ToolReference(CompanyScopedModel):
             "(type object, properties, required, minLength, default, items и т.д.)."
         ),
     )
+    output_schema: JsonObject | None = DbField(default=None, db_type="JSONB")
+    program_id: str | None = DbField(default=None, db_type="TEXT", pattern=r"^[0-9a-f]{64}$")
     params: JsonObject = DbField(default_factory=dict, db_type="JSONB", description="Параметры инструмента")
     resources: JsonObject = DbField(
         db_type="JSONB",
@@ -77,6 +88,7 @@ class ToolReference(CompanyScopedModel):
         default=None,
         description="Имя точки входа обязательно, если в коде несколько функций верхнего уровня",
     )
+    tools: list[JsonValue] = DbField(default_factory=list, db_type="JSONB")
     code: ProgramSource | None = DbField(default=None, db_type="TEXT", description="Код инструмента")
     permission: list[str] = Field(
         default_factory=list,
@@ -111,10 +123,10 @@ class ToolReference(CompanyScopedModel):
     @model_validator(mode="before")
     @classmethod
     def strip_graph_node_type(cls, data: JsonValue) -> JsonValue:
-        """Редактор кладёт на inline tool поля графа: node_type и пустой tools."""
+        """У программы сохраняются вложенные инструменты и убирается только тип ноды."""
         if not isinstance(data, dict):
             return data
-        stripped = {key: value for key, value in data.items() if key != "tools"}
+        stripped = dict(data)
         for key in ("node_type", "type"):
             if stripped.get(key) in {"code", "mcp"}:
                 del stripped[key]
@@ -248,6 +260,64 @@ class ToolReference(CompanyScopedModel):
         _ = self.require_mcp_contract()
         return self
 
+    def document(self) -> JsonObject:
+        """A local value has neither the library's row identity nor its publication."""
+        return require_json_object(
+            self.model_dump(
+                mode="json", exclude={"company_id", "tool_row_id", "program_id"} | (set() if self.tools else {"tools"}),
+                exclude_none=True
+            ), "tool",
+        )
+
+    def selection_payload(self) -> JsonObject:
+        """Keep omitted fields out of a partial selection so defaults cannot erase template values."""
+        doc = self.document()
+        if self.code_mode == CodeMode.MCP_TOOL:
+            return doc
+        if self.code is None:
+            return {key: value for key, value in doc.items() if key in self.model_fields_set}
+        if not self.code.strip():
+            raise ValueError(f"Empty tool program {self.tool_id!r}")
+        return doc
+
+    @classmethod
+    async def embed_selections(cls, items: list[JsonValue]) -> set[str]:
+        """Embed missing selections, returning the exact set of library reads for authorization."""
+        pending: list[tuple[list[JsonValue], int, str, JsonObject]] = []
+
+        def collect(entries: list[JsonValue]) -> None:
+            for index, entry in enumerate(entries):
+                if isinstance(entry, str):
+                    pending.append((entries, index, entry, {}))
+                elif isinstance(entry, dict):
+                    children = entry.get("tools")
+                    if isinstance(children, list):
+                        collect(children)
+                    name = entry.get("tool_id")
+                    if (
+                        isinstance(name, str) and entry.get("code") is None
+                        and entry.get("node_type") in (None, "code") and not entry.get("prompt")
+                        and entry.get("code_mode") != CodeMode.MCP_TOOL.value
+                    ):
+                        pending.append((entries, index, name, entry))
+
+        collect(items)
+        if not pending:
+            return set()
+        selected = await _library.select_tools({name for _, _, name, _ in pending})
+        for container, index, name, overrides in pending:
+            if name not in selected:
+                raise ValueError(f"Unknown tool selection {name!r}")
+            container[index] = selected[name].with_overrides(overrides)
+        return set(selected)
+
+    def with_overrides(self, overrides: JsonObject) -> JsonObject:
+        doc = self.document()
+        for key, value in overrides.items():
+            if value is not None and key not in {"program_id", "company_id", "tool_row_id"}:
+                doc[key] = copy.deepcopy(value)
+        return doc
+
     @classmethod
     def row_id_for_active_company(cls, tool_id: str) -> str:
         """Ключ строки из активной компании и tool_id. Нет компании — ValueError. Пустой tool_id или двоеточие в company_id — ValueError."""
@@ -317,7 +387,7 @@ class ToolReference(CompanyScopedModel):
         mcp: ToolIndexMcpFilter,
         exclude_tool_ids: Collection[str] | None,
     ):
-        query = cls.objects
+        query = cls.objects.filter(_mcp_tools() | Q(code__isnull=False))
         if mcp == "only":
             query = query.filter(_mcp_tools())
         elif mcp == "exclude":
@@ -395,6 +465,7 @@ class ToolListIndexItem(StrictBaseModel):
 class PickerCategory(str, Enum):
     ALL = "all"
     CODE = "code"
+    DEPENDENCY = "dependency"
     FLOW = "flow"
     MCP = "mcp"
 
@@ -403,10 +474,12 @@ class ToolCreateRequest(StrictBaseModel):
     tool_id: str
     title: str | None = None
     description: str | None = None
-    code: ProgramSource | None = None
+    code: ProgramSource
+    tools: list[JsonValue] = Field(default_factory=list)
     language: str = "python"
     entrypoint: str | None = None
     parameters_schema: JsonObject
+    output_schema: JsonObject | None = None
     tags: list[str] = Field(default_factory=list)
     react_role: str | None = None
 
@@ -416,13 +489,23 @@ class ToolResponse(StrictBaseModel):
     title: str | None
     description: str | None
     code: ProgramSource | None = None
+    tools: list[JsonValue] = Field(default_factory=list)
     language: str = "python"
     entrypoint: str | None = None
     parameters_schema: JsonObject | None = None
     output_schema: JsonObject | None = None
     effects: list[str] = Field(default_factory=list)
     confirmation_floor: str | None = None
-    builtin: bool = False
+    name: str | None = None
+    params: JsonObject = Field(default_factory=dict)
+    resources: JsonObject = Field(default_factory=dict)
+    input_mapping: JsonObject = Field(default_factory=dict)
+    output_mapping: dict[str, str] | None = None
+    state_mapping: JsonObject = Field(default_factory=dict)
+    tool_exception_as_response: bool = True
+    public_fields: list[str] | None = None
+    mcp_annotations: JsonObject | None = None
+    mcp_execution: JsonObject | None = None
     tags: list[str] = Field(default_factory=list)
     permission: str | list[str] | None = None
     item_type: str = "tool"

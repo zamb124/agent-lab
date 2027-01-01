@@ -202,6 +202,7 @@ export const stockWaveReleaseOp = createAsyncOp({
 
 export const stockDecisionsListOp = createAsyncOp({
     name: 'stock/decisions_list',
+    readOnly: true,
     silent: true,
     commandType: 'stock/decisions/list_requested',
     transport: 'ws',
@@ -816,6 +817,7 @@ export const stockResourceUpdateOp = createAsyncOp({
 
 export const stockPutawayRulesListOp = createAsyncOp({
     name: 'stock/putaway_rules_list',
+    readOnly: true,
     silent: true,
     commandType: 'stock/putaway_rules/list_requested',
     transport: 'ws',
@@ -858,6 +860,7 @@ export const stockPutawayRuleDeleteOp = createAsyncOp({
 
 export const stockReorderRulesListOp = createAsyncOp({
     name: 'stock/reorder_rules_list',
+    readOnly: true,
     silent: true,
     commandType: 'stock/reorder_rules/list_requested',
     transport: 'ws',
@@ -889,6 +892,7 @@ export const stockReorderRuleUpdateOp = createAsyncOp({
 
 export const stockRoutesListOp = createAsyncOp({
     name: 'stock/routes_list',
+    readOnly: true,
     silent: true,
     commandType: 'stock/routes/list_requested',
     transport: 'ws',

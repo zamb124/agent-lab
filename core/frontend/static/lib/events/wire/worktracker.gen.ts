@@ -701,6 +701,7 @@ export interface WorkItemUpdatePayload {
     "links"?: (NetworkleEntityLink | FlowSessionLink | MailThreadLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | null | undefined;
     "variables"?: Record<string, VariableEntry> | null | undefined;
     "attachments"?: FileRef[] | null | undefined;
+    "expected_title"?: string | null | undefined;
     "work_item_id": string;
     [key: string]: unknown;
 }

@@ -54,6 +54,8 @@ from core.models.api_key import ApiKeyRecord
 from core.models.context_models import Context
 from core.models.identity_models import Company, User, UserStatus
 from core.platform_brand.resolver import resolve_brand_domain, resolve_brand_or_primary
+from core.search.public import PUBLIC_SEARCH_SESSION_ISSUER, public_search_access
+from core.types import model_json_object
 from core.utils.auth_session_rebind import attach_session_auth_cookie, rebind_session_to_company
 from core.utils.domain import extract_subdomain, get_protocol, is_supported_domain
 from core.utils.time import format_instant, utcnow
@@ -541,6 +543,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if company is None:
             raise HTTPException(status_code=403, detail=f"Company {internal.company_id} not found")
         user = await User.get(internal.user_id)
+        publication = internal.publication
+        if publication is not None and (
+            user is None or user.status != UserStatus.ACTIVE or publication.expires_at <= utcnow()
+            or publication.visitor_id not in (internal.user_id, internal.initiator_user_id)
+        ):
+            raise HTTPException(status_code=403, detail="Invalid publication context")
         if user is None:
             user = await ensure_persisted_runtime_user(
                 authz,
@@ -551,7 +559,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 attributes={"kind": "internal_platform_context"},
             )
         is_member = company.company_id in user.companies or user.user_id in company.members
-        if is_member:
+        if publication is not None and publication.visitor_id == user.user_id:
+            roles = ["guest"]
+            user = user.as_public_visitor(company.company_id)
+        elif is_member:
             roles = resolve_user_roles_in_company(user, company)
         elif user.attributes.get("runtime_identity") is True:
             # Runtime-идентичность (публикатор событий, воркеры, system-init) работает от имени
@@ -579,6 +590,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         )
         # Доверенная цепочка исполнения: initiator/session приходят только внутри
         # подписанного envelope — внешний caller выразить их не может (scopes.mdc).
+        if publication is not None:
+            context.metadata["public_embed"] = model_json_object(publication)
         if internal.initiator_user_id is not None:
             context.metadata["initiator_user_id"] = internal.initiator_user_id
         if internal.session_id is not None:
@@ -676,6 +689,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
         token_data = token_service.validate_token(token)
 
         if token_data:
+            if (token_data.token_type == TokenType.EMBED_SESSION
+                    and token_data.metadata.get("issued_by") == PUBLIC_SEARCH_SESSION_ISSUER
+                    and not public_search_access(token_data.metadata, path, request.method)):
+                raise HTTPException(status_code=403, detail="Action not permitted for this search session")
             if not is_public_path:
                 logger.debug(
                     "auth.token_valid",
@@ -759,6 +776,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
     async def _get_user(self, authz: AuthzService, token_data: TokenData) -> User | None:
         """Получает пользователя по данным токена"""
         user = await User.get(token_data.user_id)
+        if (token_data.token_type == TokenType.EMBED_SESSION
+                and token_data.metadata.get("issued_by") == PUBLIC_SEARCH_SESSION_ISSUER):
+            if user is None or user.status != UserStatus.ACTIVE:
+                raise HTTPException(status_code=403, detail="Search session is no longer active")
+            # Scope roles to this request. A search must never enroll an account in System.
+            return user.as_public_visitor(token_data.company_id)
+        if (token_data.token_type == TokenType.EMBED_SESSION and "public_embed_revision" in token_data.metadata
+                and (user is None or user.status != UserStatus.ACTIVE)):
+            raise HTTPException(status_code=403, detail="Guest session is no longer active")
         if user is None and token_data.token_type in {
             TokenType.EMBED_SESSION,
             TokenType.FLOW_UI_SHARE,

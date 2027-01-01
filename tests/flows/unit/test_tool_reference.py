@@ -27,12 +27,12 @@ def test_tool_reference_accepts_editor_code_payload_with_mapping() -> None:
     assert ref.code_mode == CodeMode.INLINE_CODE
 
 
-def test_tool_reference_ignores_graph_tools_list_on_inline_payload() -> None:
+def test_tool_reference_preserves_program_dependencies() -> None:
     ref = ToolReference.model_validate(
         {
             "tool_id": "ask_user",
             "name": "ask_user",
-            "tools": [],
+            "tools": [{"tool_id": "helper", "code": "def run(args, state): return 42"}],
             "code": "async def ask_user(args, state):\n    return args\n",
             "parameters_schema": {
                 "type": "object",
@@ -42,6 +42,7 @@ def test_tool_reference_ignores_graph_tools_list_on_inline_payload() -> None:
         }
     )
     assert ref.tool_id == "ask_user"
+    assert ref.document()["tools"] == [{"tool_id": "helper", "code": "def run(args, state): return 42"}]
     assert ref.code is not None
 
 

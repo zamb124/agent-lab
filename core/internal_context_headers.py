@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import hmac
+import json
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -10,6 +12,7 @@ from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from core.config import get_settings
+from core.models.context_models import EmbedExecution
 from core.models.identity_models import is_platform_user_id
 
 if TYPE_CHECKING:
@@ -21,6 +24,7 @@ HEADER_ISSUED_AT = "X-Platform-Context-Iat"
 HEADER_SIGNATURE = "X-Platform-Context-Signature"
 HEADER_INITIATOR_USER_ID = "X-Platform-Context-Initiator-Id"
 HEADER_SESSION_ID = "X-Platform-Context-Session-Id"
+HEADER_PUBLICATION = "X-Platform-Context-Publication"
 
 _TTL_SECONDS = 300
 
@@ -32,6 +36,7 @@ class InternalContextHeaders:
     issued_at: int
     initiator_user_id: str | None = None
     session_id: str | None = None
+    publication: EmbedExecution | None = None
 
 
 def _secret() -> str:
@@ -68,10 +73,18 @@ def _signature(
     issued_at: int,
     initiator_user_id: str | None = None,
     session_id: str | None = None,
+    publication: str | None = None,
 ) -> str:
+    message = _message(company_id, user_id, issued_at, initiator_user_id, session_id)
+    if publication:
+        # Keep a separate, unambiguous domain for the scoped service request.
+        message = json.dumps(
+            ["platform-embed-v1", company_id, user_id, issued_at, initiator_user_id, session_id, publication],
+            separators=(",", ":"),
+        ).encode()
     return hmac.new(
         _secret().encode("utf-8"),
-        _message(company_id, user_id, issued_at, initiator_user_id, session_id),
+        message,
         sha256,
     ).hexdigest()
 
@@ -82,6 +95,7 @@ def build_internal_context_headers(
     user_id: str,
     initiator_user_id: str | None = None,
     session_id: str | None = None,
+    publication: EmbedExecution | None = None,
 ) -> dict[str, str]:
     cid = company_id.strip()
     uid = user_id.strip()
@@ -92,14 +106,17 @@ def build_internal_context_headers(
     initiator = initiator_user_id.strip() if initiator_user_id is not None else ""
     session = session_id.strip() if session_id is not None else ""
     issued_at = int(time.time())
+    scope = base64.urlsafe_b64encode(publication.model_dump_json().encode()).decode() if publication else None
     headers = {
         HEADER_COMPANY_ID: cid,
         HEADER_USER_ID: uid,
         HEADER_ISSUED_AT: str(issued_at),
         HEADER_SIGNATURE: _signature(
-            cid, uid, issued_at, initiator or None, session or None
+            cid, uid, issued_at, initiator or None, session or None, scope
         ),
     }
+    if scope:
+        headers[HEADER_PUBLICATION] = scope
     if initiator:
         headers[HEADER_INITIATOR_USER_ID] = initiator
     if session:
@@ -117,6 +134,7 @@ def signed_context_headers(context: Context | None) -> dict[str, str]:
         user_id=context.user.user_id,
         initiator_user_id=initiator if isinstance(initiator, str) else None,
         session_id=context.session_id or None,
+        publication=context.public_embed,
     )
 
 
@@ -139,13 +157,18 @@ def parse_internal_context_headers(headers: Mapping[str, str]) -> InternalContex
         raise ValueError("Expired internal context headers")
     initiator_user_id = (headers.get(HEADER_INITIATOR_USER_ID) or "").strip() or None
     session_id = (headers.get(HEADER_SESSION_ID) or "").strip() or None
-    expected = _signature(company_id, user_id, issued_at, initiator_user_id, session_id)
+    scope = headers.get(HEADER_PUBLICATION) or None
+    expected = _signature(company_id, user_id, issued_at, initiator_user_id, session_id, scope)
     if not hmac.compare_digest(signature, expected):
         raise ValueError("Invalid internal context header signature")
+    publication = EmbedExecution.model_validate_json(base64.urlsafe_b64decode(scope)) if scope else None
+    if publication is not None and publication.company_id != company_id:
+        raise ValueError("Invalid publication company")
     return InternalContextHeaders(
         company_id=company_id,
         user_id=user_id,
         issued_at=issued_at,
         initiator_user_id=initiator_user_id,
         session_id=session_id,
+        publication=publication,
     )

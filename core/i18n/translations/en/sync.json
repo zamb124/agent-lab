@@ -760,6 +760,7 @@
         "err_upsert": "Failed to save git resource"
     },
     "chat_header": {
+        "restore_title": "Restore channel name",
         "channel_fallback": "Channel",
         "menu": "Menu",
         "back": "Back",
@@ -777,6 +778,8 @@
         "ws_status_disconnected": "Offline"
     },
     "message_bubble": {
+        "restore_text": "Restore message text",
+        "restore_failed": "Could not restore the text. Check the latest message version.",
         "play_video": "Play video",
         "video_unavailable": "Unable to play video",
         "open_image": "Open photo",
@@ -791,6 +794,8 @@
         "send_failed_action_resend": "Retry send",
         "delete_pending": "Deleting…",
         "delete_failed": "Could not delete: {error}",
+        "add_reaction": "Add reaction {emoji}",
+        "remove_reaction": "Remove my reaction {emoji}",
         "reaction_pending": "Saving reaction…",
         "reaction_failed": "Could not save reaction: {error}"
     },

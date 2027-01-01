@@ -26,7 +26,7 @@ from apps.sync.models.channel import SyncChannel
 from apps.sync.models.channels import ChannelRead, ChannelType
 from apps.sync.models.common import UserBrief
 from apps.sync.models.lane_preview import lane_preview_from_content
-from apps.sync.models.message import SyncMessage
+from apps.sync.models.message import MessageEditConflict, SyncMessage
 from apps.sync.models.message_content import SyncMessageContent
 from apps.sync.models.messages import (
     MessageAddress,
@@ -35,7 +35,6 @@ from apps.sync.models.messages import (
     MessageCreate,
     MessageRead,
     MessageStatus,
-    ReactionEntry,
     TextPlainContent,
 )
 from apps.sync.models.thread_read import SyncThreadRead
@@ -73,7 +72,7 @@ from core.lanes import LaneRun, publish_lane_run
 from core.models.identity_models import SYSTEM_COMPANY_ID, User
 from core.pagination import CursorPage, OffsetPage
 from core.tasks import enqueue
-from core.types import JsonObject, parse_json_object
+from core.types import parse_json_object
 from core.utils.ids import request_entity_id
 from core.utils.time import format_instant, parse_instant, utcnow
 from core.websocket import WsCommandError
@@ -152,23 +151,6 @@ async def _history_items(rows: list[SyncMessage], reader_id: str) -> list[Messag
             item.local_id = row.local_id
         result.append(item)
     return result
-
-
-def _apply_reaction_json(
-    reactions_raw: list[JsonObject],
-    actor_user_id: str,
-    emoji: str | None,
-    now: datetime,
-) -> list[ReactionEntry]:
-    filtered: list[ReactionEntry] = []
-    for reaction_payload in reactions_raw:
-        reaction = ReactionEntry.model_validate(reaction_payload)
-        if reaction.user_id != actor_user_id:
-            filtered.append(reaction)
-    if emoji is None:
-        return filtered
-    filtered.append(ReactionEntry(user_id=actor_user_id, emoji=emoji, created_at=now))
-    return filtered
 
 
 def _notification_preview_from_message(message: MessageRead) -> str:
@@ -937,6 +919,7 @@ class SyncMessageService:
         channel_id: str,
         message_id: str,
         contents: list[MessageContentModel],
+        expected_edited_at: datetime | None = None,
     ) -> MessageRead:
         scope = await require_channel_scope(channel_id, user_id=user_id, authz=self._authz)
         company_id = scope.tenant_company_id
@@ -957,7 +940,10 @@ class SyncMessageService:
             contents, channel_id=channel_id, actor_user_id=user_id, channel_access=self._channel_access,
         )
         edited_at = utcnow()
-        await SyncMessage.replace_contents(message_id, contents, edited_at)
+        try:
+            await SyncMessage.replace_contents(message_id, contents, edited_at, expected_edited_at=expected_edited_at)
+        except MessageEditConflict as exc:
+            raise WsCommandError("conflict", str(exc), error_code="conflict") from exc
         m2 = await SyncMessage.by_message_id(message_id)
         if m2 is None:
             raise WsCommandError(
@@ -1079,9 +1065,7 @@ class SyncMessageService:
             raise WsCommandError("forbidden", "Channel mismatch.", error_code="forbidden")
         if m.deleted_at is not None:
             raise WsCommandError("forbidden", "Message is deleted.", error_code="forbidden")
-        now = utcnow()
-        updated_reactions = _apply_reaction_json(m.reactions, user_id, emoji, now)
-        await SyncMessage.update_reactions(message_id, updated_reactions)
+        updated_reactions = await SyncMessage.set_reaction(message_id, user_id, emoji, utcnow())
         m2 = await SyncMessage.by_message_id(message_id)
         if m2 is None:
             raise WsCommandError(

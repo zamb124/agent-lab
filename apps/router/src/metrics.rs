@@ -63,7 +63,8 @@ impl Metrics {
         };
         let latency = |name: &str, help: &str| -> prometheus::Result<Histogram> {
             let metric = Histogram::with_opts(HistogramOpts::new(name, help).buckets(vec![
-                0.001, 0.005, 0.010, 0.015, 0.025, 0.05, 0.1, 0.25, 0.5, 1., 2., 5., 15., 60., 180.,
+                0.001, 0.005, 0.008, 0.010, 0.012, 0.015, 0.025, 0.05, 0.1, 0.25, 0.5, 1., 2., 5.,
+                15., 60., 180.,
             ]))?;
             registry.register(Box::new(metric.clone()))?;
             Ok(metric)
@@ -110,7 +111,7 @@ impl Metrics {
                 .collect::<prometheus::Result<_>>()?,
             admissions: latency(
                 "router_admission_seconds",
-                "Control admission duration including failures.",
+                "Admission duration through PostgreSQL or control, including failures.",
             )?,
             catalogs: latency(
                 "router_catalog_seconds",
@@ -126,11 +127,11 @@ impl Metrics {
             )?,
             confirmations: latency(
                 "router_confirmation_seconds",
-                "Receipt submission through control acknowledgement, including failed attempts.",
+                "Receipt submission through acknowledgement, including failed attempts.",
             )?,
             direct_receipts: counter(
                 "router_receipts_direct_total",
-                "Direct BYOK confirmations acknowledged by PostgreSQL.",
+                "Direct receipt confirmations acknowledged by PostgreSQL.",
             )?,
             confirmed_by_store: counter(
                 "router_receipts_confirmed_by_store_total",

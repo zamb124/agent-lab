@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from apps.sync.models.channels import ChannelCreate, ChannelType
+from apps.sync.models.channels import ChannelCreate, ChannelType, ChannelUpdate
 from apps.sync.models.git import GitProvider, GitResourceKind, GitResourceRefCreate
 from apps.sync.models.messages import (
     MessageContentModel,
@@ -17,10 +17,12 @@ from apps.sync.models.messages import (
 )
 from apps.sync.realtime.operations import (
     ChannelsTypingPayload,
+    ChannelsUpdatePayload,
     GitResourcesUpsertPayload,
     MessagesSendPayload,
     op_channels_create,
     op_channels_typing,
+    op_channels_update,
     op_git_resources_upsert,
     op_messages_send,
 )
@@ -63,6 +65,23 @@ async def test_op_channels_create_publishes_channel_created(
     )
     events = await redis_pubsub_listener("sync/channel/created", timeout=2.0)
     assert any(e.get("payload", {}).get("channel_id") == channel_id for e in events)
+
+
+@pytest.mark.asyncio
+async def test_channel_update_only_publishes_shared_settings(
+    op_user: User, sync_di, op_context: None, redis_pubsub_listener, unique_id: str,
+) -> None:
+    channel_id = await _create_topic_channel(op_user, sync_di, unique_id, suffix="rename", name="Field team")
+    _ = await op_channels_update(
+        ChannelsUpdatePayload(channel_id=channel_id, body=ChannelUpdate(name="Expedition")),
+        user=op_user, di=sync_di,
+    )
+    events = await redis_pubsub_listener("sync/channel/updated", timeout=2.0)
+    (settings,) = [row["payload"] for row in events if row["payload"]["channel_id"] == channel_id]
+    assert settings["name"] == "Expedition"
+    assert set(settings) == {
+        "channel_id", "name", "is_private", "avatar_url", "transcribe_voice_messages", "speech_to_chat_enabled",
+    }
 
 
 @pytest.mark.asyncio

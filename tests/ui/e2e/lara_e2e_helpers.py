@@ -1,12 +1,13 @@
 """Match each visible action to its own persisted result in the current Lara turn."""
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 from playwright.async_api import Page, expect
 
+from apps.flows.src.services.tool_preview import requires_review
 from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.frontend.di import FrontendDi
 from core.clients.llm.mock import MockLLMQueuedResponse
@@ -83,14 +84,14 @@ def reviewed_names(commands: dict[str, JsonObject]) -> list[str]:
     catalog = builtin_tools()
     return [
         name for name, args in commands.items()
-        if catalog[name].confirmation_floor in {"preview", "approval"} and not name.startswith("local_")
-        and (name != "networkle_memory_import" or args.get("preview_digest"))
+        if not name.startswith("local_") and requires_review(catalog[name], args)
     ]
 
 
 async def decide_tools(
     page: Page, selector: str, names: list[str], folder: Path, request: FunctionRequest, *, accept: bool,
     check: Callable[[str], Awaitable[None]] | None = None, turn: int = 0,
+    targets: dict[str, dict[str, str | tuple[str, ...]]] | None = None,
 ) -> None:
     chat = page.locator(selector)
     panel = chat.locator(".tool-review")
@@ -102,12 +103,29 @@ async def decide_tools(
         await expect(chat.locator(".composer textarea")).not_to_be_visible()
         await expect(chat.locator(".interrupt-card")).to_have_count(0)
         await expect(action.locator("mark").first).to_be_visible()
+        for key, title in (targets or {}).get(name, {}).items():
+            subject = action.locator(f'mark[data-target="{key}"]')
+            await expect(subject).to_be_visible()
+            if isinstance(title, tuple):
+                for part in title:
+                    await expect(subject).to_contain_text(part)
+            else:
+                await expect(subject).to_have_text(title)
+            await expect(subject).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            await expect(action.locator("details summary")).to_be_visible()
+            await expect(action.locator("details dd").first).not_to_be_visible()
         if name == "mail_connect_personal":
             await expect(action).to_contain_text("***")
         for button in ("accept", "reject"):
             control = panel.locator(f'[data-choice="{button}"]')
             await expect(control).to_be_enabled()
             await expect(control).to_be_in_viewport(ratio=0.99)
+        caption = {
+            "sheets_clear_values": "Очистить", "sheets_batch_clear_values": "Очистить",
+            "documents_delete": "В корзину", "wiki_delete_page": "В корзину", "documents_permanent_delete": "Удалить",
+        }.get(name)
+        if caption:
+            await expect(panel.locator('[data-choice="accept"]')).to_have_text(caption)
         assert not await panel.evaluate("(e) => e.scrollWidth > e.clientWidth + 1")
         if check is not None:
             await check(name)
@@ -127,6 +145,7 @@ class LaraChat:
     selector: str = LARA_CHAT
     turn: int = 0
     before_accept: Callable[[str], Awaitable[None]] | None = None
+    targets: dict[str, dict[str, str | tuple[str, ...]]] = field(default_factory=dict)
 
     async def decline(
         self, skills: tuple[str, ...], prompt: str, commands: dict[str, JsonObject], names: list[str],
@@ -138,7 +157,8 @@ class LaraChat:
             text_response(answer),
         ])
         await flows_chat_send_message(self.page, prompt, chat_selector=self.selector)
-        await decide_tools(self.page, self.selector, names, self.folder, self.request, accept=False, turn=self.turn + 1)
+        await decide_tools(self.page, self.selector, names, self.folder, self.request, accept=False,
+                           targets=self.targets, turn=self.turn + 1)
         await expect(chat.locator("article.task").last.locator(".bubble.assistant").last).to_contain_text(answer, timeout=20_000)
         await expect(chat.locator(".typing")).to_have_count(0, timeout=20_000)
         turn = chat.locator("article.task").last
@@ -158,6 +178,21 @@ class LaraChat:
         self, skills: tuple[str, ...], prompt: str, answer: str,
         nested: tuple[MockLLMQueuedResponse, ...] = (), /, **commands: JsonObject,
     ) -> dict[str, JsonObject]:
+        receipts = await self.send(skills, prompt, answer, nested, commands)
+        results: dict[str, JsonObject] = {}
+        for name, receipt in receipts.items():
+            if name in {"reason", "finish"}:
+                result: JsonObject = {"text": receipt.result}
+            else:
+                result = tool_json(receipt.result)
+            assert result.get("success") is not False and not result.get("error"), name
+            results[name] = result
+        return results
+
+    async def send(
+        self, skills: tuple[str, ...], prompt: str, answer: str,
+        nested: tuple[MockLLMQueuedResponse, ...], commands: dict[str, JsonObject], *, capture: str = "",
+    ) -> dict[str, ToolReceipt]:
         reviews = reviewed_names(commands)
         if reviews:
             await self.decline(skills, prompt, commands, reviews)
@@ -171,21 +206,12 @@ class LaraChat:
         await flows_chat_send_message(self.page, prompt, chat_selector=self.selector)
         await decide_tools(
             self.page, self.selector, reviews, self.folder, self.request,
-            accept=True, check=self.before_accept, turn=self.turn,
+            accept=True, check=self.before_accept, targets=self.targets, turn=self.turn,
         )
         _ = await flows_chat_wait_reply(chat, answer, timeout=60_000)
-        receipts = await check_reply(
-            self.page, tuple(commands), answer, self.folder / f"{stem}.png", self.request, selector=self.selector,
+        return await check_reply(
+            self.page, tuple(commands), answer, self.folder / f"{capture or stem}.png", self.request, selector=self.selector,
         )
-        results: dict[str, JsonObject] = {}
-        for name, receipt in receipts.items():
-            if name in {"reason", "finish"}:
-                result: JsonObject = {"text": receipt.result}
-            else:
-                result = tool_json(receipt.result)
-            assert result.get("success") is not False and not result.get("error"), name
-            results[name] = result
-        return results
 
 
 @pytest.fixture

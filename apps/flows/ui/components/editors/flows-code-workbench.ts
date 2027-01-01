@@ -1,7 +1,7 @@
 /**
  * flows-code-workbench — общий UI редактирования inline-кода для code-ноды и code-ресурса.
  *
- * variant `node`: вкладки Код / Схема (parameters_schema JSON).
+ * variant `node` / `tool`: вкладки Код / Схема (parameters_schema JSON).
  * variant `resource`: вкладки Код / Параметры (язык).
  */
 
@@ -276,7 +276,7 @@ export class FlowsCodeWorkbench extends PlatformElement {
     }
 
     _validationKind() {
-        return this.variant === 'resource' ? 'tool' : 'node';
+        return this.variant === 'node' ? 'node' : 'tool';
     }
 
     _validationPayload() {
@@ -470,12 +470,13 @@ export class FlowsCodeWorkbench extends PlatformElement {
         if (!detail || typeof detail !== 'object' || !('valid' in detail)) {
             throw new Error('flows-code-workbench: schema-change detail');
         }
+        if (this.variant === 'tool') this.emit('tool-schema-validity', { valid: detail.valid === true });
         if (detail.valid !== true) {
             this._schemaInvalid = true;
             this._schemaError =
                 typeof detail.error === 'string' && detail.error.length > 0
                     ? detail.error
-                    : this.t('tool_create_modal.toast_schema_invalid');
+                    : this.t('tool_settings.invalid_schema');
             return;
         }
         this._schemaInvalid = false;

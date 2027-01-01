@@ -57,7 +57,7 @@ async def list_all_tools_and_flows(
     offset: Annotated[int, Query(ge=0, description="Смещение для пагинации")] = 0,
     picker_category: Annotated[
         PickerCategory | None,
-        Query(description="Категория для tool picker: all, code, flow, mcp"),
+        Query(description="Категория для tool picker: all, code, dependency, flow, mcp"),
     ] = None,
     q: Annotated[str | None, Query(description="Поиск по tool_id / title / description")] = None,
 ) -> OffsetPage[ToolResponse]:

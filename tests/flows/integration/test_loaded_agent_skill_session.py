@@ -16,6 +16,7 @@ from apps.flows.src.models.tool_reference import ToolReference
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import InterruptKind
+from apps.flows.src.tools.programs import snapshot_tool
 from core.a2a.codec import get_part_data, part_has_data
 from core.clients.llm import setup_mock_responses
 from core.context import require_active_company, require_context
@@ -181,12 +182,22 @@ async def _skill(
 
 
 @pytest.mark.asyncio
-async def test_ask_user_resume_keeps_skill_and_records_the_answer(unique_id: str, di: FlowsDi) -> None:
+@pytest.mark.parametrize("edited", [False, pytest.param(True, marks=pytest.mark.sandbox_vm)])
+async def test_ask_user_resume_keeps_skill_and_records_the_answer(
+    unique_id: str, di: FlowsDi, edited: bool,
+) -> None:
     """После ask_user новый Flow поднимает skill, а ответ пользователя есть в history Task."""
     skill_id = f"resume-skill-{unique_id}"
     flow_id = f"resume_flow_{unique_id}"
     node_id = f"main_{unique_id}"
     await _skill(skill_id, body="Use calculator.", tool_id="calculator", depends_on=[])
+    tool: JsonObject = {"tool_id": "ask_user"}
+    if edited:
+        tool = await snapshot_tool(tool)
+        tool["code"] = (
+            'async def run(args, state):\n'
+            '    return await tools.call("ask_user", question="Local: " + args["question"])\n'
+        )
     await _save_flow(
         flow_id,
         {
@@ -194,7 +205,7 @@ async def test_ask_user_resume_keeps_skill_and_records_the_answer(unique_id: str
                 node_id,
                 prompt="Ask then calculate.",
                 agent_skills=[skill_id],
-                tools=[{"tool_id": "ask_user"}],
+                tools=[tool],
             )
         },
         node_id,
@@ -221,6 +232,7 @@ async def test_ask_user_resume_keeps_skill_and_records_the_answer(unique_id: str
     parked = await run_flow(di=di, flow=flow, state=state)
     assert parked.interrupt is not None
     assert parked.interrupt.body.kind == InterruptKind.USER_MESSAGE
+    assert parked.interrupt.body.question == ("Local: Считать?" if edited else "Считать?")
     assert parked.loaded_agent_skill_ids[node_id] == [skill_id]
 
     _ = setup_mock_responses(
@@ -931,7 +943,7 @@ async def test_strict_skill_binding_is_restored_and_isolated(unique_id: str, di:
     ])
     with pytest.raises(ToolExecutionError, match="expression"):
         _ = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=parked)
-    default = await di.tool_registry.materialize(ToolReference(tool_id="calculator"))
+    default = di.tool_registry.require_builtin("calculator")
     assert default is di.tool_registry.get("calculator")
     assert default.tool_exception_as_response is True
 
@@ -1353,7 +1365,7 @@ async def test_user_code_cannot_assign_loaded_skill_ids(unique_id: str, di: Flow
 
 @pytest.mark.asyncio
 async def test_remote_flow_does_not_receive_or_clear_loaded_skills(
-    unique_id: str, di: FlowsDi, remote_flow_server
+    unique_id: str, di: FlowsDi, remote_flow_server: dict[str, object],
 ) -> None:
     """remote_flow не получает список skills и не стирает его у родителя."""
     skill_id = f"remote-skill-{unique_id}"
@@ -1362,6 +1374,7 @@ async def test_remote_flow_does_not_receive_or_clear_loaded_skills(
     await _skill(skill_id, body=f"REMOTE-BODY-{unique_id}", tool_id=None, depends_on=[])
     received = remote_flow_server["received"]
     base_url = remote_flow_server["url"]
+    assert isinstance(base_url, str) and isinstance(received, list)
     await _save_flow(
         flow_id,
         {

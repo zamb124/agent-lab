@@ -175,7 +175,9 @@ async def test_lara_reviews_interface_changes_in_the_shared_drawer(
             await flows_chat_send_message(page, "Добавь страницу FAQ с пояснением о заказе.", chat_selector=chat)
         params = require_json_object(require_json_object((await sent.value).post_data_json)["params"])
         metadata = require_json_object(params["metadata"])
-        assert set(require_json_array(metadata["client_tools"])) == {"flows_editor_read_interface", "flows_editor_propose_interface"}
+        assert set(require_json_array(metadata["client_tools"])) == {
+        "flows_editor_read_interface", "flows_editor_propose_interface", "platform_review_tool",
+    }
         assert require_json_object(metadata["variables"])["screen"] == "flow_editor_interface"
         review = page.locator("flows-interface-editor platform-draft-review[active]")
         await expect(review.locator("summary")).to_contain_text("FAQ", timeout=65_000)
@@ -195,6 +197,7 @@ async def test_lara_reviews_interface_changes_in_the_shared_drawer(
             await expect(denied).to_contain_text("Отклонено")
             assert await saved() == initial
             _ = await page.screenshot(path=tmp_path / "interface-reject.png", animations="disabled")
+            observe(request, "declined", "flows_editor_propose_interface", "interface-reject")
             return
         _ = await page.screenshot(path=tmp_path / "interface-review.png", animations="disabled")
         await review.locator('[data-action="apply"] button').click()
@@ -225,6 +228,7 @@ async def test_lara_reviews_interface_changes_in_the_shared_drawer(
         _ = await page.screenshot(path=tmp_path / "interface-reopened.png", animations="disabled")
         observe(request, "browser", "flows_editor_read_interface", "interface-review")
         observe(request, "browser", "flows_editor_propose_interface", "interface-applied")
+        observe(request, "accepted", "flows_editor_propose_interface", "interface-applied")
     finally:
         await page.unroute("**/api/v1/lara", seed_next_model_turn)
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

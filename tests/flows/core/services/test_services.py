@@ -218,7 +218,8 @@ class TestFlowsLoader:
     async def test_load_tools_to_db(self, di, unique_id: str) -> None:
         """Встроенный инструмент сохраняет схему в БД и получает исполнителя из реестра."""
         from apps.flows.src.services.flows_loader import load_tools_to_db
-        from apps.flows.src.tools.sandbox_tool import SandboxTool
+        from apps.flows.src.tools.code_tool import CodeTool
+        from apps.flows.src.tools.programs import tool_source
         from apps.flows.tools.builtin_catalog import builtin_tools
         from core.types import require_json_object
         from tests.flows.agent_skills_harness import company_scope
@@ -232,10 +233,10 @@ class TestFlowsLoader:
             expected = {"calculator": "expression", "networkle_search_entities": "query"}
             for name, argument in expected.items():
                 tool = await ToolReference.get(ToolReference.row_id_for_active_company(name))
-                assert tool is not None and tool.tool_id == name and tool.code is None
+                assert tool is not None and tool.tool_id == name and tool.code == tool_source(name)
                 executor = await di.tool_registry.materialize(tool)
-                assert isinstance(executor, SandboxTool)
-                assert executor is di.tool_registry.require_builtin(name)
+                assert isinstance(executor, CodeTool)
+                assert executor.direct is di.tool_registry.require_builtin(name)
                 schema = require_json_object(tool.parameters_schema)
                 assert schema["type"] == "object"
                 properties = require_json_object(schema["properties"])

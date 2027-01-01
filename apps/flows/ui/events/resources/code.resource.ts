@@ -77,15 +77,6 @@ export const codeFlowFunctionsOp = createAsyncOp({
     wsTimeoutMs: 20000,
 });
 
-export const codeToolSourceOp = createAsyncOp({
-    name: 'flows/code_tool_source',
-    silent: true,
-    transport: 'ws',
-    commandType: 'flows/code/tool_source_requested',
-    restMirror: { method: 'GET', path: '/flows/api/v1/code/tool-source' },
-    wsTimeoutMs: 20000,
-});
-
 export const codeAnalyzeOp = createAsyncOp({
     name: 'flows/code_analyze',
     silent: true,
@@ -140,7 +131,6 @@ declare module '@platform/lib/events/factory-registry.js' {
         'flows/code_editor_state': typeof codeEditorStateOp;
         'flows/code_source': typeof codeSourceOp;
         'flows/code_flow_functions': typeof codeFlowFunctionsOp;
-        'flows/code_tool_source': typeof codeToolSourceOp;
         'flows/code_analyze': typeof codeAnalyzeOp;
         'flows/code_parse_signature': typeof codeParseSignatureOp;
         'flows/code_validate': typeof codeValidateOp;

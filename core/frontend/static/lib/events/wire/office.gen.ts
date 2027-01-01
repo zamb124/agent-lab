@@ -1392,6 +1392,18 @@ export interface OfficeEmptyCreateRequest {
 }
 
 /**
+ * OfficeEntryChangedPayload
+ */
+export interface OfficeEntryChangedPayload {
+    "company_id": string;
+    "namespace": string;
+    "kind": "catalog" | "document";
+    "entry_id": string;
+    "counts_changed"?: boolean | undefined;
+    [key: string]: unknown;
+}
+
+/**
  * OfficeFileEditorSyncResponse
  */
 export interface OfficeFileEditorSyncResponse {
@@ -1940,6 +1952,7 @@ export interface OfficeEventMap {
     "office/editor/file_sync_failed": PlatformCommandEventPayload,
     "office/editor/file_sync_requested": PlatformCommandEventPayload,
     "office/editor/file_sync_succeeded": PlatformCommandEventPayload,
+    "office/entry/changed": OfficeEntryChangedPayload,
     "office/integration/status_failed": PlatformCommandEventPayload,
     "office/integration/status_requested": PlatformCommandEventPayload,
     "office/integration/status_succeeded": PlatformCommandEventPayload,

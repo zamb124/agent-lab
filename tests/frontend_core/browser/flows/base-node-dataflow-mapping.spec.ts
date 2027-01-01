@@ -6,13 +6,12 @@ import { editorResource } from '../../../../apps/flows/ui/events/resources/edito
 import { resourcesBundleResource } from '../../../../apps/flows/ui/events/resources/resources-bundle.resource.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 import {
-    codeDebugOp, codeLspSessionOp,
+    codeAllowanceOp, codeAnalyzeOp, codeDebugOp, codeLspSessionOp,
     codeDocumentationOp,
     codeTemplatesOp,
     codeEditorStateOp,
     codeSourceOp,
     codeFlowFunctionsOp,
-    codeToolSourceOp,
     codeParseSignatureOp,
     codeValidateOp,
     codeExecuteOp,
@@ -24,19 +23,18 @@ import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import flowsRu from '../../../../core/i18n/translations/ru/flows.json' with { type: 'json' };
 import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
-import '../../../../apps/flows/ui/components/nodes/flows-builtin-tool-editor.js';
+import '../../../../apps/flows/ui/components/nodes/flows-code-node-editor.js';
 
 const FACTORIES = [
     editorResource,
     resourcesBundleResource,
     platformFileCreateOp,
-    codeDebugOp, codeLspSessionOp,
+    codeAllowanceOp, codeAnalyzeOp, codeDebugOp, codeLspSessionOp,
     codeDocumentationOp,
     codeTemplatesOp,
     codeEditorStateOp,
     codeSourceOp,
     codeFlowFunctionsOp,
-    codeToolSourceOp,
     codeParseSignatureOp,
     codeValidateOp,
     codeExecuteOp,
@@ -57,7 +55,7 @@ describe('flows-base-node-editor dataflow mapping shortcuts', () => {
     });
     afterEach(() => fixtureCleanup());
 
-    it('edits only declared defaults on the current builtin connection', async () => {
+    it('edits only declared defaults on the current tool program', async () => {
         await ensureTokensLoaded();
         const bus = getPlatformBus();
         bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, {
@@ -69,7 +67,7 @@ describe('flows-base-node-editor dataflow mapping shortcuts', () => {
         await setViewport({ width: 960, height: 740 });
         const prompt = 'Сохрани даты, суммы и сроки оплаты. Приведи цитаты из документа.';
         const node = {
-            node_id: 'read_file', tool_id: 'read_file', node_type: 'builtin',
+            node_id: 'read_file', tool_id: 'read_file', node_type: 'code', language: 'python', code: 'def run(args, state):\n    return args\n',
             name: 'Чтение файла', description: 'Извлекает текст и изображения из файлов.',
             params: { summarization_prompt: prompt },
             parameters_schema: { properties: {
@@ -82,18 +80,22 @@ describe('flows-base-node-editor dataflow mapping shortcuts', () => {
         };
         const changes: unknown[] = [];
         const editor = await fixture<TestEl>(html`
-            <flows-builtin-tool-editor embedded style="height:720px;background:var(--bg-primary)"
-                .nodeId=${node.node_id} .flowId=${'demo'} .branchId=${'base'} .nodeConfig=${node}
+            <flows-code-node-editor embedded style="height:720px;background:var(--bg-primary)"
+                .toolOwner=${'agent'} .nodeId=${node.node_id} .flowId=${'demo'} .branchId=${'base'} .nodeConfig=${node}
                 @change=${(event: CustomEvent) => changes.push(event.detail.patch)}
-            ></flows-builtin-tool-editor>
+            ></flows-code-node-editor>
         `);
         const root = shadow(editor);
-        const fields = root.querySelectorAll('.builtin-defaults platform-field');
+        const ide = qs<HTMLElement>(root, 'flows-code-workbench');
+        expect(Reflect.get(ide, 'code')).to.equal(node.code);
+        expect(Reflect.get(ide, 'variant')).to.equal('tool');
+        expect(Reflect.get(ide, 'scopeKey')).to.equal(JSON.stringify(['demo', 'default', 'agent', node.node_id]));
+        const fields = root.querySelectorAll('.tool-defaults platform-field');
         expect(fields.length).to.equal(4);
         const vision = fields.item(1);
         const summary = fields.item(2);
         expect(Reflect.get(summary, 'value')).to.equal(prompt);
-        const panel = qs<HTMLElement>(root, '.builtin-defaults');
+        const panel = qs<HTMLElement>(root, '.tool-defaults');
         await elementUpdated(editor);
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const box = panel.getBoundingClientRect();
@@ -111,7 +113,7 @@ describe('flows-base-node-editor dataflow mapping shortcuts', () => {
 
     it('updates one comparison setting and resets only the empty profile', async () => {
         const node = {
-            node_id: 'compare_files', tool_id: 'compare_files', node_type: 'builtin',
+            node_id: 'compare_files', tool_id: 'compare_files', node_type: 'code', language: 'python', code: 'def run(args, state):\n    return args\n',
             name: 'Сравнение', description: 'Сравнение редакций',
             params: { analysis: { prompt: 'Сравни суммы' }, recognition: { vision_model: 'test:scan' } },
             parameters_schema: { properties: {
@@ -121,11 +123,11 @@ describe('flows-base-node-editor dataflow mapping shortcuts', () => {
         };
         const changes: unknown[] = [];
         const editor = await fixture<TestEl>(html`
-            <flows-builtin-tool-editor embedded .nodeId=${node.node_id} .flowId=${'demo'} .branchId=${'base'}
+            <flows-code-node-editor embedded .nodeId=${node.node_id} .flowId=${'demo'} .branchId=${'base'}
                 .nodeConfig=${node} @change=${(event: CustomEvent) => changes.push(event.detail.patch)}
-            ></flows-builtin-tool-editor>
+            ></flows-code-node-editor>
         `);
-        const fields = shadow(editor).querySelectorAll('.builtin-defaults platform-field');
+        const fields = shadow(editor).querySelectorAll('.tool-defaults platform-field');
         expect(fields.length).to.equal(3);
         expect(Reflect.get(fields.item(1), 'value')).to.equal('Сравни суммы');
         fields.item(0).dispatchEvent(new CustomEvent('change', { detail: { value: 'test:diff' } }));

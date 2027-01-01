@@ -420,12 +420,14 @@ class NetworkleClient:
             "blocks": blocks_out,
         }
 
-    async def get_entity(self, entity_id: str | NetworkleGetEntityArgs) -> JsonObject:
+    async def get_entity(
+        self, entity_id: str | NetworkleGetEntityArgs, *, namespace: str | None = None,
+    ) -> JsonObject:
         eid = self._require_entity_id(entity_id)
         raw = await self._http.get(
             "networkle",
             f"{_API}/entities/{quote(eid, safe='')}",
-            headers=self._ns_headers(),
+            headers=self._ns_headers(namespace),
         )
         entity = self._entity_brief(require_json_object(raw, "networkle.get_entity"))
         blocks: list[JsonObject] = [

@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.datastructures import UploadFile
 
 from core.ai.router_control import RouterCall, RouterControl
+from core.ai.router_publication import RoutePublisher
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.router import (
     RouterBinding,
@@ -39,7 +40,7 @@ from tests.fixtures.test_database_env import (
     router_identity_env,
 )
 from tests.router.application import CONTROL
-from tests.router.client import Router, running_router
+from tests.router.client import Router, published_identity, running_router
 from tests.router.media import PNG, REFERENCE_PNG, WAV
 from tests.router.provider_events import (
     gemini_events,
@@ -504,6 +505,22 @@ async def _application_gateway(
             yield url
 
 
+@pytest.fixture(params=["control", "direct"])
+async def free_gateway(
+    request: pytest.FixtureRequest, router_executable: Path, emulator_server: EmulatorServer, frontend_app: FastAPI,
+    application_url: str, shared_setup: SharedSetup, setup_database_before_tests: None,
+) -> AsyncIterator[tuple[str, bool]]:
+    _ = setup_database_before_tests
+    if getattr(request, "param", None) == "control":
+        yield application_url, False
+        return
+    async with (
+        _receipt_login(shared_setup) as dsn,
+        _application_gateway(router_executable, emulator_server, frontend_app, dsn=dsn) as url,
+    ):
+        yield url, True
+
+
 @pytest.fixture(scope="session")
 async def application_url(router_executable: Path, emulator_server: EmulatorServer, frontend_app: FastAPI) -> AsyncIterator[str]:
     """One gateway per frontend. Each application still owns its keys and provider routes."""
@@ -514,6 +531,25 @@ async def application_url(router_executable: Path, emulator_server: EmulatorServ
 @pytest.fixture
 def publication_release() -> str:
     return uuid4().hex
+
+
+@pytest.fixture(params=["control", "published"])
+async def admission_gateway(
+    request: pytest.FixtureRequest, router_executable: Path, emulator_server: EmulatorServer, frontend_app: FastAPI,
+    publication_release: str, setup_database_before_tests: None, shared_setup: SharedSetup,
+) -> AsyncIterator[tuple[str, RoutePublisher | None]]:
+    """Exercise the same transport assertions with and without a control address."""
+    _ = setup_database_before_tests
+    if getattr(request, "param", None) == "control":
+        async with _application_gateway(router_executable, emulator_server, frontend_app, release=publication_release) as url:
+            yield url, None
+        return
+    env, publisher = published_identity(publication_release)
+    async with (
+        _receipt_login(shared_setup) as dsn,
+        running_router(router_executable, None, identity=env, receipt_dsn=dsn) as (url, _),
+    ):
+        yield url, publisher
 
 
 @pytest.fixture

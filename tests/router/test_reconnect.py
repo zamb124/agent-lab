@@ -21,6 +21,7 @@ from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS
 from core.ai.router_access import AdmissionTiming, RouterApplicationAccess
 from core.ai.router_control import RouterCall, RouterControl
 from core.ai.router_identity import ApplicationIdentity
+from core.ai.router_publication import RoutePublisher
 from core.billing.router import RouterDelivery, RouterReceipt
 from core.config.router_egress import ProviderEgress
 from core.db.postgres_service_databases import open_postgres_connection
@@ -165,7 +166,7 @@ async def test_provider_restrictions_apply_to_catalog_and_send(
 ])
 async def test_pre_delivery_only(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
-    planned_url: str, publication_release: str, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+    admission_gateway: tuple[str, RoutePublisher | None], publication_release: str, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
     refused_proxy: str, mode: str, status: int, provider_policy: ProviderEgress | None,
 ) -> None:
     peer = ProxyPeer(status, audio=mode == "audio")
@@ -180,6 +181,7 @@ async def test_pre_delivery_only(
         )
         key = await active_router_key(secret)
         assert key
+        planned_url, access.publisher = admission_gateway
         access.catalog_revision = publication_release
         await access.publish_catalog(key.key_id)
         calls: list[bool] = []
@@ -203,7 +205,7 @@ async def test_pre_delivery_only(
                     "model": "test/chat", "messages": [{"role": "user", "content": "ok"}],
                 })
         assert response.status_code == status, response.text
-        assert calls == [False]
+        assert calls == ([False] if access.publisher is None else [])
         operation = await RouterOperation.get(response.headers["x-request-id"])
         assert operation and operation.receipt and operation.network_path
         assert len(requests) == 1 and requests[0][0].startswith(b"POST http://127.0.0.1:1/v1/")

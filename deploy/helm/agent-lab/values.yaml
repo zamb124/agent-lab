@@ -938,6 +938,12 @@ router:
   receiptSecretName: ""
   # Dedicated identity LOGIN, signing seed and its verification key. Required for application keys.
   identitySecretName: ""
+  # Shared only by the catalog publisher and Router. Empty keeps the control path.
+  publicationSecretName: ""
+  # Separate ClusterIP for two readers. Internal Flows and Inference keep the mixed Router.
+  dedicatedApplications: false
+  # Bump when replacing external secrets or changing grants without a new image.
+  catalogGeneration: "1"
   repository: linnex.cr.cloud.ru/agent-lab-router
   httpConnectCatalogs: []
   httpConnectProviders: []

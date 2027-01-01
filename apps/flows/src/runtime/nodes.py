@@ -94,6 +94,7 @@ from apps.flows.src.reflection import (
 from apps.flows.src.runners.capability_context import capability_execution_context
 from apps.flows.src.runners.diagnostics import active_diagnostics
 from apps.flows.src.runners.remote import FunctionProgram
+from apps.flows.src.runners.tool_manifest import program_bindings
 from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from apps.flows.src.runtime.agent_skill_runtime import AgentSkillRuntimeHost
 from apps.flows.src.runtime.effective_llm_config import resolve_node_model
@@ -1539,6 +1540,7 @@ class _FunctionNode(BaseNode, ABC):
             code=_config_optional_string(cfg, "code"),
             entrypoint=_config_optional_string(cfg, "entrypoint"),
             program_id=_config_optional_string(cfg, "program_id"),
+            bindings=program_bindings(cfg.get("tools")),
         )
 
 
@@ -1587,6 +1589,7 @@ class CodeNode(_FunctionNode):
                 args,
                 state,
                 language=self.program.language,
+                bindings=self.program.bindings,
             )
 
         return await self._run_durable_activity(

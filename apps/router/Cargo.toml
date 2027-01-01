@@ -13,6 +13,8 @@ linnex-http-core = { path = "../../core/http/native" }
 linnex-billing-core = { path = "../../core/billing/native" }
 axum = { version = "0.8", features = ["multipart", "ws"] }
 base64 = "0.22"
+ring = "0.17"
+zeroize = "1"
 futures-util = "0.3"
 httpdate = "1"
 imagesize = { version = "0.15", default-features = false, features = ["jpeg", "png", "webp"] }

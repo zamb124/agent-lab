@@ -328,7 +328,7 @@ async def test_unified_file_reader_upgrades_saved_graphs(
 
 
 class _Statements:
-    dialect = "postgres"
+    dialect: str = "postgres"
 
     def __init__(self) -> None:
         self.sql: list[str] = []
@@ -811,3 +811,80 @@ async def test_incremental_a2a_migration_guards_content_and_restores_history(cha
         )
     finally:
         await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_program_migration_is_tenant_scoped_repeatable_and_preserves_edits(
+    chain_database: ChainDatabase,
+) -> None:
+    from asyncpg.exceptions import RaiseError
+
+    migration = _migration("migrations.flows.0031_embed_tool_programs")
+    db = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await db.execute("""
+            SET search_path = pg_temp;
+            CREATE TEMP TABLE tools(
+                company_id text, tool_row_id text, tool_id text, parameters_schema jsonb, code text,
+                language text, entrypoint text, code_mode text
+            );
+            CREATE TEMP TABLE nodes(company_id text, node_row_id text, tools jsonb, node_id text);
+            CREATE TEMP TABLE flows(company_id text, flow_row_id text, nodes jsonb, branches jsonb);
+            CREATE TEMP TABLE agent_skills(company_id text, agent_skill_row_id text, tool_refs jsonb);
+            INSERT INTO tools VALUES
+                ('A','id','ask_user','{"type":"object","properties":{"a":{"default":null}}}',null,'python',null,'inline_code'),
+                ('A','id2','own','{"type":"object","properties":{}}','owned a','go',null,'inline_code'),
+                ('A','id4','crm_get_entity',null,null,'python',null,'inline_code'),
+                ('A','id5','documents_read','{"type":"object","properties":{"file_id":{"type":"string"}}}',
+                    null,'python',null,'inline_code'),
+                ('B','id3','own','{"type":"object","properties":{}}','owned b','python',null,'inline_code');
+            INSERT INTO flows VALUES ('A','one','{"main":{"tools":[
+                "ask_user",{"tool_id":"own"},{"tool_id":"ask_user","code":"local original","params":{"v":1}},
+                {"tool_id":"x","node_type":"llm_node","tools":[{"tool_id":"ask_user","tool_exception_as_response":false}]},
+                {"tool_id":"i","node_type":"flow"},{"tool_id":"m","code_mode":"mcp_tool"},"calculator",
+                "documents_read",
+                {"tool_id":"ask_user","code":"# platform:tool-capability:ask_user\\nasync def ask_user(args, state):\\n    return await tools.call(''ask_user'', **dict(args))"},
+                {"tool_id":"ask_user","code":"# platform:tool-capability:ask_user\\nasync def ask_user(args, state):\\n    return 17"}
+            ]}}','{"test":{"nodes":{"other":{"tools":["own"]}}}}');
+            INSERT INTO nodes VALUES ('B','two','["own","next"]','next');
+            INSERT INTO agent_skills VALUES ('A','three','[{"tool_id":"ask_user","description":"Skill-bound tool ask_user",
+                "parameters_schema":{"type":"object","properties":{}}},
+                {"tool_id":"crm_get_entity","description":"Skill-bound tool crm_get_entity"}]');
+        """)
+        for _pass in range(2):
+            await _apply_sql(db, migration.upgrade)
+            assert await db.fetchval("SELECT nodes#>>'{main,tools,0,code}' FROM flows") == (
+                'async def run(args, state):\n    return await tools.call("ask_user", **args)\n'
+            )
+            assert await db.fetchval("SELECT nodes#>>'{main,tools,1,code}' FROM flows") == "owned a"
+            assert await db.fetchval("SELECT nodes#>>'{main,tools,2,code}' FROM flows") == "local original"
+            assert await db.fetchval("SELECT nodes#>>'{main,tools,2,params,v}' FROM flows") == "1"
+            nested = "SELECT nodes#>>'{main,tools,3,tools,0,tool_exception_as_response}' FROM flows"
+            assert await db.fetchval(nested) == "false"
+            assert await db.fetchval("SELECT nodes#>>'{main,tools,6,code}' FROM flows") == (
+                'async def run(args, state):\n    return await tools.call("calculator", **args)\n'
+            )
+            schema = "SELECT nodes#>>'{main,tools,6,parameters_schema,properties,expression,type}' FROM flows"
+            assert await db.fetchval(schema) == "string"
+            reader = await db.fetchval("SELECT nodes#>>'{main,tools,7,code}' FROM flows")
+            assert isinstance(reader, str) and 'tools.call("read_file", refs=[ref]' in reader
+            assert await db.fetchval("SELECT nodes#>>'{main,tools,7,tool_id}' FROM flows") == "documents_read"
+            assert await db.fetchval("SELECT nodes#>'{main,tools,8,code}' = nodes#>'{main,tools,0,code}' FROM flows")
+            assert await db.fetchval("SELECT nodes#>>'{main,tools,9,code}' FROM flows") == (
+                "# platform:tool-capability:ask_user\nasync def ask_user(args, state):\n    return 17"
+            )
+            assert await db.fetchval("SELECT tool_refs#>>'{1,tool_id}' FROM agent_skills") == "crm_get_entity"
+            assert await db.fetchval("SELECT tool_refs#>>'{1,code}' FROM agent_skills") == (
+                'async def run(args, state):\n    return await tools.call("networkle_get_entity", **args)\n'
+            )
+            assert await db.fetchval("SELECT branches#>>'{test,nodes,other,tools,0,code}' FROM flows") == "owned a"
+            assert await db.fetchval("SELECT tools#>>'{0,code}' FROM nodes") == "owned b"
+            assert await db.fetchval("SELECT tools#>>'{1,tool_id}' FROM nodes") == "next"
+            key = "SELECT tool_refs#>'{0,parameters_schema,properties,a,default}' = 'null'::jsonb FROM agent_skills"
+            assert await db.fetchval(key)
+            _ = await db.execute("DELETE FROM tools")
+        _ = await db.execute("""INSERT INTO nodes VALUES ('B','unresolved','["missing_abc"]','missing')""")
+        with pytest.raises(RaiseError, match=r"Missing program at nodes.tools.unresolved\[0\]"):
+            await _apply_sql(db, migration.upgrade)
+    finally:
+        await db.close()

@@ -143,6 +143,7 @@ async def test_lara_node_change_requires_review(
             assert restored and initial and abs(initial["y"] - restored["y"]) <= 2
         _ = await page.screenshot(path=tmp_path / f"{prefix}-applied.png", animations="disabled")
         observe(request, "browser", "flows_patch_node", f"{prefix}-applied")
+        observe(request, "accepted", "flows_patch_node", f"{prefix}-applied")
         if unpublished:
             await feedback.get_by_role("button").click()
             content = await flows_code_editor_content(page)
@@ -175,7 +176,7 @@ async def test_lara_node_change_requires_review(
 @pytest.mark.parametrize("outcome", ["error", "rejected"])
 async def test_lara_keeps_code_on_failed_or_declined_change(
     mock_llm_redis: SeedMockLLM, flows_ui: AppUI, ui_page_system: Page, auth_token_system: str,
-    unique_id: str, outcome: str, tmp_path: Path,
+    unique_id: str, outcome: str, tmp_path: Path, request: pytest.FixtureRequest,
 ) -> None:
     page = ui_page_system
     flow_id = f"decision_{unique_id}"
@@ -217,5 +218,7 @@ async def test_lara_keeps_code_on_failed_or_declined_change(
         await expect(step).to_contain_text("Отклонено" if outcome == "rejected" else "Не удалось выполнить")
         await expect(chat).not_to_contain_text("ValueError")
         _ = await chat.screenshot(path=tmp_path / f"decision-{outcome}.png", animations="disabled")
+        if outcome == "rejected":
+            observe(request, "declined", "flows_patch_node", "decision-rejected")
     finally:
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

@@ -600,6 +600,12 @@ class WikiClient:
             "body_markdown": body.get("body_markdown"),
         }
 
+    async def get_comment(self, wiki_comment_id: str) -> JsonObject:
+        raw = await self._http.get(
+            "wiki", f"{_API}/comments/{quote(wiki_comment_id, safe='')}", headers=self._ns_headers(),
+        )
+        return require_json_object(raw, "wiki.get_comment")
+
     async def resolve_comment(
         self,
         wiki_comment_id: str | WikiResolveCommentArgs,

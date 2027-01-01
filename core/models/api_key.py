@@ -223,24 +223,25 @@ class ApiKeyRecord(PlatformModel):
     @classmethod
     async def save_router_catalog(
         cls, grant: RouterKeyAccess, release: str, dependencies: list[str], stamp: str,
-        until: Instant, models: list[JsonObject], bindings: dict[str, JsonObject],
+        until: Instant, models: list[JsonObject], bindings: dict[str, JsonObject], readiness_proof: str | None,
     ) -> bool:
         rows = await execute_raw(
             """
             WITH inputs AS (SELECT ARRAY(SELECT jsonb_array_elements_text($3::text::jsonb)) AS ids)
-            INSERT INTO router_catalogs(key_id, release, model_ids, stamp, valid_until, models, bindings)
-            SELECT a.key_id, $2, inputs.ids, $4::text::jsonb, $5::text::timestamptz, $6::text::jsonb, $8::text::jsonb
+            INSERT INTO router_catalogs(key_id, release, model_ids, stamp, valid_until, models, bindings, readiness_proof)
+            SELECT a.key_id, $2, inputs.ids, $4::text::jsonb, $5::text::timestamptz, $6::text::jsonb, $8::text::jsonb, $9::text
               FROM api_keys a CROSS JOIN inputs
              WHERE a.key_id = $1 AND a.revision = $7 AND NOT a.revoked AND NOT a.paused
                AND router_catalog_stamp(a, inputs.ids) = $4::text::jsonb
                AND clock_timestamp() < $5::text::timestamptz
             ON CONFLICT (key_id, release) DO UPDATE SET
                 model_ids = excluded.model_ids, stamp = excluded.stamp,
-                valid_until = excluded.valid_until, models = excluded.models, bindings = excluded.bindings
+                valid_until = excluded.valid_until, models = excluded.models, bindings = excluded.bindings,
+                readiness_proof = excluded.readiness_proof
             RETURNING key_id
             """,
             [grant.key_id, release, json.dumps(dependencies), stamp, format_instant(until), json.dumps(models),
-             grant.revision, json.dumps(bindings)], using="shared",
+             grant.revision, json.dumps(bindings), readiness_proof], using="shared",
         )
         return bool(rows)
 
@@ -262,7 +263,9 @@ class ApiKeyRecord(PlatformModel):
         return bool(rows)
 
     @classmethod
-    async def pending_router_catalogs_by_key_id_asc(cls, release: str, after: str, limit: int) -> list[str]:
+    async def pending_router_catalogs_by_key_id_asc(
+        cls, release: str, after: str, limit: int, *, executable: bool = False,
+    ) -> list[str]:
         rows = await execute_raw(
             """
             SELECT a.key_id FROM api_keys a
@@ -270,9 +273,10 @@ class ApiKeyRecord(PlatformModel):
              WHERE a.key_id > $2 AND a.router_policy IS NOT NULL AND NOT a.revoked AND NOT a.paused
                AND (a.router_policy->>'expires_at')::timestamptz > statement_timestamp()
                AND (p.bindings IS NULL OR p.valid_until <= statement_timestamp()
+                    OR ($4::boolean AND p.readiness_proof IS NULL AND p.bindings <> '{}'::jsonb)
                     OR p.stamp IS DISTINCT FROM router_catalog_stamp(a, p.model_ids))
              ORDER BY a.key_id LIMIT $3
-            """, [release, after, limit], using="shared",
+            """, [release, after, limit, executable], using="shared",
         )
         return [str(require_json_object(row)["key_id"]) for row in rows]
 

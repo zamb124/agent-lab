@@ -47,17 +47,34 @@ function nodeIndex(nodes: Record<string, unknown>) {
 }
 
 const fieldLabels = new Map([
-    ['code', 'code_resource_editor.code'], ['name', 'base_node_editor.name'], ['prompt', 'llm_node_editor.section_prompt'],
+    ['tags', 'base_node_editor.tags'], ['code', 'code_resource_editor.code'], ['name', 'base_node_editor.name'], ['prompt', 'llm_node_editor.section_prompt'],
     ['description', 'base_node_editor.description'], ['language', 'code_resource_editor.language'],
     ['entrypoint', 'code_workbench.entrypoint'], ['max_concurrency', 'map_node_editor.max_concurrency'],
 ]);
+const metadataFeedback = new WeakMap<object, { labels: string[]; renamed: boolean; undo: () => void }>();
+
+export function agentFeedback(editor: Editor) {
+    const { flowConfig, isDirty, isSaving } = editor.state;
+    return flowConfig && isDirty && !isSaving ? metadataFeedback.get(flowConfig) : undefined;
+}
+
 const privateFields = new Set(['headers', 'guest_env', 'local_variables', 'store', 'files']);
 function describe(value: unknown): string {
     return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 }
 
+function describePatch(visible: Record<string, unknown>, patch: Record<string, unknown>, t: (key: string) => string) {
+    const fields = Object.keys(patch).filter(key => JSON.stringify(visible[key]) !== JSON.stringify(patch[key]));
+    if (!fields.length) throw new Error('The requested change is already in the draft.');
+    return fields.map(key => {
+        const field = fieldLabels.get(key);
+        return { key, label: field ? t(field) : key, sourceCode: key === 'code', before: describe(visible[key]), after: describe(patch[key]) };
+    });
+}
+
 export function nodeDraftTools(editor: Editor, current: () => GraphScope | null, t: (key: string) => string) {
     // The branch is immutable. A render must not invalidate a read, and a new edit must.
+    const flowReads = new WeakMap<object, { task: string; token: string }>();
     const reads = new WeakMap<Record<string, unknown>, { task: string; node: string; token: string }>();
     return async (call: EditorCall, task: string | null, signal: AbortSignal): Promise<ClientToolResultItem> => {
         const args = call.arguments;
@@ -88,9 +105,48 @@ export function nodeDraftTools(editor: Editor, current: () => GraphScope | null,
         const node = typeof id === 'string' && Object.hasOwn(nodes, id) ? nodes[id] : null;
         if (id != null && (!sameSelection() || !isPlainObject(node))) throw new Error('The selected node changed.');
         const visible = isPlainObject(node) ? Object.fromEntries(Object.entries(node).filter(([key]) => !privateFields.has(key))) : null;
+        const config = state.flowConfig;
         if (call.name === 'flows_read_context') {
-            return result({ flow: { name: state.flowConfig?.name, entry: data.entry },
+            const token = config && !scope.nodeId ? randomUuid() : undefined;
+            if (config && token) flowReads.set(config, { task, token });
+            const flow = { name: config?.name, description: config?.description, tags: config?.tags, entry: data.entry };
+            return result({ flow, flow_revision: token,
                 nodes_index: nodeIndex(nodes), node_id: id, node: visible });
+        }
+        if (call.name === 'flows_patch_flow') {
+            if (!config || scope.nodeId || id != null || state.isSaving) throw new Error('Open the agent in the graph editor.');
+            const read = flowReads.get(config);
+            if (!read || read.task !== task || read.token !== args.revision) {
+                throw new Error('Read this agent with flows_read_context before proposing changes.');
+            }
+            const patch = args.patch;
+            if (!isPlainObject(patch) || Object.entries(patch).some(([field, value]) => {
+                if (field === 'tags') return !Array.isArray(value) || !value.every(tag => typeof tag === 'string');
+                return typeof value !== 'string' || (field === 'name' ? !value.trim() : field !== 'description');
+            })) throw new Error('Invalid agent settings.');
+            const changes = describePatch(config, patch, t);
+            flowReads.delete(config);
+            const decision = await reviewDraft(config, tool_call_id, changes, signal);
+            if (decision) return decision;
+            const active = current();
+            if (active?.flowId !== scope.flowId || active.branchId !== scope.branchId || editor.state.isSaving
+                || editor.state.flowConfig !== config || editor.state.currentBranchId !== state.currentBranchId) {
+                throw new Error('Draft changed during review. Nothing applied.');
+            }
+            const fields = changes.map(change => change.key);
+            const previous = Object.fromEntries(fields.map(key => [key, config[key]]));
+            editor.patchFlowConfig({ patch });
+            const next = editor.state.flowConfig;
+            if (!next || next === config) throw new Error('Agent settings were not updated.');
+            metadataFeedback.set(next, {
+                renamed: fields.includes('name'), labels: changes.map(change => change.label),
+                undo: () => {
+                    if (editor.state.flowConfig !== next || editor.state.isSaving || !editor.state.isDirty) return;
+                    editor.patchFlowConfig({ patch: previous });
+                    if (!state.isDirty && editor.state.branchData === data) editor.setDirty({ dirty: false });
+                },
+            });
+            return result({ status: 'applied_to_draft', changed_fields: fields });
         }
         if (!visible || typeof id !== 'string') throw new Error('Select a node in the graph.');
         if (call.name === 'flows_get_node') {
@@ -109,12 +165,8 @@ export function nodeDraftTools(editor: Editor, current: () => GraphScope | null,
         if (call.name !== 'flows_patch_node' || !isPlainObject(patch) || Object.keys(patch).some(key =>
             privateFields.has(key) || ['__proto__', 'constructor', 'prototype', 'node_type', 'node_id', 'catalog_id'].includes(key)
             || (key === 'program_id' && patch[key] !== null))) throw new Error('Invalid editor patch.');
-        const fields = Object.keys(patch).filter(key => JSON.stringify(visible[key]) !== JSON.stringify(patch[key]));
-        if (!fields.length) throw new Error('The requested change is already in the draft.');
-        const changes = fields.map(key => {
-            const field = fieldLabels.get(key);
-            return { label: field ? t(field) : key, sourceCode: key === 'code', before: describe(visible[key]), after: describe(patch[key]) };
-        });
+        const changes = describePatch(visible, patch, t);
+        const fields = changes.map(change => change.key);
         reads.delete(data);
         if (!isPlainObject(node)) throw new Error('Node no longer exists');
         const decision = await reviewDraft(node, tool_call_id, changes, signal);

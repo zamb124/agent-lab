@@ -167,6 +167,22 @@ async def test_op_channels_update_renames_channel(
         di=sync_di,
     )
     assert updated.name == f"NewName {unique_id}"
+    with pytest.raises(WsCommandError, match="Channel name changed"):
+        _ = await op_channels_update(
+            ChannelsUpdatePayload(
+                channel_id=channel_id,
+                body=ChannelUpdate(name="Stale", expected_name=f"OldName {unique_id}"),
+            ),
+            user=op_user, di=sync_di,
+        )
+    restored = await op_channels_update(
+        ChannelsUpdatePayload(
+            channel_id=channel_id,
+            body=ChannelUpdate(name=f"OldName {unique_id}", expected_name=updated.name),
+        ),
+        user=op_user, di=sync_di,
+    )
+    assert restored.name == f"OldName {unique_id}"
 
 
 @pytest.mark.asyncio

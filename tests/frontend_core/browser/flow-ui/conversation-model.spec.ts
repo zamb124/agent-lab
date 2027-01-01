@@ -123,6 +123,95 @@ describe('Модель и контекст в общем чате', function () 
     }
 
     for (const [width, locale, theme] of [[320, 'ru', 'light'], [390, 'en', 'dark']] as const) {
+        it(`показывает имя объекта, сохраняет ID в подробностях и экранирует текст, ${locale}`, async () => {
+            const { start, update, host, done } = await chat(false, locale);
+            await start();
+            const file = 'file_7d2ef77', title = 'Счёт <img src=x> ' + '2027'.repeat(30);
+            await update({ statusUpdate: {
+                taskId: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_INPUT_REQUIRED', message: {
+                    role: 'ROLE_AGENT', messageId: 'wait', parts: [{ text: 'Review' }],
+                    metadata: { platform_interrupt: { body: { kind: 'client_tools', calls: [{
+                        name: 'platform_review_tool', node_id: 'main', tool_call_id: 'delete',
+                        arguments: { tool: 'documents_permanent_delete', decision_id: 'one', effects: ['delete'],
+                            fields: { file_id: file }, targets: { file_id: title } },
+                    }] } } },
+                } },
+            } });
+            const ui = await fixture<HTMLElement>(html`<section style="width:${width}px">
+                <style>${platformFlowUIStyles.cssText}</style>${renderToolReview(host.client!, locale)}
+            </section>`);
+            const panel = qs<HTMLElement>(ui, '.tool-review');
+            expect(qs(panel, 'mark[data-target=file_id]').textContent).to.equal(title);
+            expect(panel.querySelector('mark img')).to.equal(null);
+            expect(panel.innerText).not.to.contain(file);
+            expect(panel.scrollWidth).to.be.at.most(panel.clientWidth + 1);
+            qs<HTMLElement>(panel, 'summary').click();
+            expect(panel.innerText).to.contain(file);
+            expect(qs(panel, '[data-choice=accept]').hasAttribute('data-danger')).to.equal(true);
+            await done();
+        });
+
+        it(`показывает позиции построчно, различает вставку, замену и создание связи, ${locale}`, async () => {
+            const { start, update, host, done } = await chat(false, locale);
+            await start();
+            const calls = [
+                { tool: 'stock_transfers_create', fields: { moves: [{ product_id: 'p7', product_qty: 3 }] },
+                    targets: { moves: { 'product_id:p7': 'Pencil' } } },
+                { tool: 'gdocs_insert_text', fields: { text: 'Today', index: 1 } },
+                { tool: 'gdocs_find_replace', fields: { find: 'Today', replace: 'Tomorrow' } },
+                { tool: 'networkle_create_relationship', fields: { source_entity_id: 'A', target_entity_id: 'B' } },
+                { tool: 'wiki_delete_page', fields: { wiki_page_id: 'one' } },
+                { tool: 'wiki_restore_page', fields: { wiki_page_id: 'two' } },
+            ].map(({ tool, fields, targets }) => ({
+                name: 'platform_review_tool', node_id: 'main', tool_call_id: tool,
+                arguments: { tool, fields, targets, decision_id: tool },
+            }));
+            await update({ statusUpdate: {
+                taskId: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_INPUT_REQUIRED', message: {
+                    role: 'ROLE_AGENT', messageId: 'wait', parts: [{ text: 'Review' }],
+                    metadata: { platform_interrupt: { body: { kind: 'client_tools', calls } } },
+                } },
+            } });
+            const ui = await fixture<HTMLElement>(html`<section style="width:${width}px">
+                <style>${platformFlowUIStyles.cssText}</style>${renderToolReview(host.client!, locale)}
+            </section>`);
+            const rows = qs<HTMLElement>(ui, '[data-target=moves]');
+            expect(rows.innerText.split('\n')).to.have.length(2);
+            expect(rows.innerText).to.contain('Pencil');
+            expect(rows.innerText).not.to.contain('p7');
+            expect(rows.innerText).to.contain('3');
+            expect(ui.scrollWidth).to.be.at.most(ui.clientWidth + 1);
+            const ru = locale === 'ru';
+            expect(qs(ui, '[data-review=gdocs_insert_text] strong').textContent).to.include(ru ? 'Вставка' : 'Inserting');
+            expect(qs(ui, '[data-review=gdocs_find_replace] strong').textContent).to.include(ru ? 'Замена' : 'Replacing');
+            expect(qs(ui, '[data-review=wiki_delete_page] small').textContent).to.include(ru ? 'Вложенные страницы' : 'Nested pages');
+            expect(qs(ui, '[data-review=wiki_restore_page] small').textContent).to.include(ru ? 'только эта страница' : 'Only this page');
+            const relation = qs(ui, '[data-review=networkle_create_relationship]');
+            expect(qs(relation, 'dt').textContent).to.equal(ru ? 'Исходная карточка' : 'Source entity');
+            expect(qs(relation, 'dd').textContent).to.equal('A');
+            await done();
+        });
+
+        it(`показывает снятие реакции в Sync, ${locale}`, async () => {
+            const { start, update, host, done } = await chat(false, locale);
+            await start();
+            await update({ statusUpdate: {
+                taskId: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_INPUT_REQUIRED', message: {
+                    role: 'ROLE_AGENT', messageId: 'wait', parts: [{ text: 'Review' }],
+                    metadata: { platform_interrupt: { body: { kind: 'client_tools', calls: [{
+                        name: 'platform_review_tool', node_id: 'main', tool_call_id: 'reaction',
+                        arguments: { tool: 'sync_react_message', decision_id: 'one',
+                            fields: { channel_id: 'channel', message_id: 'message', emoji: null } },
+                    }] } } },
+                } },
+            } });
+            const ui = await fixture<HTMLElement>(html`<section>${renderToolReview(host.client!, locale)}</section>`);
+            const label = locale === 'ru' ? 'Снять реакцию' : 'Remove reaction';
+            expect(qs(ui, '[data-choice=accept]').textContent?.trim()).to.include(label);
+            expect(qs(ui, '[data-review]').textContent).to.include('message').and.not.include('null');
+            await done();
+        });
+
         it(`держит кнопки согласования в поле зрения при длинном письме, ${width}px`, async () => {
             const page = document.documentElement;
             const previous = page.dataset.theme;
@@ -192,8 +281,8 @@ describe('Модель и контекст в общем чате', function () 
                     width: `${width}px`, height: `${height}px`, fontFamily: 'var(--font-sans)',
                     background: 'var(--flow-ui-page-background)',
                 });
-                const oldName = ru ? 'Журнал' : 'Log';
-                const newName = ru ? 'Отчёт по складу' : 'Warehouse report';
+                const originalName = ru ? 'Журнал' : 'Log';
+                const proposedName = ru ? 'Отчёт по складу' : 'Warehouse report';
                 const buttons = [
                     ['apply_pending_action', 'primary', ru ? 'Применить' : 'Apply'],
                     ['reject_pending_action', 'secondary', ru ? 'Отклонить' : 'Decline'],
@@ -208,15 +297,15 @@ describe('Модель и контекст в общем чате', function () 
                         data: { kind: 'render', slot_id: 'conversation', blocks: [
                             { type: 'action_preview', block_id: 'preview', title: ru ? 'Настройки агента' : 'Agent settings',
                                 summary: ru ? 'Проверьте изменения перед сохранением.' : 'Review the changes before saving.',
-                                parameters: { pending_action_id: 'p7', flow_changes: { name: newName }, previous: { name: oldName } } },
+                                parameters: { pending_action_id: 'p7', flow_changes: { name: proposedName }, previous: { name: originalName } } },
                             ...buttons,
                         ] },
                     }] }],
                 } });
                 const feed = qs(ui, '.task-feed');
                 expect(qs(feed, 'dt').textContent).to.equal(ru ? 'Название' : 'Name');
-                expect(qs(feed, 'del').textContent).to.equal(oldName);
-                expect(qs(feed, 'ins').textContent).to.equal(newName);
+                expect(qs(feed, 'del').textContent).to.equal(originalName);
+                expect(qs(feed, 'ins').textContent).to.equal(proposedName);
                 expect(feed.textContent).not.to.contain('pending_action_id');
                 const apply = qs(feed, '[data-action=apply_pending_action]').getBoundingClientRect();
                 const reject = qs(feed, '[data-action=reject_pending_action]').getBoundingClientRect();

@@ -67,6 +67,7 @@ from core.a2a.codec import stream_response_from_event, stream_response_to_json_d
 from core.auth.errors import PermissionDeniedA2AError
 from core.authz.models import AuthzObject
 from core.context import get_context, require_active_company, require_context
+from core.i18n import t
 from core.identity.embed_guest_turns import (
     EMBED_GUEST_USER_TURNS_REDIS_PREFIX,
     EMBED_GUEST_USER_TURNS_TTL_SECONDS,
@@ -74,6 +75,8 @@ from core.identity.embed_guest_turns import (
 )
 from core.logging import get_logger
 from core.middleware.auth.company_resolver import build_service_base_url
+from core.search.guest_quota import commit_search
+from core.search.public import PUBLIC_SEARCH_SESSION_ISSUER
 from core.types import (
     JsonObject,
     JsonValue,
@@ -87,6 +90,7 @@ from core.ui_document.interface import (
     FlowInterfaceResponse,
     FlowInterfaceViewer,
 )
+from core.utils.time import format_instant
 from core.utils.tokens import TokenData, TokenType
 from core.websocket import WsCommandError, raise_forbidden, raise_not_found
 
@@ -352,27 +356,40 @@ def _turn_limit_key_part(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:32]
 
 
-async def _embed_session_guest_turn_limit_error(
+class _GuestTurnDenied(Exception):
+    """Reply before sending any stream headers, just like a rejected token."""
+
+
+async def _admit_guest_turn(
     *,
     di: Di,
     embed_target: EmbedTarget | None,
     token_data: TokenData,
-    method: str | None,
     params_dict: JsonObject,
-) -> JsonObject | None:
-    if method not in _EMBED_MESSAGE_METHODS:
-        return None
+) -> None:
     if embed_target is None or not embed_target.embed_id.strip():
-        return None
+        return
     max_n = embed_target.guest_max_user_messages
+    if token_data.metadata.get("issued_by") == PUBLIC_SEARCH_SESSION_ISSUER:
+        action = token_data.metadata.get("search_action")
+        if action == "run":
+            if token_data.metadata.get("search_anonymous") is True:
+                session_id = token_data.metadata.get(EMBED_SESSION_ID_METADATA_KEY)
+                try:
+                    if isinstance(session_id, str) and session_id and await commit_search(di.redis_client, session_id):
+                        return
+                except Exception:
+                    logger.exception("public_search_quota_commit_failed")
+                    raise _GuestTurnDenied(t("flows.embed_turn.search_unavailable"))
+                raise _GuestTurnDenied(t("flows.embed_turn.search_started"))
+            max_n = 1
+        elif action != "source":
+            raise _GuestTurnDenied(t("flows.embed_turn.search_disabled"))
     if max_n is None or max_n < 1:
-        return None
+        return
     subject = _embed_session_limit_subject(token_data, params_dict)
     if not subject:
-        return {
-            "code": -32000,
-            "message": "Invalid embed session token: stable session id is required",
-        }
+        raise _GuestTurnDenied(t("flows.embed_turn.invalid_session"))
     key = (
         f"{EMBED_GUEST_USER_TURNS_REDIS_PREFIX}:"
         f"{embed_target.embed_id.strip()}:{_turn_limit_key_part(subject)}"
@@ -390,10 +407,7 @@ async def _embed_session_guest_turn_limit_error(
             "embed_guest_turn_limit_redis_failed",
             embed_id=embed_target.embed_id,
         )
-        return {
-            "code": -32000,
-            "message": "Лимит сообщений временно недоступен. Попробуйте позже.",
-        }
+        raise _GuestTurnDenied(t("flows.embed_turn.limit_unavailable"))
     try:
         if isinstance(count_raw, bool) or not isinstance(count_raw, (int, float, str)):
             raise ValueError("unexpected Redis EVAL response")
@@ -404,18 +418,9 @@ async def _embed_session_guest_turn_limit_error(
             embed_id=embed_target.embed_id,
             count_raw=count_raw,
         )
-        return {
-            "code": -32000,
-            "message": "Лимит сообщений временно недоступен. Попробуйте позже.",
-        }
+        raise _GuestTurnDenied(t("flows.embed_turn.limit_unavailable"))
     if n_turn < 0:
-        return {
-            "code": -32000,
-            "message": (
-                "Достигнут лимит сообщений для этого виджета. Получите новый токен или обратитесь к владельцу."
-            ),
-        }
-    return None
+        raise _GuestTurnDenied(t("flows.embed_turn.limit_reached"))
 
 
 def _validate_embed_session_claims(
@@ -648,6 +653,8 @@ async def _stream_frames(
         async with aclosing(events):
             async for event in events:
                 yield _sse_frame({"jsonrpc": "2.0", "id": rpc_id, "result": _stream_response_result(event)})
+    except _GuestTurnDenied:
+        raise
     except Exception as exc:
         yield _sse_frame({"jsonrpc": "2.0", "id": rpc_id, "error": _rpc_error(exc, method)})
 
@@ -724,6 +731,11 @@ async def _json_rpc_handler_internal(
     token_data_raw = _request_state_mapping(request).get("token_data")
     token_data = token_data_raw if isinstance(token_data_raw, TokenData) else None
     if token_data is not None and _is_embed_session_token(token_data):
+        revision = token_data.metadata.get("public_embed_revision")
+        if revision is not None and (embed_target is None or revision != format_instant(embed_target.revision)):
+            return {"jsonrpc": "2.0", "id": rpc_id, "error": {
+                "code": -32000, "message": "Публикация изменилась. Обновите страницу.",
+            }}
         embed_error = _validate_embed_session_request(
             request=request,
             token_data=token_data,
@@ -777,16 +789,8 @@ async def _json_rpc_handler_internal(
                 "error": {"code": -32000, "message": "Embed config branch mismatch"},
             }
 
-    if _is_embed_session_token(token_data) and isinstance(token_data, TokenData):
-        lim_err = await _embed_session_guest_turn_limit_error(
-            di=di,
-            embed_target=embed_target,
-            token_data=token_data,
-            method=method,
-            params_dict=params_dict,
-        )
-        if lim_err is not None:
-            return {"jsonrpc": "2.0", "id": rpc_id, "error": lim_err}
+    if embed_target is not None and (v is not None or metadata.get("version") is not None):
+        return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32000, "message": "Embed version is fixed"}}
 
     # Версия: приоритет query param > metadata.version
     version_raw = metadata.get("version")
@@ -824,13 +828,20 @@ async def _json_rpc_handler_internal(
             params = _parse_proto_params(params_dict, SendMessageRequest)
             if not params.HasField("message"):
                 raise ValueError("Invalid params: message is required")
+
+            async def admit() -> None:
+                if isinstance(token_data, TokenData) and _is_embed_session_token(token_data):
+                    await _admit_guest_turn(
+                        di=di, embed_target=embed_target, token_data=token_data, params_dict=params_dict,
+                    )
+
             if method == SEND_MESSAGE:
-                task = await handler.on_message_send(params)
+                task = await handler.on_message_send(params, admit=admit)
                 result = SendMessageResponse(task=task)
                 return {"jsonrpc": "2.0", "id": rpc_id, "result": rpc_result_to_json_dict(result)}
             # До заголовков SSE ставим ход в очередь или получаем кадр ошибки.
             # Иначе закрытие вкладки сразу после HTTP 200 отменяет ещё не записанный ход.
-            frames = _stream_frames(handler.on_message_stream(params), rpc_id, method)
+            frames = _stream_frames(handler.on_message_stream(params, admit=admit), rpc_id, method)
             first_frame = await anext(frames)
 
             async def message_frames() -> AsyncGenerator[str, None]:
@@ -911,6 +922,8 @@ async def _json_rpc_handler_internal(
             "error": {"code": -32601, "message": f"Method not found: {method}"},
         }
 
+    except _GuestTurnDenied as exc:
+        return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": -32000, "message": str(exc)}}
     except Exception as exc:
         envelope: JsonObject = {"jsonrpc": "2.0", "id": rpc_id, "error": _rpc_error(exc, method)}
         if method in _STREAM_METHODS:

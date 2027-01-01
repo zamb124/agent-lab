@@ -3,6 +3,7 @@
  */
 
 import { html, css, nothing } from 'lit';
+import { changedValue } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { worktrackerDetailContentStyles } from '../styles/worktracker-detail.styles.js';
 import { truncateWorkItemId } from '../_helpers/work-item-detail-shared.js';
@@ -10,12 +11,15 @@ import { renderWorkItemNotes, taskPanelStyles, renderTaskTitle } from '@platform
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-file-attachments.js';
 import '@platform/lib/components/platform-spinner.js';
+import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-empty-state.js';
 
 export class WorktrackerDetailContent extends PlatformElement {
     static i18nNamespace = 'worktracker';
     declare layout: string;
     declare titleDraft: string;
+    declare previousTitle: string | null;
+    declare restoringTitle: boolean;
     declare descriptionDraft: string;
     declare resolutionText: string;
     declare resolutionFiles: unknown[];
@@ -28,6 +32,8 @@ export class WorktrackerDetailContent extends PlatformElement {
 
     static override properties = {
         layout: { type: String },
+        previousTitle: { attribute: false },
+        restoringTitle: { type: Boolean, attribute: 'restoring-title' },
         titleDraft: { type: String, attribute: 'title-draft' },
         descriptionDraft: { type: String, attribute: 'description-draft' },
         resolutionText: { type: String, attribute: 'resolution-text' },
@@ -44,6 +50,12 @@ export class WorktrackerDetailContent extends PlatformElement {
         worktrackerDetailContentStyles,
         taskPanelStyles,
         css`
+            :host([title-updated]) platform-field[heading] {
+                box-sizing: border-box;
+                padding-inline: var(--space-2);
+            }
+            :host([title-updated]) platform-field[heading],
+            :host([description-updated]) platform-markdown-editor { ${changedValue} }
             :host {
                 display: block;
                 min-width: 0;
@@ -56,6 +68,8 @@ export class WorktrackerDetailContent extends PlatformElement {
         super();
         this.layout = 'page';
         this.titleDraft = '';
+        this.previousTitle = null;
+        this.restoringTitle = false;
         this.descriptionDraft = '';
         this.resolutionText = '';
         this.resolutionFiles = [];
@@ -91,6 +105,13 @@ export class WorktrackerDetailContent extends PlatformElement {
                 <div class="wt-title-block">
                     ${renderTaskTitle(this, this.titleDraft, value => this.emit('wt-title-change', { value }),
                         () => this.emit('wt-title-blur', null))}
+                    ${this.previousTitle ? html`
+                        <platform-button variant="ghost" icon="rotate-ccw" density="compact" data-restore-title
+                            aria-label=${this.t('detail_page.restore_title')} title=${this.previousTitle}
+                            ?loading=${this.restoringTitle}
+                            @click=${() => this.emit('wt-restore-title', null)}
+                        ></platform-button>
+                    ` : nothing}
                     ${this.layout === 'page' ? html`
                         <button
                             type="button"

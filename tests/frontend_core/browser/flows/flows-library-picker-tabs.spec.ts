@@ -6,7 +6,7 @@ import { toolsAllOp, toolsResource } from '../../../../apps/flows/ui/events/reso
 import { toolTagGroupsOp } from '../../../../apps/flows/ui/events/resources/tool-tag-groups.resource.js';
 import {
     codeDebugOp, codeLspSessionOp,
-    codeTemplatesOp, codeToolSourceOp,
+    codeTemplatesOp,
     codeParseSignatureOp,
 } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import { mcpServersResource, mcpServerSyncOp, mcpServerTestOp } from '../../../../apps/flows/ui/events/resources/mcp.resource.js';
@@ -18,7 +18,7 @@ const FACTORIES = [
     toolsResource,
     toolTagGroupsOp,
     codeDebugOp, codeLspSessionOp,
-    codeTemplatesOp, codeToolSourceOp,
+    codeTemplatesOp,
     codeParseSignatureOp,
     mcpServersResource,
     mcpServerSyncOp,
@@ -68,7 +68,7 @@ describe('flows library picker tabs', () => {
             throw new Error(`unexpected fetch: ${href}`);
         };
         platformWs.request = async (opts) => {
-            if (opts.type === 'flows/tools/tag_groups_requested') {
+            if (opts.type === 'flows/tools/tag_groups_requested' || opts.type === 'flows/mcp_servers/list_requested') {
                 return { items: [], total: 0, limit: 200, offset: 0 };
             }
             if (opts.type === 'flows/tools/list_all_requested') {
@@ -98,6 +98,17 @@ describe('flows library picker tabs', () => {
         modal._onToolCategoryTabChange('flow');
         await aTimeout(0);
         expect(requests.some((payload) => typeof payload === 'object' && payload !== null && 'picker_category' in payload && payload.picker_category === 'flow')).to.equal(true);
+
+        requests.length = 0;
+        const skill = await fixture<TestEl>(html`
+            <flows-library-picker-modal pick-mode="skill" ?open=${true}></flows-library-picker-modal>
+        `);
+        await aTimeout(0);
+        expect(skill._toolCategoryTabItems().map((tab: { value: string }) => tab.value)).to.deep.equal(['code', 'mcp']);
+        expect(requests[0]).to.include({ picker_category: 'code' });
+        skill._onToolCategoryTabChange('mcp');
+        expect(skill._usesMcpGroupedLayout()).to.equal(true);
+        await aTimeout(0);
     });
 
     it('shows inline error and retry on tools_all failure', async () => {

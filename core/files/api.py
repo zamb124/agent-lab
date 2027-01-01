@@ -29,7 +29,7 @@ from core.files.chunked_upload import (
     ChunkedUploadInitResult,
     ChunkedUploadPartRecord,
 )
-from core.files.create_spec import FileCreateSpec
+from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
 from core.files.file_ref import FileRef, stored_file_ref
 from core.files.http_range import RangeNotSatisfiableError
 from core.files.models import FileReadPreviewResponse, FileRecord
@@ -41,6 +41,7 @@ from core.files.object_store.principals import (
 )
 from core.files.read_preview import build_stored_file_text_preview
 from core.files.reader.exceptions import FileReadError
+from core.files.registry import default_retention_for_source
 from core.files.streaming import stream_file_handle
 from core.files.urls import (
     files_api_prefix,
@@ -48,8 +49,10 @@ from core.files.urls import (
     require_files_route_segment,
 )
 from core.http import get_httpx_client, http_header_text
+from core.identity.embed_sessions import current_public_embed
 from core.logging import get_logger
 from core.models import StrictBaseModel
+from core.search.attachments import can_use_search_attachments
 
 logger = get_logger(__name__)
 
@@ -60,11 +63,30 @@ async def _require_company_can_view(authz: AuthzService) -> str:
     return company_id
 
 
+async def _require_upload(authz: AuthzService, spec: FileCreateSpec | None = None) -> None:
+    scope = current_public_embed()
+    if scope is None:
+        _ = await _require_company_can_view(authz)
+        return
+    if not await can_use_search_attachments(scope):
+        raise HTTPException(status_code=403, detail="Invalid upload session")
+    if spec is not None:
+        expected = FileCreateSpec(
+            source_kind=FileSourceKind.PLATFORM_AUXILIARY, source_ref=FileSourceRef(),
+            retention=default_retention_for_source(FileSourceKind.PLATFORM_AUXILIARY),
+            post_create=FilePostCreate() if spec.post_create else None,
+            metadata={"public_search": True} if spec.metadata else None,
+        )
+        if spec != expected:
+            raise HTTPException(status_code=403, detail="Only private search attachments can be uploaded")
+        spec.metadata = {"public_search": True, "public_embed_session_id": scope.session_id}
+
+
 def _file_principal_for_request(request: Request) -> FilePrincipal:
     company_id = get_request_company_id(request)
     context = get_context()
     if context is not None and company_id is not None:
-        return SessionPrincipal(user_id=context.user.user_id, company_id=company_id)
+        return SessionPrincipal.from_context(context, company_id)
     return AnonymousPrincipal()
 
 
@@ -150,7 +172,7 @@ def build_files_router(*, files_route_segment: str) -> APIRouter:
     async def init_chunked_upload(
         body: ChunkedUploadInitRequest, di: Di
     ) -> ChunkedUploadInitResult:
-        _ = await _require_company_can_view(di.authz_service)
+        await _require_upload(di.authz_service, body.spec)
         upload_settings = get_settings()
         if not upload_settings.s3.enabled or not upload_settings.s3.bucket_name:
             raise HTTPException(status_code=503, detail="S3 is not configured.")
@@ -175,7 +197,7 @@ def build_files_router(*, files_route_segment: str) -> APIRouter:
         request: Request,
         di: Di,
     ) -> ChunkedUploadPartRecord:
-        _ = await _require_company_can_view(di.authz_service)
+        await _require_upload(di.authz_service)
         upload_settings = get_settings()
         max_part = upload_settings.files.chunk_size_bytes
         data = await _read_body_with_limit(request, max_part)
@@ -186,7 +208,7 @@ def build_files_router(*, files_route_segment: str) -> APIRouter:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     async def complete_chunked_upload(upload_id: str, di: Di) -> FileRef:
-        _ = await _require_company_can_view(di.authz_service)
+        await _require_upload(di.authz_service)
         service = di.chunked_upload_service
         try:
             file_record = await service.complete_upload(upload_id)
@@ -197,7 +219,7 @@ def build_files_router(*, files_route_segment: str) -> APIRouter:
         return stored_file_ref(file_record, route_segment=route_segment)
 
     async def abort_chunked_upload(upload_id: str, di: Di) -> Response:
-        _ = await _require_company_can_view(di.authz_service)
+        await _require_upload(di.authz_service)
         service = di.chunked_upload_service
         try:
             await service.abort_upload(upload_id)

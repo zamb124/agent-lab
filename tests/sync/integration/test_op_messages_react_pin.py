@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from apps.sync.models.channels import ChannelCreate, ChannelType
+from apps.sync.models.message import SyncMessage
 from apps.sync.models.messages import (
     MessageContentModel,
     MessageContentType,
@@ -21,6 +24,7 @@ from apps.sync.realtime.operations import (
     op_messages_send,
 )
 from core.models.identity_models import User
+from core.utils.time import utcnow
 from tests.sync.integration._helpers import seed_test_namespace
 
 
@@ -78,6 +82,10 @@ async def test_op_messages_react_toggle(
     )
     user_reactions = [r for r in after_remove.reactions if r.user_id == op_user.user_id]
     assert user_reactions == []
+    voters = {f"member-{i}" for i in range(6)}
+    _ = await asyncio.gather(*(SyncMessage.set_reaction(message_id, uid, "👍", utcnow()) for uid in voters))
+    remaining = await SyncMessage.set_reaction(message_id, "member-2", None, utcnow())
+    assert {r.user_id for r in remaining} == voters - {"member-2"}
 
 
 @pytest.mark.asyncio

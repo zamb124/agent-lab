@@ -494,6 +494,17 @@ def create_google_api_emulator_app(store: EmulatorStore) -> FastAPI:
             }
         )
 
+    @app.get("/drive/v3/files/{file_id}/permissions")
+    async def list_permissions(
+        file_id: str, authorization: Annotated[str | None, Header()] = None,
+    ) -> JSONResponse:
+        denied = _auth(authorization)
+        if denied is not None:
+            return denied
+        if file_id not in store.permissions:
+            return JSONResponse(status_code=404, content=google_error(404, "NOT_FOUND", "File not found"))
+        return JSONResponse({"permissions": store.permissions[file_id]})
+
     @app.post("/drive/v3/files/{file_id}/permissions")
     async def create_permission(
         file_id: str,

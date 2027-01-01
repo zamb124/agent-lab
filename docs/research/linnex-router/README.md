@@ -1,5 +1,7 @@
 # Linnex AI Router · техническое имя `router`
 
+**[Аудит автономности и план оставшихся работ](autonomy-audit.md)** · 01.01.2027 · [Гости и поиск на главной](autonomy-audit.md#guests) · [Риски выпуска](autonomy-audit.md#findings) · [R00–R16](autonomy-audit.md#work) · [Приёмка T01–T24](autonomy-audit.md#acceptance).
+
 **[Автономный Router на Rust](autonomy.md)** · Целевая архитектура, граница с Python, точный расчёт расходов, бюджеты задержки и приёмка с выключенным frontend. [Очередь работ](autonomy.md#delivery) · [Аварийные испытания](autonomy.md#tests) · [Переключение](autonomy.md#rollout).
 
 [Код и запуск сервиса](../../../apps/router/README.md) · [промпт для исполнения](execute.md) · [журнал и следующий шаг](progress.md) · [план](plan.md)

@@ -4,7 +4,8 @@
 
 import { fixture, html, expect, oneEvent, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import '@platform/lib/components/platform-tree.js';
+import { PlatformTree } from '@platform/lib/components/platform-tree.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
 import { expectToolbarGeometry, expectControlSpacing } from '../helpers/control-geometry.js';
 import {ensureTokensLoaded, q, qs, qsa, shadow, type TestEl} from '../helpers/dom.js';
 
@@ -52,6 +53,26 @@ describe('platform-tree', () => {
 
         const labels = rows(el).map((row) => qs(row!, '.label').textContent.trim());
         expect(labels).to.deep.equal(['База знаний', 'Архив']);
+    });
+
+    it('показывает пришедшую позже страницу один раз, не меняя выбор', async () => {
+        const el = await mountTree({ selectedId: 'archive', nodes: NODES.filter(node => node.id !== 'onboarding') });
+        if (!(el instanceof PlatformTree)) throw new Error('platform-tree');
+        el.changes = new ChangedEntries(el);
+        el.changes.mark('onboarding');
+        await elementUpdated(el);
+        expect(el.isExpanded('root')).to.equal(false);
+        el.nodes = NODES;
+        await elementUpdated(el);
+        await elementUpdated(el);
+        expect(rowById(el, 'onboarding').hasAttribute('data-remote-change')).to.equal(true);
+        expect(rowById(el, 'archive').getAttribute('aria-selected')).to.equal('true');
+        expect(rowById(el, 'archive').hasAttribute('data-remote-change')).to.equal(false);
+        el.setExpanded('root', false);
+        await elementUpdated(el);
+        el.nodes = [...NODES];
+        await elementUpdated(el);
+        expect(el.isExpanded('root')).to.equal(false);
     });
 
     it('раскрытие показывает детей', async () => {

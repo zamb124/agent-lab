@@ -143,6 +143,14 @@ async def test_comments_of_restricted_page_are_closed_for_colleague(
 
     assert listing.status_code == 403
     assert creating.status_code == 403
+    own = await wiki_client.post(f"{PAGES_URL}/{page_id}/comments", json={"body_markdown": "Для автора"})
+    assert own.status_code == 201
+    url = f"{API_PREFIX}/comments/{own.json()['wiki_comment_id']}"
+    assert (await wiki_client_member.get(url)).status_code == 403
+    assert (await wiki_client_member.post(url + "/resolve", json={"resolved": True})).status_code == 403
+    assert (await wiki_client_member.delete(url)).status_code == 403
+    saved = await wiki_client.get(url)
+    assert saved.status_code == 200 and saved.json()["resolved_at"] is None
 
 
 async def test_comments_do_not_leak_between_namespaces(

@@ -2207,14 +2207,14 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         tool_name = tool.name
 
         if decision is not None:
-            outcome = review_decision(decision, tc, tool, state, self._source_node_id())
+            outcome = await review_decision(decision, tc, tool, state, self._source_node_id())
             if outcome != ClientToolOutcome.OK:
                 return {
                     "tool_call_id": tc.id, "outcome": outcome,
                     "content": f"[{outcome}] Action not executed. Do not retry without a new user request.",
                 }
         elif REVIEW_TOOL in state.client_tool_names:
-            review = review_request(tool, tc, state, self._source_node_id())
+            review = await review_request(tool, tc, state, self._source_node_id())
             if review is not None:
                 raise FlowInterrupt(
                     body=ClientToolsInterrupt(question=t("flow_ui.review_prompt"), calls=[review]),

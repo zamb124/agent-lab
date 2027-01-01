@@ -129,6 +129,23 @@ describe('wiki comment resolve failure', function () {
         fixtureCleanup();
     });
 
+    it('объединяет уведомления об изменениях на открытой странице', async () => {
+        await fixture<TestEl>(html`<wiki-page-panel page-id=${PAGE_ID} tab="comments"></wiki-page-panel>`);
+        await waitUntil(() => shadow(panelRoot()).textContent?.includes(BODY) === true, 'initial comments');
+        const before = listCalls;
+        const notify = (page: string) => getPlatformBus().dispatch('wiki/comment/created', {
+            comment: {wiki_page_id: page, wiki_comment_id: COMMENT_ID},
+        });
+        notify('other');
+        await elementUpdated(panelRoot());
+        expect(listCalls).to.equal(before);
+        notify(PAGE_ID);
+        notify(PAGE_ID);
+        await waitUntil(() => listCalls > before, 'refresh visible comments');
+        await elementUpdated(panelRoot());
+        expect(listCalls).to.equal(before + 1);
+    });
+
     it('отказ оставляет комментарий открытым и показывает причину', async () => {
         const host = await fixture<TestEl>(html`
             <div style="width:360px;padding:16px;background:var(--bg-primary);">

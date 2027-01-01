@@ -23,6 +23,7 @@ from core.worktracker.models import (
     WorkItemToWorkItemLink,
 )
 from core.worktracker.models.response import QueueResponse, ResponsePolicy
+from core.worktracker.service import WorkItemService, WorkItemTitleConflict
 
 pytestmark = pytest.mark.asyncio
 
@@ -43,6 +44,22 @@ async def test_update_each_field_independently(worktracker_service, unique_id: s
     assert updated.title == f"new-{unique_id}"
     assert updated.description == "desc"
     assert updated.labels == ["x"]
+
+
+async def test_title_undo_does_not_replace_a_concurrent_edit(
+    worktracker_service: WorkItemService, unique_id: str,
+) -> None:
+    item = await worktracker_service.create_manual_task(
+        company_id="system", title="Original", created_by=UserActor(user_id=f"user_{unique_id}"),
+    )
+    task_id = item.work_item_id
+    _ = await worktracker_service.update(company_id="system", work_item_id=task_id, title="Proposed", description="User text")
+    restored = await worktracker_service.update(company_id="system", work_item_id=task_id, expected_title="Proposed", title="Original")
+    assert restored.title == "Original" and restored.description == "User text"
+    _ = await worktracker_service.update(company_id="system", work_item_id=task_id, title="Newer")
+    with pytest.raises(WorkItemTitleConflict):
+        _ = await worktracker_service.update(company_id="system", work_item_id=task_id, expected_title="Proposed", title="Original")
+    assert (await WorkItem.require_in_company("system", item.work_item_id)).title == "Newer"
 
 
 async def test_delete_in_company(worktracker_service, unique_id: str) -> None:

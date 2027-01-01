@@ -88,6 +88,7 @@ work_queue_list = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkQueueListArgs,
+    effects=["read"],
 )
 
 
@@ -100,6 +101,7 @@ work_queue_get_by_slug = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkQueueGetBySlugArgs,
+    effects=["read"],
 )
 
 
@@ -111,6 +113,8 @@ work_queue_create = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkQueueCreateArgs,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 
 
@@ -122,6 +126,8 @@ work_queue_update = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkQueueUpdateArgs,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 
 
@@ -134,6 +140,7 @@ work_queue_list_members = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkQueueMembersListArgs,
+    effects=["read"],
 )
 
 
@@ -146,6 +153,8 @@ work_queue_add_member = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkQueueMemberAddArgs,
+    effects=["update"],
+    confirmation_floor="approval",
 )
 
 
@@ -157,4 +166,6 @@ work_queue_remove_member = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=WorkQueueMemberRemoveArgs,
+    effects=["update"],
+    confirmation_floor="approval",
 )

@@ -14,6 +14,7 @@ from apps.wiki.realtime.operations import (
     WikiCommentCreatePayload,
     WikiCommentIdPayload,
     WikiCommentResolvePayload,
+    op_comments_get,
     op_comments_remove,
     op_comments_resolve,
     op_pages_comment_create,
@@ -50,6 +51,13 @@ async def create_comment(
         ),
         user=require_context().user,
         di=di,
+    )
+
+
+@router.get("/comments/{wiki_comment_id}", response_model=WikiComment)
+async def get_comment(di: Di, wiki_comment_id: str) -> WikiComment:
+    return await op_comments_get(
+        WikiCommentIdPayload(wiki_comment_id=wiki_comment_id), user=require_context().user, di=di,
     )
 
 

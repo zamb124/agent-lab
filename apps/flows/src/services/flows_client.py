@@ -18,6 +18,23 @@ from core.types import (
 )
 
 
+def parse_flow_patch(patch_json: str, *, editor: bool = False) -> JsonObject:
+    patch = parse_json_object(patch_json, "flows_patch_flow.patch_json")
+    allowed = {"name", "description", "tags"}
+    if not editor:
+        allowed.add("variables")
+    if not patch or patch.keys() - allowed:
+        raise ValueError(f"Unsupported flow patch fields. Allowed: {', '.join(sorted(allowed))}.")
+    if "name" in patch and (not isinstance(patch["name"], str) or not patch["name"].strip()):
+        raise ValueError("An agent name is required.")
+    if "description" in patch and not isinstance(patch["description"], str):
+        raise ValueError("Agent description must be text.")
+    tags = patch.get("tags", [])
+    if not isinstance(tags, list) or not all(isinstance(item, str) for item in tags):
+        raise ValueError("Agent tags must be a list of strings.")
+    return patch
+
+
 def normalize_flows_branch_id(raw_branch_id: str | None) -> str:
     if raw_branch_id is None:
         return "base"
@@ -301,15 +318,7 @@ class FlowsClient:
         state: ExecutionState,
         idempotency_key: str | None = None,
     ) -> JsonObject:
-        patch = parse_json_object(patch_json, "flows_patch_flow.patch_json")
-        allowed_fields = {"name", "description", "tags", "variables"}
-        unsupported = sorted(set(patch.keys()) - allowed_fields)
-        if unsupported:
-            allowed = "Allowed: name, description, tags, variables."
-            raise ValueError(
-                f"Unsupported flow patch fields: {', '.join(unsupported)}. {allowed}"
-            )
-
+        patch = parse_flow_patch(patch_json)
         action = await self._lara_facade.preview_flow_patch(
             flow_id=flow_id,
             patch=patch,

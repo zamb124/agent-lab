@@ -760,6 +760,7 @@
         "err_upsert": "Не удалось сохранить git-ссылку"
     },
     "chat_header": {
+        "restore_title": "Вернуть название канала",
         "channel_fallback": "Канал",
         "menu": "Меню",
         "back": "Назад",
@@ -777,6 +778,8 @@
         "ws_status_disconnected": "Нет связи"
     },
     "message_bubble": {
+        "restore_text": "Вернуть текст сообщения",
+        "restore_failed": "Не удалось вернуть текст. Проверьте последнюю версию сообщения.",
         "play_video": "Воспроизвести видео",
         "video_unavailable": "Не удалось воспроизвести видео",
         "open_image": "Открыть фото",
@@ -791,6 +794,8 @@
         "send_failed_action_resend": "Повторить отправку",
         "delete_pending": "Удаляется…",
         "delete_failed": "Не удалось удалить: {error}",
+        "add_reaction": "Добавить реакцию {emoji}",
+        "remove_reaction": "Снять мою реакцию {emoji}",
         "reaction_pending": "Сохраняем реакцию…",
         "reaction_failed": "Не удалось сохранить реакцию: {error}"
     },

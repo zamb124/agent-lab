@@ -83,6 +83,7 @@ class PravoDocumentRagSearchArgs(BaseModel):
     description=_PRAVO_CATALOG_SEARCH_DESCRIPTION,
     tags=["knowledge"],
     parameters_model=PravoCatalogSearchArgs,
+    effects=["read"],
 )
 async def pravo_catalog_search(keyword: str, page: int = 1) -> JsonObject:
     hits = await PravoClient(require_brand_resolver()).search_catalog(keyword=keyword, page=page)
@@ -102,6 +103,8 @@ async def pravo_catalog_search(keyword: str, page: int = 1) -> JsonObject:
     description=_PRAVO_DOCUMENT_RAG_SEARCH_DESCRIPTION,
     tags=["knowledge"],
     parameters_model=PravoDocumentRagSearchArgs,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 async def pravo_document_rag_search(
     namespace_id: str,

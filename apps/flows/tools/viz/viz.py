@@ -134,6 +134,8 @@ create_viz = sandbox_tool(
     permission=list(STANDARD_USER_TOOL_GROUPS),
     timeout_seconds=None,
     present_files=True,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 
 
@@ -149,6 +151,8 @@ update_viz = sandbox_tool(
     timeout_seconds=None,
     bind_files=_bind_viz,
     present_files=True,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 
 
@@ -163,6 +167,8 @@ export_viz = sandbox_tool(
     permission=list(STANDARD_USER_TOOL_GROUPS),
     timeout_seconds=None,
     present_files=True,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 
 
@@ -177,4 +183,5 @@ viz_open_file = sandbox_tool(
     permission=list(STANDARD_USER_TOOL_GROUPS),
     timeout_seconds=None,
     bind_files=_bind_viz,
+    effects=["read"],
 )

@@ -28,25 +28,6 @@ from core.types import JsonObject, require_json_object
 _TAGS = ["google_sheets"]
 
 
-def _require_state(state: ExecutionState | None) -> ExecutionState:
-    if state is None:
-        raise ValueError("Google Sheets tools require ExecutionState")
-    return state
-
-
-async def _get_sheets_client(
-    state: ExecutionState | None,
-    google_workspace_client: GoogleWorkspaceClient,
-) -> GoogleSheetsClient:
-    execution_state = _require_state(state)
-    material = await google_workspace_client.resolve_auth(execution_state)
-    return GoogleSheetsClient(
-        credentials_json=material.credentials_json,
-        access_token=material.access_token,
-        subject=material.subject,
-    )
-
-
 def _tool_payload(payload: BaseModel) -> JsonObject:
     return require_json_object(
         payload.model_dump(mode="json"),
@@ -329,6 +310,8 @@ class SheetsDeleteSheetArgs(BaseModel):
     ),
     tags=_TAGS,
     parameters_model=SheetsCreateArgs,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 async def sheets_create_spreadsheet(
     title: str,
@@ -337,7 +320,7 @@ async def sheets_create_spreadsheet(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.create_spreadsheet(title, sheet_titles=sheet_titles)
     return _tool_payload(result)
 
@@ -350,6 +333,7 @@ async def sheets_create_spreadsheet(
     ),
     tags=_TAGS,
     parameters_model=SheetsSpreadsheetIdArgs,
+    effects=["read"],
 )
 async def sheets_get_metadata(
     spreadsheet_id: str,
@@ -357,7 +341,7 @@ async def sheets_get_metadata(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.get_metadata(spreadsheet_id)
     return _tool_payload(result)
 
@@ -367,6 +351,7 @@ async def sheets_get_metadata(
     description="Lists tab titles in a spreadsheet.",
     tags=_TAGS,
     parameters_model=SheetsSpreadsheetIdArgs,
+    effects=["read"],
 )
 async def sheets_list_sheets(
     spreadsheet_id: str,
@@ -374,7 +359,7 @@ async def sheets_list_sheets(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.list_sheets(spreadsheet_id)
     return _tool_payload(result)
 
@@ -387,6 +372,7 @@ async def sheets_list_sheets(
     ),
     tags=_TAGS,
     parameters_model=SheetsGetValuesArgs,
+    effects=["read"],
 )
 async def sheets_get_values(
     spreadsheet_id: str,
@@ -396,7 +382,7 @@ async def sheets_get_values(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.get_values(
         spreadsheet_id,
         range,
@@ -410,6 +396,7 @@ async def sheets_get_values(
     description="Reads multiple A1 ranges in one call.",
     tags=_TAGS,
     parameters_model=SheetsBatchGetArgs,
+    effects=["read"],
 )
 async def sheets_batch_get_values(
     spreadsheet_id: str,
@@ -419,7 +406,7 @@ async def sheets_batch_get_values(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.batch_get_values(
         spreadsheet_id,
         ranges,
@@ -436,6 +423,8 @@ async def sheets_batch_get_values(
     ),
     tags=_TAGS,
     parameters_model=SheetsUpdateValuesArgs,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 async def sheets_update_values(
     spreadsheet_id: str,
@@ -446,7 +435,7 @@ async def sheets_update_values(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.update_values(
         spreadsheet_id,
         range,
@@ -461,6 +450,8 @@ async def sheets_update_values(
     description="Writes multiple ranges in one values.batchUpdate call.",
     tags=_TAGS,
     parameters_model=SheetsBatchUpdateArgs,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 async def sheets_batch_update_values(
     spreadsheet_id: str,
@@ -470,7 +461,7 @@ async def sheets_batch_update_values(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     writes: list[ValueRangeWrite] = []
     for item in data:
         # FunctionTool после model_dump отдаёт nested items как dict —
@@ -494,6 +485,8 @@ async def sheets_batch_update_values(
     ),
     tags=_TAGS,
     parameters_model=SheetsAppendRowsArgs,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 async def sheets_append_rows(
     spreadsheet_id: str,
@@ -505,7 +498,7 @@ async def sheets_append_rows(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.append_rows(
         spreadsheet_id,
         range,
@@ -521,6 +514,8 @@ async def sheets_append_rows(
     description="Clears cell values in an A1 range (keeps formatting).",
     tags=_TAGS,
     parameters_model=SheetsClearValuesArgs,
+    effects=["delete"],
+    confirmation_floor="approval",
 )
 async def sheets_clear_values(
     spreadsheet_id: str,
@@ -529,7 +524,7 @@ async def sheets_clear_values(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.clear_values(spreadsheet_id, range)
     return _tool_payload(result)
 
@@ -539,6 +534,8 @@ async def sheets_clear_values(
     description="Clears multiple A1 ranges in one call.",
     tags=_TAGS,
     parameters_model=SheetsBatchClearArgs,
+    effects=["delete"],
+    confirmation_floor="approval",
 )
 async def sheets_batch_clear_values(
     spreadsheet_id: str,
@@ -547,7 +544,7 @@ async def sheets_batch_clear_values(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.batch_clear_values(spreadsheet_id, ranges)
     return _tool_payload(result)
 
@@ -560,6 +557,8 @@ async def sheets_batch_clear_values(
     ),
     tags=_TAGS,
     parameters_model=SheetsShareArgs,
+    effects=["update"],
+    confirmation_floor="approval",
 )
 async def sheets_share(
     spreadsheet_id: str,
@@ -570,7 +569,7 @@ async def sheets_share(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.share(
         spreadsheet_id,
         role=_parse_share_role(role),
@@ -585,6 +584,8 @@ async def sheets_share(
     description="Adds a tab (AddSheet via spreadsheets.batchUpdate).",
     tags=_TAGS,
     parameters_model=SheetsAddSheetArgs,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 async def sheets_add_sheet(
     spreadsheet_id: str,
@@ -593,7 +594,7 @@ async def sheets_add_sheet(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.add_sheet(spreadsheet_id, title)
     return _tool_payload(result)
 
@@ -603,6 +604,8 @@ async def sheets_add_sheet(
     description="Renames a tab by sheet_id (from sheets_get_metadata).",
     tags=_TAGS,
     parameters_model=SheetsRenameSheetArgs,
+    effects=["update"],
+    confirmation_floor="preview",
 )
 async def sheets_rename_sheet(
     spreadsheet_id: str,
@@ -612,7 +615,7 @@ async def sheets_rename_sheet(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.rename_sheet(spreadsheet_id, sheet_id, title)
     return _tool_payload(result)
 
@@ -622,6 +625,8 @@ async def sheets_rename_sheet(
     description="Deletes a tab by sheet_id.",
     tags=_TAGS,
     parameters_model=SheetsDeleteSheetArgs,
+    effects=["delete"],
+    confirmation_floor="approval",
 )
 async def sheets_delete_sheet(
     spreadsheet_id: str,
@@ -630,7 +635,7 @@ async def sheets_delete_sheet(
     *,
     google_workspace_client: GoogleWorkspaceClient,
 ) -> JsonObject:
-    client = await _get_sheets_client(state, google_workspace_client)
+    client = await google_workspace_client.client(GoogleSheetsClient, state)
     result = await client.delete_sheet(spreadsheet_id, sheet_id)
     return _tool_payload(result)
 

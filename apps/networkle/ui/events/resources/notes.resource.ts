@@ -157,6 +157,7 @@ export const notesListResource = createCursorList({
 
 export const noteLatestRangeOp = createAsyncOp({
     name: 'networkle/note_latest_range',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
@@ -228,6 +229,7 @@ export const noteAnalysisDraftRepairOp = createAsyncOp({
 
 export const entityCardsBulkOp = createAsyncOp({
     name: 'networkle/entity_cards_bulk',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,

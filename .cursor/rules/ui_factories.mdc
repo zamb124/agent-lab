@@ -72,6 +72,8 @@ alwaysApply: false
 - `commandType` — тип WS-кадра, когда имя фабрики не совпадает с backend-командой: оканчивается на `_requested`, только при `ws`; исходы — `<commandType без _requested>_succeeded` и `_failed`. Есть у `createAsyncOp` и `createCursorList` (по умолчанию `<name>/load_requested`); у `createResourceCollection` нет — нестандартная операция коллекции оформляется отдельной `createAsyncOp`.
 - `createCursorList` на `ws` шлёт тот же плоский query, что REST-зеркало: `{ ...buildQuery(filters), limit, cursor? }`; `append` — клиентский флаг, на backend не уходит.
 - Push, fallback WS → HTTP, обрыв и timeout RPC → `architecture.mdc` § REST-зеркало, § WS request-reply.
+- После восстановления WS фабрики повторяют чтения, завершившиеся локальным `WsConnectionError` (`core/frontend/static/lib/events/effects/ws.effect.ts`). Восстановление принадлежит `wsReadRecovery` (`core/frontend/static/lib/events/factories/ws-read-recovery.ts`). Состояние `wsReads` хранит последний запрос списка, страницы ленты или операции и запросы карточек по ключу. Смена маршрута, пространства, компании и завершение сессии отменяют восстановление. Повтор получает новый идентификатор. [`tests/frontend_core/unit/effects/ws.effect.spec.ts`]
+- Чтения через WS — `list` и `get` коллекции, курсорная лента и стандартный `createAsyncOp` с GET-зеркалом. Для читающего POST укажи `readOnly: true`, для GET с побочным эффектом — `readOnly: false`. Запросы с приватными полями, мутации и серверные отказы не повторяются. [`tests/frontend_core/unit/effects/ws.effect.spec.ts`]
 
 ### Опции-нормы
 

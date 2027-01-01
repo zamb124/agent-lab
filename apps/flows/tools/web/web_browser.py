@@ -131,6 +131,7 @@ class BrowserPageArgs(BaseModel):
     description=_BROWSER_DUCKDUCKGO_LINKS_DESCRIPTION,
     tags=["web"],
     parameters_model=BrowserDuckduckgoLinksArgs,
+    effects=["read"],
 )
 async def browser_duckduckgo_links(
     query: str,
@@ -159,6 +160,7 @@ async def browser_duckduckgo_links(
     description=_BROWSER_DUCKDUCKGO_LINKS_BATCH_DESCRIPTION,
     tags=["web"],
     parameters_model=BrowserDuckduckgoLinksBatchArgs,
+    effects=["read"],
 )
 async def browser_duckduckgo_links_batch(
     queries: list[str],
@@ -186,6 +188,7 @@ async def browser_duckduckgo_links_batch(
     description=_BROWSER_PAGE_MARKDOWN_DESCRIPTION,
     tags=["web"],
     parameters_model=BrowserPageArgs,
+    effects=["read"],
 )
 async def browser_page_markdown(
     url: str,
@@ -231,6 +234,8 @@ async def browser_page_markdown(
     description=_BROWSER_PAGE_SNAPSHOT_DESCRIPTION,
     tags=["web"],
     parameters_model=BrowserPageArgs,
+    effects=["create"],
+    confirmation_floor="preview",
 )
 async def browser_page_snapshot(
     url: str,

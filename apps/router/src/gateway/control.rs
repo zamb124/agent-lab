@@ -24,7 +24,7 @@ pub(super) struct Report<'a> {
     pub proxy_connection: Option<crate::transport::ConnectionSample>,
     pub attempt: Option<ProxyAttempt>,
     pub inference_units: Option<u64>,
-    pub direct: Option<super::settlement::Direct>,
+    pub direct: Option<super::settlement::SettlementGrant>,
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -59,12 +59,14 @@ pub(super) fn bearer(headers: &HeaderMap) -> Result<&str, Failure> {
 }
 
 impl Gateway {
-    fn control_request(&self, method: &str) -> reqwest::RequestBuilder {
-        self.transport
+    fn control_request(&self, method: &str) -> Result<reqwest::RequestBuilder, Failure> {
+        let control = self.control.as_ref().ok_or(UNAVAILABLE)?;
+        Ok(self
+            .transport
             .direct()
-            .post(format!("{}/{}", self.control, method))
+            .post(format!("{}/{}", control.url, method))
             .timeout(Duration::from_secs(5))
-            .header("x-linnex-service", &self.service_key)
+            .header("x-linnex-service", &control.token))
     }
 
     pub(super) async fn control(
@@ -73,7 +75,7 @@ impl Gateway {
         headers: Option<&HeaderMap>,
         data: &Value,
     ) -> Result<Value, Failure> {
-        self.control_decision(method, headers, data)
+        self.control_decision(method, headers, data, None)
             .await
             .map(|(reply, _)| reply)
     }
@@ -83,12 +85,12 @@ impl Gateway {
         method: &str,
         headers: Option<&HeaderMap>,
         data: &Value,
+        turn: Option<&super::permit::Turn>,
     ) -> Result<(Value, Option<super::plan::Expected>), Failure> {
         if self.drain.stopping.is_cancelled() && matches!(method, "admit" | "inference") {
             return Err(super::DRAINING);
         }
         let token = headers.map(bearer).transpose()?;
-        let mut req = self.control_request(method);
         // Start after local validation. Drop covers cancellation, timeout and body errors.
         let _timer = match method {
             "admit" => Some(self.metrics.admissions.start_timer()),
@@ -97,13 +99,25 @@ impl Gateway {
             "reconnect" => Some(self.metrics.reconnects.start_timer()),
             _ => None,
         };
+        if let Some(turn) = turn
+            && let Some(reader) = self.identity.as_ref()
+            && reader.published_turn(turn)
+        {
+            if method != "admit" {
+                return Err(super::DENIED);
+            }
+            let store = self.recovery.as_ref().ok_or(UNAVAILABLE)?;
+            let (route, plan) = reader.admit_turn(turn, data, store, &self.metrics).await?;
+            return Ok((route, Some(plan)));
+        }
         let mut expected = None;
+        let mut req;
         if let Some(secret) = token.filter(|s| s.starts_with("lnxr_")) {
             if !matches!(method, "admit" | "reconnect" | "catalog") {
                 return Err(UNAUTHORIZED);
             }
             let identity = self.identity.as_ref().ok_or(UNAVAILABLE)?;
-            let (signed, decision) = identity
+            let (permission, decision) = identity
                 .authorize(
                     secret,
                     method,
@@ -112,11 +126,17 @@ impl Gateway {
                     self.recovery.as_ref(),
                 )
                 .await?;
+            let signed = match permission {
+                super::identity::Permission::Granted(route) => return Ok((route, decision)),
+                super::identity::Permission::Signed(signed) => signed,
+            };
             expected = decision;
-            req = req
+            req = self
+                .control_request(method)?
                 .header(header::AUTHORIZATION, "Linnex-Identity")
                 .json(&signed);
         } else {
+            req = self.control_request(method)?;
             if let Some(secret) = token {
                 req = req.bearer_auth(secret);
             }
@@ -268,7 +288,7 @@ impl Gateway {
                 let budget = Duration::from_millis(budget_ms);
                 let ack = if let Some((store, command)) = &settlement {
                     store
-                        .finish_byok(&wire, command, budget, &self.metrics)
+                        .finish_published(id, &wire, command, budget, &self.metrics)
                         .await
                 } else {
                     self.submit_wire(id, wire.clone(), budget).await
@@ -344,8 +364,10 @@ impl Gateway {
         body: axum::body::Bytes,
         budget: Duration,
     ) -> Ack {
-        let request = self
-            .control_request("finish")
+        let Ok(request) = self.control_request("finish") else {
+            return Ack::Transient;
+        };
+        let request = request
             .header(header::CONTENT_TYPE, "application/json")
             .body(body)
             .timeout(budget);
@@ -408,13 +430,38 @@ pub(super) fn retry_delay(value: &axum::http::HeaderValue) -> Option<i32> {
     (seconds <= 86400).then_some(seconds.max(1) as i32)
 }
 
-pub(super) async fn ready(State(g): State<Shared>) -> Result<StatusCode, Failure> {
-    if g.recovery.as_ref().is_some_and(|store| !store.ready()) {
+async fn storage_ready(g: &Gateway) -> Result<(), Failure> {
+    if g.drain.stopping.is_cancelled() || g.recovery.as_ref().is_some_and(|store| !store.ready()) {
         return Err(UNAVAILABLE);
     }
     if let Some(identity) = &g.identity {
         identity.ready().await?;
     }
+    Ok(())
+}
+
+async fn published_ready(g: &Gateway, turns: bool) -> Result<StatusCode, Failure> {
+    let reader = g.identity.as_ref().ok_or(UNAVAILABLE)?;
+    if g.recovery.is_none() || (turns && g.callers.is_none()) {
+        return Err(UNAVAILABLE);
+    }
+    tokio::try_join!(storage_ready(g), reader.publication_ready(turns))?;
+    Ok(StatusCode::OK)
+}
+
+pub(super) async fn ready_applications(State(g): State<Shared>) -> Result<StatusCode, Failure> {
+    published_ready(&g, false).await
+}
+
+pub(super) async fn ready_turns(State(g): State<Shared>) -> Result<StatusCode, Failure> {
+    published_ready(&g, true).await
+}
+
+pub(super) async fn ready(State(g): State<Shared>) -> Result<StatusCode, Failure> {
+    if g.control.is_none() {
+        return ready_applications(State(g)).await;
+    }
+    storage_ready(&g).await?;
     let result = g.control("ready", None, &json!({})).await?;
     match (&g.identity, result.get("identity_key")) {
         (Some(reader), Some(Value::String(key))) if reader.matches(key) => {}

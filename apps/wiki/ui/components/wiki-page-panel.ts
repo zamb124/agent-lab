@@ -12,7 +12,9 @@
 
 import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js';
 import { toolbarAction } from '../styles/wiki-shared.styles.js';
-import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { WIKI_COMMENT_EVENTS } from '../events/resources/page-extras.resource.js';
+import { changedValue, inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { PropertyValues } from 'lit';
@@ -28,7 +30,7 @@ interface WikiOutlineItem {
 
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
-import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { isPlainRecord, isPlatformEventType } from '@platform/lib/events/payload.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
@@ -75,6 +77,8 @@ export class WikiPagePanel extends PlatformElement {
     declare _commentDraft: string;
     declare _selectedRevisionId: string;
     private _backlinks: OpController;
+    private readonly changes = new ChangedEntries(this);
+    private commentsDirty = false;
     private _commentsOp: OpController;
     private _commentCreate: OpController;
     private _commentResolve: OpController;
@@ -172,6 +176,18 @@ export class WikiPagePanel extends PlatformElement {
                 border-bottom: 1px solid var(--glass-border-subtle);
             }
 
+            .comment[data-remote-change] {
+                ${changedValue}
+                padding-inline: var(--space-2);
+            }
+            .comment-resolved {
+                display: inline-flex;
+                align-items: center;
+                gap: var(--space-1);
+                margin-inline-end: var(--space-3);
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+            }
             .comment-body {
                 margin-top: 4px;
                 color: var(--text-secondary);
@@ -331,15 +347,33 @@ export class WikiPagePanel extends PlatformElement {
 
     override connectedCallback() {
         super.connectedCallback();
-        this._loadTab();
+        for (const type of WIKI_COMMENT_EVENTS) this.useEvent(type, event => {
+            if (!isPlatformEventType(event, type) || this.tab !== 'comments') return;
+            const ref = event.payload.comment;
+            if (!isPlainRecord(ref) || !this.pageId || ref.wiki_page_id !== this.pageId
+                || typeof ref.wiki_comment_id !== 'string' || !ref.wiki_comment_id) return;
+            // Events carry only references. Coalesce them and wait for an in-flight list.
+            this.commentsDirty = true;
+            this.requestUpdate();
+        });
+    }
+
+    protected override updated(changed: PropertyValues<this>) {
+        super.updated(changed);
+        if (this.tab === 'comments' && !this._commentsOp.busy) {
+            this.changes.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`[data-wiki-comment="${CSS.escape(id)}"]`));
+        }
     }
 
     override willUpdate(changed: PropertyValues<this>) {
         super.willUpdate(changed);
         if (changed.has('pageId')) {
+            this.changes.clear();
+            this._commentDraft = '';
             this._selectedRevisionId = '';
         }
-        if (changed.has('pageId') || changed.has('tab')) {
+        if (changed.has('pageId') || changed.has('tab') || (this.commentsDirty && !this._commentsOp.busy)) {
+            this.commentsDirty = false;
             this._loadTab();
         }
     }
@@ -532,8 +566,8 @@ export class WikiPagePanel extends PlatformElement {
         return message;
     }
 
-    private async _resolveComment(commentId: string): Promise<void> {
-        const resolved = await this._commentResolve.run({ wiki_comment_id: commentId, resolved: true });
+    private async _resolveComment(commentId: string, resolve: boolean): Promise<void> {
+        const resolved = await this._commentResolve.run({ wiki_comment_id: commentId, resolved: resolve });
         if (resolved === null) {
             if (this._resolveFailure(commentId) === null) {
                 throw new Error('wiki-page-panel: resolve failure message required');
@@ -543,7 +577,7 @@ export class WikiPagePanel extends PlatformElement {
         void this._commentsOp.run({ wiki_page_id: this.pageId });
     }
 
-    private _renderResolve(commentId: string) {
+    private _renderResolve(commentId: string, closed: boolean) {
         const resolving = this._resolvingCommentId() === commentId;
         const failure = this._resolveFailure(commentId);
         return html`
@@ -553,8 +587,9 @@ export class WikiPagePanel extends PlatformElement {
                 data-wiki-comment-resolve=${commentId}
                 ?disabled=${resolving}
                 aria-busy=${resolving ? 'true' : 'false'}
-                @click=${() => this._resolveComment(commentId)}
-            >${resolving ? this.t('page.comment_resolving') : this.t('page.comment_resolve')}</button>
+                @click=${() => this._resolveComment(commentId, !closed)}
+            >${resolving ? this.t('page.comment_resolving')
+                : closed ? this.t('page.comment_reopen') : this.t('page.comment_resolve')}</button>
             ${failure !== null
                 ? html`<div class="comment-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${failure}</span></div>`
                 : nothing}
@@ -563,11 +598,18 @@ export class WikiPagePanel extends PlatformElement {
 
     private _renderComments() {
         const comments = this._commentItems();
+        const request = this._commentsOp.state.lastRequest?.payload;
+        if (this.pageId && isPlainRecord(request) && request.wiki_page_id === this.pageId
+            && !this._commentsOp.busy && !this._commentsOp.error && this._commentsOp.lastResult !== null) {
+            this.changes.observe(this.pageId, comments, commentIdOf,
+                comment => JSON.stringify([comment.body_markdown, comment.resolved_at]));
+        }
         return html`
             ${comments.length === 0
                 ? html`<div class="muted">${this.t('page.comments_empty')}</div>`
                 : comments.map((comment) => html`
-                      <div class="comment" data-wiki-comment=${comment.wiki_comment_id}>
+                      <div class="comment" data-wiki-comment=${comment.wiki_comment_id}
+                          ?data-remote-change=${this.changes.has(commentIdOf(comment))}>
                           <platform-user-chip
                               user-id=${comment.author_user_id}
                               size="sm"
@@ -576,9 +618,10 @@ export class WikiPagePanel extends PlatformElement {
                           <div class="comment-time">
                               ${formatPlatformDateTime(comment.created_at, missingAsEmpty(this._locale.value))}
                           </div>
-                          ${comment.resolved_at === null
-                              ? this._renderResolve(commentIdOf(comment))
-                              : html`<span class="comment-resolved">${this.t('page.comment_resolved')}</span>`}
+                          ${comment.resolved_at === null ? nothing : html`<span class="comment-resolved">
+                              <platform-icon name="check" size="14"></platform-icon>${this.t('page.comment_resolved')}
+                          </span>`}
+                          ${this._renderResolve(commentIdOf(comment), comment.resolved_at !== null)}
                       </div>
                   `)}
             <div class="comment-form">
@@ -683,7 +726,7 @@ export class WikiPagePanel extends PlatformElement {
                     data-wiki-revision=${revision.wiki_revision_id}
                     @click=${() => this._selectRevision(missingAsEmpty(revision.wiki_revision_id))}
                 >
-                    <platform-user-chip user-id=${revision.author_user_id} size="sm"></platform-user-chip>
+                    <platform-user-chip .interactive=${false} user-id=${revision.author_user_id} size="sm"></platform-user-chip>
                     <div class="revision-meta">
                         ${formatPlatformDateTime(revision.created_at, missingAsEmpty(this._locale.value))}
                     </div>

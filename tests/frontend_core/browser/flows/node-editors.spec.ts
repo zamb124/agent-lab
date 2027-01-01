@@ -2,6 +2,8 @@ import { reviewChanges } from '@platform/lib/components/platform-draft-review.js
 import { createIconEffect } from '@platform/lib/events/effects/icon.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import '../../../../apps/flows/ui/components/agent-skills/flows-agent-skill-editor.js';
+import '@platform/lib/components/platform-modal-stack.js';
+import '../../../../apps/flows/ui/modals/flows-embedded-tool-config-modal.js';
 import { nodeConfigToToolRef } from '../../../../apps/flows/ui/_helpers/flows-tool-ref.js';
 import { mapAgentSkillItem } from '../../../../apps/flows/ui/_helpers/agent-skill-map.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -17,7 +19,7 @@ import { getBlankCodeNodeConfig } from '../../../../apps/flows/ui/_helpers/code-
 import { fixture, fixtureSync, fixtureCleanup, html, expect, elementUpdated, waitUntil, oneEvent } from '../helpers/render.js';
 import { expectToolbarGeometry } from '../helpers/control-geometry.js';
 import { resetPlatformState, bootstrapTestBus, bootstrapLocalizedTestBus } from '../helpers/reset.js';
-import { installFetchMock } from '../helpers/fake-fetch.js';
+import { installFetchMock, mockApiFetch } from '../helpers/fake-fetch.js';
 import { registerFactory, collectFactories, getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import flowsRu from '../../../../core/i18n/translations/ru/flows.json' with { type: 'json' };
@@ -36,7 +38,7 @@ import { providersListOp } from '../../../../apps/flows/ui/events/resources/prov
 import {
     codeAllowanceOp, codeDebugOp, codeLspSessionOp, codeDocumentationOp, codeTemplatesOp,
     codeEditorStateOp, codeSourceOp, codeFlowFunctionsOp,
-    codeToolSourceOp, codeParseSignatureOp, codeAnalyzeOp, codeValidateOp, codeExecuteOp,
+    codeParseSignatureOp, codeAnalyzeOp, codeValidateOp, codeExecuteOp,
 } from '../../../../apps/flows/ui/events/resources/code.resource.js';
 import { mcpServersResource, mcpServerSyncOp, mcpServerTestOp } from '../../../../apps/flows/ui/events/resources/mcp.resource.js';
 import { promptRenderOp } from '../../../../apps/flows/ui/events/resources/prompts.resource.js';
@@ -78,7 +80,7 @@ const FACTORIES = [
     modelsListOp,
     providersListOp,
     codeAllowanceOp, codeDebugOp, codeLspSessionOp, codeDocumentationOp, codeTemplatesOp, codeEditorStateOp,
-    codeSourceOp, codeFlowFunctionsOp, codeToolSourceOp, codeParseSignatureOp,
+    codeSourceOp, codeFlowFunctionsOp, codeParseSignatureOp,
     codeAnalyzeOp, codeValidateOp, codeExecuteOp,
     mcpServersResource, mcpServerSyncOp, mcpServerTestOp,
     promptRenderOp,
@@ -96,11 +98,12 @@ const FACTORIES = [
     datasourceExecuteOp,
 ];
 
-function bootstrap() {
+function bootstrap(lsp = false) {
     for (const f of FACTORIES) registerFactory(f);
     const collected = collectFactories(FACTORIES);
     const effects = collected.effects.filter((effect) => (
         (effect as unknown as { __factoryName?: string }).__factoryName === 'flows/code_analyze'
+        || (lsp && (effect as unknown as { __factoryName?: string }).__factoryName === 'flows/code_lsp_session')
         || (effect as unknown as { __factoryName?: string }).__factoryName === 'flows/code_validate'
         || (effect as unknown as { __factoryName?: string }).__factoryName === 'flows/code_editor_state'
         || (effect as unknown as { __factoryName?: string }).__factoryName === 'worktracker/work_queues'
@@ -1095,7 +1098,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(changes).to.equal(0);
     });
 
-    it('flows-llm-node-editor — выбранный code tool сохраняет language для иконки на ноде', async () => {
+    it('flows-llm-node-editor — локальная программа и схема сразу попадают в черновик', async () => {
         const node = { node_id: 'a', node_type: 'llm_node', name: 'A', prompt: 'hi', tools: [] };
         const el = await fixture<TestEl>(html`
             <flows-llm-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
@@ -1115,13 +1118,22 @@ describe('node editors — top-level NodeConfig contract', () => {
                     tool_id: 'ts_tool',
                     language: 'typescript',
                     code: 'async function run(args, state) { return {}; }',
+                    parameters_schema: { type: 'object', properties: {} },
                 },
             });
         };
 
         el._onPickTool();
 
-        expect(last!.patch.tools).to.deep.equal([{ tool_id: 'ts_tool', language: 'typescript' }]);
+        const source = {
+            tool_id: 'ts_tool', language: 'typescript', code: 'async function run(args, state) { return {}; }',
+            parameters_schema: { type: 'object', properties: {} },
+        };
+        expect(last!.patch.tools).to.deep.equal([source]);
+        el.nodeConfig = { ...node, tools: [{ ...source, tool_id: 'ts.tool' }] };
+        await elementUpdated(el);
+        el._onPickTool();
+        expect(last!.patch.tools).to.deep.equal([{ ...source, tool_id: 'ts.tool' }, { ...source, tool_id: 'ts_tool_2' }]);
     });
 
     it('flows-llm-node-editor — flow из picker сохраняется как полный typed reference', async () => {
@@ -1213,11 +1225,186 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(Math.abs(left!.bottom - right!.bottom)).to.be.lessThan(1);
     });
 
+    it('opens the actual ask_user source and saves only the edited copy', async () => {
+        await ensureTokensLoaded();
+        const original = {
+            tool_id: 'ask_user', language: 'python', entrypoint: 'run',
+            code: 'async def run(args, state):\n    return await tools.call("ask_user", **args)\n',
+            parameters_schema: { type: 'object', properties: { question: { type: 'string' } } },
+        };
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        const host = { node_id: 'main', node_type: 'llm_node', prompt: 'Hi', tools: [original] };
+        const llm = await fixture<TestEl>(html`<flows-llm-node-editor .nodeId=${'main'} .flowId=${'demo'}
+            .branchId=${'base'} .nodeConfig=${host} .flowNodeType=${'llm_node'} .flowVariables=${{}} .graphNodes=${[]}>
+        </flows-llm-node-editor>`);
+        llm._editor.updateBranchData({ data: {
+            nodes: { main: host, ask_user: { node_type: 'code', code: 'different' } }, edges: [], entry: 'main',
+        } });
+        await elementUpdated(llm);
+        const list = qs(shadow(llm), 'flows-tool-list');
+        qs(shadow(list), '.edit').click();
+        await elementUpdated(stack);
+        await waitUntil(() => !!document.querySelector('flows-embedded-tool-config-modal'));
+        const modal = qs(document, 'flows-embedded-tool-config-modal');
+        await waitUntil(() => !!shadow(modal).querySelector('flows-code-node-editor'));
+        const editor = qs(shadow(modal), 'flows-code-node-editor');
+        const ide = qs(shadow(editor), 'flows-code-workbench');
+        expect(ide.code).to.equal(original.code);
+        expect(ide.variant).to.equal('tool');
+        const base = qs(shadow(editor), 'flows-base-node-editor');
+        expect(shadow(base).querySelector('.exception-response-head')).to.equal(null);
+        expect(shadow(base).querySelectorAll('.section:first-child > .field')).to.have.length(4);
+        expect(ide.parametersSchema).to.deep.equal(original.parameters_schema);
+        const changed = 'async def run(args, state):\n    return args["question"]\n';
+        ide.dispatchEvent(new CustomEvent('code-workbench-change', { detail: { type: 'code', value: changed } }));
+        await elementUpdated(modal);
+        modal._saveToolRef();
+        expect(original.code).to.include('tools.call');
+        const nodes = llm._editor.state.branchData.nodes;
+        expect(nodes.main.tools).to.have.length(1);
+        expect(nodes.main.tools[0]).to.deep.include({ ...original, code: changed });
+        expect(nodes.ask_user.code).to.equal('different');
+    });
+
+    it('edits a nested program in the IDE and commits only through its parent', async () => {
+        await ensureTokensLoaded();
+        const schema = { type: 'object', properties: {} };
+        const child = {
+            tool_id: 'worker', language: 'python', parameters_schema: schema,
+            code: 'async def run(args, state):\n    return 17\n',
+        };
+        const original = {
+            tool_id: 'parent', language: 'python', parameters_schema: schema, tools: [child],
+            code: 'async def run(args, state):\n    return await tools.worker()\n',
+        };
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        const host = { node_id: 'main', node_type: 'llm_node', prompt: 'Hi', tools: [original] };
+        const llm = await fixture<TestEl>(html`<flows-llm-node-editor .nodeId=${'main'} .flowId=${'demo'}
+            .branchId=${'base'} .nodeConfig=${host} .flowNodeType=${'llm_node'} .flowVariables=${{}} .graphNodes=${[]}>
+        </flows-llm-node-editor>`);
+        llm._editor.updateBranchData({ data: { nodes: { main: host }, edges: [], entry: 'main' } });
+        await elementUpdated(llm);
+        qs(shadow(qs(shadow(llm), 'flows-tool-list')), '.edit').click();
+        await elementUpdated(stack);
+        const selector = 'flows-embedded-tool-config-modal';
+        await waitUntil(() => !!document.querySelector(selector));
+        const parent = qs(document, selector);
+        await waitUntil(() => !!shadow(parent).querySelector('flows-code-node-editor'));
+        const editor = qs(shadow(parent), 'flows-code-node-editor');
+        qs(shadow(editor), '.program-tools').open = true;
+        const list = qs(shadow(editor), '.program-tools flows-tool-list');
+        qs(shadow(list), '.edit').click();
+        await waitUntil(() => document.querySelectorAll(selector).length === 2);
+        const inner = qsa(document, selector).find(row => row !== parent)!;
+        await waitUntil(() => !!shadow(inner).querySelector('flows-code-node-editor'));
+        const ide = qs(shadow(qs(shadow(inner), 'flows-code-node-editor')), 'flows-code-workbench');
+        expect(ide.code).to.equal(child.code);
+        const changed = child.code.replace('17', '19');
+        ide.dispatchEvent(new CustomEvent('code-workbench-change', { detail: { type: 'code', value: changed } }));
+        await elementUpdated(inner);
+        inner._saveToolRef();
+        await elementUpdated(parent);
+        expect(llm._editor.state.branchData.nodes.main.tools[0]).to.deep.equal(original);
+        parent._saveToolRef();
+        const saved = llm._editor.state.branchData.nodes.main.tools[0];
+        expect(saved.code).to.equal(original.code);
+        expect(saved.tools[0]).to.deep.include({ ...child, code: changed });
+        expect(child.code).to.include('17');
+    });
+
+    it('creates a program in the shared IDE at 320px and keeps the editor stable on LSP denial', async function () {
+        this.timeout(15000);
+        const initial = { width: window.innerWidth, height: window.innerHeight };
+        await ensureTokensLoaded();
+        fetchMock.uninstall();
+        resetPlatformState();
+        bootstrap(true);
+        const restoreApi = mockApiFetch(async () => new Response(null, { status: 403 }));
+        const notices: unknown[] = [];
+        const unsubscribe = getPlatformBus().subscribeType(CoreEvents.UI_TOAST_SHOW, event => notices.push(event.payload));
+        try {
+            await setViewport({width: 320, height: 600});
+            const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+            const host = { node_id: 'main', node_type: 'llm_node', prompt: 'Hi', tools: [] };
+            const llm = await fixture<TestEl>(html`<flows-llm-node-editor .nodeId=${'main'} .flowId=${'demo'}
+                .branchId=${'base'} .nodeConfig=${host} .flowNodeType=${'llm_node'} .flowVariables=${{}} .graphNodes=${[]}>
+            </flows-llm-node-editor>`);
+            llm._editor.updateBranchData({ data: { nodes: { main: host }, edges: [], entry: 'main' } });
+            await elementUpdated(llm);
+            qs(shadow(qs(shadow(llm), 'flows-tool-list')), '.new-tool').click();
+            await elementUpdated(stack);
+            await waitUntil(() => !!document.querySelector('flows-embedded-tool-config-modal'));
+            const dialog = qs(document, 'flows-embedded-tool-config-modal');
+            await waitUntil(() => !!shadow(dialog).querySelector('flows-code-node-editor'));
+            const owner = qs(shadow(dialog), 'flows-code-node-editor');
+            const workbench = qs(shadow(owner), 'flows-code-workbench');
+            await elementUpdated(workbench);
+            const root = shadow(workbench);
+            const editor = qs(root, 'flows-code-editor');
+            const header = qs(shadow(editor), '.editor-header');
+            const picker = qs(root, '.language-picker');
+            const trigger = qs(shadow(picker), 'button');
+            trigger.click();
+            const menu = qs(root, 'platform-menu');
+            await waitUntil(() => menu.getBoundingClientRect().width > 0, 'language list');
+            const buttons = qsa(shadow(menu), '[role="menuitemradio"]');
+            expect(buttons).to.have.length(5);
+            let changes = 0;
+            workbench.addEventListener('code-workbench-change', () => { changes += 1; });
+            qs(shadow(menu), '[data-menu-item="csharp"]').click();
+            await waitUntil(() => workbench.language === 'csharp');
+            await elementUpdated(editor);
+            expect(changes).to.equal(1);
+            const source = editor.value;
+            expect(source).to.contain('run(');
+            const expand = qs(shadow(qs(shadow(editor), '.editor-header-trailing')), 'button');
+            await waitUntil(() => !!shadow(editor).querySelector('[data-lsp-reconnect]'), 'reconnect action');
+            expect(notices.filter(n => n && typeof n === 'object' && 'i18n_key' in n && n.i18n_key === 'flows:code_editor.lsp_access')).to.have.length(1);
+            expect(editor._lspRestartTimer).to.equal(0);
+            expect(header.scrollWidth).to.equal(header.clientWidth);
+            expect(qs(shadow(editor), '.cm-editor').getBoundingClientRect().top)
+                .to.be.closeTo(header.getBoundingClientRect().bottom, 1);
+            const target = expand.getBoundingClientRect();
+            expect(target.height).to.equal(36);
+            const expandHost = qs(shadow(editor), '.editor-header-trailing');
+            expandHost.scrollIntoView({block: 'center'});
+            const bounds = expand.getBoundingClientRect();
+            for (const y of [bounds.top - 5, bounds.bottom + 5]) {
+                expect(shadow(expandHost).elementFromPoint(bounds.left + bounds.width / 2, y)).to.equal(expand);
+            }
+            expand.click();
+            await elementUpdated(editor);
+            expect(editor.matches(':popover-open')).to.equal(true);
+            expect(editor.getBoundingClientRect().height).to.equal(window.innerHeight);
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await elementUpdated(editor);
+            expect(editor.matches(':popover-open')).to.equal(false);
+            expect(dialog.open).to.equal(true);
+            expect(editor.value).to.equal(source);
+            expect(expand.getBoundingClientRect().top).to.be.closeTo(bounds.y, 0.5);
+            const base = qs(shadow(owner), 'flows-base-node-editor');
+            const id = qs(shadow(base), '.section platform-field');
+            id.dispatchEvent(new CustomEvent('change', { detail: {value: 'my_tool'} }));
+            await elementUpdated(dialog);
+            expect(host.tools).to.have.length(0);
+            dialog._saveToolRef();
+            const tools = llm._editor.state.branchData.nodes.main.tools;
+            expect(tools).to.have.length(1);
+            expect(tools[0]).to.deep.include({tool_id: 'my_tool', code: source, language: 'csharp',
+                parameters_schema: {type: 'object', properties: {}}});
+        } finally {
+            unsubscribe();
+            restoreApi();
+            await setViewport(initial);
+        }
+    });
+
     it('skill editor retains tool policy when reopening and editing another property', async () => {
         await ensureTokensLoaded();
         const skill = mapAgentSkillItem({
             agent_skill_id: 'reader', name: 'Reader', description: 'Read files', body_markdown: 'Read.',
-            tool_refs: [{ tool_id: 'read_file', description: 'Read file', tool_exception_as_response: false },
+            tool_refs: [{ tool_id: 'read_file', description: 'Read file', tool_exception_as_response: false,
+                code: 'def run(args, state): return args', parameters_schema: { type: 'object', properties: {} } },
                 { tool_id: 'ask_user', description: 'Ask a question' }],
             references: [], assets: [], depends_on: [],
         });
@@ -1237,7 +1424,7 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(el._draft.tool_refs[1]).not.to.have.property('tool_exception_as_response');
         el.openModal = (kind: string, opts: TestEl) => {
             expect(kind).to.equal('flows.embedded_tool_config');
-            opts.onSave(nodeConfigToToolRef({ node_id: 'read_file', node_type: 'code', description: 'Edited' }, opts.toolRef));
+            opts.onSave(nodeConfigToToolRef({ ...opts.toolRef, node_id: 'read_file', node_type: 'code', description: 'Edited' }, opts.toolRef));
         };
         qs(root, '.edit').click();
         await elementUpdated(el);

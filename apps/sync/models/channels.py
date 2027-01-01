@@ -167,6 +167,8 @@ class ChannelCreate(BaseModel):
 class ChannelUpdate(BaseModel):
     """Обновление настроек канала."""
 
+    expected_name: str | None = Field(default=None, description="Имя, которое пользователь видит перед возвратом.")
+
     name: str | None = Field(default=None, description="Новое имя канала.")
     is_private: bool | None = Field(default=None, description="Новый флаг приватности.")
     avatar_url: str | None = Field(default=None, description="URL аватара или null для сброса.")

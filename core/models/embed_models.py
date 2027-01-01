@@ -5,8 +5,10 @@ from enum import Enum
 from typing import ClassVar, Literal, Self, override
 
 from oxyde import Field as DbField
+from oxyde.exceptions import UniqueViolationError
 from pydantic import BaseModel, Field
 
+from core.models.context_models import EmbedExecution
 from core.models.platform_model import PlatformModel, instant_field
 from core.ui_document.document import FlowUIConversationSettings, FlowUIPageId
 from core.utils.time import utcnow
@@ -213,6 +215,27 @@ class EmbedConfig(PlatformModel):
         description="Время последнего обновления",
         json_schema_extra={"readonly": True},
     )
+
+    @classmethod
+    async def lock_publication(cls, scope: EmbedExecution) -> bool:
+        config = await cls.objects.filter(embed_id=scope.embed_id).for_share().get_or_none()
+        return config is not None and config.matches_publication(scope)
+
+    def matches_publication(self, scope: EmbedExecution) -> bool:
+        return (self.status == EmbedStatus.ACTIVE and self.embed_id == scope.embed_id
+                and self.company_id == scope.company_id and self.flow_id == scope.flow_id
+                and self.branch_id == scope.branch_id and self.updated_at == scope.revision)
+
+    @classmethod
+    async def create_if_missing(cls, config: Self) -> Self:
+        """A concurrent publisher wins, including its revocation state."""
+        try:
+            return await cls.objects.create(instance=config)
+        except UniqueViolationError:
+            existing = await cls.get(config.embed_id)
+            if existing is None:
+                raise
+            return existing
 
     @classmethod
     async def embed_for_company(

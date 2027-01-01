@@ -17,17 +17,23 @@ from core.billing.service import BillingService
 from core.clients.datasource_client import DatasourceClient
 from core.clients.documents_client import DocumentsClient
 from core.clients.files_client import FilesClient
+from core.clients.mail_client import MailClient
 from core.clients.networkle_client import NetworkleClient
 from core.clients.rag_client import RagClient
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
+from core.clients.stock_client import StockClient
 from core.clients.sync_client import SyncClient
 from core.clients.wiki_client import WikiClient
 from core.integrations.company_credentials import CompanyIntegrationCredentialService
 from core.integrations.oauth_service import OAuthService
+from core.mail.service import MailService
+from core.worktracker.service import WorkItemService
 
 BuiltinToolClient: TypeAlias = (
     ScheduleService
+    | WorkItemService
+    | MailClient
     | HitlClient
     | GoogleWorkspaceClient
     | FlowsClient
@@ -35,6 +41,7 @@ BuiltinToolClient: TypeAlias = (
     | BillingService
     | WikiClient
     | NetworkleClient
+    | StockClient
     | SyncClient
     | RagClient
     | RemoteSandboxRunner
@@ -49,6 +56,8 @@ BuiltinToolClient: TypeAlias = (
 def builtin_tool_clients(
     *,
     schedule_service: ScheduleService,
+    work_item_service: WorkItemService,
+    mail_service: MailService,
     hitl_work_item_service: HitlWorkItemService,
     oauth_service: OAuthService,
     company_credentials: CompanyIntegrationCredentialService,
@@ -62,6 +71,8 @@ def builtin_tool_clients(
     """Собирает клиенты из уже выбранных process-сервисов."""
     return (
         schedule_service,
+        work_item_service,
+        MailClient(mail_service),
         HitlClient(hitl_work_item_service),
         GoogleWorkspaceClient(
             oauth_service=oauth_service,
@@ -75,6 +86,7 @@ def builtin_tool_clients(
         billing_service,
         WikiClient(service_client),
         NetworkleClient(service_client),
+        StockClient(service_client),
         SyncClient(service_client),
         rag_client,
         sandbox_client,

@@ -30,6 +30,7 @@
  *   - extraEffect(event, ctx, events) — до базового effect; return true = handled.
  */
 
+import { readFailure, wsReadRecovery, type WsReadSlice } from './ws-read-recovery.js';
 import { CoreEvents } from '../contract.js';
 import { httpRequest, HttpError } from '../http.js';
 import {
@@ -130,7 +131,7 @@ function isCursorListSlice<TItem>(value: unknown): value is CursorListSlice<TIte
     return true;
 }
 
-export interface CursorListSlice<TItem = unknown> {
+export interface CursorListSlice<TItem = unknown> extends WsReadSlice {
     items: readonly TItem[];
     lastRequestId: string | null;
     nextCursor: string | null;
@@ -365,9 +366,14 @@ export function createCursorList<TItem = unknown>(options: CursorListOptions<TIt
 
     const outcomes = new Set([events.LOADED, events.PAGE_LOADED, events.FAILED, ...Object.values(terminalEvents)]);
 
+    const recovery = transport === 'ws' ? wsReadRecovery(_readSlice, [
+        { requested: events.LOAD_REQUESTED, outcomes: [...outcomes] },
+    ], [events.FILTERS_CHANGED, events.FILTERS_RESET]) : null;
+
     function reducer(state: CursorListSlice<TItem> = initialSlice, event: PlatformEvent): CursorListSlice<TItem> {
         if (outcomes.has(event.type) && isStaleOpResult(event, state.lastRequestId)) return state;
-        const next = _baseReducer(state, event);
+        const base = _baseReducer(state, event);
+        const next = recovery ? recovery.reduce(base, event) : base;
         if (extraReducer) {
             const extended = extraReducer(next, event, events);
             if (extended && extended !== next) {
@@ -428,6 +434,7 @@ export function createCursorList<TItem = unknown>(options: CursorListOptions<TIt
                 return;
             }
         }
+        recovery?.resume(event, ctx);
         if (event.type !== events.LOAD_REQUESTED) return;
         const p = objectPayload(event.payload, `createCursorList(${name}): LOAD_REQUESTED`);
         if (p.filters !== undefined && !isPlainRecord(p.filters)) {
@@ -489,7 +496,7 @@ export function createCursorList<TItem = unknown>(options: CursorListOptions<TIt
             }
             ctx.dispatch(
                 events.FAILED,
-                { message: err.message, status: httpStatus, code: err instanceof WsTransportError ? err.code : null },
+                { message: err.message, status: httpStatus, ...readFailure(err), code: err instanceof WsTransportError ? err.code : null },
                 { causation_id: event.id, source: _transportSource() },
             );
             if (errorToastKey) {

@@ -44,24 +44,26 @@ async def test_tools_contract_returns_definition_shape(client, app) -> None:
     body = response.json()
     assert body["definition_id"] == "wiki_create_page"
     assert body["machine_name"] == "wiki_create_page"
-    assert body["executor_kind"] == "trusted_builtin"
+    assert body["executor_kind"] == "sandbox_code"
     assert "create" in body["effects"]
     assert body["confirmation_floor"] == "preview"
     assert body["canonical_input_schema"]["type"] == "object"
 
 
-async def test_get_builtin_tool_includes_contract_fields(client, app) -> None:
+async def test_get_program_includes_contract_fields(client, app) -> None:
     response = await client.get("/flows/api/v1/tools/wiki_create_page")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["tool_id"] == "wiki_create_page"
-    assert body["builtin"] is True
+    assert "builtin" not in body
+    assert body["entrypoint"] == "run"
+    assert body["code"] == 'async def run(args, state):\n    return await tools.call("wiki_create_page", **args)\n'
     assert "create" in body["effects"]
     assert body["confirmation_floor"] == "preview"
     assert isinstance(body["parameters_schema"], dict)
 
 
-async def test_tools_all_builtin_includes_effects(client, app) -> None:
+async def test_tools_all_returns_same_program_as_detail(client, app) -> None:
     response = await client.get(
         "/flows/api/v1/tools/all?picker_category=code&limit=20&offset=0&q=wiki_create_page"
     )
@@ -70,6 +72,8 @@ async def test_tools_all_builtin_includes_effects(client, app) -> None:
     matches = [item for item in body["items"] if item["tool_id"] == "wiki_create_page"]
     assert len(matches) == 1
     item = matches[0]
-    assert item["builtin"] is True
+    assert "builtin" not in item
+    assert item["entrypoint"] == "run"
+    assert item["code"] == 'async def run(args, state):\n    return await tools.call("wiki_create_page", **args)\n'
     assert "create" in item["effects"]
     assert item["confirmation_floor"] == "preview"

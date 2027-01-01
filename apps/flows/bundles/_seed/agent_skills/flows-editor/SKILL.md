@@ -36,7 +36,7 @@ Include every argument in strict tool calls. For a node proposal send all seven 
 2. Prefer `flows_list_nodes(flow_id, branch_id)` for a branch index without prompt/code bodies.
 3. Use `flows_read_context` for a light overview (flow summary + `nodes_index`, optional one `node`).
 4. Node changes — `flows_patch_node` in propose mode opens a review. For `source=editor`, wait for `applied_to_draft` or rejection. Do not call apply. Only a separate saved action uses mode=apply after confirmation with pending_action_id.
-5. Only propose flow-level changes such as a rename with `flows_patch_flow` when the graph has no unsaved changes.
+5. Read `flows_read_context` this turn before proposing agent changes via `flows_patch_flow`. With `source=editor`, offer name, description or tags and wait for the user as in step 4. Variables require the saved flow outside the editor.
 6. Load `conversation-cards` for a requested table, chart or form. Patch tools already produce their own confirmation cards.
 
 ## Graph rules

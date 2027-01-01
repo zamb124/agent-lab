@@ -53,6 +53,7 @@ export const geoAddressRevertOp = createAsyncOp<GeoAddressHit | null>({
 
 export const geoOverridesOp = createAsyncOp<GeoOverrideListResponse>({
     name: 'geo/overrides',
+    readOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,

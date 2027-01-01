@@ -23,6 +23,7 @@ from apps.flows.src.state.cancellation import (
     set_cancellation_token,
 )
 from apps.flows.src.state.flow_deadline import node_deadline
+from apps.flows.src.tools.programs import snapshot_tool
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
@@ -232,7 +233,7 @@ async def test_graph_request_is_single_use_and_shares_the_sdk_budget(
 @pytest.mark.asyncio
 async def test_cancelled_graph_action_cannot_change_live_state(di, signed_tool_actor, unique_id):
     state = workflow_state(flow_id="budget", unique_id=unique_id, user_id=signed_tool_actor)
-    tool = await di.tool_registry.materialize({"tool_id": "reason"})
+    tool = await di.tool_registry.materialize(await snapshot_tool({"tool_id": "reason"}))
     args = {"observation": "a", "analysis": "b", "plan": "c", "next_action": "d"}
     token = CancellationToken(state.task_id, di.redis_client)
     await token.cancel()
@@ -250,7 +251,7 @@ async def test_cancelled_graph_action_cannot_change_live_state(di, signed_tool_a
 @pytest.mark.asyncio
 async def test_file_tool_uses_one_grant_and_one_budget_slot(di, frontend_di, signed_tool_actor, unique_id):
     state = workflow_state(flow_id="budget", unique_id=unique_id, user_id=signed_tool_actor)
-    tool = await di.tool_registry.materialize({"tool_id": "create_file"})
+    tool = await di.tool_registry.materialize(await snapshot_tool({"tool_id": "create_file"}))
     context = _resign(capability_execution_context(state, allowed_capabilities=["tools.create_file"]), max_calls=1)
     args = {"content": "only once", "original_name": f"note_{unique_id}.md", "content_mode": "raw"}
     with inherit_execution_context(context):
@@ -261,3 +262,27 @@ async def test_file_tool_uses_one_grant_and_one_budget_slot(di, frontend_di, sig
             await tool.run(args, state)
     assert denied.value.status_code == 403 and "max_calls" in (denied.value.response_text or "")
     assert len(state.files) == 1
+
+
+@pytest.mark.asyncio
+async def test_public_attachment_scope_is_part_of_the_signed_capability(signed_tool_actor, unique_id, sandbox_client):
+    original = _context(signed_tool_actor, unique_id)
+    changed = original.model_copy(update={"public_embed_session_id": "unrelated-session"})
+    with pytest.raises(ValueError, match="public_embed_session_id"):
+        verify_execution_context(changed)
+    with pytest.raises(ServiceClientError) as tampered:
+        await sandbox_client.call(_read(changed))
+    assert tampered.value.status_code == 403
+    claims = verify_execution_context(original)
+    claims.public_embed_session_id = "unrelated-session"
+    scoped = changed.model_copy(update={"execution_token": issue_execution_token(claims)})
+    verified = verify_execution_context(scoped)
+    assert verified.public_embed_session_id == scoped.public_embed_session_id
+    assert not verified.is_search_attachment_reader
+    read = verified.model_copy(update={"flow_id": "public_search", "allowed_capabilities": ["tools.read_file"]})
+    assert read.is_search_attachment_reader
+    for extra in ({"flow_id": "another"}, {"public_embed_session_id": None},
+                  {"allowed_capabilities": []}, {"allowed_capabilities": ["tools.read_file", "tools.create_file"]}):
+        assert not read.model_copy(update=extra).is_search_attachment_reader
+    with pytest.raises(ValueError, match="public_embed_session_id"):
+        verify_execution_context(scoped.model_copy(update={"public_embed_session_id": None}))

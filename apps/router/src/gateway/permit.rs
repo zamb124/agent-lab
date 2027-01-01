@@ -14,9 +14,16 @@ pub(super) struct Permits {
 
 /// Only locally authenticated request claims may be used for a replica permit.
 /// Company grants and dynamic restrictions are checked separately at admission.
-pub(super) struct Turn(Value);
+pub(super) struct Turn(pub(super) Value);
 
 impl Turn {
+    pub fn free_provider(&self) -> Option<&str> {
+        let route = &self.0["route"];
+        let provider = route["provider"].as_str()?;
+        (route["free_pool"] == true && provider != "inference" && !provider.is_empty())
+            .then_some(provider)
+    }
+
     pub fn verify(
         callers: Option<Verifier>,
         headers: &HeaderMap,

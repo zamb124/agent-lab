@@ -28,6 +28,7 @@ _TAGS = ["networkle"]
     ),
     tags=_TAGS,
     parameters_model=NetworkleCreateNoteArgs,
+    effects=["create"],
 )
 async def networkle_create_note(
     name: str | None = None,

@@ -75,6 +75,7 @@ def _parse_write_steps(steps: list[JsonValue]) -> list[AgentPlanStepWriteInput]:
     ),
     tags=["flows"],
     parameters_model=AgentPlanWriteArgs,
+    effects=["update"],
 )
 async def agent_plan_write(
     steps: list[JsonValue],
@@ -97,6 +98,7 @@ async def agent_plan_write(
     description="Возвращает текущий AgentPlan из state. Если плана ещё нет — ошибка: сначала agent_plan_write.",
     tags=["flows"],
     parameters_model=AgentPlanGetArgs,
+    effects=["read"],
 )
 async def agent_plan_get(*, state: "ExecutionState") -> JsonObject:
     plan = state.agent_plan

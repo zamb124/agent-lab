@@ -10,7 +10,6 @@ from uuid import uuid4
 from apps.flows.src.services.tool_preview import mask_secret_like_args, requires_review
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.base import BaseTool
-from apps.flows.src.tools.decorator import FunctionTool
 from core.a2a.client_tools import ClientToolCallSpec, ClientToolOutcome
 from core.clients.llm import LLMToolCall
 from core.context import get_context
@@ -19,37 +18,37 @@ from core.types import JsonObject
 REVIEW_TOOL = "platform_review_tool"
 
 
-def review_fields(tool: BaseTool, call: LLMToolCall, state: ExecutionState) -> JsonObject | None:
-    if tool.name.startswith("local_") or not requires_review(tool):
-        return None
-    if tool.name == "networkle_memory_import" and not call.arguments.get("preview_digest"):
-        # Producing the dry-run digest performs no write.
+def _review_fields(tool: BaseTool, args: JsonObject, state: ExecutionState) -> JsonObject | None:
+    if tool.operation_name.startswith("local_") or not requires_review(tool, args):
         return None
     ctx = get_context()
     if ctx is None or ctx.active_company is None:
         raise ValueError("A company is required to review an action")
-    args = tool.effective_arguments(call.arguments) if isinstance(tool, FunctionTool) else call.arguments
     return {
-        "tool": tool.name, "floor": tool.confirmation_floor,
+        "tool": tool.operation_name, "floor": tool.confirmation_floor, "effects": list(tool.effects),
         "fields": mask_secret_like_args(args),
         "user_id": state.user_id, "company_id": ctx.active_company.company_id,
         "namespace": ctx.active_namespace, "branch": state.branch_id, "task": state.task_id,
     }
 
 
-def review_request(
+async def review_request(
     tool: BaseTool, call: LLMToolCall, state: ExecutionState, node_id: str,
 ) -> ClientToolCallSpec | None:
-    fields = review_fields(tool, call, state)
+    args = tool.effective_arguments(call.arguments)
+    fields = _review_fields(tool, args, state)
     if fields is None:
         return None
+    labels = await tool.review_targets(state, args)
+    if labels:
+        fields["targets"] = labels
     return ClientToolCallSpec(
         name=REVIEW_TOOL, node_id=node_id, tool_call_id=call.id,
         arguments={**fields, "decision_id": str(uuid4())},
     )
 
 
-def review_decision(
+async def review_decision(
     spec: ClientToolCallSpec, call: LLMToolCall, tool: BaseTool, state: ExecutionState, node_id: str,
 ) -> ClientToolOutcome:
     replies = [reply for reply in state.client_tool_results or [] if reply.tool_call_id == spec.tool_call_id]
@@ -60,7 +59,12 @@ def review_decision(
         return reply.outcome
     if spec.node_id != node_id or call.id != spec.tool_call_id or not reply.output:
         return ClientToolOutcome.CANCELLED
-    fields = review_fields(tool, call, state)
-    if fields is None or spec.arguments != {**fields, "decision_id": reply.output}:
+    args = tool.effective_arguments(call.arguments)
+    fields = _review_fields(tool, args, state)
+    snapshot = dict(spec.arguments)
+    labels = snapshot.pop("targets", {})
+    if fields is None or snapshot != {**fields, "decision_id": reply.output}:
+        return ClientToolOutcome.CANCELLED
+    if labels != await tool.review_targets(state, args):
         return ClientToolOutcome.CANCELLED
     return ClientToolOutcome.OK

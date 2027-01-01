@@ -20,7 +20,6 @@ from core.types import JsonObject
 from core.utils.tokens import get_token_service
 from tests.flows.fixtures.bundles import install_lara
 
-FLOWS_HTTP_BASE = "http://127.0.0.1:9001"
 LLM_MODELS_PATH = "/flows/api/v1/llm/v1/models"
 LLM_CHAT_COMPLETIONS_PATH = "/flows/api/v1/llm/v1/chat/completions"
 LLM_IMAGES_GENERATIONS_PATH = "/flows/api/v1/llm/v1/images/generations"

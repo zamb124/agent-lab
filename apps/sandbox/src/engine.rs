@@ -190,6 +190,7 @@ pub fn verify(key: &VerifyingKey, ctx: &Value) -> Result<Value> {
     }
     for field in [
         "user_id",
+        "public_embed_session_id",
         "request_id",
         "durable_execution_branch_id",
         "durable_node_schedule_sequence",

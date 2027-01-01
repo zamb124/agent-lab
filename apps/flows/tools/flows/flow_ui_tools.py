@@ -90,6 +90,7 @@ ui_navigate = sandbox_tool(
     ),
     tags=["flows"],
     parameters_model=StateSetArgs,
+    effects=["update"],
 )
 async def state_set(path: str, value: JsonValue, *, state: "ExecutionState") -> JsonObject:
     assign_state_path(state, path, value)

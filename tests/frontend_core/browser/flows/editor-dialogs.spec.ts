@@ -7,9 +7,7 @@ import { workItem } from '../../helpers/work-item.js';
 import type { PlatformModal } from '@platform/lib/components/glass-modal.js';
 // Загрузка графа CodeMirror не входит в таймер проверки ответа LSP после смены языка.
 import '@platform/lib/codemirror/codemirror-lazy.js';
-import { mockApiFetch } from '../helpers/fake-fetch.js';
 import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
-import '../../../../apps/flows/ui/modals/flows-tool-create-modal.js';
 import { ensureTokensLoaded, shadow, qs, qsa } from '../helpers/dom.js';
 import { elementUpdated, expect, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
@@ -304,73 +302,5 @@ describe('Editing steps and inspecting results', () => {
         });
     }
 
-    it('keeps all five tool languages visible at 320px and sends one change per tap', async () => {
-        const initial = { width: window.innerWidth, height: window.innerHeight };
-        const restoreApi = mockApiFetch(async () => new Response(null, { status: 403 }));
-        const notices: unknown[] = [];
-        const unsubscribe = getPlatformBus().subscribeType(CoreEvents.UI_TOAST_SHOW, event => notices.push(event.payload));
-        try {
-            await ensureTokensLoaded();
-            await setViewport({ width: 320, height: 600 });
-            const dialog = await openDialog('tool_create', {});
-            const picker = qs(shadow(dialog), 'flows-code-language-segment');
-            const control = qs(shadow(picker), 'platform-segmented-control');
-            const bar = qs(shadow(control), '.root');
-            const buttons = qsa(bar, '.segment');
-            expect(buttons.length).to.equal(5);
-            expect(bar.clientWidth).to.be.greaterThan(0);
-            expect(bar.scrollWidth).to.equal(bar.clientWidth);
-            let changes = 0;
-            picker.addEventListener('change', () => { changes += 1; });
-            buttons[4]!.click();
-            await elementUpdated(dialog);
-            expect(changes).to.equal(1);
-            expect(buttons[4]!.getAttribute('aria-pressed')).to.equal('true');
-            await waitUntil(() => !!shadow(dialog).querySelector('.code-validation-status[data-state="valid"]'));
-            expect(bar.scrollWidth).to.equal(bar.clientWidth);
-            const editor = qs(shadow(dialog), 'flows-code-editor');
-            const source = editor.value;
-            expect(source).to.contain('run(');
-            const expand = qs(shadow(qs(shadow(editor), '.editor-header-trailing')), 'button');
-            const header = qs(shadow(editor), '.editor-header');
-            const sizes = [...buttons, expand].map(el => el.getBoundingClientRect());
-            const target = expand.getBoundingClientRect();
-            expect(header.scrollWidth).to.equal(header.clientWidth);
-            expect(target.height).to.be.at.least(44);
-            expect(editor.hasAttribute('line-wrapping')).to.equal(true);
-            const modalButtons = qsa(shadow(dialog), '.modal-header .header-btn');
-            expect(modalButtons.length).to.equal(2);
-            for (const button of modalButtons) {
-                expect(button.getBoundingClientRect().height).to.equal(target.height);
-                expect(button.getBoundingClientRect().width).to.equal(target.width);
-            }
-            for (const rect of sizes) {
-                expect(rect.y).to.be.closeTo(target.y, 0.5);
-                expect(rect.height).to.equal(target.height);
-                expect(rect.width).to.equal(target.width);
-            }
-            expand.click();
-            await elementUpdated(editor);
-            expect(editor.matches(':popover-open')).to.equal(true);
-            expect(editor.getBoundingClientRect().height).to.equal(window.innerHeight);
-            expect(expand.getBoundingClientRect().top).to.be.at.least(0);
-            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-            await elementUpdated(editor);
-            expect(editor.matches(':popover-open')).to.equal(false);
-            expect(dialog.open).to.equal(true);
-            expect(editor.value).to.equal(source);
-            await waitUntil(() => !!shadow(editor).querySelector('[data-lsp-reconnect]'), 'reconnect action');
-            expect(notices).to.have.length(1);
-            expect(notices[0]).to.include({type: 'error', i18n_key: 'flows:code_editor.lsp_access'});
-            expect(editor._lspRestartTimer).to.equal(0);
-            expect(header.scrollWidth).to.equal(header.clientWidth);
-            expect(expand.getBoundingClientRect().top).to.be.closeTo(target.y, 0.5);
-            expect(qs(shadow(editor), '.cm-editor').getBoundingClientRect().top)
-                .to.be.closeTo(header.getBoundingClientRect().bottom, 1);
-        } finally {
-            unsubscribe();
-            restoreApi();
-            await setViewport(initial);
-        }
-    });
+
 });
