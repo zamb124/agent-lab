@@ -1,15 +1,20 @@
-import { html } from 'lit';
+import { html, nothing } from 'lit';
 import { isPlainRecord } from '../../events/payload.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 import { flowUIField, flowUIText, flowUIToolTitle } from '../utils/text.js';
 import type { FlowUIClient } from '../runtime/flow-ui-client.js';
 import { keyed } from 'lit/directives/keyed.js';
-import { nothing } from 'lit';
 
 function display(value: unknown, locale: string): string {
     if (typeof value === 'boolean') return flowUIText(locale, value ? 'review_yes' : 'review_no');
     if (Array.isArray(value) && value.every(row => typeof row === 'string')) return value.join(', ');
-    return typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value);
+    if (Array.isArray(value)) return value.map(item => display(item, locale)).join('\n\n') || '[]';
+    if (isPlainRecord(value)) {
+        const entries = Object.entries(value);
+        if (entries.length === 1 && entries[0]?.[0] === 'file_id') return String(entries[0][1]);
+        return entries.map(([key, item]) => flowUIField(locale, key) + ' · ' + display(item, locale)).join('\n') || '{}';
+    }
+    return String(value);
 }
 
 export function renderToolReview(client: FlowUIClient, locale: string) {
@@ -25,7 +30,8 @@ export function renderToolReview(client: FlowUIClient, locale: string) {
         <div class="review-body" tabindex="0">
             ${calls.map(({ arguments: args }) => {
                 const fields = args && isPlainRecord(args.fields) ? Object.entries(args.fields) : [];
-                const rank = (key: string) => key === 'to_addresses' ? -1 : key.endsWith('_id') ? 1 : 0;
+                const rank = (key: string) => ['to_addresses', 'original_name', 'title', 'name'].includes(key) ? -1
+                    : ['preview_digest', 'idempotency_key'].includes(key) ? 2 : key.endsWith('_id') ? 1 : 0;
                 fields.sort(([left], [right]) => rank(left) - rank(right));
                 const tool = String(args?.tool);
                 return html`<div data-review=${tool}>

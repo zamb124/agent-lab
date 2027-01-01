@@ -1,7 +1,7 @@
 /** Ожидание исполнителя в диалоге. Отсчёт перерисовывает только своё значение. */
 import { readInstantMilliseconds } from '../../utils/instant.js';
 import { LitElement, html, nothing } from 'lit';
-import type { ClientToolsInterruptWire } from '../runtime/client-tools-interrupt.js';
+import type { ClientToolsInterruptWire } from '../../a2a/client-tools.js';
 import type { FlowUIStore } from '../runtime/flow-ui-store.js';
 import type { OperatorHandoff } from '../runtime/operator-handoff-from-task.js';
 import { hasPlatformBus } from '../../events/bus-singleton.js';

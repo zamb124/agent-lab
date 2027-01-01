@@ -1,7 +1,8 @@
-import { isPlainRecord } from '../../events/payload.js';
-import type { FlowUiRecord } from './flow-ui-store.js';
+import { isPlainRecord } from '../events/payload.js';
 
-export function frameRecord(value: unknown, label: string): FlowUiRecord | undefined {
+type FrameRecord = Record<string, unknown>;
+
+export function frameRecord(value: unknown, label: string): FrameRecord | undefined {
     if (value === undefined || value === null) return undefined;
     if (!isPlainRecord(value)) {
         throw new Error(`flow-ui: ${label} must be an object`);
@@ -9,7 +10,7 @@ export function frameRecord(value: unknown, label: string): FlowUiRecord | undef
     return value;
 }
 
-export function requireFrame(frame: unknown): FlowUiRecord {
+export function requireFrame(frame: unknown): FrameRecord {
     if (!isPlainRecord(frame)) {
         throw new Error('flow-ui: A2A frame must be an object');
     }
@@ -25,7 +26,7 @@ export function statusState(status: unknown): unknown {
 }
 
 /** ``artifact.artifactId`` кадра artifactUpdate для сравнения со STATE_ARTIFACT_ID. */
-export function frameArtifactId(frame: FlowUiRecord): unknown {
+export function frameArtifactId(frame: FrameRecord): unknown {
     const result = frameRecord(frame.result, 'frame.result');
     const update = result === undefined ? undefined : frameRecord(result.artifactUpdate, 'artifactUpdate');
     const artifact = update === undefined ? undefined : frameRecord(update.artifact, 'artifact');

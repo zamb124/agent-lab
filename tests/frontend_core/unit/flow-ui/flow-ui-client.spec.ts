@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FlowUIClient } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
-import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
+import type { ClientToolsInterruptWire } from '@platform/lib/a2a/client-tools.js';
 import { FlowUIStore } from '@platform/lib/flow-ui/runtime/flow-ui-store.js';
 import type { FlowUiDocument } from '@platform/lib/flow-ui/runtime/flow-ui-store.js';
 import { dig, digOr, prop } from '../../helpers/prop.js';

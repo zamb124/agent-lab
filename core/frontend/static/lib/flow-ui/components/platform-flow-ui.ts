@@ -23,7 +23,8 @@ import './flow-ui-memory-brains.js';
 import './flow-ui-skills.js';
 import { memoryActivityOfTasks, memoryBanksOfInterface } from '../runtime/memory-activity.js';
 import { selectedModelOption, type ChatModelOption } from '../../components/llm/model-registry.js';
-import { FlowUIClient, type ClientToolsHandler, type FlowUiSendInput, type TurnVariablesProvider } from '../runtime/flow-ui-client.js';
+import type { ClientToolsHandler } from '../../a2a/client-tools.js';
+import { FlowUIClient, type FlowUiSendInput, type TurnVariablesProvider } from '../runtime/flow-ui-client.js';
 import { openFlowUIBrowserPreview } from '../runtime/browser-preview.js';
 import { uploadSessionFiles } from '../runtime/session-file-upload.js';
 import { FlowUIStore, type FlowUiBlock, type FlowUiDocument, type FlowUiHostLike, type FlowUiPage, type FlowUiRecord, type FlowUiRenderContext } from '../runtime/flow-ui-store.js';
@@ -390,9 +391,7 @@ export class PlatformFlowUI extends LitElement {
         if (this._status === 'ready') this._emit('flow-ui-state-changed', { state: this.store.state, pageId: this.store.pageId });
     }
 
-    get resolvedLocale(): string {
-        return resolveFlowUILocale(this.locale);
-    }
+    get resolvedLocale(): string { return resolveFlowUILocale(this.locale); }
 
     get interface(): FlowUiRecord | null { return this.store.interface; }
 
@@ -614,9 +613,7 @@ export class PlatformFlowUI extends LitElement {
         return this.viewer?.can_share === true ? 'minimal' : 'none';
     }
 
-    get assistantName(): string {
-        return resolveAssistantName(this.assistantTitle, this.interface);
-    }
+    get assistantName(): string { return resolveAssistantName(this.assistantTitle, this.interface); }
 
     private _brandTitle(page: FlowUiPage) {
         return this.assistantName || resolvedText(page.title, this.store.state) || getPlatformBrandBootstrap()?.platformName || 'AI';

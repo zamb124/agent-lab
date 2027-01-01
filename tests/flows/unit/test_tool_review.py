@@ -20,10 +20,10 @@ def state() -> Iterator[ExecutionState]:
     token = set_context(Context(
         user=User(user_id="owner", name="Owner"),
         active_company=Company(company_id="team", name="Team"),
-        session_id="session", channel="test",
+        session_id="lara:thread", channel="test",
     ))
     try:
-        yield ExecutionState(task_id="task", context_id="thread", user_id="owner", session_id="session")
+        yield ExecutionState(task_id="task", context_id="thread", user_id="owner", session_id="lara:thread")
     finally:
         reset_context(token)
 

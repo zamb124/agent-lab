@@ -12,7 +12,7 @@ import { fixture, fixtureCleanup, html, expect, waitUntil, elementUpdated } from
 import { resetPlatformState } from '../helpers/reset.js';
 import { bootstrapFlowsEditor } from '../../helpers/flows-dataflow-fixtures.js';
 import '../../../../apps/flows/ui/components/editor/flows-node-ai-helper.js';
-import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
+import type { ClientToolsInterruptWire } from '@platform/lib/a2a/client-tools.js';
 
 function seedEditorWithPositions(bus: { dispatch: (type: string, payload: unknown) => void }, kind: string) {
     bus.dispatch('flows/editor/flow_loaded', {

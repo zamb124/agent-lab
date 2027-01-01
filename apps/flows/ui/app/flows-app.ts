@@ -180,7 +180,7 @@ import {
     evaluationRubricVersionCreateOp,
 } from '../events/resources/evaluation.resource.js';
 import type { FlowEditorPage } from '../pages/flow-editor-page.js';
-import type { ClientToolsHandler } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
+import type { ClientToolsHandler } from '@platform/lib/a2a/client-tools.js';
 import { createFlowsEditorClientTools } from '../components/editor/flows-editor-client-tools.js';
 import { createInterfaceClientTools } from '../components/interface-editor/interface-editor-client-tools.js';
 import { interfaceDocumentKey, interfaceDraftDirty, resolvedInterfaceConfig } from '../components/interface-editor/interface-editor-drafts.js';

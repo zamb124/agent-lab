@@ -8,10 +8,7 @@ export const platformFlowUIStyles = css`
         ${unsafeCSS(theme)}
         ${skeletonStyles}
         :host, .viewport {
-            display: flex;
-            flex-direction: column;
-            min-height: 0;
-            overflow: hidden;
+            display: flex; flex-direction: column; min-height: 0; overflow: hidden;
         }
         :host {
             min-width: 0;
@@ -29,16 +26,10 @@ export const platformFlowUIStyles = css`
             background: var(--flow-ui-page-background, var(--bg-primary));
         }
         :host([display='drawer']) {
-            --flow-ui-font-size-body: 15px;
-            --flow-ui-font-size-hero: 18px;
-            --flow-ui-hero-mark: 52px;
+            --flow-ui-font-size-body: 15px; --flow-ui-font-size-hero: 18px; --flow-ui-hero-mark: 52px;
         }
         .shell {
-            position: relative;
-            flex: 1 1 0;
-            min-height: 0;
-            height: 100%;
-            display: grid;
+            position: relative; flex: 1 1 0; min-height: 0; height: 100%; display: grid;
             grid-template-rows: auto minmax(0, 1fr) auto;
         }
         /* Anchor the absolute response overlay to the content row, above the connection status. */
@@ -134,20 +125,12 @@ export const platformFlowUIStyles = css`
         .review-actions button:disabled { opacity: .58; cursor: default; }
         @container (max-width: 420px) { .review-actions button { min-height: 44px; flex: 1 1 auto; padding-inline: 8px; } }
         .input-required-banner {
-            flex: 0 0 auto;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            width: min(100% - 32px, var(--flow-ui-feed-width));
-            margin: var(--flow-ui-space-3) auto 0;
-            padding: 10px 14px;
-            box-sizing: border-box;
-            border-radius: var(--flow-ui-radius-md);
+            flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
+            width: min(100% - 32px, var(--flow-ui-feed-width)); margin: var(--flow-ui-space-3) auto 0;
+            padding: 10px 14px; box-sizing: border-box; border-radius: var(--flow-ui-radius-md);
             border: 1px solid color-mix(in srgb, var(--flow-ui-info) 35%, var(--flow-ui-border));
             background: color-mix(in srgb, var(--flow-ui-info) 9%, transparent);
-            color: var(--flow-ui-text);
-            font-size: var(--flow-ui-font-size-sm);
-            line-height: 1.45;
+            color: var(--flow-ui-text); font-size: var(--flow-ui-font-size-sm); line-height: 1.45;
         }
         .input-required-banner:has(platform-work-item-badge) { flex-wrap: wrap; }
         .input-required-banner > platform-work-item-badge { flex: none; }

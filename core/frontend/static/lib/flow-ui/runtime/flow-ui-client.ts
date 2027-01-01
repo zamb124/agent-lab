@@ -29,7 +29,7 @@ import {
     interfaceUrl,
     normalizeFlowUIBranchId,
 } from '../../a2a/a2a-codec.js';
-import { clientToolsInterruptOf, type ClientToolsInterruptWire } from './client-tools-interrupt.js';
+import { clientToolsInterruptOf, REVIEW_TOOL, type ClientToolsHandler, type ClientToolsInterruptWire } from '../../a2a/client-tools.js';
 import type { ClientToolResultItem, LLMSelection } from '../../a2a/contract.gen.js';
 import {
     A2aRejection,
@@ -47,28 +47,10 @@ import { contextTasks, acceptedTask, confirmsTurn } from '../../a2a/a2a-task-que
 import { flushChatStorage } from '../../utils/platform-storage.js';
 import { A2aDeliveries, type DeliveryReference } from '../../a2a/a2a-delivery.js';
 import { FlowUIStore, type ApplyFrameResult, type FlowUiDocument, type FlowUiInterfaceResponse, type FlowUiRecord } from './flow-ui-store.js';
-import { frameArtifactId, requireFrame, statusState } from './frame-readers.js';
+import { frameArtifactId, requireFrame, statusState } from '../../a2a/frame-readers.js';
 import { taskInterrupt } from './operator-handoff-from-task.js';
 
-const REVIEW_TOOL = 'platform_review_tool';
 const EVENT_TYPES = new Set(['frame', 'task', 'ui', 'state', 'error']);
-
-/** Исполнитель клиентских инструментов внутри сессии (окно Linnex Agent, вкладка редактора flow). */
-export interface ClientToolsHandler {
-    /**
-     * Уходит в `metadata.device_name` хода: волну desktop-каталога local_* не подхватывает
-     * другое устройство. `null` — клиент не desktop-исполнитель (browser-поверхность вроде
-     * редактора flow): её волны в индекс устройств не попадают, и local_* этого хода
-     * остаются доступны настоящему устройству.
-     */
-    deviceName: string | null;
-    leaseScope?: () => string;
-    workspaceRevision?: () => string;
-    /** Имена client tools, которые клиент исполняет сам; уходят в `metadata.client_tools` хода. */
-    clientToolNames?: readonly string[];
-    execute(interrupt: ClientToolsInterruptWire, projectId: string | null, taskId?: string | null, leaseId?: string, signal?: AbortSignal): Promise<ClientToolResultItem[]>;
-    cancel?(leaseId: string): Promise<void>;
-}
 
 type TurnVariables = Record<string, unknown> | null;
 export type TurnVariablesProvider = () => TurnVariables | Promise<TurnVariables>;
@@ -152,10 +134,7 @@ export class FlowUIClient {
         this.credentials = options.credentials === 'omit' ? 'omit' : 'include';
         this._deliveries = options.deliveryProfile && !this.target.embedId && this.credentials === 'include'
             ? new A2aDeliveries(options.deliveryProfile) : null;
-        this.createdTasks = new CreatedTaskCatalog(this.target.baseUrl, this.credentials, () => this._headers(), () => {
-            const viewer = this.store.interface?.viewer;
-            return !this.disposed && !this.target.embedId && isPlainRecord(viewer) && viewer.auth_mode === 'platform' && viewer.can_interact === true;
-        });
+        this.createdTasks = new CreatedTaskCatalog(this.target.baseUrl, this.credentials, () => this._headers(), () => this._canInteract);
         this.documents = new DocumentClient(this.target.baseUrl, this.credentials, () => this._headers(), () => this.disposed || !!this.target.embedId);
         this._getHeaders = typeof options.getHeaders === 'function' ? options.getHeaders : () => ({});
         this._getVariables = typeof options.getVariables === 'function' ? options.getVariables : () => null;
@@ -450,7 +429,7 @@ export class FlowUIClient {
             llmSelection: this.canSelectChatModel ? this._getLlmSelection() : null,
             deviceName: this._clientTools === null ? null : this._clientTools.deviceName,
             workspaceRevision: this._clientTools?.workspaceRevision?.() ?? null,
-            clientTools: this._canReview ? [...(this._clientTools?.clientToolNames ?? []), REVIEW_TOOL]
+            clientTools: this._canInteract ? [...(this._clientTools?.clientToolNames ?? []), REVIEW_TOOL]
                 : this._clientTools?.clientToolNames ?? null,
         };
     }
@@ -463,7 +442,7 @@ export class FlowUIClient {
     get canSelectChatModel(): boolean {
         if (!this.store.interface) return false;
         const { viewer, capabilities } = this.store.interface;
-        return !this.target.embedId && isPlainRecord(viewer) && viewer.auth_mode === 'platform'
+        return !this.disposed && !this.target.embedId && isPlainRecord(viewer) && viewer.auth_mode === 'platform'
             && isPlainRecord(capabilities) && capabilities.model_selection === true;
     }
 
@@ -543,20 +522,20 @@ export class FlowUIClient {
         this._tailTaskId = '';
     }
 
-    private get _canReview() {
+    private get _canInteract() {
         const viewer = this.store.interface?.viewer;
-        return !this.target.embedId && isPlainRecord(viewer) && viewer.auth_mode === 'platform' && viewer.can_interact === true;
+        return !this.disposed && !this.target.embedId && isPlainRecord(viewer) && viewer.auth_mode === 'platform' && viewer.can_interact === true;
     }
 
     get review() {
-        if (!this._canReview) return null;
+        if (!this._canInteract) return null;
         const batch = clientToolsInterruptOf(this.store.task(this.store.activeTaskId));
         return batch?.calls.every(call => call.name === REVIEW_TOOL) ? batch.calls : null;
     }
 
     async decideReview(expected: readonly string[], accepted: boolean) {
         const calls = this.review;
-        if (!calls || this.disposed || this._streamAbort || this.store.cancelling || this.store.offline
+        if (!calls || this._streamAbort || this.store.cancelling || this.store.offline
             || calls.length !== expected.length || calls.some((c, i) => !expected[i] || expected[i] !== c.arguments?.decision_id)) return;
         const results: ClientToolResultItem[] = calls.map(({ tool_call_id }, i) => accepted
             ? { tool_call_id, outcome: 'ok', output: expected[i]! }

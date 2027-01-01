@@ -1,7 +1,25 @@
-import type { FlowUiTask } from './conversation.js';
-import type { ClientToolCallSpec } from '../../a2a/contract.gen.js';
-import { isPlainRecord } from '../../events/payload.js';
+import type { ClientToolCallSpec, ClientToolResultItem } from './contract.gen.js';
+import { isPlainRecord } from '../events/payload.js';
 import { frameRecord, statusState } from './frame-readers.js';
+
+export const REVIEW_TOOL = 'platform_review_tool';
+
+/** Исполнитель клиентских инструментов внутри сессии (окно Linnex Agent, вкладка редактора flow). */
+export interface ClientToolsHandler {
+    /**
+     * Уходит в `metadata.device_name` хода: волну desktop-каталога local_* не подхватывает
+     * другое устройство. `null` — клиент не desktop-исполнитель (browser-поверхность вроде
+     * редактора flow): её волны в индекс устройств не попадают, и local_* этого хода
+     * остаются доступны настоящему устройству.
+     */
+    deviceName: string | null;
+    leaseScope?: () => string;
+    workspaceRevision?: () => string;
+    /** Имена client tools, которые клиент исполняет сам; уходят в `metadata.client_tools` хода. */
+    clientToolNames?: readonly string[];
+    execute(interrupt: ClientToolsInterruptWire, projectId: string | null, taskId?: string | null, leaseId?: string, signal?: AbortSignal): Promise<ClientToolResultItem[]>;
+    cancel?(leaseId: string): Promise<void>;
+}
 
 export interface ClientToolsInterruptWire {
     kind: 'client_tools';
@@ -19,7 +37,7 @@ export interface ClientToolsInterruptWire {
 }
 
 /** platform_interrupt.body.kind === 'client_tools' у parked Task после завершения стрима. */
-export function clientToolsInterruptOf(task: FlowUiTask | null | undefined): ClientToolsInterruptWire | null {
+export function clientToolsInterruptOf(task: Record<string, unknown> | null | undefined): ClientToolsInterruptWire | null {
     if (task === null || task === undefined) return null;
     const status = task.status;
     if (!isPlainRecord(status)) return null;

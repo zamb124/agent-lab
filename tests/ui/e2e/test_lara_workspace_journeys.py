@@ -14,6 +14,7 @@ from apps.frontend.di import FrontendDi
 from apps.networkle.di import NetworkleDi
 from apps.stock.di import StockDi
 from apps.stock.models import (
+    ReservationPolicy,
     StockDecision,
     StockLayoutPreset,
     StockMove,
@@ -201,6 +202,12 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
         company_id=company, warehouse_id=warehouse.warehouse_id,
     )
     incoming = next(op for op in operations if op.code == StockOperationCode.INCOMING)
+    # Exercise confirmation and reservation as distinct user decisions.
+    _ = await stock_di.warehouse_service.update_operation_type(
+        company_id=company, operation_type_id=incoming.operation_type_id,
+        name=None, reservation_policy=ReservationPolicy.MANUAL, backorder_policy=None,
+        putaway_mode=None, putaway_flow_id=None, auto_validate=False, scan_flow=None,
+    )
     skills = ("business-services", "warehouse-operations")
     sku = f"SKU{unique_id}"
     added = await chat(
@@ -404,7 +411,7 @@ async def test_lara_text(chat: LaraChat, tool: str, field: str, expected: str) -
     args: JsonObject = {"text": "Мы оплатили этот заказ."}
     result = await chat(
         ("documents-platform", "document-workspace"), "Подготовь короткий текст по сообщению об оплате.",
-        expected, (text_response(expected),), **{tool: args},
+        expected.strip("*"), (text_response(expected),), **{tool: args},
     )
     assert result[tool][field] == expected
 

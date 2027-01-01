@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { clientToolsInterruptOf } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
+import { clientToolsInterruptOf } from '@platform/lib/a2a/client-tools.js';
 import { taskInterrupt } from '@platform/lib/flow-ui/runtime/operator-handoff-from-task.js';
 import { conversationLog, userMessageOfTask } from '@platform/lib/flow-ui/runtime/conversation.js';
 import type { FlowUiTask } from '@platform/lib/flow-ui/runtime/conversation.js';

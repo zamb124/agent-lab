@@ -21,8 +21,7 @@ import { createCompanyAssistant } from '@platform/lib/flow-ui/runtime/create-ass
 import type { ChatSession } from '@platform/lib/flow-ui/runtime/session-page.js';
 import { flowUIGlyph } from '@platform/lib/flow-ui/utils/glyph.js';
 import { BRAND_LOGO_PATH } from '@platform/lib/flow-ui/shell/brand-logo.js';
-import type { ClientToolsHandler } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
-import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
+import type { ClientToolsHandler, ClientToolsInterruptWire } from '@platform/lib/a2a/client-tools.js';
 import { resolveInitialUiLocale } from '@platform/lib/utils/i18n-initial-locale.js';
 import { storageGet, storageGetJson, storageRemove, storageSet, storageSetJson } from '@platform/lib/utils/platform-storage.js';
 import { syncPlatformThemeDom } from '@platform/lib/utils/platform-theme-dom.js';

@@ -10,6 +10,9 @@ import { ensureTokensLoaded, qs, shadow } from '../helpers/dom.js';
 import { PlatformFlowUI } from '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import type { FlowUIConversation } from '@platform/lib/flow-ui/components/flow-ui-conversation.js';
 import { FlowUIClient } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
+import { render } from 'lit';
+import { renderToolReview } from '@platform/lib/flow-ui/components/flow-ui-review.js';
+import { platformFlowUIStyles } from '@platform/lib/flow-ui/components/platform-flow-ui.styles.js';
 
 describe('Модель и контекст в общем чате', function () {
     this.timeout(15000);
@@ -120,6 +123,62 @@ describe('Модель и контекст в общем чате', function () 
     }
 
     for (const [width, locale, theme] of [[320, 'ru', 'light'], [390, 'en', 'dark']] as const) {
+        it(`держит кнопки согласования в поле зрения при длинном письме, ${width}px`, async () => {
+            const page = document.documentElement;
+            const previous = page.dataset.theme;
+            try {
+                await setViewport({ width: width + 16, height: 536 });
+                page.dataset.theme = theme;
+                const { root, host, start, update, ui, done } = await chat(false, locale);
+                await start();
+                const fields = {
+                    to_addresses: ['team@example.test'],
+                    subject: locale === 'ru' ? 'План поставки' : 'Delivery plan',
+                    body_text: (locale === 'ru' ? 'Поставка в пятницу. ' : 'Delivery on Friday. ').repeat(85),
+                };
+                await update({ statusUpdate: {
+                    taskId: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_INPUT_REQUIRED', message: {
+                        role: 'ROLE_AGENT', messageId: 'wait', parts: [{ text: 'Review' }],
+                        metadata: { platform_interrupt: { body: { kind: 'client_tools', calls: [{
+                            name: 'platform_review_tool', node_id: 'main', tool_call_id: 'send',
+                            arguments: { tool: 'mail_send', decision_id: 'one', fields },
+                        }] } } },
+                    } },
+                } });
+                expect(ui.querySelector('.composer textarea')).to.equal(null);
+                const client = host.client!;
+                expect(client.review).to.have.length(1);
+                root.hidden = true;
+                const surface = await fixture<HTMLElement>(html`<section data-resolved-theme=${theme} style="position:fixed;left:8px;top:8px;
+                    width:${width}px;height:520px"></section>`);
+                const view = surface.attachShadow({ mode: 'open' });
+                render(html`<style>${platformFlowUIStyles.cssText}</style><div class="viewport"
+                    style="height:100%;justify-content:end">${renderToolReview(client, locale)}</div>`, view);
+                const body = qs(view, '.review-body');
+                expect(body.scrollHeight).to.be.greaterThan(body.clientHeight);
+                expect(qs(body, 'mark').textContent).to.equal('team@example.test');
+                const accept = qs(view, '[data-choice=accept]');
+                const reject = qs(view, '[data-choice=reject]');
+                const box = accept.getBoundingClientRect();
+                expect(box.height).to.be.at.least(44);
+                expect(box.right).to.be.at.most(width + 8);
+                expect(reject.getBoundingClientRect().top).to.equal(box.top);
+                expect(reject.getBoundingClientRect().right).to.be.lessThan(box.left);
+                expect(box.bottom).to.be.at.most(528);
+                await executeServerCommand('review-screenshot', {
+                    path: `artifacts/review/server-decision-${theme}.png`, x: 8, y: 228, width, height: 300,
+                });
+                body.scrollTop = body.scrollHeight;
+                expect(accept.getBoundingClientRect().top).to.equal(box.top);
+                await done();
+                expect(client.review).to.equal(null);
+                expect(ui.querySelector('.composer textarea')).not.to.equal(null);
+            } finally {
+                if (previous === undefined) delete page.dataset.theme;
+                else page.dataset.theme = previous;
+            }
+        });
+
         it(`показывает старое и новое название вместе с обеими кнопками, ${width}px`, async () => {
             const page = document.documentElement;
             const previous = page.dataset.theme;

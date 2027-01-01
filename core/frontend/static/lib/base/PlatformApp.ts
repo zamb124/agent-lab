@@ -1,5 +1,5 @@
 import { MOBILE_MAX_WIDTH_PX } from '../utils/viewport-breakpoints.js';
-import type { ClientToolsHandler } from '../flow-ui/runtime/flow-ui-client.js';
+import type { ClientToolsHandler } from '../a2a/client-tools.js';
 import { companyNamespaceHeader } from '../utils/platform-namespace-header.js';
 import { prepareChatStorage } from '../utils/platform-storage.js';
 import { mobileShell, reportRenderedRoute } from '../utils/mobile-shell.js';

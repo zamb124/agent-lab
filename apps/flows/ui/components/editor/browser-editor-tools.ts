@@ -1,6 +1,5 @@
 import { instantMilliseconds } from '@platform/lib/utils/instant.js';
-import type { ClientToolsHandler } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
-import type { ClientToolsInterruptWire } from '@platform/lib/flow-ui/runtime/client-tools-interrupt.js';
+import type { ClientToolsHandler, ClientToolsInterruptWire } from '@platform/lib/a2a/client-tools.js';
 import type { ClientToolResultItem } from '@platform/lib/a2a/contract.gen.js';
 
 export type EditorCall = ClientToolsInterruptWire['calls'][number];

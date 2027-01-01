@@ -8,7 +8,7 @@
  */
 
 import { browserEditorTools } from './browser-editor-tools.js';
-import type { ClientToolsHandler } from '@platform/lib/flow-ui/runtime/flow-ui-client.js';
+import type { ClientToolsHandler } from '@platform/lib/a2a/client-tools.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { nodeDraftTools, type GraphScope } from './flows-node-draft.js';
 import type { ClientToolResultItem } from '@platform/lib/a2a/contract.gen.js';
