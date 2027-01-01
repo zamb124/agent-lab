@@ -424,7 +424,11 @@ describe('общая навигация по личным диалогам', () 
         qs(conversation, '.files.user button.composer-file-chip').click();
         await elementUpdated(workspace);
         expect(panel.querySelector('platform-document-viewer-host') === viewer).to.equal(true);
-        expect(qs(panel, '.document-close').matches(':focus')).to.equal(true);
+        const close = qs(panel, '.document-close');
+        expect(close.matches(':focus')).to.equal(true);
+        const layout = qs(shadow(qs(panel, '.document-layout')), 'button');
+        expect(layout.offsetHeight).to.equal(close.offsetHeight);
+        expect(layout.offsetWidth).to.equal(close.offsetWidth);
         trigger.click();
         await elementUpdated(files);
         expect(qs(shadow(files), '.file-row').getAttribute('aria-current')).to.equal('true');

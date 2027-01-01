@@ -166,7 +166,8 @@ export class PlatformSegmentedControl extends PlatformElement {
                 box-sizing: border-box;
                 white-space: nowrap;
             }
-            :host { --segment-height: var(--control-height-compact); }
+            :host(:not([density])),
+            :host([density='default']) { --segment-height: var(--control-height-compact); }
             :host([density='dense']) { --segment-height: var(--control-height-dense); }
             :host([density='compact']) { --segment-height: 28px; }
             :host([density='dense']) .segment {

@@ -260,6 +260,7 @@ describe('System model ranking', () => {
             await waitUntil(() => root.querySelectorAll('.rank-row').length === 4);
             expect(Array.from(board.querySelectorAll('.rank-summary b'), n => n.textContent)).to.deep.equal(['4', '2', '1']);
             const filters = board.querySelectorAll<HTMLButtonElement>('.score-filter button');
+            expect(new Set(Array.from(filters, button => button.offsetHeight)).size).to.equal(1);
             filters[1]!.click();
             await elementUpdated(page);
             expect(root.querySelectorAll('.rank-row')).to.have.length(2);

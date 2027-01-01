@@ -13,7 +13,8 @@ import '../../../../apps/sync/ui/pages/sync-support-inbox.js';
 import {workItem} from '../../helpers/work-item.js';
 import {bootstrapLocalizedTestBus} from '../helpers/reset.js';
 import {fixture, fixtureCleanup, html, expect, waitUntil} from '../helpers/render.js';
-import {ensureTokensLoaded, shadow, type TestEl} from '../helpers/dom.js';
+import { expectToolbarGeometry } from '../helpers/control-geometry.js';
+import {ensureTokensLoaded, qs, shadow, type TestEl} from '../helpers/dom.js';
 import {shot} from '../helpers/screenshot.js';
 
 describe('Support queue', function () {
@@ -274,6 +275,8 @@ describe('Support queue', function () {
         await click('Ждут ответа');
         await waitUntil(() => root.querySelectorAll('article').length === 1);
         const filter = root.querySelector('.filters .current')!;
+        expectToolbarGeometry(Array.from(root.querySelectorAll('.filters > platform-button'),
+            item => qs(shadow(item), 'button')));
         expect(filter.textContent).to.contain('Ждут ответа');
         expect(filter.getAttribute('aria-label')).to.include('Все открытые вопросы');
         expect(shadow(filter).querySelector('slot')).not.to.equal(null);

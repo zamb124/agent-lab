@@ -793,6 +793,14 @@ describe('networkle daily notes analyze entry point', function () {
         // Диктовка завершилась — компонент отдал распознанные слова памяти
         const voice = page.shadowRoot!.querySelector('platform-voice-dictation');
         if (!(voice instanceof HTMLElement)) throw new Error('voice dictation required');
+        const journal = qs(shadow(page), '.journal-actions');
+        const microphone = qs(shadow(voice), 'button');
+        const actions = Array.from(journal.querySelectorAll('platform-button'), item => qs(shadow(item), 'button'));
+        expect(actions.length).to.be.greaterThan(1);
+        for (const action of actions) {
+            expect(action.offsetHeight).to.equal(microphone.offsetHeight);
+            expect(getComputedStyle(action).borderRadius).to.equal('9999px');
+        }
         const dictated = 'Met Ivan Petrov after the meeting: he confirmed 430 units as the real quarterly target.';
         voice.dispatchEvent(new CustomEvent('transcribed', {
             detail: { text: dictated, provider: 'test-stt' },

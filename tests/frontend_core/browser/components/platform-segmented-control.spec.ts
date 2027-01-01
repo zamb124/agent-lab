@@ -171,6 +171,14 @@ describe('platform-segmented-control', () => {
         `);
         const segment = qs(shadow(el), '[aria-label="JavaScript"]');
         expect(qs(segment, 'platform-icon[colored]').getAttribute('name')).to.equal('javascript');
+        for (const [density, size] of [['compact', 28], ['dense', 32], ['default', 36]] as const) {
+            el.setAttribute('density', density);
+            await elementUpdated(el);
+            const touch = matchMedia('(pointer: coarse), (hover: none)').matches;
+            const target = touch ? 48 : innerWidth <= 767 ? 44 : size;
+            expect(segment.offsetHeight, density).to.equal(target);
+            expect(segment.offsetWidth, density).to.equal(target);
+        }
     });
 
     it('uses renderIcon instead of platform-icon when provided', async () => {
