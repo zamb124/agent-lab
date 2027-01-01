@@ -544,12 +544,12 @@ export class SyncSupportInbox extends PlatformPage {
             <section class="desk" aria-labelledby="queue-title">
             <header>
                 <h1 id="queue-title">${this.t('support.queue')}</h1>
-                ${queue ? html`<platform-button variant="ghost" @click=${() =>
+                ${queue ? html`<platform-button toolbar density="compact" variant="ghost" @click=${() =>
                     openUrlSameWindowOrTab(serviceObjectUrl({kind: 'work_queue', id: queue}))}>
                     ${this.t('support.team')}
                 </platform-button>` : nothing}
-                <platform-button variant="ghost" @click=${this.refresh}>${this.t('support.refresh')}</platform-button>
-                <platform-button variant="ghost" @click=${() => this.navigate('shell')}>${this.t('sidebar.section_chats')}</platform-button>
+                <platform-button toolbar density="compact" variant="ghost" @click=${this.refresh}>${this.t('support.refresh')}</platform-button>
+                <platform-button toolbar density="compact" variant="ghost" @click=${() => this.navigate('shell')}>${this.t('sidebar.section_chats')}</platform-button>
             </header>
             ${queue ? this.lookup.field() : nothing}
             ${searching ? this.lookup.results(() => this.channels.load()) : html`

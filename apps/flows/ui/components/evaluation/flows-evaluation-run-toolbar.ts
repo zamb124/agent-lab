@@ -131,8 +131,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                 min-width: 0;
             }
 
-            .docs-link,
-            .template-item {
+            .docs-link {
                 min-height: var(--flows-chrome-control-size);
                 display: inline-flex;
                 align-items: center;
@@ -146,11 +145,6 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                 font-size: var(--text-sm);
                 cursor: pointer;
                 transition: var(--motion-transition-interactive);
-            }
-
-            .template-item:hover {
-                color: var(--text-primary);
-                background: var(--glass-solid-medium);
             }
 
             .numbers {
@@ -270,12 +264,6 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
                 color: var(--text-tertiary);
                 font-size: 10px;
                 font-weight: var(--font-semibold);
-            }
-
-            .template-item {
-                width: 100%;
-                min-height: 48px;
-                text-align: left;
             }
 
             .template-copy {
@@ -615,7 +603,7 @@ export class FlowsEvaluationRunToolbar extends PlatformElement {
     _renderTemplateItem(template: EvaluationTemplate) {
         return html`
             <platform-button
-                class="template-item"
+                class="template-item" menu-item
                 variant="ghost"
                 block
                 ?disabled=${this.busy}

@@ -335,7 +335,7 @@ export class ChatPage extends PlatformPage {
         const name = this._flowDisplayName();
         const branch = this._branchDisplayLabel();
         return html`
-            <platform-button density="touch" variant="ghost" class="agent-switch" slot="toolbar"
+            <platform-button toolbar density="touch" variant="ghost" class="agent-switch" slot="toolbar"
                 aria-label=${this.t('chat_page.switch_agent', { name })} title=${name}
                 @click=${(event: Event) => leaveChatWorkspace(event, () => this.navigate('agent_picker'))}>
                 <span class="label">

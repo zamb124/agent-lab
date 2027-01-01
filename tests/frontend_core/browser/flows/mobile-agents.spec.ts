@@ -136,7 +136,10 @@ describe('Linnex Agents mobile', function () {
         }
         expect(name.textContent?.trim()).to.equal('Lara');
         expect(name.getBoundingClientRect().top).to.be.at.least(59);
-        expect(name.getBoundingClientRect().height).to.be.at.least(48);
+        const switchButton = qs(shadow(name), 'button');
+        expect(getComputedStyle(switchButton).borderRadius).to.equal('9999px');
+        expect(switchButton.offsetHeight).to.equal(qs(workspace, '.tools').offsetHeight);
+        expect(switchButton.offsetHeight).to.be.at.least(48);
         const tools = qs(workspace, '.tools');
         tools.click();
         const utilities = qs(chat(), '.utilities');
@@ -200,6 +203,9 @@ describe('Linnex Agents mobile', function () {
         expect(qs(chat(), '.agent-switch').getBoundingClientRect().top).to.be.at.least(24);
         expect(lawyer.getBoundingClientRect().bottom).to.be.at.most(780);
         expect(qs(chat(), '.agent-switch').textContent).to.contain('Нейроюрист');
+        const longName = qs(shadow(qs(chat(), '.agent-switch')), 'button');
+        const toolsButton = qs(shadow(qs(chat(), 'flow-ui-workspace')), '.tools');
+        expect(longName.offsetHeight).to.equal(toolsButton.offsetHeight);
         await setViewport({ width: 320, height: 568 });
         app.style.setProperty('--app-vh', '568px');
         const surface = blockElement(lawyer, 'conversation')?.querySelector('flow-ui-conversation')?.shadowRoot;

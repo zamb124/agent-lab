@@ -90,6 +90,9 @@ describe('leads label tracking', function () {
 
         const probe = document.querySelector('#probe');
         const page = document.querySelector('frontend-leads-requests-page');
+        const reload = page?.shadowRoot?.querySelector('page-header platform-button[slot=actions]')?.shadowRoot?.querySelector('button');
+        if (!reload) throw new Error('Missing leads reload action');
+        expect(getComputedStyle(reload).borderRadius).to.equal('9999px');
         const heading = page instanceof HTMLElement ? page.shadowRoot?.querySelector('th') : null;
         if (!(probe instanceof HTMLElement) || !(heading instanceof HTMLElement)) {
             throw new Error('leads heading required');

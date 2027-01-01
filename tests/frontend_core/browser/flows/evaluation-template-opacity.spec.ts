@@ -207,6 +207,8 @@ describe('evaluation template disabled opacity', function () {
 
         const price = templateItem(bar, 'Ответ содержит цену');
         const leak = templateItem(bar, 'Без утечки данных');
+        expect(getComputedStyle(price).borderRadius).to.equal('8px');
+        expect(getComputedStyle(leak).borderRadius).to.equal('8px');
         expect(price.disabled).to.equal(false);
         expect(getComputedStyle(price).opacity).to.equal('1');
         expect(shadow(bar).querySelectorAll('platform-button.template-item').length).to.equal(2);

@@ -285,9 +285,10 @@ export class WikiPageView extends PlatformPage {
                 display: inline-flex;
                 align-items: center;
                 gap: var(--space-1);
-                padding: 3px var(--space-2);
+                min-height: var(--toolbar-action-height);
+                padding: 0 var(--space-2);
                 border: none;
-                border-radius: var(--radius-sm);
+                border-radius: var(--radius-full);
                 background: transparent;
                 color: var(--text-tertiary);
                 font-family: inherit;

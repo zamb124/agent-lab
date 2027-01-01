@@ -41,10 +41,20 @@ import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-help-hint.js';
 import { asString, isPlainObject } from '../../_helpers/flows-resolvers.js';
 import { editorBodyPortalZIndex } from '@platform/lib/utils/modal-z-stack.js';
 import { glassStyles } from '@platform/lib/styles/shared/glass.styles.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
+
+const startControl = {action: 'start', icon: 'debug', shortcut: ''} as const;
+const debugControls = [
+    {action: 'continue', icon: 'play', shortcut: 'F5'},
+    {action: 'over', icon: 'step-over', shortcut: 'F10'},
+    {action: 'into', icon: 'step-into', shortcut: 'F11'},
+    {action: 'out', icon: 'step-out', shortcut: 'Shift+F11'},
+    {action: 'stop', icon: 'stop', shortcut: 'Shift+F5'},
+] as const satisfies readonly {action: DebugAction; icon: string; shortcut: string}[];
 
 interface LspSession {
     wsPath: string;
@@ -205,19 +215,66 @@ export class FlowsCodeEditor extends PlatformElement {
                 overflow: auto;
             }
             .debug-tools, .lsp-status { background: var(--island-panel-bg); }
-            .debug-tools {
+            .debug-tools, .debug-controls, .debug-position, .debug-time, .debug-points {
                 display: flex;
-                flex-wrap: wrap;
                 align-items: center;
-                gap: var(--space-1);
+                gap: var(--space-2);
+            }
+            .debug-tools {
+                flex: none;
+                flex-wrap: wrap;
+                row-gap: var(--space-1);
                 padding: var(--space-1) var(--space-2);
                 border-bottom: 1px solid var(--border-subtle);
                 color: var(--text-secondary);
                 font: var(--text-xs)/1.5 var(--font-sans);
+                font-variant-numeric: tabular-nums;
             }
-            .debug-position { color: var(--accent); font-weight: 600; }
-            .debug-time { font-variant-numeric: tabular-nums; margin-inline: var(--space-1); }
+            .debug-controls { gap: var(--space-1); }
+            .debug-controls platform-help-hint:last-child:not(:only-child)::before {
+                content: '';
+                align-self: center;
+                block-size: var(--space-4);
+                border-inline-start: 1px solid var(--border-strong);
+                margin-inline: var(--space-1) var(--space-2);
+            }
+            .debug-controls platform-button {
+                --text-secondary: var(--accent);
+            }
+            .debug-controls [data-debug="start"], .debug-controls [data-debug="continue"] {
+                --text-secondary: var(--success);
+                background: var(--success-bg);
+            }
+            .debug-controls [data-debug="stop"] { background: var(--error-bg); }
+            .debug-position {
+                margin-inline-start: auto;
+                color: var(--accent);
+                font-weight: 600;
+            }
+            .debug-time, .debug-points {
+                gap: var(--space-1);
+                padding-inline: var(--space-2);
+                font-family: var(--font-mono);
+            }
+            .debug-time {
+                border-inline-start: 1px solid var(--border-subtle);
+                white-space: nowrap;
+            }
             .debug-time[data-low=true] { color: var(--warning); }
+            .debug-points { margin-inline-start: auto; }
+            .debug-points platform-icon { color: var(--error); }
+            .debug-message { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+            .debug-message[data-state="failed"], .debug-message[data-state="timeout"] { color: var(--error); }
+            @container debugger (max-width: 28rem) {
+                .debug-pause-label, .debug-time platform-icon { display: none; }
+                .debug-time { padding-inline-end: 0; }
+                .debug-controls { gap: 0; }
+                .debug-tools { column-gap: var(--space-1); }
+            }
+            @container debugger (max-width: 20rem) {
+                .debug-position { margin-inline-start: 0; }
+                .debug-controls:not(:has([data-debug="start"])) { flex-basis: 100%; }
+            }
             .debug-state {
                 flex: 0 1 auto;
                 min-width: 0;
@@ -423,6 +480,7 @@ export class FlowsCodeEditor extends PlatformElement {
 
     override connectedCallback(): void {
         super.connectedCallback();
+        this.useDomEvent<KeyboardEvent>(this, 'keydown', event => this._debugShortcut(event));
         this.useDomEvent(document, 'visibilitychange', () => {
             if (!document.hidden && this._snapshot) {
                 window.clearTimeout(this._clock);
@@ -925,29 +983,68 @@ export class FlowsCodeEditor extends PlatformElement {
         }
     }
 
+    private _activateDebug(action: DebugAction | 'start') {
+        // Keep subsequent shortcuts in this editor when a command disappears or disables itself.
+        this._editorView?.focus();
+        if (action === 'start') void this._startDebug();
+        else if (action === 'stop') this._endDebug();
+        else void this._debugCommand(action);
+    }
+
+    private _debugShortcut(event: KeyboardEvent) {
+        if (!this._debugId || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        const key = (event.shiftKey ? 'Shift+' : '') + event.key;
+        const command = debugControls.find(control => control.shortcut === key);
+        if (!command) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat && (command.action === 'stop' || this._snapshot)) this._activateDebug(command.action);
+    }
+
+    private _debugButton({action, icon, shortcut}: typeof startControl | typeof debugControls[number]) {
+        const label = this.t('code_editor.' + action);
+        const disabled = action !== 'start' && action !== 'stop' && !this._snapshot;
+        return html`
+            <platform-help-hint placement="top" .summary=${shortcut ? label + ' · ' + shortcut : label}
+                .details=${this.t('code_editor.' + action + '_hint')}>
+                <platform-button toolbar icon-only density="compact" icon=${icon}
+                    variant=${action === 'stop' ? 'ghost-danger' : 'ghost'}
+                    aria-label=${label} aria-keyshortcuts=${shortcut || nothing}
+                    data-debug=${action} ?disabled=${disabled}
+                    @click=${() => this._activateDebug(action)}></platform-button>
+            </platform-help-hint>`;
+    }
+
     private _renderDebug() {
         const pause = this._snapshot?.pause;
-        const steps: DebugAction[] = ['continue', 'over', 'into', 'out'];
         return html`
             <div class="debug-tools">
+                <div class="debug-controls" role="group" aria-label=${this.t('code_editor.debug')}>
+                    ${this._debugId ? debugControls.map(control => this._debugButton(control)) : this._debugButton(startControl)}
+                </div>
                 ${this._debugId ? html`
-                    <span class="debug-position" role="status">${pause ? this.t('code_editor.paused') + ' · ' + this.t('code_editor.line') + ' ' + pause.line : this.t('code_editor.' + (this._outcome || (this._previous ? 'running' : 'starting')))}</span>
-                    ${pause ? html`<span class="debug-time" data-low=${this._seconds <= 15} title=${this.t('code_editor.time_left')}>
-                        ${Math.floor(this._seconds / 60)}:${String(this._seconds % 60).padStart(2, '0')}
-                    </span>` : nothing}
-                    ${steps.map(action => html`
-                        <platform-button toolbar density="compact" variant="ghost" ?disabled=${!pause}
-                            data-debug=${action} @click=${() => this._debugCommand(action)}>
-                            ${this.t('code_editor.' + action)}
-                        </platform-button>`)}
-                    <platform-button toolbar density="compact" variant="danger" data-debug="stop" @click=${this._endDebug}>
-                        ${this.t('code_editor.stop')}
-                    </platform-button>
+                    <span class="debug-position" role="status">
+                        ${pause ? html`
+                            <platform-icon name="pause" size="14" aria-hidden="true"></platform-icon>
+                            <span class="debug-pause-label">${this.t('code_editor.paused')} ·</span>
+                            <span>${this.t('code_editor.line')} ${pause.line}</span>
+                        ` : this.t('code_editor.' + (this._outcome || (this._previous ? 'running' : 'starting')))}
+                    </span>
+                    ${pause ? html`
+                        <span class="debug-time" role="timer" data-low=${this._seconds <= 15}
+                            title=${this.t('code_editor.time_left')} aria-label=${this.t('code_editor.time_left')}>
+                            <platform-icon name="clock" size="14" aria-hidden="true"></platform-icon>
+                            ${Math.floor(this._seconds / 60)}:${String(this._seconds % 60).padStart(2, '0')}
+                        </span>` : nothing}
                 ` : html`
-                    <platform-button toolbar density="compact" variant="secondary" data-debug="start" @click=${this._startDebug}>
-                        ${this.t('code_editor.debug')}
-                    </platform-button>
-                    <span role="status">${this._outcome ? this.t('code_editor.' + this._outcome) : this.t('code_editor.breakpoints') + ' · ' + this._points.length}</span>
+                    <span class="debug-message" role="status" data-state=${this._outcome}>
+                        ${this.t('code_editor.' + (this._outcome || 'breakpoints'))}
+                    </span>
+                    ${this._points.length ? html`
+                        <span class="debug-points" title=${this.t('code_editor.points')}>
+                            <platform-icon name="breakpoint" size="12" aria-hidden="true"></platform-icon>
+                            ${this._points.length}
+                        </span>` : nothing}
                 `}
             </div>
         `;

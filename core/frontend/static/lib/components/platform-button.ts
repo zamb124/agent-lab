@@ -106,6 +106,10 @@ export class PlatformButton extends PlatformElement {
             --btn-padding: var(--space-2) var(--space-3);
         }
 
+        :host([density="touch"][toolbar]) {
+            --btn-padding: 0 var(--space-3);
+        }
+
         :host([density="touch"][block]) {
             --btn-padding: var(--space-3) var(--space-1);
         }
@@ -147,15 +151,16 @@ export class PlatformButton extends PlatformElement {
         :host([toolbar][icon-only]) { --platform-button-icon-size: var(--button-height); }
 
         /* The header moves the same command between the row and its action list. */
-        :host(:is([slot="more"], [slot="overflow"])) button.btn {
+        :host(:is([slot="more"], [slot="overflow"], [menu-item])) button.btn {
             ${menuItem}
+            &:is(:disabled, [aria-busy="true"]) { cursor: not-allowed; }
             outline-offset: 0;
             --_hover: var(--glass-tint-medium);
             --_press: var(--glass-tint-strong);
             box-shadow: none;
             height: auto;
             min-width: 0;
-            min-height: max(var(--control-height), var(--page-header-action-size));
+            min-height: max(var(--control-height), var(--page-header-action-size, var(--control-min-tap-target)));
             justify-content: flex-start;
             white-space: normal;
             overflow-wrap: anywhere;
@@ -320,7 +325,7 @@ export class PlatformButton extends PlatformElement {
                 aria-label=${label.length > 0 ? label : nothing}
                 aria-expanded=${this.expandedState === null ? nothing : this.expandedState}
                 aria-pressed=${this.pressedState === null ? nothing : this.pressedState}
-                title=${label.length > 0 ? label : nothing}
+                title=${label && this.parentElement?.localName !== 'platform-help-hint' ? label : nothing}
                 ?disabled=${this.disabled || this.loading}
             >
                 ${this.loading ? html`<platform-spinner size="20"></platform-spinner>` : ''}

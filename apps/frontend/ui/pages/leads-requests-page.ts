@@ -18,6 +18,7 @@ function textOrDash(value: unknown): string {
 }
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
+import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-spinner.js';
 import '@platform/lib/components/platform-empty-state.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
@@ -29,11 +30,6 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
         PlatformPage.styles,
         css`
             :host { display: block; }
-
-            .toolbar {
-                display: flex; gap: var(--space-2); justify-content: flex-end;
-                margin-bottom: var(--space-3);
-            }
 
             table { width: 100%; border-collapse: collapse; }
             th, td {
@@ -203,15 +199,11 @@ export class FrontendLeadsRequestsPage extends PlatformPage {
             <page-header
                 title=${this.t('leads_page.title')}
                 subtitle=${this.t('leads_page.subtitle')}
-            ></page-header>
-            <div class="toolbar">
-                <button class="btn btn-secondary"
-                    ?disabled=${loading}
-                    @click=${() => this._list.load()}
-                >
-                    ${loading ? html`<platform-spinner size="xs"></platform-spinner>` : this.t('leads_page.reload')}
-                </button>
-            </div>
+            >
+                <platform-button slot="actions" variant="secondary" icon="refresh"
+                    aria-label=${this.t('leads_page.reload')} ?loading=${loading} ?disabled=${loading}
+                    @click=${() => this._list.load()}></platform-button>
+            </page-header>
             ${body}
         `;
     }

@@ -52,7 +52,7 @@ export class NetworkleMemoryCode extends PlatformElement {
         return html`<section>
             <header>
                 <span>${label}</span>
-                <platform-button variant="secondary" density="compact" data-copy=${this.format}
+                <platform-button toolbar variant="secondary" density="compact" data-copy=${this.format}
                     @click=${this.copy}>${this.t('memory_connect.copy_' + this.format)}</platform-button>
             </header>
             <pre><code>${this.text}</code></pre>

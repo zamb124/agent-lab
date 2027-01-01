@@ -36,6 +36,10 @@ spec:
   template:
     metadata:
       labels: {app: router}
+      {{- with (include "agentlab.secretRevision" (list $ "router")) }}
+      annotations:
+        {{- . | nindent 8 }}
+      {{- end }}
     spec:
       {{- include "agentlab.podImagePullSecrets" . | nindent 6 }}
       {{- include "agentlab.nodeSchedule" (list . .Values.router.nodeName) | nindent 6 }}

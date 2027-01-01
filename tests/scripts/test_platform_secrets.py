@@ -240,7 +240,10 @@ def test_make_delivery_with_real_template_and_isolated_cluster(tmp_path: Path) -
     tools.mkdir()
     scripts = tmp_path / "deploy/scripts"
     scripts.mkdir(parents=True)
-    for name in ("rollout.py", "platform_secrets.py"):
+    signing = Path("core/secrets/signing.py")
+    (tmp_path / signing.parent).mkdir(parents=True)
+    _ = shutil.copyfile(signing, tmp_path / signing)
+    for name in ("rollout.py", "platform_secrets.py", "router_signing.py"):
         _ = shutil.copyfile(Path("deploy/scripts") / name, scripts / name)
     for name in ("prepull-image", "openfga_load_pinned_ids", "helm_precheck_install_secret_conflict",
                  "openfga_bootstrap_cluster", "helm_cleanup_stale_ingress"):
