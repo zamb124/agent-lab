@@ -109,6 +109,18 @@ describe('Queue membership', function () {
         items = [demo, queue];
         bus.dispatch('worktracker/work_queue/access_changed', {...queue, user_id: 'peer', removed: false});
         await waitUntil(() => qsa(root, '.queue-row').length === 2);
+        expect(qs(root, '[data-entry="q"]').hasAttribute('data-remote-change')).to.be.true;
+        expect(qs(root, '[data-entry="demo"]').hasAttribute('data-remote-change')).to.be.false;
         expect(qsa(root, '.access-hint')).to.be.empty;
+        items = [demo];
+        bus.dispatch('worktracker/work_queue/access_changed', {...queue, user_id: 'peer', removed: true});
+        await waitUntil(() => !!root.querySelector('[data-list-removal]'));
+        expect(qs(root, '[data-list-removal]').getAttribute('role')).to.equal('status');
+        expect(root.textContent).not.to.contain(queue.work_queue_slug);
+        expect(qs(root, '[data-entry="demo"]').hasAttribute('data-remote-change')).to.be.false;
+        items = [queue, demo];
+        bus.dispatch('worktracker/work_queue/access_changed', {...queue, user_id: 'peer', removed: false});
+        await waitUntil(() => !!root.querySelector('[data-entry="q"][data-remote-change]'));
+        expect(root.querySelector('[data-list-removal]')).to.be.null;
     });
 });

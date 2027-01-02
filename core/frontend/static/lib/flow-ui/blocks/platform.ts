@@ -10,7 +10,7 @@ import { memoryBanksOfInterface } from '../runtime/memory-activity.js';
 import { taskActivity, type FlowUiActivityItem } from '../runtime/conversation.js';
 import { shown, blockText as text, blockUrl } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
-import { flowUIField, flowUISkillTitle, flowUIText } from '../utils/text.js';
+import { flowUIField, flowUIFieldValue, flowUISkillTitle, flowUIText } from '../utils/text.js';
 import type { FlowUiBlockRenderer } from '../runtime/flow-ui-store.js';
 
 function initials(name: string): string {
@@ -226,7 +226,7 @@ export const PLATFORM_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Ob
             ${entries.length > 0 ? html`<dl>${entries.map(([key, value]) => html`<dt>${flowUIField(ctx.locale, key)}</dt><dd>${key === 'code' || typeof value === 'object'
                 ? html`<details><summary>${flowUIText(ctx.locale, 'decision_details')}</summary><pre class="fu-code">${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre></details>`
                 : !id ? String(value) : html`${typeof previous[key] === 'string' ? html`<del>${previous[key]}</del>` : nothing}
-                    <ins>${key === 'namespace' && value === 'default' ? flowUIText(ctx.locale, 'decision_field_default_space') : String(value)}</ins>`}</dd>`)}</dl>` : ''}
+                    <ins>${key === 'namespace' ? flowUIFieldValue(ctx.locale, key, String(value)) : String(value)}</ins>`}</dd>`)}</dl>` : ''}
         </div>`;
     },
 

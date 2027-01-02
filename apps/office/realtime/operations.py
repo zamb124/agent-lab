@@ -1346,6 +1346,7 @@ async def op_catalogs_member_add(
         )
     except ValueError as exc:
         raise_invalid(exc)
+    await publish_entry_changed(scope, "catalog", payload.catalog_id, affected_users=(payload.user_id.strip(),))
     items = await _list_catalog_member_items(
         di,
         catalog_id=payload.catalog_id,
@@ -1378,6 +1379,7 @@ async def op_catalogs_member_remove(
         )
     except ValueError as exc:
         raise_invalid(exc)
+    await publish_entry_changed(scope, "catalog", payload.catalog_id, affected_users=(payload.member_user_id,))
 
 
 async def op_catalogs_access(
@@ -1411,6 +1413,10 @@ async def op_catalogs_access_update(
     body = OfficeResourceAccessPatchRequest.model_validate(
         payload.model_dump(exclude={"catalog_id", "origin"})
     )
+    previous: set[str] = (
+        set(await di.office_access_service.list_catalog_member_user_ids(payload.catalog_id))
+        if body.members is not None else set()
+    )
     try:
         response, _raw_token = await di.office_access_service.patch_catalog_access(
             payload.catalog_id,
@@ -1421,6 +1427,9 @@ async def op_catalogs_access_update(
         )
     except ValueError as exc:
         raise_invalid(exc)
+    if body.members is not None:
+        current = {row.user_id for row in response.members}
+        await publish_entry_changed(scope, "catalog", payload.catalog_id, affected_users=tuple(previous | current))
     return response
 
 

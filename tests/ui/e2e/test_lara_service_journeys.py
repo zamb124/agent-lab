@@ -64,7 +64,12 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_sidebar_channel_row,
 )
 from tests.ui.e2e.wiki_e2e_helpers import wiki_e2e_open_page, wiki_e2e_tree_row
-from tests.ui.e2e.worktracker_e2e_helpers import worktracker_open, worktracker_open_task_page
+from tests.ui.e2e.worktracker_e2e_helpers import (
+    WORKTRACKER_API_PREFIX,
+    worktracker_api_create_queue,
+    worktracker_open,
+    worktracker_open_task_page,
+)
 from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_owner_user_id
 from tests.ui.harness import AppUI, ui_wait_ws_open
 from tests.ui.personas import UiTestUser
@@ -420,6 +425,97 @@ async def test_lara_board_cards(chat: LaraChat, unique_id: str, worktracker_ui: 
         await viewer.close()
 
 
+async def test_lara_queue_access(
+    chat: LaraChat, unique_id: str, worktracker_ui: AppUI, worktracker_client_http: AsyncClient,
+    ui_page_system_member: Page, ui_user_system_member: UiTestUser, auth_token_system: str,
+    auth_headers_system_user2: dict[str, str],
+) -> None:
+    peer = ui_page_system_member
+    colleague = ui_user_system_member.user_id
+    assert colleague
+    name = "Проверка возвратов"
+    created = await worktracker_api_create_queue(
+        worktracker_ui.origin, auth_token_system, name=name, slug=f"review_{unique_id}",
+    )
+    key = require_json_object(created)["work_queue_id"]
+    assert isinstance(key, str)
+    queue: JsonObject = {"work_queue_id": key}
+    member: JsonObject = {**queue, "user_id": colleague}
+    skills = ("worktracker-platform", "work-queues", "work-tracking")
+    path = "/worktracker/queues"
+    api = f"{WORKTRACKER_API_PREFIX}/work-queues/{key}/members"
+    row = peer.locator(f'.queue-row[data-entry="{key}"]')
+    notice = peer.locator("worktracker-queues-page [data-list-removal]")
+    detail = await peer.context.new_page()
+    panel = detail.locator("worktracker-queue-detail-page")
+
+    async def verify(*, granted: bool) -> None:
+        response = await worktracker_client_http.get(api, headers=auth_headers_system_user2)
+        assert response.status_code == (200 if granted else 403)
+        if granted:
+            assert colleague in response.text
+            await expect(panel.locator(f'.member-row platform-user-chip[user-id="{colleague}"]')).to_be_visible(timeout=15_000)
+            await expect(panel.locator(".add-block, .member-row platform-button")).to_have_count(0)
+            await expect(row).to_be_visible(timeout=15_000)
+        else:
+            assert ui_e2e_owner_user_id() not in response.text
+            await expect(panel.locator("[role=status]")).to_contain_text("Очередь недоступна", timeout=15_000)
+            await expect(panel.locator(".member-row, .candidate-row")).to_have_count(0)
+            await expect(row).to_have_count(0)
+
+    async def reopen(*, granted: bool) -> None:
+        await worktracker_open(peer, worktracker_ui, path)
+        await expect(peer.locator(".queue-list, platform-empty-state[icon=layers]").first).to_be_visible()
+        await worktracker_open(detail, worktracker_ui, f"{path}/{key}")
+        await verify(granted=granted)
+        await expect(notice).to_have_count(0)
+        if granted:
+            await expect(row).not_to_have_attribute("data-remote-change", "")
+
+    async def unchanged(action: str) -> None:
+        await verify(granted=action == "work_queue_remove_member")
+
+    async def change_access(stage: str, *, grant: bool) -> None:
+        if grant:
+            result = await chat(
+                skills, "Добавь коллегу в очередь возвратов.", "Коллега добавлен в очередь.",
+                work_queue_add_member=member, work_queue_list_members=queue,
+            )
+            await expect(row).to_have_attribute("data-remote-change", "", timeout=15_000)
+            await expect(row).to_be_in_viewport()
+        else:
+            result = await chat(
+                skills, "Убери коллегу из очереди возвратов.", "Доступ к очереди отозван.",
+                work_queue_remove_member=member, work_queue_list_members=queue,
+            )
+            await expect(notice).to_be_visible(timeout=15_000)
+            await expect(notice).not_to_contain_text(name)
+        assert (colleague in str(result["work_queue_list_members"]["items"])) is grant
+        await verify(granted=grant)
+        stem = f"graph-queue-access-{stage}"
+        _ = await peer.screenshot(path=chat.folder / f"{stem}.png", animations="disabled")
+        _ = await detail.screenshot(path=chat.folder / f"{stem}-detail.png", animations="disabled")
+        await reopen(granted=grant)
+        _ = await peer.screenshot(path=chat.folder / f"{stem}-saved.png", animations="disabled")
+
+    try:
+        for action in ("work_queue_add_member", "work_queue_remove_member"):
+            chat.targets[action] = {"work_queue_id": name}
+        chat.before_accept = unchanged
+        await reopen(granted=False)
+        await change_access("grant", grant=True)
+        await change_access("revoke", grant=False)
+        await change_access("restore", grant=True)
+        await change_access("close", grant=False)
+        chat.record_cycle("work_queue_add_member", "graph-queue-access-grant", "graph-queue-access-revoke",
+                          "graph-queue-access-revoke-saved")
+        chat.record_cycle("work_queue_remove_member", "graph-queue-access-revoke", "graph-queue-access-restore",
+                          "graph-queue-access-restore-saved")
+    finally:
+        chat.before_accept = None
+        await detail.close()
+
+
 async def test_lara_assignment(chat: LaraChat, unique_id: str, colleague: str) -> None:
     skills = ("worktracker-platform", "work-queues", "work-items", "work-tracking")
     slug = f"support_{unique_id}"
@@ -682,6 +778,61 @@ async def test_lara_sync_live(
     assert remaining and [r["user_id"] for r in remaining.reactions] == [ui_user_system_member.user_id]
     persisted = await SyncChannel.by_channel_id(ui_e2e_company_id(), channel)
     assert persisted and persisted.name == team
+
+
+async def test_lara_sync_invite(
+    chat: LaraChat, sync_ui: AppUI, unique_id: str, sync_client_http: AsyncClient,
+    ui_page_system_member: Page, ui_user_system_member: UiTestUser, auth_headers_system_user2: dict[str, str],
+) -> None:
+    peer = ui_page_system_member
+    colleague = ui_user_system_member.user_id
+    assert colleague
+    skills = ("sync-platform", "sync-channels")
+    title = f"Маршрут {unique_id[:7]}"
+    await sync_e2e_open(sync_ui, peer)
+    row = sync_sidebar_channel_row(peer, title)
+    created = await chat(
+        skills, "Создай закрытый канал для маршрута.", "Закрытый канал создан.",
+        sync_create_channel={"type": "topic", "name": title, "namespace": "default", "is_private": True},
+    )
+    key = created["sync_create_channel"]["channel_id"]
+    assert isinstance(key, str)
+    path = f"/sync/api/v1/channels/{key}/members"
+
+    async def unchanged(action: str) -> None:
+        assert action == "sync_add_channel_member"
+        response = await sync_client_http.get(path, headers=auth_headers_system_user2)
+        assert response.status_code == 403
+        assert ui_e2e_owner_user_id() not in response.text
+        await expect(row).to_have_count(0)
+        _ = await peer.screenshot(path=chat.folder / "graph-invite-declined.png", animations="disabled")
+
+    chat.before_accept = unchanged
+    chat.targets["sync_add_channel_member"] = {"channel_id": title}
+    result = await chat(
+        skills, "Пригласи коллегу в канал маршрута.", "Коллега добавлен в канал.",
+        sync_add_channel_member={"channel_id": key, "user_id": colleague},
+        sync_list_channel_members={"channel_id": key},
+    )
+    assert colleague in str(result["sync_list_channel_members"])
+    await expect(row).to_have_attribute("data-remote-change", "", timeout=15_000)
+    await expect(row).not_to_have_css("box-shadow", "none")
+    await expect(row).to_be_in_viewport()
+    _ = await peer.screenshot(path=chat.folder / "graph-invite-granted.png", animations="disabled")
+    response = await sync_client_http.get(path, headers=auth_headers_system_user2)
+    assert response.status_code == 200 and colleague in response.text
+    await sync_sidebar_channel_nav(peer, title).click()
+    await expect(peer.locator("sync-chat-header .title")).to_have_text(title)
+    empty = peer.locator('sync-message-list platform-empty-state[icon="chat"]')
+    await expect(empty).to_be_visible(timeout=15_000)
+    _ = await peer.screenshot(path=chat.folder / "graph-invite-open.png", animations="disabled")
+    _ = await peer.reload(wait_until="domcontentloaded")
+    await ui_wait_ws_open(peer)
+    await expect(peer.locator("sync-chat-header .title")).to_have_text(title, timeout=15_000)
+    await expect(row).to_be_visible()
+    await expect(row).not_to_have_attribute("data-remote-change", "")
+    await expect(empty).to_be_visible(timeout=15_000)
+    _ = await peer.screenshot(path=chat.folder / "graph-invite-saved.png", animations="disabled")
 
 
 async def test_lara_sync_arrivals(chat: LaraChat, sync_ui: AppUI, unique_id: str) -> None:
@@ -1249,6 +1400,82 @@ async def test_lara_archive(chat: LaraChat, unique_id: str, office_ui: AppUI) ->
     await expect(entries.filter(has_text="Оплата").first).to_be_visible(timeout=15_000)
     await expect(entries.filter(has_text=title)).to_have_count(0)
     _ = await chat.page.screenshot(path=chat.folder / "graph-office.png", animations="disabled")
+
+
+async def test_lara_folder_access(
+    chat: LaraChat, unique_id: str, office_ui: AppUI, office_client_http: AsyncClient, auth_token_system: str,
+    ui_user_system_member: UiTestUser, ui_page_system_member: Page, auth_headers_system_user2: dict[str, str],
+) -> None:
+    peer = ui_page_system_member
+    colleague = ui_user_system_member.user_id
+    assert colleague
+    suffix = unique_id[:8]
+    title = f"Сметы-{suffix}"
+    key = await office_api_create_catalog(
+        office_ui.origin, auth_token_system, suffix, namespace="default", title_prefix="Сметы", company_visible=False,
+    )
+    _ = await office_api_create_catalog(
+        office_ui.origin, auth_token_system, suffix, namespace="default", title_prefix="Планы", company_visible=True,
+    )
+    folder: JsonObject = {"catalog_id": key}
+    ref: JsonObject = {"resource_kind": "catalog", "resource_id": key}
+    entry = peer.locator(f'.files-area [item-key="catalog:{key}"]')
+    tree = office_e2e_catalog_row(peer, title)
+    stable = office_e2e_catalog_row(peer, f"Планы-{suffix}")
+    notice = peer.locator("office-documents-explorer-page [data-list-removal]")
+
+    async def verify(*, granted: bool) -> None:
+        response = await office_client_http.get(
+            "/documents/api/v1/documents", params={"catalog_id": key}, headers=auth_headers_system_user2,
+        )
+        assert response.status_code == (200 if granted else 403)
+        await expect(stable).to_be_visible(timeout=15_000)
+        await expect(tree).to_have_count(int(granted), timeout=15_000)
+        await expect(entry).to_have_count(int(granted), timeout=15_000)
+
+    async def unchanged(action: str) -> None:
+        await verify(granted=action == "documents_patch_access")
+
+    async def change_access(stage: str, *, grant: bool) -> None:
+        if grant:
+            result = await chat(
+                _CATALOG, "Предоставь коллеге просмотр папки со сметами.", "Коллега может просматривать папку.",
+                documents_add_catalog_member={**folder, "user_id": colleague}, documents_list_catalog_members=folder,
+            )
+            await expect(entry).to_have_attribute("data-remote-change", "", timeout=15_000)
+            await expect(entry.locator(".file-entry")).to_have_css("outline-style", "solid")
+            await expect(entry).to_be_in_viewport()
+        else:
+            result = await chat(
+                _CATALOG, "Оставь доступ к папке со сметами только владельцу.", "Доступ коллеги отозван.",
+                documents_patch_access={**ref, "members": []}, documents_list_catalog_members=folder,
+            )
+            await expect(notice).to_be_visible(timeout=15_000)
+            await expect(notice).not_to_contain_text(title)
+        assert (colleague in str(result["documents_list_catalog_members"]["items"])) is grant
+        await verify(granted=grant)
+        stem = f"graph-folder-access-{stage}"
+        _ = await peer.screenshot(path=chat.folder / f"{stem}.png", animations="disabled")
+        await office_e2e_open(office_ui, peer)
+        await verify(granted=grant)
+        await expect(notice).to_have_count(0)
+        if grant:
+            await expect(entry).not_to_have_attribute("data-remote-change", "")
+        _ = await peer.screenshot(path=chat.folder / f"{stem}-saved.png", animations="disabled")
+
+    await office_e2e_open(office_ui, peer)
+    await verify(granted=False)
+    chat.before_accept = unchanged
+    chat.targets["documents_add_catalog_member"] = {"catalog_id": title}
+    chat.targets["documents_patch_access"] = {"resource_id": title}
+    await change_access("grant", grant=True)
+    await change_access("revoke", grant=False)
+    await change_access("restore", grant=True)
+    await change_access("close", grant=False)
+    chat.record_cycle("documents_add_catalog_member", "graph-folder-access-grant", "graph-folder-access-revoke",
+                      "graph-folder-access-revoke-saved")
+    chat.record_cycle("documents_patch_access", "graph-folder-access-revoke", "graph-folder-access-restore",
+                      "graph-folder-access-restore-saved")
 
 
 async def test_lara_catalog(

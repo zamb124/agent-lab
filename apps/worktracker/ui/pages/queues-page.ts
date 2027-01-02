@@ -212,6 +212,7 @@ export class WorktrackerQueuesPage extends PlatformPage {
                     <platform-icon name="help" size="18"></platform-icon>
                     ${this.t('work_item.support_access', null, 'platform')}
                 </p>` : null}
+            ${this.changes.removalNotice(this.t('list_removed', null, 'platform'))}
             ${this._queues.loading ? html`<platform-empty-state loading></platform-empty-state>`
             : this._queues.error ? html`<section role="alert">
                 ${this.t('queue_detail_page.load_failed')}

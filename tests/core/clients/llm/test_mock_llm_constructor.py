@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
 from a2a.helpers.proto_helpers import get_message_text
 from pydantic import BaseModel, Field
@@ -11,8 +9,10 @@ from pydantic import BaseModel, Field
 from core.clients.llm.mock import (
     MockLLM,
     clear_mock_responses_redis,
+    encode_mock_queue,
     get_or_create_global_mock_llm,
     mock_llm_capture_key,
+    pop_mock_array_response,
     read_mock_llm_capture,
     setup_mock_responses_redis,
     start_mock_llm_capture,
@@ -78,6 +78,23 @@ async def test_mock_llm_local_queue_wins_over_redis(unique_id: str) -> None:
 
 
 @pytest.mark.asyncio
+async def test_mock_queue_preserves_nested_arrays_and_objects(unique_id: str) -> None:
+    redis = _redis()
+    key = f"mock_control:{unique_id}:tool:documents_patch_access"
+    try:
+        _ = await redis.set(key, encode_mock_queue([
+            "ответ", {"arguments": {"members": [], "options": {}, "rows": [[], {}]}},
+        ]), ttl=60)
+        assert await pop_mock_array_response(redis, key) == "ответ"
+        assert await pop_mock_array_response(redis, key) == {
+            "arguments": {"members": [], "options": {}, "rows": [[], {}]},
+        }
+        assert await pop_mock_array_response(redis, key) is None
+    finally:
+        _ = await redis.delete(key)
+        await redis.close()
+
+
 async def test_mock_llm_pops_scope_queue_then_fails_closed(unique_id: str) -> None:
     redis = _redis()
     scope = f"pop_{unique_id}"
@@ -224,7 +241,7 @@ async def test_build_node_mock_llm_reads_only_its_queue(unique_id: str) -> None:
     try:
         _ = await redis.set(
             key,
-            json.dumps([{"type": "text", "content": "node-answer"}]),
+            encode_mock_queue([{"type": "text", "content": "node-answer"}]),
             ttl=60,
         )
         other = build_node_mock_llm(redis, session_id, "tool", "llm_1")

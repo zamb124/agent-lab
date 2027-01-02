@@ -118,6 +118,13 @@ export const channelsResource = createResourceCollection({
             }
             return reloadLastList(ctx, channelsResource);
         }
+        if (isPlatformEventType(event, 'sync/channel/member_added')) {
+            const root = eventRecord(ctx.getState());
+            if (!root || eventRecord(eventRecord(root.auth)?.user)?.user_id !== event.payload.added_user_id) return false;
+            const channels = channelsResource.selectors.slice(root);
+            if (channels.items.some(row => row.channel_id === event.payload.channel_id)) return false;
+            return reloadLastList(ctx, channelsResource);
+        }
         const created = isPlatformEventType(event, 'sync/message/created');
         const updated = isPlatformEventType(event, 'sync/message/updated');
         const deleted = isPlatformEventType(event, 'sync/message/deleted');

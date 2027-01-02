@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
-from core.events import publish_event_to_user, register_platform_event
+from core.events import publish_event_to_users, register_platform_event
 from core.events.readers import publish_to_readers
 from core.request_scope import NamespaceScope
 from core.types import JsonObject
@@ -32,9 +32,9 @@ register_platform_event(
 
 async def publish_entry_changed(
     scope: NamespaceScope, kind: EntryKind, entry_id: str, *, counts_changed: bool = False,
-    content_readers: AuthzService | None = None,
+    content_readers: AuthzService | None = None, affected_users: tuple[str, ...] = (),
 ) -> None:
-    """Content edits reach current readers. Membership changes refresh the actor even after losing access."""
+    """Content edits reach current readers. Membership changes reach the actor and affected users, including former members."""
     payload: JsonObject = {
         "company_id": scope.company_id, "namespace": scope.namespace, "kind": kind, "entry_id": entry_id,
         "counts_changed": counts_changed,
@@ -44,4 +44,6 @@ async def publish_entry_changed(
             scope, content_readers, AuthzObject.document_file(entry_id), OFFICE_ENTRY_CHANGED, payload,
         )
     else:
-        await publish_event_to_user(scope.user_id, OFFICE_ENTRY_CHANGED, payload, company_id=scope.company_id)
+        await publish_event_to_users(
+            sorted({scope.user_id, *affected_users}), OFFICE_ENTRY_CHANGED, payload, company_id=scope.company_id,
+        )

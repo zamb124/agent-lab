@@ -160,6 +160,10 @@ describe('Модель и контекст в общем чате', function () 
                 { tool: 'create_file', fields: { content_mode: 'raw', content: 'raw', pdf_max_image_width_pt: 400, docx_image_width_inches: 5 } },
                 { tool: 'edit_file', fields: { replace_all: false } },
                 { tool: 'sheets_append_rows', fields: { value_input_option: 'USER_ENTERED', insert_data_option: 'INSERT_ROWS' } },
+                { tool: 'sync_create_channel', fields: { type: 'topic', namespace: 'default', name: 'topic' } },
+                { tool: 'mail_add_member', fields: { role: 'member' } },
+                { tool: 'gdocs_share_document', fields: { role: 'reader' } },
+                { tool: 'sheets_share', fields: { role: 'writer' } },
                 { tool: 'gdocs_insert_text', fields: { text: 'Today', index: 1 } },
                 { tool: 'gdocs_find_replace', fields: { find: 'Today', replace: 'Tomorrow' } },
                 { tool: 'tables_create', fields: { scope: 'flow_session', columns: [{name: 'product', column_type: 'text'}]} },
@@ -203,12 +207,57 @@ describe('Модель и контекст в общем чате', function () 
             expect(qs(ui, '[data-review=gdocs_find_replace] strong').textContent).to.include(ru ? 'Замена' : 'Replacing');
             expect(qs(ui, '[data-review=wiki_delete_page] small').textContent).to.include(ru ? 'Вложенные страницы' : 'Nested pages');
             expect(qs(ui, '[data-review=wiki_restore_page] small').textContent).to.include(ru ? 'только эта страница' : 'Only this page');
+            const channel = qs(ui, '[data-review=sync_create_channel]');
+            expect(qs(channel, 'mark').textContent).to.equal('topic');
+            expect(channel.textContent).to.include(ru ? 'Тематический канал' : 'Topic channel').and.include(ru ? 'Основное' : 'Default');
+            expect(qs(ui, '[data-review=mail_add_member] mark').textContent).to.equal(ru ? 'Участник' : 'Member');
+            expect(qs(ui, '[data-review=gdocs_share_document] mark').textContent).to.equal(ru ? 'Читатель' : 'Reader');
+            expect(qs(ui, '[data-review=sheets_share] mark').textContent).to.equal(ru ? 'Редактор' : 'Editor');
             const values = Array.from(ui.querySelectorAll('[data-review^=work_item_] mark'), mark => mark.textContent);
             expect(values).to.deep.equal(ru ? ['queue', 'Очередь', 'Обычный', 'В работе', 'Текущий ИИ-сотрудник']
                 : ['queue', 'Queue', 'Normal', 'In progress', 'Current AI employee']);
             const relation = qs(ui, '[data-review=networkle_create_relationship]');
             expect(qs(relation, 'dt').textContent).to.equal(ru ? 'Исходная карточка' : 'Source entity');
             expect(qs(relation, 'dd').textContent).to.equal('A');
+            await done();
+        });
+
+        async function reviewPanel(tool: string, fields: Record<string, unknown>, targets: Record<string, string>) {
+            const { root, start, update, host, done } = await chat(false, locale);
+            await start();
+            await setViewport({width: width + 16, height: 536});
+            await update({ statusUpdate: {
+                taskId: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_INPUT_REQUIRED', message: {
+                    role: 'ROLE_AGENT', messageId: tool, parts: [{ text: 'Review' }],
+                    metadata: { platform_interrupt: { body: { kind: 'client_tools', calls: [{
+                        name: 'platform_review_tool', node_id: 'main', tool_call_id: tool,
+                        arguments: { tool, fields, targets, decision_id: tool },
+                    }] } } },
+                } },
+            } });
+            root.hidden = true;
+            const ui = await fixture<HTMLElement>(html`<section data-resolved-theme=${theme}
+                style="position:fixed;left:8px;top:8px;width:${width}px;height:520px"></section>`);
+            const view = ui.attachShadow({mode: 'open'});
+            render(html`<style>${platformFlowUIStyles.cssText}</style><div class="viewport"
+                style="height:100%;justify-content:end">${renderToolReview(host.client!, locale)}</div>`, view);
+            return { view, done };
+        }
+
+        it(`показывает роль и адрес общего ящика до согласования, ${locale}`, async () => {
+            const role = locale === 'ru' ? 'member' : 'manager';
+            const targets = { user_id: 'Alex', mailbox_binding_id: 'team@example.test' };
+            const fields = { user_id: 'u1', mailbox_binding_id: 'm1', role };
+            const { view, done } = await reviewPanel('mail_add_member', fields, targets);
+            const panel = qs<HTMLElement>(view, '.tool-review');
+            expect(panel.innerText).to.include(targets.mailbox_binding_id).and.include(targets.user_id);
+            expect(panel.innerText).to.include(locale === 'ru' ? 'Участник' : 'Manager');
+            expect(panel.scrollWidth).to.be.at.most(panel.clientWidth + 1);
+            const box = panel.getBoundingClientRect();
+            expect(box.bottom).to.be.at.most(innerHeight);
+            await executeServerCommand('review-screenshot', {
+                path: `artifacts/review/mail-access-${theme}.png`, x: box.x, y: box.y, width: box.width, height: box.height,
+            });
             await done();
         });
 
@@ -233,29 +282,12 @@ describe('Модель и контекст в общем чате', function () 
         });
 
         it(`поясняет выбор значений при слиянии карточек, ${locale}`, async () => {
-            const { root, start, update, host, done } = await chat(false, locale);
-            await start();
-            await setViewport({width: width + 16, height: 536});
             const tool = 'networkle_merge_entities';
             const ru = locale === 'ru';
             const targets = { source_entity_id: ru ? 'Клиент' : 'Customer', survivor_entity_id: ru ? 'Заказчик' : 'Buyer' };
             const fields = { source_entity_id: 'a', survivor_entity_id: 'b',
                 scalar_choices: { name: 'survivor' }, attribute_choices: { partner: 'source' } };
-            await update({ statusUpdate: {
-                taskId: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_INPUT_REQUIRED', message: {
-                    role: 'ROLE_AGENT', messageId: 'merge', parts: [{ text: 'Review' }],
-                    metadata: { platform_interrupt: { body: { kind: 'client_tools', calls: [{
-                        name: 'platform_review_tool', node_id: 'main', tool_call_id: tool,
-                        arguments: { tool, fields, targets, decision_id: tool },
-                    }] } } },
-                } },
-            } });
-            root.hidden = true;
-            const ui = await fixture<HTMLElement>(html`<section data-resolved-theme=${theme}
-                style="position:fixed;left:8px;top:8px;width:${width}px;height:520px"></section>`);
-            const view = ui.attachShadow({mode: 'open'});
-            render(html`<style>${platformFlowUIStyles.cssText}</style><div class="viewport"
-                style="height:100%;justify-content:end">${renderToolReview(host.client!, locale)}</div>`, view);
+            const { view, done } = await reviewPanel(tool, fields, targets);
             expect(qs(view, '[data-target=scalar_choices]').textContent).to.contain(targets.survivor_entity_id);
             expect(qs(view, '[data-target=attribute_choices]').textContent).to.contain(targets.source_entity_id);
             expect(qs(view, 'details').textContent).to.include('survivor').and.include('source');

@@ -1350,9 +1350,14 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         const state = this._documents.state;
         const docs = this._visibleDocuments();
         const trash = state.explorerView === 'deleted';
-        if (trash && !this._deleted.busy && !this._deleted.error && this._deleted.lastResult !== null) {
-            this.changes.observe(JSON.stringify([this._companyId(), getActivePlatformNamespaceName(this._companyId())]),
-                docs, doc => doc.file_id, doc => doc.title ?? '');
+        const company = this._companyId();
+        const scope = JSON.stringify([company, company && getActivePlatformNamespaceName(company), trash]);
+        if (trash) {
+            if (!this._deleted.busy && !this._deleted.error && this._deleted.lastResult !== null) {
+                this.changes.observe(scope, docs, doc => doc.file_id, doc => doc.title ?? '');
+            }
+        } else if (this._catalogs.state.lastListQuery && !this._catalogs.loading && !this._catalogs.refreshing && !this._catalogs.error) {
+            this.changes.observe(scope, cats, catalog => this._catalogItemKey(catalog), catalog => String(catalog.title));
         }
         const actionsDisabled = this._actionsDisabled();
         // Spinner только при первой загрузке пустого списка — soft-refresh не прячет таблицу.
@@ -1429,7 +1434,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                             </office-file-toolbar>
                         </div>
                         <div class="main-content">
-                            ${trash ? this.changes.removalNotice(this.t('list_removed', null, 'platform')) : nothing}
+                            ${this.changes.removalNotice(this.t('list_removed', null, 'platform'))}
                             ${this._renderBulkBar(selectedCount)}
                             <div class="content-row">
                                 <div @scroll=${this.rememberScroll} aria-busy=${String(docsLoading)} class="files-area ${showEmpty ? 'dropzone-empty' : ''}">

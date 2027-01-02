@@ -191,7 +191,7 @@ if decoded == nil or #decoded == 0 then
 end
 local head = table.remove(decoded, 1)
 redis.call('SET', KEYS[1], cjson.encode(decoded), 'KEEPTTL')
-return cjson.encode(head)
+return head
 """
 
 # TTL очереди mock-ответов и журнала capture в Redis (test scope).
@@ -954,6 +954,11 @@ def get_or_create_global_mock_llm(
     return mock_llm
 
 
+def encode_mock_queue(queue: list[MockLLMQueuedResponse]) -> str:
+    """Keep each response opaque to Lua. Redis cjson otherwise rewrites nested [] as {}."""
+    return json.dumps([json.dumps(item, ensure_ascii=False) for item in queue], ensure_ascii=False)
+
+
 async def pop_mock_array_response(
     redis_client: RedisClient, key: str
 ) -> MockLLMQueuedResponse | None:
@@ -964,7 +969,7 @@ async def pop_mock_array_response(
     для tool/node/flow очередей.
     """
     payload = await redis_client.eval(_MOCK_LLM_REDIS_POP_SCRIPT, 1, key)
-    if payload is None:
+    if payload is None or payload == _MOCK_LLM_QUEUE_EXHAUSTED_MARKER:
         return None
     if not isinstance(payload, str):
         raise ValueError("mock_control pop response must be a JSON string")
@@ -991,7 +996,7 @@ async def setup_mock_responses_redis(
     key = mock_llm_responses_key(test_scope)
     _ = await redis_client.set(
         key,
-        json.dumps(response_queue),
+        encode_mock_queue(response_queue),
         ttl=_MOCK_LLM_REDIS_TTL_SECONDS,
     )
     logger.info("mock_llm.redis_responses_written", count=len(response_queue), key=key)

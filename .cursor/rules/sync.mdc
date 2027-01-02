@@ -135,6 +135,7 @@ alwaysApply: false
 - Команды — `SYNC_OPERATIONS` (`apps/sync/realtime/command_router.py`); REST-зеркало — `apps/sync/api/**` под `/sync/api/v1/` → `architecture.mdc § REST-зеркало`. `op_channels_*` вызывает `SyncChannelService` (`apps/sync/services/channel_service.py`).
 - HTTP-фабрики Sync из `COMMAND_WS_HTTP_ALLOWLIST` (`scripts/gates/backend/command_rest_mirror.py`): `sync/call_token` — приватная выдача токена и ICE, `sync/call_join_info`, `sync/call_join_accept` — гостевой вход до сессии, `sync/call_device` — действия устройства с подтверждением владения.
 - Публичные маршруты без auth: `/sync/api/v1/calls/join/*` и страница `/sync/join/{token}`.
+- При `sync/channel/member_added` открытый список приглашённого перечитывает доступные каналы, если канала ещё нет в списке. Данные канала поступают из штатной выборки с проверкой прав. Новую строку выделяет общий ChangedEntries.
 - Push (`apps/sync/events.py`): `sync/channel/created`, `member_added`, `read_updated`, `pins_changed`, `typing`; `sync/thread/created`; `sync/message/created`, `updated`, `deleted`, `reaction_changed`, `status_changed`, `support_changed`; `sync/call/incoming`, `accepted`, `declined`, `ended`, `participant_joined`, `participant_left`, `recording_started`, `recording_stopped`, `recording_failed`, `admin_changed`; `sync/git_resource/upserted`.
 
 ## Интеграции

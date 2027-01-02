@@ -26,6 +26,7 @@ from core.authz.types import AuthzRelation
 from core.clients.llm.mock import (
     MockLLM,
     MockLLMQueuedResponse,
+    encode_mock_queue,
     pop_mock_array_response,
 )
 from core.clients.redis_client import RedisClient
@@ -184,13 +185,13 @@ async def setup_mock_control(
         for entity_id, queue in entity_map.items():
             _ = await redis_client.set(
                 _queue_key(session_id, kind, entity_id),
-                json.dumps(queue, ensure_ascii=False),
+                encode_mock_queue(queue),
                 ttl=_MOCK_CONTROL_TTL_SECONDS,
             )
     if config.llm:
         _ = await redis_client.set(
             _queue_key(session_id, "llm", MOCK_GLOBAL_LLM_ID),
-            json.dumps(config.llm, ensure_ascii=False),
+            encode_mock_queue(config.llm),
             ttl=_MOCK_CONTROL_TTL_SECONDS,
         )
 

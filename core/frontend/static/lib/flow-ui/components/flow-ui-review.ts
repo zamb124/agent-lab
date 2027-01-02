@@ -5,7 +5,7 @@ import { flowUIField, flowUIFieldValue, flowUIText, flowUIToolTitle } from '../u
 import type { FlowUIClient } from '../runtime/flow-ui-client.js';
 import { keyed } from 'lit/directives/keyed.js';
 
-const formatFields = new Set(['content_mode', 'value_input_option', 'insert_data_option']);
+const localizedFields = new Set(['content_mode', 'value_input_option', 'insert_data_option', 'role', 'namespace']);
 const layoutFields = new Set(['pdf_max_image_width_pt', 'docx_image_width_inches', 'docx_language']);
 
 const reviewHints = new Map([
@@ -94,8 +94,8 @@ export function renderToolReview(client: FlowUIClient, locale: string) {
                     .map(([key, value]) => {
                         const target = named(key) && !details;
                         const names = targets[key];
-                        const sharingRole = key === 'role' && (tool === 'gdocs_share_document' || tool === 'sheets_share');
-                        const label = typeof value === 'string' && (formatFields.has(key) || tool.startsWith('work_item_') || sharingRole)
+                        const label = typeof value === 'string' && (localizedFields.has(key)
+                            || tool.startsWith('work_item_') || (key === 'type' && tool === 'sync_create_channel'))
                             ? flowUIFieldValue(locale, key, value) : display(value, locale);
                         return html`<dt>${flowUIField(locale, key)}</dt><dd>${details
                             ? html`<bdi>${display(value, locale)}</bdi>`
