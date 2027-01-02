@@ -2,7 +2,8 @@
  * OfficeAccessModal — единая модалка доступа для каталога и файла.
  */
 
-import { memberDirectoryStyles } from '@platform/lib/styles/shared/records.styles.js';
+import { watchPublicLink } from '@platform/lib/platform-element/public-link.js';
+import { publicLinkStyles, memberDirectoryStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { denseControl } from '@platform/lib/styles/shared/control.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
@@ -73,6 +74,7 @@ export class OfficeAccessModal extends PlatformFormModal {
 
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
+        publicLinkStyles,
         memberDirectoryStyles,
         css`
             .access-grid { display: grid; gap: var(--space-4); }
@@ -184,6 +186,12 @@ export class OfficeAccessModal extends PlatformFormModal {
         this._accessRotate = null;
         this._companyMembers = null;
     }
+    private readonly link = watchPublicLink(this, 'office',
+        () => this._isCatalog() ? 'document_catalog' : 'document_file', () => this.resourceId, () => {
+            this._publicUrl = '';
+            void this._loadAccess(true);
+        });
+
     private _accessGet: OpController | null;
 
     private get _loading(): boolean {
@@ -233,19 +241,20 @@ export class OfficeAccessModal extends PlatformFormModal {
         this._requireMembers().run(null);
     }
 
-    private async _loadAccess() {
+    private async _loadAccess(linkOnly = false) {
         const payload = this.resourceKind === 'binding'
             ? { file_id: this.resourceId }
             : { catalog_id: this.resourceId };
         const data = accessRecord(await this._requireAccessGet().run(payload));
         if (data !== null) {
-            this._companyVisible = data.company_visible === true;
             this._linkEnabled = data.link_enabled === true;
             if (data.link_permission !== 'viewer' && data.link_permission !== 'editor') {
                 throw new Error('office.access: link_permission must be viewer|editor');
             }
             this._linkPermission = data.link_permission;
             this._publicUrl = typeof data.public_url === 'string' ? data.public_url : '';
+            if (linkOnly) return;
+            this._companyVisible = data.company_visible === true;
             const members = data.members;
             const rows: { user_id: string; relation: 'viewer' | 'editor' }[] = [];
             if (Array.isArray(members)) {
@@ -349,7 +358,7 @@ export class OfficeAccessModal extends PlatformFormModal {
         const payload = this.resourceKind === 'binding'
             ? { file_id: this.resourceId, origin: window.location.origin }
             : { catalog_id: this.resourceId, origin: window.location.origin };
-        const result = accessRecord(await this._requireAccessRotate().run(payload));
+        const result = accessRecord(await this._requireAccessRotate().run({ ...payload, source_panel: this.link.source_panel }));
         if (result === null) return;
         const publicUrl = result.public_url;
         if (typeof publicUrl !== 'string' || publicUrl.length === 0) {
@@ -377,7 +386,7 @@ export class OfficeAccessModal extends PlatformFormModal {
                 link_permission: this._linkPermission,
                 members: this._companyVisible ? null : this._buildMembersPayload(),
             };
-        const result = accessRecord(await this._requireAccessPatch().run(patchPayload));
+        const result = accessRecord(await this._requireAccessPatch().run({ ...patchPayload, source_panel: this.link.source_panel }));
         if (result !== null) {
             const publicUrl = result.public_url;
             if (typeof publicUrl === 'string' && publicUrl.length > 0) {
@@ -452,7 +461,8 @@ export class OfficeAccessModal extends PlatformFormModal {
                         </div>
                     </div>
                 ` : ''}
-                <div>
+                <div data-public-link ?data-remote-change=${this.link.changed}>
+                    ${this.link.notice}
                     <div class="section-title">${this.t('access.publicLinkSection')}</div>
                     <div class="download-notice" data-download-notice>${this.t('file_sharing.download_notice', null, 'platform')}</div>
                     <div class="switch-row">

@@ -11,7 +11,8 @@
  * сразу после выпуска. Позже остаётся перевыпуск с новым адресом.
  */
 
-import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
+import { watchPublicLink } from '@platform/lib/platform-element/public-link.js';
+import { publicLinkStyles, inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformModal } from '@platform/lib/components/glass-modal.js';
@@ -89,6 +90,10 @@ export class WikiPageAccessModal extends PlatformModal {
     private _companyVisible: OpController;
     private _memberAdd: OpController;
     private _memberRemove: OpController;
+    private readonly link = watchPublicLink(this, 'wiki', () => 'wiki_page', () => this.pageId, () => {
+        this._issuedLinkUrl = '';
+        void this._access.run({ wiki_page_id: this.pageId });
+    });
     private _publicLink: OpController;
     private _properties: OpController;
     private _pages: ResourceController;
@@ -108,6 +113,7 @@ export class WikiPageAccessModal extends PlatformModal {
 
     static override styles = [
         PlatformModal.styles,
+        publicLinkStyles,
         css`
             .grid {
                 display: grid;
@@ -363,6 +369,7 @@ export class WikiPageAccessModal extends PlatformModal {
             enabled: Boolean(event.detail.value),
             permission: this._linkPermission(),
             origin: location.origin,
+            source_panel: this.link.source_panel,
         });
         this._issuedLinkUrl = issuedLinkUrl(result);
         await this._reload();
@@ -374,6 +381,7 @@ export class WikiPageAccessModal extends PlatformModal {
             enabled: true,
             permission: event.detail.value,
             origin: location.origin,
+            source_panel: this.link.source_panel,
         });
         this._issuedLinkUrl = issuedLinkUrl(result);
         await this._reload();
@@ -391,6 +399,7 @@ export class WikiPageAccessModal extends PlatformModal {
             enabled: true,
             permission: this._linkPermission(),
             origin: location.origin,
+            source_panel: this.link.source_panel,
         });
         this._issuedLinkUrl = issuedLinkUrl(result);
         await this._reload();
@@ -581,7 +590,8 @@ export class WikiPageAccessModal extends PlatformModal {
     private _renderPublicLink() {
         const enabled = this._linkEnabled();
         return html`
-            <div>
+            <div data-public-link ?data-remote-change=${this.link.changed}>
+                ${this.link.notice}
                 <div class="section-title">${this.t('access.link_title')}</div>
                 <div class="hint" data-download-notice>${this.t('file_sharing.download_notice', null, 'platform')}</div>
                 <div class="row">

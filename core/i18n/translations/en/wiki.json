@@ -163,7 +163,7 @@
         "link_copy": "Copy link",
         "link_copied": "Link copied",
         "link_disabled": "Link is off",
-        "link_hidden": "The address is stored as a hash, so the previous link cannot be shown again.",
+        "link_hidden": "You can only copy the address when the link is created. Creating a new link disables the previous one.",
         "link_rotate": "Reissue link",
         "link_rotate_confirm_title": "Reissue the link?",
         "link_rotate_confirm_body": "The previous address stops working right after reissue.",

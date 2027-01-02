@@ -646,6 +646,7 @@ export type NoneType = null;
  * OfficeCatalogAccessRotatePayload
  */
 export interface OfficeCatalogAccessRotatePayload {
+    "source_panel"?: string | null | undefined;
     "catalog_id": string;
     "origin": string;
     [key: string]: unknown;
@@ -659,6 +660,7 @@ export interface OfficeCatalogAccessUpdatePayload {
     "link_enabled"?: boolean | null | undefined;
     "link_permission"?: "viewer" | "editor" | null | undefined;
     "members"?: OfficeResourceAccessMemberItem[] | null | undefined;
+    "source_panel"?: string | null | undefined;
     "catalog_id": string;
     "origin": string;
     [key: string]: unknown;
@@ -1050,6 +1052,7 @@ export interface OfficeDataTableUpdateRowPayload {
  * OfficeDocumentAccessRotatePayload
  */
 export interface OfficeDocumentAccessRotatePayload {
+    "source_panel"?: string | null | undefined;
     "file_id": string;
     "origin": string;
     [key: string]: unknown;
@@ -1063,6 +1066,7 @@ export interface OfficeDocumentAccessUpdatePayload {
     "link_enabled"?: boolean | null | undefined;
     "link_permission"?: "viewer" | "editor" | null | undefined;
     "members"?: OfficeResourceAccessMemberItem[] | null | undefined;
+    "source_panel"?: string | null | undefined;
     "file_id": string;
     "origin": string;
     [key: string]: unknown;
@@ -1545,6 +1549,16 @@ export type PlatformCommandEventPayload = {
 };
 
 /**
+ * PublicLinkChanged
+ */
+export interface PublicLinkChanged {
+    "resource_kind": "wiki_page" | "document_catalog" | "document_file";
+    "resource_id": string;
+    "source_panel": string | null;
+    [key: string]: unknown;
+}
+
+/**
  * Zero-based Markdown offsets for a verbatim, unambiguous single-page hit.
  */
 export interface QuoteRange {
@@ -1964,5 +1978,6 @@ export interface OfficeEventMap {
     "office/namespaces/list_succeeded": PlatformCommandEventPayload,
     "office/namespaces/templates_failed": PlatformCommandEventPayload,
     "office/namespaces/templates_requested": PlatformCommandEventPayload,
-    "office/namespaces/templates_succeeded": PlatformCommandEventPayload
+    "office/namespaces/templates_succeeded": PlatformCommandEventPayload,
+    "office/public_link/changed": PublicLinkChanged
 }

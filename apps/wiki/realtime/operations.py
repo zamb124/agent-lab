@@ -56,6 +56,7 @@ from core.errors.boundary import (
     PlatformConflictError,
     PlatformNotFoundError,
 )
+from core.events.public_link import publish_link_changed
 from core.models import StrictBaseModel
 from core.models.i18n_models import Language
 from core.models.identity_models import User
@@ -116,6 +117,7 @@ class WikiCompanyVisiblePayload(WikiCompanyVisibleRequest):
 
 
 class WikiPublicLinkPayload(WikiPublicLinkRequest):
+    source_panel: str | None = Field(default=None, pattern=r"^[a-f0-9-]{36}$")
     wiki_page_id: str = Field(min_length=1)
     origin: str = Field(min_length=1)
 
@@ -672,6 +674,7 @@ async def op_pages_public_link(
         raise_not_found(exc)
     except PlatformAccessDeniedError as exc:
         raise WsCommandError("forbidden", "No permission to publish a link", error_code='forbidden') from exc
+    await publish_link_changed(scope, di.authz_service, AuthzObject.wiki_page(payload.wiki_page_id), payload.source_panel)
     if raw_token is None:
         return WikiPublicLinkResponse(enabled=False, permission=payload.permission, url=None)
     origin = payload.origin.rstrip("/")

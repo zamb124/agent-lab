@@ -221,6 +221,36 @@ describe('PlatformElement: helper setLocale / setTheme / switchCompany', () => {
 describe('PlatformElement: useEvent', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 
+    it('restores constructor listeners across portal moves exactly once and respects disposal', async () => {
+        class PortalHost extends HostEl {
+            count = 0;
+            connections = 0;
+            readonly stop = this.useEvent('test/link/changed', () => { this.count++; });
+            override connectedCallback() {
+                super.connectedCallback();
+                this.useEvent('test/link/changed', () => { this.connections++; });
+            }
+        }
+        customElements.define('test-portal-listener', PortalHost);
+        const el = new PortalHost();
+        const root = await fixture<HTMLElement>(html`<section><div></div></section>`);
+        const send = () => getPlatformBus().dispatch('test/link/changed', {});
+        send();
+        expect(el.count).to.equal(0);
+        root.append(el);
+        send();
+        root.firstElementChild!.append(el);
+        send();
+        el.remove();
+        send();
+        expect([el.count, el.connections]).to.deep.equal([2, 2]);
+        root.append(el);
+        el.stop();
+        root.firstElementChild!.append(el);
+        send();
+        expect([el.count, el.connections]).to.deep.equal([2, 3]);
+    });
+
     it('useEvent невалидный type — throw', async () => {
         const el = await makeHost();
         expect(() => el.useEvent('invalid', () => {})).to.throw();

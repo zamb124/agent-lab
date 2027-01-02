@@ -11,8 +11,8 @@ from core.types import JsonValue
 
 async def publish_to_readers(
     scope: CompanyScope, authz: AuthzService, obj: AuthzObject, event_type: str, payload: JsonValue,
+    *, relation: AuthzRelation = AuthzRelation.CAN_VIEW,
 ) -> None:
-    relation = AuthzRelation.CAN_VIEW
     subjects = await authz.list_users(obj, relation)
     recipients = {s.value for s in subjects if s.kind is AuthzSubjectKind.USER}
     recipients.add(scope.user_id)

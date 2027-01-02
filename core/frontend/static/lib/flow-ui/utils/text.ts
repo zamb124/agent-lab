@@ -52,7 +52,8 @@ export function flowUIField(locale: string, field: string): string {
 }
 
 export function flowUIFieldValue(locale: string, field: string, value: string): string {
-    const group = field === 'item_state' || field === 'terminal_state' ? 'state' : field;
+    const group = field === 'item_state' || field === 'terminal_state' ? 'state'
+        : field === 'link_permission' ? 'permission' : field;
     return translated(locale, `decision_value_${group}_${value}`, value);
 }
 

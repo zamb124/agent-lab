@@ -12,6 +12,8 @@ alwaysApply: false
 
 База знаний компании: дерево страниц внутри platform `Namespace` (`company_workspace`), блочный редактор ProseMirror, лексический и смысловой поиск. REST — `/wiki/api/v1/`, SPA — `/wiki`.
 
+При смене публичной ссылки событие `wiki/public_link/changed` получают только пользователи с правом `can_share`. Общий обработчик `watchPublicLink` очищает поле адреса и обновляет открытую панель. Одноразовый URL остаётся в ответе инициатору. В событие не передаются токен, хеш или адрес.
+
 ## Модель
 
 - `WikiPage` (`apps/wiki/models/page.py`, `wiki_page_id`, таблица `wiki_pages`): `namespace`, `parent_page_id`, `root_page_id`, `depth`, `position`, `title`, `icon`, `cover_url`, `content` (ProseMirror — источник правды), `text_markdown` (производный, пишет только `WikiService`), `company_visible`, `is_published`, `is_full_width`; `root_page_id` и `depth` пересчитываются при перемещении. Запросы дерева, корзины, поиска и записи — `@classmethod` модели в том же файле.

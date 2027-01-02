@@ -795,6 +795,7 @@
         "remove": "Remove"
     },
     "file_sharing": {
+        "link_updated": "Link settings updated",
         "download_notice": "Anyone with the link can download files. Turning off access won’t remove copies they already saved."
     },
     "file_table": {

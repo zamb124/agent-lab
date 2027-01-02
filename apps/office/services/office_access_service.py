@@ -52,6 +52,22 @@ class PublicLinkTarget:
     token_hash: str
 
 
+async def _patch_link(current: DocumentLink, body: OfficeResourceAccessPatchRequest) -> tuple[str | None, bool]:
+    """Only invalidate other panels when the effective link settings changed."""
+    enabled = current.enabled if body.link_enabled is None else body.link_enabled
+    permission = body.link_permission or current.permission
+    token_hash = current.token_hash if enabled else None
+    raw_token = None
+    if enabled and token_hash is None and body.link_enabled:
+        raw_token, token_hash = create_share_token()
+    if (enabled, permission, token_hash) == (current.enabled, current.permission, current.token_hash):
+        return None, False
+    _ = await DocumentLink.update_enabled_token_hash_and_permission(
+        current, enabled=enabled, token_hash=token_hash, permission=permission,
+    )
+    return raw_token, True
+
+
 class OfficeAccessService:
     def __init__(
         self,
@@ -393,42 +409,23 @@ class OfficeAccessService:
         namespace: str,
         body: OfficeResourceAccessPatchRequest,
         origin: str,
-    ) -> tuple[OfficeResourceAccessResponse, str | None]:
+    ) -> tuple[OfficeResourceAccessResponse, bool]:
         catalog = await DocumentCatalog.catalog_in_namespace(catalog_id, company_id, namespace)
         if catalog is None:
             raise ValueError("Catalog not found")
-        raw_token: str | None = None
         current = await DocumentLink.ensure(
             company_id=company_id,
             target_kind="catalog",
             target_id=catalog_id,
             created_by_user_id=catalog.owner_user_id,
         )
-        link_enabled = current.enabled
-        link_token_hash = current.token_hash
-        link_permission = current.permission
         if body.company_visible is not None:
             await self.set_catalog_company_visible(catalog, company_visible=body.company_visible)
             if body.company_visible and body.members:
                 raise ValueError(
                     "Company-visible catalog is available to the whole company; members are not set"
                 )
-        if body.link_enabled is not None:
-            link_enabled = body.link_enabled
-            if link_enabled:
-                if link_token_hash is None:
-                    raw_token, link_token_hash = create_share_token()
-            else:
-                link_token_hash = None
-                raw_token = None
-        if body.link_permission is not None:
-            link_permission = body.link_permission
-        _ = await DocumentLink.update_enabled_token_hash_and_permission(
-            current,
-            enabled=link_enabled,
-            token_hash=link_token_hash,
-            permission=link_permission,
-        )
+        raw_token, link_changed = await _patch_link(current, body)
         if body.members is not None:
             if await self.catalog_is_company_visible(catalog_id, company_id):
                 if body.members:
@@ -449,15 +446,14 @@ class OfficeAccessService:
             response = response.model_copy(
                 update={"public_url": self.build_public_page_url(origin, raw_token)},
             )
-        return response, raw_token
+        return response, link_changed
 
     async def patch_binding_access(
         self,
         binding: FileRecord,
         body: OfficeResourceAccessPatchRequest,
         origin: str,
-    ) -> tuple[OfficeResourceAccessResponse, str | None]:
-        raw_token: str | None = None
+    ) -> tuple[OfficeResourceAccessResponse, bool]:
         if binding.company_id is None or binding.uploaded_by is None:
             raise ValueError("file has no owner")
         current = await DocumentLink.ensure(
@@ -466,39 +462,21 @@ class OfficeAccessService:
             target_id=binding.file_id,
             created_by_user_id=binding.uploaded_by,
         )
-        link_enabled = current.enabled
-        link_token_hash = current.token_hash
-        link_permission = current.permission
         if body.company_visible is not None:
             raise ValueError("company_visible is set on the catalog, not on the document")
-        if body.link_enabled is not None:
-            link_enabled = body.link_enabled
-            if link_enabled:
-                if link_token_hash is None:
-                    raw_token, link_token_hash = create_share_token()
-            else:
-                link_token_hash = None
-        if body.link_permission is not None:
-            link_permission = body.link_permission
-        _ = await DocumentLink.update_enabled_token_hash_and_permission(
-            current,
-            enabled=link_enabled,
-            token_hash=link_token_hash,
-            permission=link_permission,
-        )
-        updated_binding = binding
+        raw_token, link_changed = await _patch_link(current, body)
         if body.members is not None:
             await self._replace_members(
                 self._document_obj(binding.file_id),
                 members=[(row.user_id, _member_to_relation(row.relation)) for row in body.members],
                 owner_user_id=binding.uploaded_by,
             )
-        response = await self.get_binding_access(updated_binding)
+        response = await self.get_binding_access(binding)
         if raw_token is not None:
             response = response.model_copy(
                 update={"public_url": self.build_public_page_url(origin, raw_token)},
             )
-        return response, raw_token
+        return response, link_changed
 
     async def add_catalog_member(
         self,

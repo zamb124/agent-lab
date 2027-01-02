@@ -89,6 +89,7 @@ from core.context.job_context import build_job_context
 from core.documents.catalog import DocumentCatalog
 from core.documents.events import publish_entry_changed
 from core.documents.placement import DocumentEnsureRequest, DocumentEnsureResult, DocumentPlacement
+from core.events.public_link import publish_link_changed
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
 from core.files.file_ref import stored_file_ref
 from core.files.models import FileRecord
@@ -158,11 +159,13 @@ class OfficeCatalogMemberRemovePayload(StrictBaseModel):
 
 
 class OfficeCatalogAccessUpdatePayload(OfficeResourceAccessPatchRequest):
+    source_panel: str | None = Field(default=None, pattern=r"^[a-f0-9-]{36}$")
     catalog_id: str = Field(min_length=1)
     origin: str = Field(min_length=1)
 
 
 class OfficeCatalogAccessRotatePayload(StrictBaseModel):
+    source_panel: str | None = Field(default=None, pattern=r"^[a-f0-9-]{36}$")
     catalog_id: str = Field(min_length=1)
     origin: str = Field(min_length=1)
 
@@ -207,11 +210,13 @@ class OfficeDocumentUpdateCellsPayload(OfficeSpreadsheetUpdateCellsRequest):
 
 
 class OfficeDocumentAccessUpdatePayload(OfficeResourceAccessPatchRequest):
+    source_panel: str | None = Field(default=None, pattern=r"^[a-f0-9-]{36}$")
     file_id: str = Field(min_length=1)
     origin: str = Field(min_length=1)
 
 
 class OfficeDocumentAccessRotatePayload(StrictBaseModel):
+    source_panel: str | None = Field(default=None, pattern=r"^[a-f0-9-]{36}$")
     file_id: str = Field(min_length=1)
     origin: str = Field(min_length=1)
 
@@ -776,8 +781,7 @@ async def wait_for_file_change_after_forcesave(
     previous_checksum: str | None,
     previous_file_size: int | None,
     max_iterations: int = 90,
-    raise_on_timeout: bool = True,
-) -> bool:
+) -> FileRecord:
     for _ in range(max_iterations):
         await asyncio.sleep(0.5)
         meta = await di.files_service.get_optional(file_id)
@@ -790,16 +794,14 @@ async def wait_for_file_change_after_forcesave(
                 old_size=previous_file_size,
                 new_size=meta.file_size,
             )
-            return True
+            return meta
     logger.warning(
         "office.onlyoffice.forcesave.callback.update.file",
         file_id=file_id,
         old_size=previous_file_size,
         old_checksum=previous_checksum,
     )
-    if raise_on_timeout:
-        raise WsCommandError("conflict", "Timed out waiting for the open editor to save", error_code='conflict')
-    return False
+    raise WsCommandError("conflict", "Timed out waiting for the open editor to save", error_code='conflict')
 
 
 def _sort_office_document_items(
@@ -1411,14 +1413,14 @@ async def op_catalogs_access_update(
     scope = await namespace_scope(di)
     await _require_catalog_share(di, payload.catalog_id, scope.user_id)
     body = OfficeResourceAccessPatchRequest.model_validate(
-        payload.model_dump(exclude={"catalog_id", "origin"})
+        payload.model_dump(exclude={"catalog_id", "origin", "source_panel"})
     )
     previous: set[str] = (
         set(await di.office_access_service.list_catalog_member_user_ids(payload.catalog_id))
         if body.members is not None else set()
     )
     try:
-        response, _raw_token = await di.office_access_service.patch_catalog_access(
+        response, link_changed = await di.office_access_service.patch_catalog_access(
             payload.catalog_id,
             scope.company_id,
             scope.namespace,
@@ -1430,6 +1432,8 @@ async def op_catalogs_access_update(
     if body.members is not None:
         current = {row.user_id for row in response.members}
         await publish_entry_changed(scope, "catalog", payload.catalog_id, affected_users=tuple(previous | current))
+    if link_changed:
+        await publish_link_changed(scope, di.authz_service, AuthzObject.document_catalog(payload.catalog_id), payload.source_panel)
     return response
 
 
@@ -1443,7 +1447,7 @@ async def op_catalogs_access_rotate_link(
     scope = await namespace_scope(di)
     await _require_catalog_share(di, payload.catalog_id, scope.user_id)
     try:
-        return await di.office_access_service.rotate_catalog_link(
+        result = await di.office_access_service.rotate_catalog_link(
             payload.catalog_id,
             scope.company_id,
             scope.namespace,
@@ -1451,6 +1455,8 @@ async def op_catalogs_access_rotate_link(
         )
     except ValueError as exc:
         raise_invalid(exc)
+    await publish_link_changed(scope, di.authz_service, AuthzObject.document_catalog(payload.catalog_id), payload.source_panel)
+    return result
 
 
 async def op_documents_list(
@@ -1745,19 +1751,13 @@ async def _apply_document_bytes_mutation(
             document_key=document_key,
         )
         if force_code == 0:
-            materialized = await wait_for_file_change_after_forcesave(
+            meta = await wait_for_file_change_after_forcesave(
                 di=di,
                 file_id=row.file_id,
                 previous_checksum=meta.checksum,
                 previous_file_size=meta.file_size,
                 max_iterations=6,
-                raise_on_timeout=False,
             )
-            if not materialized:
-                logger.info("office.onlyoffice.forcesave.change.file.server", file_id=row.file_id)
-            meta = await di.files_service.get_optional(row.file_id)
-            if meta is None:
-                raise WsCommandError("not_found", "File not found", error_code='not_found')
         if force_code in (0, 4):
             await drop_open_editor_sessions(
                 file_id=row.file_id,
@@ -2163,16 +2163,18 @@ async def op_documents_access_update(
     row = await load_binding(scope, payload.file_id)
     await require_binding_catalog_access(di, row, scope.user_id)
     body = OfficeResourceAccessPatchRequest.model_validate(
-        payload.model_dump(exclude={"file_id", "origin"})
+        payload.model_dump(exclude={"file_id", "origin", "source_panel"})
     )
     try:
-        response, _raw_token = await di.office_access_service.patch_binding_access(
+        response, link_changed = await di.office_access_service.patch_binding_access(
             row,
             body,
             payload.origin,
         )
     except ValueError as exc:
         raise_invalid(exc)
+    if link_changed:
+        await publish_link_changed(scope, di.authz_service, AuthzObject.document_file(payload.file_id), payload.source_panel)
     return response
 
 
@@ -2187,9 +2189,11 @@ async def op_documents_access_rotate_link(
     row = await load_binding(scope, payload.file_id)
     await require_binding_catalog_access(di, row, scope.user_id)
     try:
-        return await di.office_access_service.rotate_binding_link(row, payload.origin)
+        result = await di.office_access_service.rotate_binding_link(row, payload.origin)
     except ValueError as exc:
         raise_invalid(exc)
+    await publish_link_changed(scope, di.authz_service, AuthzObject.document_file(payload.file_id), payload.source_panel)
+    return result
 
 
 async def op_documents_preview(
@@ -2232,7 +2236,7 @@ async def op_documents_share_create(
             )
             public_url = rotated.public_url
         else:
-            access_response, _raw_token = await di.office_access_service.patch_binding_access(
+            access_response, _ = await di.office_access_service.patch_binding_access(
                 row,
                 patch_body,
                 payload.origin,
@@ -2249,6 +2253,7 @@ async def op_documents_share_create(
         user_id=scope.user_id,
         payload={"file_id": payload.file_id},
     )
+    await publish_link_changed(scope, di.authz_service, AuthzObject.document_file(row.file_id), None)
     return OfficeDocumentShareItem(
         share_id=payload.file_id,
         file_id=payload.file_id,

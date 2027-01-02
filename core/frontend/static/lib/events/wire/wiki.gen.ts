@@ -254,6 +254,16 @@ export interface ProseMirrorNode {
 }
 
 /**
+ * PublicLinkChanged
+ */
+export interface PublicLinkChanged {
+    "resource_kind": "wiki_page" | "document_catalog" | "document_file";
+    "resource_id": string;
+    "source_panel": string | null;
+    [key: string]: unknown;
+}
+
+/**
  * Элемент дерева бокового меню пространства (NetWorkle).
  *
  * Лист: задан ``route_key``. Группа: непустой ``children``.
@@ -770,6 +780,7 @@ export interface WikiPageSummary {
 export interface WikiPublicLinkPayload {
     "enabled": boolean;
     "permission"?: WikiLinkPermission | undefined;
+    "source_panel"?: string | null | undefined;
     "wiki_page_id": string;
     "origin": string;
     [key: string]: unknown;
@@ -1022,6 +1033,7 @@ export interface WikiEventMap {
     "wiki/pages/revisions_list_failed": PlatformCommandEventPayload,
     "wiki/pages/revisions_list_requested": PlatformCommandEventPayload,
     "wiki/pages/revisions_list_succeeded": PlatformCommandEventPayload,
+    "wiki/public_link/changed": PublicLinkChanged,
     "wiki/revisions/item_failed": PlatformCommandEventPayload,
     "wiki/revisions/item_requested": PlatformCommandEventPayload,
     "wiki/revisions/item_succeeded": PlatformCommandEventPayload,

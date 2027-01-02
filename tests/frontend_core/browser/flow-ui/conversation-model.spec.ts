@@ -160,6 +160,8 @@ describe('Модель и контекст в общем чате', function () 
                 { tool: 'create_file', fields: { content_mode: 'raw', content: 'raw', pdf_max_image_width_pt: 400, docx_image_width_inches: 5 } },
                 { tool: 'edit_file', fields: { replace_all: false } },
                 { tool: 'sheets_append_rows', fields: { value_input_option: 'USER_ENTERED', insert_data_option: 'INSERT_ROWS' } },
+                { tool: 'documents_patch_access', fields: { resource_kind: 'catalog', members: [], link_permission: 'viewer' } },
+                { tool: 'wiki_rotate_public_link', fields: { permission: 'editor' } },
                 { tool: 'sync_create_channel', fields: { type: 'topic', namespace: 'default', name: 'topic' } },
                 { tool: 'mail_add_member', fields: { role: 'member' } },
                 { tool: 'gdocs_share_document', fields: { role: 'reader' } },
@@ -207,6 +209,10 @@ describe('Модель и контекст в общем чате', function () 
             expect(qs(ui, '[data-review=gdocs_find_replace] strong').textContent).to.include(ru ? 'Замена' : 'Replacing');
             expect(qs(ui, '[data-review=wiki_delete_page] small').textContent).to.include(ru ? 'Вложенные страницы' : 'Nested pages');
             expect(qs(ui, '[data-review=wiki_restore_page] small').textContent).to.include(ru ? 'только эта страница' : 'Only this page');
+            const access = qs(ui, '[data-review=documents_patch_access]');
+            expect(qs(ui, '[data-review=wiki_rotate_public_link] mark').textContent).to.equal(ru ? 'Редактирование' : 'Edit');
+            expect(access.textContent).to.include(ru ? 'Папка' : 'Folder').and.include(ru ? 'Только просмотр' : 'View only')
+                .and.include(ru ? 'Убрать всех из списка участников' : 'Remove everyone from the member list');
             const channel = qs(ui, '[data-review=sync_create_channel]');
             expect(qs(channel, 'mark').textContent).to.equal('topic');
             expect(channel.textContent).to.include(ru ? 'Тематический канал' : 'Topic channel').and.include(ru ? 'Основное' : 'Default');

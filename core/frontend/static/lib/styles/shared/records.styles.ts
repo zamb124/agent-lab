@@ -31,6 +31,21 @@ export const changeStyles = css`
     }
 `;
 
+export const publicLinkStyles = css`
+    ${changeStyles}
+    [data-public-link] {
+        padding: var(--space-2);
+        margin: calc(-1 * var(--space-2));
+        min-width: 0;
+    }
+    .link-change-status {
+        color: var(--accent);
+        font-weight: var(--font-semibold);
+        font-size: var(--text-sm);
+        margin-bottom: var(--space-2);
+    }
+`;
+
 export const sectionCaption = css`
     font-size: var(--text-xs);
     font-weight: var(--font-semibold);

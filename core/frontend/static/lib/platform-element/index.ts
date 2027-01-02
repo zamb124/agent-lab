@@ -152,6 +152,7 @@ export class PlatformElement extends LitElement {
     }
     static _standaloneNoZoomGuardRegistered = false;
 
+    private _hasConnected = false;
     private readonly _eventCleanups = new Set<() => void>();
     _i18nSelectController: SelectController<Record<string, unknown> | undefined> | null;
     private _awaitingBusReady: boolean;
@@ -183,6 +184,23 @@ export class PlatformElement extends LitElement {
 
     useEvent(type: string, handler: (event: PlatformEvent) => void): () => void {
         assertEventType(type);
+        // Constructor subscriptions belong to the element across portal moves.
+        // Listeners declared after connection are scoped to that connection.
+        if (this._hasConnected) return this._subscribeEvent(type, handler);
+        let release: (() => void) | undefined;
+        const controller = {
+            hostConnected: () => { release = this._subscribeEvent(type, handler); },
+            hostDisconnected: () => { release = undefined; },
+        };
+        this.addController(controller);
+        return () => {
+            this.removeController(controller);
+            release?.();
+            release = undefined;
+        };
+    }
+
+    private _subscribeEvent(type: string, handler: (event: PlatformEvent) => void): () => void {
         // DSD-гидратация: подписка привязывается при setPlatformBus, если элемент
         // апгрейднулся до bootstrap приложения.
         let inner: (() => void) | null = null;
@@ -630,6 +648,7 @@ export class PlatformElement extends LitElement {
     }
 
     override connectedCallback(): void {
+        this._hasConnected = true;
         super.connectedCallback();
         if (hasPlatformBus()) {
             this.platformBusReady();

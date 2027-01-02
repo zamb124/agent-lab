@@ -5,7 +5,7 @@ import { flowUIField, flowUIFieldValue, flowUIText, flowUIToolTitle } from '../u
 import type { FlowUIClient } from '../runtime/flow-ui-client.js';
 import { keyed } from 'lit/directives/keyed.js';
 
-const localizedFields = new Set(['content_mode', 'value_input_option', 'insert_data_option', 'role', 'namespace']);
+const localizedFields = new Set(['content_mode', 'value_input_option', 'insert_data_option', 'role', 'namespace', 'resource_kind', 'permission', 'link_permission']);
 const layoutFields = new Set(['pdf_max_image_width_pt', 'docx_image_width_inches', 'docx_language']);
 
 const reviewHints = new Map([
@@ -17,8 +17,9 @@ function display(value: unknown, locale: string, names?: Record<string, unknown>
     const name = typeof value === 'string' ? names?.[key + ':' + value] : undefined;
     if (typeof name === 'string' && name.trim()) return name;
     if (typeof value === 'boolean') return flowUIText(locale, value ? 'review_yes' : 'review_no');
+    if (Array.isArray(value) && !value.length) return flowUIText(locale, 'review_empty_list');
     if (Array.isArray(value) && value.every(row => typeof row === 'string')) return value.join(', ');
-    if (Array.isArray(value)) return value.map(item => display(item, locale, names)).join('\n\n') || '[]';
+    if (Array.isArray(value)) return value.map(item => display(item, locale, names)).join('\n\n');
     if (isPlainRecord(value)) {
         const entries = Object.entries(value);
         if (entries.length === 1 && entries[0]?.[0] === 'file_id') return display(entries[0][1], locale, names, 'file_id');
@@ -94,7 +95,8 @@ export function renderToolReview(client: FlowUIClient, locale: string) {
                     .map(([key, value]) => {
                         const target = named(key) && !details;
                         const names = targets[key];
-                        const label = typeof value === 'string' && (localizedFields.has(key)
+                        const clearMembers = tool === 'documents_patch_access' && key === 'members' && Array.isArray(value) && !value.length;
+                        const label = clearMembers ? flowUIText(locale, 'review_remove_members') : typeof value === 'string' && (localizedFields.has(key)
                             || tool.startsWith('work_item_') || (key === 'type' && tool === 'sync_create_channel'))
                             ? flowUIFieldValue(locale, key, value) : display(value, locale);
                         return html`<dt>${flowUIField(locale, key)}</dt><dd>${details

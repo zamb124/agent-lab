@@ -47,6 +47,7 @@ from tests.ui.e2e.office_e2e_helpers import (
     office_e2e_catalog_row,
     office_e2e_delete_document,
     office_e2e_open,
+    office_e2e_open_access_modal_catalog,
     office_e2e_select_catalog,
     office_e2e_select_nav_view,
     office_e2e_set_view_mode,
@@ -63,7 +64,11 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_sidebar_channel_nav,
     sync_sidebar_channel_row,
 )
-from tests.ui.e2e.wiki_e2e_helpers import wiki_e2e_open_page, wiki_e2e_tree_row
+from tests.ui.e2e.wiki_e2e_helpers import (
+    wiki_api_create_page,
+    wiki_e2e_open_page,
+    wiki_e2e_tree_row,
+)
 from tests.ui.e2e.worktracker_e2e_helpers import (
     WORKTRACKER_API_PREFIX,
     worktracker_api_create_queue,
@@ -1400,6 +1405,106 @@ async def test_lara_archive(chat: LaraChat, unique_id: str, office_ui: AppUI) ->
     await expect(entries.filter(has_text="Оплата").first).to_be_visible(timeout=15_000)
     await expect(entries.filter(has_text=title)).to_have_count(0)
     _ = await chat.page.screenshot(path=chat.folder / "graph-office.png", animations="disabled")
+
+
+@pytest.mark.parametrize("service", ["wiki", "office"])
+async def test_lara_public_link(
+    chat: LaraChat, unique_id: str, auth_token_system: str, service: str,
+    wiki_ui: AppUI, office_ui: AppUI, wiki_client_http: AsyncClient, office_client_http: AsyncClient,
+) -> None:
+    wiki = service == "wiki"
+    viewer = await chat.page.context.new_page()
+    title = f"Памятка-{unique_id[:8]}"
+    skills = ("wiki-platform", "wiki-pages", "wiki-access", "wiki-discovery") if wiki else _CATALOG
+    tool = "wiki_rotate_public_link" if wiki else "documents_rotate_public_link"
+    if wiki:
+        key = await wiki_api_create_page(
+            wiki_ui.origin, auth_token_system, namespace="default", title=title, markdown="Программа встречи",
+        )
+    else:
+        key = await office_api_create_catalog(
+            office_ui.origin, auth_token_system, unique_id[:8], namespace="default", title_prefix="Памятка",
+            company_visible=False,
+        )
+    ref: JsonObject = {"resource_kind": "catalog", "resource_id": key}
+    page: JsonObject = {"wiki_page_id": key}
+    section = viewer.locator("[data-public-link]")
+    switch = section.get_by_role("switch")
+    address = section.locator(".link-url")
+
+    async def open_panel() -> None:
+        if wiki:
+            await wiki_e2e_open_page(viewer, wiki_ui.origin, key)
+            await viewer.locator("wiki-page-view [data-wiki-page-menu]").click()
+            await viewer.locator('platform-menu [data-menu-item="access"]').click()
+        else:
+            await office_e2e_open(office_ui, viewer)
+            _ = await office_e2e_open_access_modal_catalog(viewer, title)
+        await expect(switch).to_be_visible(timeout=15_000)
+        await expect(section).not_to_have_attribute("data-remote-change", "")
+
+    async def check(token: str, status: int) -> None:
+        response = await wiki_client_http.get(f"/wiki/api/v1/public/pages/{token}") if wiki else (
+            await office_client_http.get(f"/documents/api/v1/public/resolve/{token}")
+        )
+        assert response.status_code == status
+        if status == 404:
+            assert title not in response.text
+
+    async def capture(stage: str, enabled: bool) -> None:
+        await expect(switch).to_have_attribute("aria-checked", str(enabled).lower(), timeout=15_000)
+        await expect(address).to_have_count(0, timeout=15_000)
+        if stage != "saved":
+            await expect(section).to_have_attribute("data-remote-change", "", timeout=15_000)
+            await expect(section).not_to_have_css("box-shadow", "none")
+            await expect(section.get_by_role("status")).to_have_text("Настройки ссылки обновлены")
+            await expect(switch).to_be_in_viewport()
+        else:
+            await expect(section.get_by_role("status")).to_have_count(0)
+        _ = await viewer.screenshot(path=chat.folder / f"graph-{service}-link-{stage}.png", animations="disabled")
+
+    try:
+        if not wiki:
+            _ = await chat(
+                skills, "Включи ссылку для чтения папки.", "Ссылка включена.",
+                documents_patch_access={**ref, "link_enabled": True, "link_permission": "viewer"},
+            )
+        await open_panel()
+        if wiki:
+            await switch.click()
+        else:
+            await section.locator(".link-actions button").last.click()
+        await expect(address).to_be_visible(timeout=15_000)
+        token = (await address.inner_text()).strip().rsplit("/", 1)[-1]
+        await check(token, 200)
+
+        async def unchanged(_: str) -> None:
+            await check(token, 200)
+            await expect(address).to_be_visible()
+            await expect(section).not_to_have_attribute("data-remote-change", "")
+
+        chat.before_accept = unchanged
+        args: JsonObject = {**page, "enabled": True, "permission": "viewer"} if wiki else ref
+        result = await chat(skills, "Замени публичную ссылку на памятку.", "Ссылка заменена.", **{tool: args})
+        chat.before_accept = None
+        rotated_token = str(result[tool]["url" if wiki else "public_url"]).rsplit("/", 1)[-1]
+        assert token != rotated_token
+        await check(token, 404)
+        await check(rotated_token, 200)
+        await capture("rotated", True)
+        await open_panel()
+        await expect(switch).to_have_attribute("aria-checked", "true")
+        off: dict[str, JsonObject] = (
+            {tool: {**page, "enabled": False}} if wiki else {"documents_patch_access": {**ref, "link_enabled": False}}
+        )
+        _ = await chat(skills, "Отключи публичную ссылку.", "Ссылка отключена.", **off)
+        await check(rotated_token, 404)
+        await capture("closed", False)
+        await open_panel()
+        await capture("saved", False)
+        await check(rotated_token, 404)
+    finally:
+        await viewer.close()
 
 
 async def test_lara_folder_access(
