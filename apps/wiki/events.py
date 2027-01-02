@@ -15,7 +15,7 @@ from apps.wiki.models.domain import (
     WikiPageSummary,
     WikiVisibility,
 )
-from core.events import publish_event_to_company, register_platform_event
+from core.events import publish_event_to_company, publish_event_to_user, register_platform_event
 
 WIKI_PAGE_CREATED = "wiki/page/created"
 WIKI_PAGE_UPDATED = "wiki/page/updated"
@@ -181,6 +181,8 @@ async def publish_wiki_access_changed(
     company_id: str,
     visibility: WikiVisibility,
     affected_page_ids: list[str],
+    *,
+    member_id: str | None = None,
 ) -> None:
     payload = WikiPageAccessChangedEventPayload(
         wiki_page_id=wiki_page_id,
@@ -188,11 +190,12 @@ async def publish_wiki_access_changed(
         visibility=visibility,
         affected_page_ids=affected_page_ids,
     )
-    await publish_event_to_company(
-        company_id=company_id,
-        type=WIKI_PAGE_ACCESS_CHANGED,
-        payload=payload.model_dump(mode="json"),
-    )
+    data = payload.model_dump(mode="json")
+    if member_id is not None:
+        # Revoked readers must receive the invalidation too. Never send page contents.
+        await publish_event_to_user(member_id, WIKI_PAGE_ACCESS_CHANGED, data, company_id=company_id)
+    else:
+        await publish_event_to_company(company_id=company_id, type=WIKI_PAGE_ACCESS_CHANGED, payload=data)
 
 
 async def publish_wiki_comment_event(

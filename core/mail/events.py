@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from core.events import register_platform_event
 from core.types import JsonObject
 
+MAIL_BINDINGS_CHANGED = "mail/bindings/changed"
 MAIL_FOLDERS_CHANGED = "mail/folders/changed"
 MAIL_MESSAGE_UPSERTED = "mail/message/upserted"
 MAIL_MESSAGE_MOVED = "mail/message/moved"
@@ -17,8 +18,17 @@ MAIL_MESSAGE_SEND_SUCCEEDED = "mail/message/send_succeeded"
 MAIL_MESSAGE_SEND_FAILED = "mail/message/send_failed"
 
 
-class MailFoldersChangedPayload(BaseModel):
+class MailBindingChangedPayload(BaseModel):
     mailbox_binding_id: str
+
+
+register_platform_event(
+    MAIL_BINDINGS_CHANGED, MailBindingChangedPayload,
+    description="Обновить список доступных ящиков после изменения прав.",
+)
+
+
+class MailFoldersChangedPayload(MailBindingChangedPayload):
     folders: list[str]
 
 

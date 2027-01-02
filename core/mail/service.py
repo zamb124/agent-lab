@@ -17,6 +17,7 @@ from core.authz.types import AuthzRelation, AuthzSubjectKind
 from core.clients.rag_client import RagClient
 from core.config.models import CalendarSyncConfig, MailConfig, MailLocalDevConfig
 from core.context import get_context
+from core.events.publisher import publish_event_to_user
 from core.events.readers import publish_to_readers
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.reader.service import read_stored_file_by_id
@@ -31,7 +32,7 @@ from core.mail.authz.tuples import (
 )
 from core.mail.calendar_colors import default_calendar_color, require_mail_calendar_color
 from core.mail.enqueue import enqueue_mail_rag_index, enqueue_mail_sync_binding
-from core.mail.events import MAIL_FOLDERS_CHANGED
+from core.mail.events import MAIL_BINDINGS_CHANGED, MAIL_FOLDERS_CHANGED
 from core.mail.exceptions import (
     MailBindingNotFoundError,
     MailConfigError,
@@ -2293,6 +2294,13 @@ class MailService:
         items.sort(key=lambda row: row.user_id)
         return items
 
+    @staticmethod
+    async def _bindings_changed(binding: MailboxBinding, user_id: str) -> None:
+        await publish_event_to_user(
+            user_id, MAIL_BINDINGS_CHANGED, {"mailbox_binding_id": binding.mailbox_binding_id},
+            company_id=binding.company_id,
+        )
+
     async def add_binding_member(
         self,
         mailbox_binding_id: str,
@@ -2318,6 +2326,7 @@ class MailService:
         ]
         write = mailbox_binding_member_tuple(mailbox_binding_id, payload.user_id, relation)
         await self._authz.write_and_delete([write], deletes)
+        await self._bindings_changed(binding, payload.user_id)
         return MailboxBindingMember(
             mailbox_binding_id=mailbox_binding_id,
             user_id=payload.user_id,
@@ -2351,6 +2360,7 @@ class MailService:
         if user_id not in subject_ids:
             raise MailBindingNotFoundError(mailbox_binding_id)
         await self._authz.delete(deletes)
+        await self._bindings_changed(binding, user_id)
 
     async def _resolve_outbound_attachments(
         self,

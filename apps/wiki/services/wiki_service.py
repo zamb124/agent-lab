@@ -814,6 +814,9 @@ class WikiService:
             )
 
         await self._access.add_member(wiki_page_id, user_id=member_user_id, relation=relation)
+        await publish_wiki_access_changed(
+            wiki_page_id, namespace, company_id, page.rag_visibility, [wiki_page_id], member_id=member_user_id,
+        )
         return await self.get_access(company_id, namespace, user_id, wiki_page_id)
 
     async def remove_member(
@@ -824,7 +827,7 @@ class WikiService:
         wiki_page_id: str,
         member_user_id: str,
     ) -> WikiPageAccess:
-        _ = await self.require_page(company_id, namespace, wiki_page_id)
+        page = await self.require_page(company_id, namespace, wiki_page_id)
         try:
             await self._authz.require_relation(
                 AuthzRelation.CAN_SHARE,
@@ -838,6 +841,9 @@ class WikiService:
             ) from exc
 
         await self._access.remove_member(wiki_page_id, user_id=member_user_id)
+        await publish_wiki_access_changed(
+            wiki_page_id, namespace, company_id, page.rag_visibility, [wiki_page_id], member_id=member_user_id,
+        )
         return await self.get_access(company_id, namespace, user_id, wiki_page_id)
 
     async def set_company_visible(

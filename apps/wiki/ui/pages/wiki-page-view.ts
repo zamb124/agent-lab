@@ -46,7 +46,7 @@ import '@platform/lib/components/platform-user-chip.js';
 import { WIKI_PANEL_TABS } from '../components/wiki-page-panel.js';
 import type { PropertyValues } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { OpControllerOf, ResourceController } from '@platform/lib/base/use-resource.js';
+import type { OpControllerOf, ResourceControllerOf } from '@platform/lib/base/use-resource.js';
 import type { PlatformFactoryRegistry } from '@platform/lib/events/factory-registry.js';
 import type { ProseMirrorNode, WikiPage } from '@platform/lib/events/wire/wiki.gen.js';
 import type { PlatformRichEditor } from '@platform/lib/components/platform-rich-editor.js';
@@ -158,8 +158,10 @@ export class WikiPageView extends PlatformPage {
     private _search: OpControllerOf<PlatformFactoryRegistry['wiki/search']>;
     private _markdownImport: OpControllerOf<PlatformFactoryRegistry['wiki/page_markdown_import']>;
     private _markdownParse: OpControllerOf<PlatformFactoryRegistry['wiki/markdown_parse']>;
-    private _pages: ResourceController;
+    private _pages: ResourceControllerOf<PlatformFactoryRegistry['wiki/pages']>;
     private _observedRevision = '';
+    private _accessEpoch = 0;
+    private _accessRevisions?: Readonly<Record<string, string>>;
     private _locale: SelectController<unknown>;
     private _routerSearchSel: SelectController<unknown>;
     private _accessModalOpened: boolean;
@@ -505,7 +507,11 @@ export class WikiPageView extends PlatformPage {
 
     override willUpdate(changed: PropertyValues<this>) {
         super.willUpdate(changed);
-        if (changed.has('pageId') && this.pageId !== '') {
+        const previous = this._accessRevisions;
+        const revisions = this._pages.state.accessRevisions;
+        this._accessRevisions = revisions;
+        if (!this.pageId) return;
+        if (changed.has('pageId')) {
             const previousPageId = changed.get('pageId');
             if (typeof previousPageId === 'string' && previousPageId !== '') {
                 // Досохранение прежней страницы: this.pageId уже новый,
@@ -514,6 +520,9 @@ export class WikiPageView extends PlatformPage {
             }
             this._accessModalOpened = false;
             void this._loadPage();
+        } else if (previous && previous !== revisions
+            && (!this._page || previous[this._page.namespace] !== revisions[this._page.namespace])) {
+            void this._loadPage(true);
         }
     }
 
@@ -558,26 +567,46 @@ export class WikiPageView extends PlatformPage {
         this._flushPendingSave();
     }
 
-    private async _loadPage(): Promise<void> {
-        const pageId = this.pageId;
-        if (pageId === '') {
-            return;
-        }
+    private _clearPage(): void {
+        if (this._saveTimer !== null) clearTimeout(this._saveTimer);
+        this._saveTimer = null;
+        this._canEdit = false;
         this._page = null;
         this._outline = [];
         this._pendingContent = null;
         this._pendingTitle = null;
         this._saveState = SAVE_IDLE;
+        this._observedRevision = '';
+    }
+
+    private async _loadPage(recheckAccess = false): Promise<void> {
+        const pageId = this.pageId;
+        if (!pageId) return;
+        const epoch = ++this._accessEpoch;
+        if (!recheckAccess) this._clearPage();
         const response = await this._read.run({ wiki_page_id: pageId });
-        if (this.pageId !== pageId) {
+        if (!this.isConnected || this.pageId !== pageId || epoch !== this._accessEpoch) return;
+        if (!response) {
+            if (this._read.failureStatus === 403 || this._read.failureStatus === 404
+                || this._read.failureCode === 'forbidden' || this._read.failureCode === 'not_found') {
+                this._clearPage();
+            }
             return;
         }
-        this._canEdit = response?.can_edit === true;
-        this._page = response === null ? null : response.page;
+        if (response.page.wiki_page_id !== pageId) return;
+        this._canEdit = response.can_edit === true;
+        // A permission change must not replace the editor buffer with a server snapshot.
+        if (recheckAccess && this._page) {
+            this.requestUpdate();
+            return;
+        }
+        this._page = response.page;
     }
 
     private async _refreshChangedPage(current: WikiPageDoc) {
-        const clean = () => this.isConnected && this.pageId === current.wiki_page_id && this._page === current
+        const epoch = this._accessEpoch;
+        const clean = () => this.isConnected && epoch === this._accessEpoch
+            && this.pageId === current.wiki_page_id && this._page === current
             && this._pendingContent === null && this._pendingTitle === null && this._saveTimer === null
             && !this._save.busy && !this._properties.busy && !this._deletePage.busy;
         if (!clean()) return;
@@ -704,7 +733,7 @@ export class WikiPageView extends PlatformPage {
             this._saveState = SAVE_FAILED;
             return;
         }
-        if (pageId !== this.pageId) {
+        if (!this._page || pageId !== this.pageId || !this._canEdit) {
             // Досохранение прежней страницы при уходе: экран уже на другой,
             // ответ трогать нельзя — только дерево обновляется.
             void this._pages.load();
@@ -853,6 +882,7 @@ export class WikiPageView extends PlatformPage {
         if (savedDoc === undefined) {
             throw new Error('wiki-page-view: properties page required');
         }
+        if (!this._page || !this._canEdit || savedDoc.wiki_page_id !== this.pageId) return;
         const current = this._requirePage();
         this._page = {
             ...savedDoc,
@@ -1148,6 +1178,7 @@ export class WikiPageView extends PlatformPage {
         if (result === null) {
             return;
         }
+        if (!this._page || !this._canEdit || result.page.wiki_page_id !== this.pageId) return;
         this._page = result.page;
         this._pendingContent = null;
         this._pendingTitle = null;
@@ -1203,10 +1234,10 @@ export class WikiPageView extends PlatformPage {
 
     override render() {
         if (this._page === null) {
-            return html`<div class="state">
+            return html`<div class="state" role="status">
                 ${this._read.busy
                     ? html`<platform-spinner size="sm"></platform-spinner>`
-                    : this.t('page.not_found')}
+                    : this.t('public.not_found')}
             </div>`;
         }
 

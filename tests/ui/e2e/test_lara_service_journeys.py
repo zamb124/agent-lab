@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 from httpx2 import AsyncClient
@@ -28,7 +29,7 @@ from core.types import JsonObject, parse_json_value, require_json_object
 from core.utils.time import utcnow
 from core.worktracker.models import QueueAssignment, WorkItem
 from tests.core.mail.accounts import connect_greenmail
-from tests.core.mail.greenmail import imap_uids, smtp_deliver
+from tests.core.mail.greenmail import greenmail_create_user, imap_uids, smtp_deliver
 from tests.fixtures.clients import ServiceClients
 from tests.fixtures.google_api_emulator.handle import OAUTH_USER_TOKEN
 from tests.fixtures.office_files import download_flow_file
@@ -62,7 +63,7 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_sidebar_channel_nav,
     sync_sidebar_channel_row,
 )
-from tests.ui.e2e.wiki_e2e_helpers import wiki_e2e_open_page
+from tests.ui.e2e.wiki_e2e_helpers import wiki_e2e_open_page, wiki_e2e_tree_row
 from tests.ui.e2e.worktracker_e2e_helpers import worktracker_open, worktracker_open_task_page
 from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_owner_user_id
 from tests.ui.harness import AppUI, ui_wait_ws_open
@@ -140,13 +141,52 @@ async def test_lara_revisions(
     _ = await chat.page.screenshot(path=chat.folder / "graph-wiki-moved.png", animations="disabled")
 
 
-async def test_lara_permissions(chat: LaraChat, colleague: str, wiki_client_http: AsyncClient) -> None:
+async def test_lara_permissions(
+    chat: LaraChat, wiki_client_http: AsyncClient, wiki_ui: AppUI, ui_page_system_member: Page,
+    ui_user_system_member: UiTestUser, auth_headers_system_user2: dict[str, str],
+) -> None:
+    peer = ui_page_system_member
+    colleague = ui_user_system_member.user_id
+    assert colleague
     skills = ("wiki-platform", "wiki-pages", "wiki-access", "wiki-discovery")
     creation = await chat(
         skills, "Создай страницу для внутренней памятки.", "Создала страницу для команды.",
         wiki_create_page={"title": "Внутренняя памятка", "markdown": "Регламент"},
     )
     key = creation["wiki_create_page"]["wiki_page_id"]
+    assert isinstance(key, str)
+    await wiki_e2e_open_page(peer, wiki_ui.origin, key)
+    row = wiki_e2e_tree_row(peer, key)
+    view = peer.locator("wiki-page-view")
+    await expect(row).to_be_visible(timeout=15_000)
+    await expect(view.locator(".pm-editor")).to_contain_text("Регламент")
+
+    async def verify(stage: str, *, visible: bool, fresh: bool = False) -> None:
+        if fresh:
+            _ = await peer.reload(wait_until="domcontentloaded")
+            await ui_wait_ws_open(peer)
+        response = await wiki_client_http.get(f"/wiki/api/v1/pages/{key}", headers=auth_headers_system_user2)
+        assert response.status_code == (200 if visible else 403)
+        if visible:
+            assert require_json_object(parse_json_value(response.text))["can_edit"] is False
+            await expect(view.locator(".pm-editor")).to_contain_text("Регламент", timeout=15_000)
+            await expect(view.locator("[data-wiki-title]")).to_have_attribute("readonly", "")
+            await expect(row).to_be_visible(timeout=15_000)
+            if fresh:
+                await expect(row).not_to_have_attribute("data-remote-change", "")
+            else:
+                await expect(row).to_have_attribute("data-remote-change", "")
+                await expect(row).to_be_in_viewport()
+        else:
+            assert "Регламент" not in response.text
+            await expect(view.locator(".state")).to_contain_text("Страница недоступна", timeout=15_000)
+            await expect(view.locator(".pm-editor")).to_have_count(0)
+            await expect(row).to_have_count(0, timeout=15_000)
+            await expect(peer.locator("wiki-sidebar")).not_to_contain_text("Внутренняя памятка")
+            if not fresh:
+                await expect(peer.locator("wiki-sidebar [data-list-removal]")).to_be_visible()
+        _ = await peer.screenshot(path=chat.folder / f"graph-rights-{stage}.png", animations="disabled")
+
     page: JsonObject = {"wiki_page_id": key}
     member: JsonObject = {**page, "user_id": colleague}
     chat.targets = {
@@ -162,22 +202,51 @@ async def test_lara_permissions(chat: LaraChat, colleague: str, wiki_client_http
     path = f"/wiki/api/v1/public/pages/{token}"
     opened = await wiki_client_http.get(path)
     assert opened.status_code == 200 and key == require_json_object(parse_json_value(opened.text))["wiki_page_id"]
-    shared = await chat(
-        skills, "Закрой общий доступ и открой коллеге чтение. Проверь ссылки.",
-        "Доступ на чтение выдан. Публичная ссылка закрыта.",
+    restricted = await chat(
+        skills, "Закрой общий доступ и отключи публичную ссылку.", "Страница закрыта для компании и по ссылке.",
         wiki_set_company_visible={**page, "company_visible": False},
-        wiki_set_member={**member, "relation": "viewer"}, wiki_rotate_public_link={**page, "enabled": False},
-        wiki_get_access=page, wiki_list_backlinks={"target_kind": "wiki_page", "target_id": key},
+        wiki_rotate_public_link={**page, "enabled": False}, wiki_get_access=page,
     )
     assert (await wiki_client_http.get(path)).status_code == 404
-    assert shared["wiki_get_access"]["company_visible"] is False
-    assert colleague in str(shared["wiki_get_access"]["members"])
-    assert shared["wiki_rotate_public_link"]["enabled"] is False and shared["wiki_list_backlinks"]["items"] == []
-    removed = await chat(
-        skills, "Отзови доступ и перемести памятку в корзину.", "Доступ отозван, памятка в корзине.",
-        wiki_remove_member=member, wiki_get_access=page, wiki_delete_page=page, wiki_list_deleted={},
+    assert restricted["wiki_get_access"]["company_visible"] is False
+    assert restricted["wiki_rotate_public_link"]["enabled"] is False
+    await verify("restricted", visible=False)
+
+    async def set_reader(*, grant: bool, stage: str) -> None:
+        if grant:
+            result = await chat(
+                skills, "Дай коллеге доступ на чтение.", "Страница доступна коллеге для чтения.",
+                wiki_set_member={**member, "relation": "viewer"}, wiki_get_access=page,
+            )
+        else:
+            result = await chat(
+                skills, "Отзови доступ коллеги.", "Доступ коллеги отозван.",
+                wiki_remove_member=member, wiki_get_access=page,
+            )
+        assert (colleague in str(result["wiki_get_access"]["members"])) is grant
+        await verify(stage, visible=grant)
+        await verify(stage + "-saved", visible=grant, fresh=True)
+
+    await set_reader(grant=True, stage="granted")
+    await set_reader(grant=False, stage="revoked")
+    await set_reader(grant=True, stage="returned")
+    await set_reader(grant=False, stage="closed")
+    public = await chat(
+        skills, "Снова открой чтение всей компании, оставь ссылку выключенной.", "Чтение открыто только компании.",
+        wiki_set_company_visible={**page, "company_visible": True}, wiki_get_access=page,
+        wiki_list_backlinks={"target_kind": "wiki_page", "target_id": key},
     )
-    assert colleague not in str(removed["wiki_get_access"]["members"])
+    assert public["wiki_get_access"]["company_visible"] is True
+    assert public["wiki_list_backlinks"]["items"] == []
+    assert (await wiki_client_http.get(path)).status_code == 404
+    await verify("company", visible=True)
+    await verify("company-saved", visible=True, fresh=True)
+    chat.record_cycle("wiki_set_company_visible", "graph-rights-restricted", "graph-rights-company", "graph-rights-company-saved")
+    chat.record_cycle("wiki_set_member", "graph-rights-granted", "graph-rights-revoked", "graph-rights-revoked-saved")
+    chat.record_cycle("wiki_remove_member", "graph-rights-revoked", "graph-rights-returned", "graph-rights-returned-saved")
+    removed = await chat(
+        skills, "Перемести памятку в корзину.", "Памятка в корзине.", wiki_delete_page=page, wiki_list_deleted={},
+    )
     assert str(key) in str(removed["wiki_list_deleted"]["items"])
     restored = await chat(
         skills, "Восстанови памятку и проверь текст.", "Восстановила памятку с регламентом.",
@@ -1448,17 +1517,17 @@ async def test_lara_google_sheets(chat: LaraChat, service_clients: ServiceClient
 
 
 async def test_lara_mail(
-    chat: LaraChat, di: FlowsDi, unique_id: str, colleague: str, frontend_ui: AppUI,
+    chat: LaraChat, di: FlowsDi, unique_id: str, frontend_ui: AppUI,
 ) -> None:
     viewer = await chat.page.context.new_page()
     try:
-        await _mail_journey(chat, di, unique_id, colleague, frontend_ui, viewer)
+        await _mail_journey(chat, di, unique_id, frontend_ui, viewer)
     finally:
         await viewer.close()
 
 
 async def _mail_journey(
-    chat: LaraChat, di: FlowsDi, unique_id: str, colleague: str, frontend_ui: AppUI, viewer: Page,
+    chat: LaraChat, di: FlowsDi, unique_id: str, frontend_ui: AppUI, viewer: Page,
 ) -> None:
     company = await Company.get(ui_e2e_company_id())
     owner = await User.get(ui_e2e_owner_user_id())
@@ -1544,6 +1613,7 @@ async def _mail_journey(
     await open_mail()
     await expect(row.locator(".msg-row.unread")).to_be_visible(timeout=15_000)
     await snap("unread-saved")
+    chat.record_cycle("mail_set_flags", "graph-mail-read", "graph-mail-unread", "graph-mail-unread-saved")
     await folder("Drafts")
     await expect(draft).to_have_count(0)
     out = f"reply-{unique_id}"
@@ -1616,22 +1686,83 @@ async def _mail_journey(
     await expect(row).to_be_visible(timeout=15_000)
     await expect(row).not_to_have_attribute("data-remote-change", "")
     await snap("returned-saved")
+    chat.record_cycle("mail_move_message", "graph-mail-moved", "graph-mail-returned", "graph-mail-returned-saved")
     assert len(await imap_uids(address, account.password, folder="INBOX", subject=subject)) == 1
     assert not await imap_uids(address, account.password, folder="Trash", subject=subject)
+
+
+async def test_lara_mail_access(
+    chat: LaraChat, di: FlowsDi, unique_id: str, ui_page_system_member: Page,
+    ui_user_system_member: UiTestUser, frontend_ui: AppUI,
+) -> None:
+    peer = ui_page_system_member
+    colleague = ui_user_system_member.user_id
+    company = await Company.get(ui_e2e_company_id())
+    owner = await User.get(ui_e2e_owner_user_id())
+    assert colleague and company and owner
+    skills = ("business-services", "mail-workspace")
     with employee_context(owner, company):
+        account = await connect_greenmail(di, company, owner, local_part=f"manager{unique_id}")
+        password = uuid4().hex
         group = await account.service.bind_mailbox(
-            MailboxBindingCreatePayload(kind=MailboxBindingKind.ROLE, local_part=f"group{unique_id}", provision=False),
+            MailboxBindingCreatePayload(
+                kind=MailboxBindingKind.ROLE, local_part=f"group{unique_id}", password=password, provision=False,
+            ),
             company_id=company.company_id,
         )
-    ref = {"mailbox_binding_id": group.mailbox_binding_id}
+        await greenmail_create_user(group.email_address, password)
+        _ = await account.service.ensure_standard_folders(group.mailbox_binding_id, company_id=company.company_id)
+    ref: JsonObject = {"mailbox_binding_id": group.mailbox_binding_id}
     member: JsonObject = {**ref, "user_id": colleague}
-    initial = await chat(
-        skills, "Добавь коллегу в общий ящик и проверь участников.", "Коллега в списке.",
-        mail_add_member={**member, "role": "member"}, mail_list_members=ref,
-    )
-    assert colleague in str(initial["mail_list_members"]["items"])
-    final = await chat(
-        skills, "Отзови доступ и проверь состав.", "Коллега удалён из списка участников.",
-        mail_remove_member=member, mail_list_members=ref,
-    )
-    assert colleague not in str(final["mail_list_members"]["items"])
+    settings = peer.locator("platform-mail-modal")
+    entry = settings.locator(f'[data-my-binding="{group.mailbox_binding_id}"]')
+    notice = settings.locator(".settings-panel [data-list-removal]")
+    failures: list[str] = []
+    peer.on("response", lambda res: failures.append(res.url) if "/api/mail/" in res.url and res.status >= 400 else None)
+
+    async def open_settings() -> None:
+        _ = await peer.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
+        await ui_wait_ws_open(peer)
+        menu = await open_user_menu(peer)
+        async with peer.expect_response(lambda res: res.url.endswith("/api/mail/bindings/me") and res.ok):
+            await menu.locator("[data-menu-action='mail']").click()
+        await settings.locator('platform-mail-calendar-rail button:has(platform-icon[name="settings"])').click()
+        await expect(settings.locator(".settings-panel")).to_be_visible()
+
+    async def membership(stage: str, *, grant: bool) -> None:
+        if grant:
+            result = await chat(
+                skills, "Добавь коллегу в общий ящик и проверь участников.", "Коллега в списке.",
+                mail_add_member={**member, "role": "member"}, mail_list_members=ref,
+            )
+            await expect(entry).to_have_attribute("data-remote-change", "", timeout=15_000)
+            await expect(entry).to_be_in_viewport()
+            await expect(settings.locator('.folder-btn.active[data-folder="INBOX"]')).to_have_count(1, timeout=15_000)
+        else:
+            result = await chat(
+                skills, "Отзови доступ и проверь состав.", "Коллега удалён из списка участников.",
+                mail_remove_member=member, mail_list_members=ref,
+            )
+            await expect(entry).to_have_count(0, timeout=15_000)
+            await expect(notice).to_be_visible()
+        assert (colleague in str(result["mail_list_members"]["items"])) is grant
+        _ = await peer.screenshot(path=chat.folder / f"graph-mail-{stage}.png", animations="disabled")
+        await open_settings()
+        if grant:
+            await expect(entry).to_contain_text(group.email_address)
+            await expect(entry).not_to_have_attribute("data-remote-change", "")
+        else:
+            await expect(entry).to_have_count(0)
+            await expect(settings).not_to_contain_text(group.email_address)
+        await expect(notice).to_have_count(0)
+        assert not failures, failures
+        _ = await peer.screenshot(path=chat.folder / f"graph-mail-{stage}-saved.png", animations="disabled")
+
+    await open_settings()
+    await expect(entry).to_have_count(0)
+    await membership("grant", grant=True)
+    await membership("revoke", grant=False)
+    await membership("restore", grant=True)
+    await membership("close", grant=False)
+    chat.record_cycle("mail_add_member", "graph-mail-grant", "graph-mail-revoke", "graph-mail-revoke-saved")
+    chat.record_cycle("mail_remove_member", "graph-mail-revoke", "graph-mail-restore", "graph-mail-restore-saved")

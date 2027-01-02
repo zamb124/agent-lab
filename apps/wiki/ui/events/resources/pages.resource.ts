@@ -12,7 +12,7 @@ import { before, requireUtcInstant } from '@platform/lib/utils/instant.js';
 import { createAsyncOp, createResourceCollection, reloadLastList } from '@platform/lib/events/index.js';
 import type { AsyncOpSlice } from '@platform/lib/events/factories/async-op.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
-import type { ResourceCollectionSlice, ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
+import type { ResourceCollectionSlice } from '@platform/lib/events/factories/resource-collection.js';
 import { isPlatformEventType, isPlainRecord } from '@platform/lib/events/payload.js';
 import type { WikiPage, WikiPageSummary } from '@platform/lib/events/wire/wiki.gen.js';
 
@@ -21,7 +21,11 @@ function checkedSummary(page: WikiPageSummary): WikiPageSummary {
     return page;
 }
 
-function mergeSummary(state: ResourceCollectionSlice<WikiPageSummary>, summary: WikiPageSummary): ResourceCollectionSlice<WikiPageSummary> {
+interface WikiPagesSlice extends ResourceCollectionSlice<WikiPageSummary> {
+    accessRevisions: Readonly<Record<string, string>>;
+}
+
+function mergeSummary(state: WikiPagesSlice, summary: WikiPageSummary): WikiPagesSlice {
     const id = checkedSummary(summary).wiki_page_id;
     const previous = state.byId[id];
     if (!previous || previous.namespace !== summary.namespace || before(summary.updated_at, previous.updated_at)) return state;
@@ -47,7 +51,7 @@ function unwrapWikiPageResult(state: AsyncOpSlice<WikiPage>, event: PlatformEven
     return { ...state, lastResult: page as WikiPage };
 }
 
-export const wikiPagesResource = createResourceCollection({
+export const wikiPagesResource = createResourceCollection<WikiPageSummary, WikiPagesSlice>({
     name: 'wiki/pages',
     mapItem: checkedSummary,
     baseUrl: '/wiki/api/v1/pages',
@@ -57,6 +61,7 @@ export const wikiPagesResource = createResourceCollection({
     wsTimeoutMs: 8_000,
     listQuery: () => ({}),
     latestListOnly: true,
+    extraInitial: { accessRevisions: {} },
     // Company events cannot establish subtree visibility in the viewer's workspace.
     extraEffect(event, ctx): boolean {
         return (isPlatformEventType(event, 'wiki/page/created')
@@ -66,6 +71,11 @@ export const wikiPagesResource = createResourceCollection({
             && reloadLastList(ctx, wikiPagesResource);
     },
     extraReducer: (state, event) => {
+        if (isPlatformEventType(event, 'wiki/page/access_changed')) {
+            // A parent grant also affects descendants absent from the current tree.
+            // Keep each namespace's invalidation even if several arrive in one render.
+            return { ...state, accessRevisions: { ...state.accessRevisions, [event.payload.namespace]: event.id } };
+        }
         if (isPlatformEventType(event, 'wiki/page/updated') || isPlatformEventType(event, 'wiki/page/published')) {
             return mergeSummary(state, event.payload.page);
         }

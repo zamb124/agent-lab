@@ -17,6 +17,7 @@ import { isPlainRecord, payloadFields } from '../payload.js';
 export const MAIL_EVENTS = Object.freeze({
     BOOTSTRAP_REQUESTED: 'mail/session/bootstrap_requested',
     BINDINGS_LOAD_REQUESTED: 'mail/bindings/load_requested',
+    BINDINGS_CHANGED: 'mail/bindings/changed',
     BINDINGS_LOADED: 'mail/bindings/loaded',
     BINDINGS_LOAD_FAILED: 'mail/bindings/load_failed',
     COMPANY_BINDINGS_LOAD_REQUESTED: 'mail/company_bindings/load_requested',
@@ -386,6 +387,28 @@ function adjustFolderUnseen(folders: readonly MailFolderRecord[], folderName: un
     }));
 }
 
+function selectMailbox(state: MailState, id: string | null): MailState {
+    return {
+        ...state,
+        activeMailboxBindingId: id,
+        messageLoading: false,
+        pendingOpenUid: null,
+        folder: null,
+        folders: Object.freeze([]),
+        missingStandardRoles: Object.freeze([]),
+        pendingFolderOrder: null,
+        selectedUid: null,
+        selectedThreadId: null,
+        selectedThreadMessages: Object.freeze([]),
+        selectedMessage: null,
+        messages: Object.freeze([]),
+        messagesNextCursor: null,
+        messagesHasMore: false,
+        needsSync: false,
+        searchQuery: '',
+    };
+}
+
 function pickActiveId(bindings: readonly MailBindingRecord[], preferredId: string | null): string | null {
     if (preferredId && bindings.some((b) => b.mailbox_binding_id === preferredId)) {
         return preferredId;
@@ -491,11 +514,11 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
             }
             const activeMailboxBindingId = pickActiveId(items, state.activeMailboxBindingId);
             return {
-                ...state,
+                ...(activeMailboxBindingId !== state.activeMailboxBindingId
+                    ? selectMailbox(state, activeMailboxBindingId) : state),
                 loading: false,
                 bindings: items,
                 canAdmin: p.can_admin,
-                activeMailboxBindingId,
             };
         }
         case MAIL_EVENTS.BINDINGS_LOAD_FAILED:
@@ -572,42 +595,16 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
                 throw new Error('mail/open_from_notification: uid required');
             }
             return {
-                ...state,
-                activeMailboxBindingId: id,
+                ...selectMailbox(state, id),
                 pendingOpenUid: uid,
                 selectedUid: uid,
-                selectedThreadId: null,
-                selectedThreadMessages: Object.freeze([]),
-                selectedMessage: null,
-                folder: null,
-                folders: Object.freeze([]),
-                missingStandardRoles: Object.freeze([]),
-                messages: Object.freeze([]),
                 errorMessage: null,
-                pendingFolderOrder: null,
             };
         }
         case MAIL_EVENTS.MAILBOX_SELECT: {
             const id = p && p.mailbox_binding_id;
             if (typeof id !== 'string' || id.length === 0) return state;
-            return {
-                ...state,
-                activeMailboxBindingId: id,
-                pendingOpenUid: null,
-                folder: null,
-                folders: Object.freeze([]),
-                missingStandardRoles: Object.freeze([]),
-                pendingFolderOrder: null,
-                selectedUid: null,
-                selectedThreadId: null,
-                selectedThreadMessages: Object.freeze([]),
-                selectedMessage: null,
-                messages: Object.freeze([]),
-                messagesNextCursor: null,
-                messagesHasMore: false,
-                needsSync: false,
-                searchQuery: '',
-            };
+            return selectMailbox(state, id);
         }
         case MAIL_EVENTS.FOLDERS_LOADED: {
             const payload = p;
@@ -931,11 +928,10 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
                 ? pickActiveId(bindings, null)
                 : state.activeMailboxBindingId;
             return {
-                ...state,
+                ...(state.activeMailboxBindingId === id ? selectMailbox(state, activeMailboxBindingId) : state),
                 loading: false,
                 bindings,
                 companyBindings,
-                activeMailboxBindingId,
             };
         }
         case MAIL_EVENTS.ADMIN_MODE_SET:

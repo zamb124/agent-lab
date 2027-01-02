@@ -5,6 +5,23 @@ import type { PlatformEvent } from '../../../../core/frontend/static/lib/events/
 const ev = (type: string, payload: unknown = null): PlatformEvent => ({ id: `id_${type}`, type, payload, meta: { ts: 0, source: 'local', causation_id: null, correlation_id: null, trace_id: null } });
 
 describe('mailReducer', () => {
+    it('revoking the active mailbox clears the open thread even without a fallback mailbox', () => {
+        const current = {
+            ...initialMailState, activeMailboxBindingId: 'team', folder: 'INBOX', selectedUid: '5',
+            selectedThreadId: 'chain', selectedMessage: { uid: '5' }, messages: [{ uid: '5' }],
+            selectedThreadMessages: [{ uid: '5' }], searchQuery: 'private',
+        };
+        const reload = (items: unknown[]) => mailReducer(current, ev(MAIL_EVENTS.BINDINGS_LOADED, { items, can_admin: false }));
+        expect(reload([{ mailbox_binding_id: 'team' }]).selectedMessage).toBe(current.selectedMessage);
+        for (const items of [[], [{ mailbox_binding_id: 'other' }]]) {
+            expect(reload(items)).toMatchObject({
+                activeMailboxBindingId: items[0]?.mailbox_binding_id ?? null,
+                folder: null, selectedUid: null, selectedThreadId: null, selectedMessage: null,
+                messages: [], selectedThreadMessages: [], searchQuery: '',
+            });
+        }
+    });
+
     it('initial', () => {
         expect(initialMailState.bindings).toEqual([]);
         expect(initialMailState.folder).toBeNull();

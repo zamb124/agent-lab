@@ -21,6 +21,31 @@ const ev = (type: string, payload: unknown): PlatformEvent => ({
 });
 
 describe('mailEffect', () => {
+    it('discards an inbox response that arrives after revocation', async () => {
+        fetchMock.respondJson('POST', '/svc/api/mail/messages/list', { items: [{ uid: '5' }], needs_sync: true });
+        const dispatched: DispatchedRecord[] = [];
+        const mail: { activeMailboxBindingId: string | null } = { activeMailboxBindingId: 'team' };
+        const pending = createMailEffect({ baseUrl: '/svc' })(
+            ev(MAIL_EVENTS.MESSAGES_LOAD_REQUESTED, { mailbox_binding_id: 'team', folder: 'INBOX' }),
+            buildCtx(() => ({ mail }), dispatched),
+        );
+        mail.activeMailboxBindingId = null;
+        await pending;
+        expect(dispatched).toEqual([]);
+    });
+
+    it('rechecks membership under the current identity without resetting another mailbox', async () => {
+        fetchMock.respondJson('GET', '/svc/api/mail/bindings/me', {
+            items: [{ mailbox_binding_id: 'mine' }], can_admin: false,
+        });
+        const dispatched: DispatchedRecord[] = [];
+        await createMailEffect({ baseUrl: '/svc' })(
+            ev(MAIL_EVENTS.BINDINGS_CHANGED, { mailbox_binding_id: 'team' }),
+            buildCtx(() => ({ mail: { activeMailboxBindingId: 'mine' } }), dispatched),
+        );
+        expect(dispatched.map(d => d.type)).toEqual([MAIL_EVENTS.BINDINGS_LOADED]);
+    });
+
     it('BOOTSTRAP_REQUESTED cascades loads', async () => {
         const dispatched: DispatchedRecord[] = [];
         await createMailEffect({ baseUrl: '/svc' })(

@@ -92,8 +92,14 @@ interface MailStateView {
     };
 }
 
+function mailboxChanged(ctx: EffectCtx<MailStateView>, requested: unknown): boolean {
+    const active = ctx.getState().mail?.activeMailboxBindingId;
+    return active !== undefined && active !== requested;
+}
+
 export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: PlatformEvent, ctx: EffectCtx<MailStateView>) => Promise<void> {
     const base = baseUrl === undefined ? '' : baseUrl;
+    let bindingsRequest = 0;
     return async function mailEffect(event: PlatformEvent, ctx: EffectCtx<MailStateView>): Promise<void> {
         const p = payloadFields(event);
         switch (event.type) {
@@ -108,12 +114,16 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                 });
                 return;
             }
+            case MAIL_EVENTS.BINDINGS_CHANGED:
             case MAIL_EVENTS.BINDINGS_LOAD_REQUESTED: {
+                const previous = ctx.getState().mail?.activeMailboxBindingId;
+                const request = ++bindingsRequest;
                 try {
                     const data = httpObject(await httpRequest({
                         method: 'GET',
                         url: `${base}/api/mail/bindings/me`,
                     }));
+                    if (request !== bindingsRequest) return;
                     if (!data || !Array.isArray(data.items)) {
                         throw new Error('mail.bindings.me: items must be array');
                     }
@@ -127,6 +137,7 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                     );
                     const state = ctx.getState();
                     const activeId = state.mail && state.mail.activeMailboxBindingId;
+                    if (event.type === MAIL_EVENTS.BINDINGS_CHANGED && activeId === previous) return;
                     if (typeof activeId === 'string' && activeId.length > 0) {
                         ctx.dispatch(
                             MAIL_EVENTS.FOLDERS_LOAD_REQUESTED,
@@ -135,6 +146,7 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                         );
                     }
                 } catch (err) {
+                    if (request !== bindingsRequest) return;
                     ctx.dispatch(
                         MAIL_EVENTS.BINDINGS_LOAD_FAILED,
                         mailFailurePayload(err),
@@ -461,6 +473,7 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                         method: 'GET',
                         url: `${base}/api/mail/folders?mailbox_binding_id=${encodeURIComponent(String(mailboxBindingId))}`,
                     }));
+                    if (mailboxChanged(ctx, mailboxBindingId)) return;
                     if (!data || !Array.isArray(data.folders)) {
                         throw new Error('mail.folders: folders must be array');
                     }
@@ -676,6 +689,7 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                             limit: 50,
                         },
                     }));
+                    if (mailboxChanged(ctx, mailboxBindingId)) return;
                     if (!data || !Array.isArray(data.items)) {
                         throw new Error('mail.messages.list: items must be array');
                     }
@@ -737,6 +751,7 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                             cursor,
                         },
                     }));
+                    if (mailboxChanged(ctx, mailboxBindingId)) return;
                     if (!data || !Array.isArray(data.items)) {
                         throw new Error('mail.messages.list: items must be array');
                     }
@@ -786,6 +801,7 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                         url: `${base}/api/mail/messages/search`,
                         body,
                     }));
+                    if (mailboxChanged(ctx, mailboxBindingId)) return;
                     if (!data || !Array.isArray(data.items)) {
                         throw new Error('mail.messages.search: items must be array');
                     }
@@ -847,6 +863,7 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                             uid,
                         },
                     }));
+                    if (mailboxChanged(ctx, mailboxBindingId)) return;
                     if (!thread || !Array.isArray(thread.items)) {
                         throw new Error('mail.messages.thread: items must be array');
                     }
@@ -881,6 +898,7 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                         method: 'GET',
                         url: `${base}/api/mail/messages/${encodeURIComponent(String(uid))}?${q.toString()}`,
                     }));
+                    if (mailboxChanged(ctx, mailboxBindingId)) return;
                     ctx.dispatch(
                         MAIL_EVENTS.MESSAGE_LOADED,
                         { message },

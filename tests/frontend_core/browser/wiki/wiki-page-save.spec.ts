@@ -128,6 +128,55 @@ describe('wiki page save — WS транспорт и форма ответа', 
         expect(view._page.page).to.equal(undefined);
     });
 
+    function changeAccess(namespace = 'default') {
+        getPlatformBus().dispatch('wiki/page/access_changed', {
+            namespace, wiki_page_id: PAGE.wiki_page_id, affected_page_ids: [PAGE.wiki_page_id], visibility: 'restricted',
+        });
+    }
+
+    it('rechecks rights without overwriting a draft or emitting a content highlight', async () => {
+        const view = await mountPageView();
+        view._pendingTitle = 'Черновик';
+        const reads = () => wsCalls.filter(({ type }) => type === 'wiki/pages/item_requested').length;
+        changeAccess('other');
+        await aTimeout(0);
+        expect(reads()).to.equal(1);
+        wsHandlers['wiki/pages/item_requested'] = { ...PAGE_RESPONSE, can_edit: false };
+        changeAccess();
+        // An unrelated change in the same render must not hide this revocation.
+        changeAccess('other');
+        await waitUntil(() => view.shadowRoot!.querySelector('[data-wiki-title]')?.hasAttribute('readonly') === true);
+        expect(view._pendingTitle).to.equal('Черновик');
+        expect(view.shadowRoot!.querySelector('[data-remote-change]')).to.equal(null);
+        wsHandlers['wiki/pages/item_requested'] = PAGE_RESPONSE;
+        changeAccess();
+        await waitUntil(() => view._canEdit === true);
+        expect(view._pendingTitle).to.equal('Черновик');
+        expect(reads()).to.equal(3);
+    });
+
+    it('does not resurrect a revoked page when an older access check finishes late', async () => {
+        const view = await mountPageView();
+        let finish!: () => void;
+        wsHandlers['wiki/pages/item_requested'] = () => new Promise(resolve => {
+            finish = () => resolve(PAGE_RESPONSE);
+        });
+        changeAccess();
+        await waitUntil(() => !!finish);
+        wsHandlers['wiki/pages/item_requested'] = () => Promise.reject(new WsTransportError('Access denied', 'forbidden'));
+        changeAccess();
+        await waitUntil(() => view._page === null);
+        finish();
+        await aTimeout(0);
+        await view.updateComplete;
+        expect(view._page).to.equal(null);
+        expect(view.shadowRoot!.querySelector('platform-rich-editor')).to.equal(null);
+        wsHandlers['wiki/pages/item_requested'] = { ...PAGE_RESPONSE, can_edit: false };
+        changeAccess();
+        await waitUntil(() => view._page === PAGE);
+        expect(view._canEdit).to.equal(false);
+    });
+
     it('applies the newest visible revision and marks only changed paragraphs', async () => {
         const view = await mountPageView();
         await waitUntil(() => !!view.shadowRoot?.querySelector('.pm-editor'));
@@ -279,13 +328,15 @@ describe('wiki page save — WS транспорт и форма ответа', 
         const view = await mountPageView();
         const saving = view._commitSave('wpg_1');
 
+        const second = buildPage('wpg_2', { title: 'Вторая страница' });
+        wsHandlers['wiki/pages/item_requested'] = { ...PAGE_RESPONSE, page: second };
         view.pageId = 'wpg_2';
-        await view._loadPage();
+        await waitUntil(() => view._page === second);
         releaseSave({ page: buildPage('wpg_1', { title: 'Старое' }), can_edit: true, can_admin: true });
         await saving;
 
         expect(view.pageId).to.equal('wpg_2');
-        expect(view._page).to.equal(PAGE);
+        expect(view._page).to.equal(second);
         expect(view._saveState).to.equal('idle');
     });
 });

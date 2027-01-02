@@ -56,6 +56,35 @@ describe('platform mail-navigation', function () {
         });
     });
 
+    it('shows only new mailbox grants and clears the open thread on revocation', async () => {
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'platform.mail', props: { openSettings: true } });
+        await elementUpdated(stack);
+        const modal = qs(document, 'platform-mail-modal');
+        await elementUpdated(modal);
+        const panel = shadow(modal);
+        await waitUntil(() => !bus.getState().mail.loading && !!panel.querySelector('.settings-panel'));
+        const team = { mailbox_binding_id: 'team', email_address: 'support@example.org', kind: 'role' };
+        const reload = (items: typeof team[]) => bus.dispatch(MAIL_EVENTS.BINDINGS_LOADED, { items, can_admin: false });
+        reload([team]);
+        await elementUpdated(modal);
+        const row = qs(panel, '[data-my-binding="team"]');
+        expect(row.hasAttribute('data-remote-change')).to.be.true;
+        const items = [{ uid: '7', subject: 'Team only', from_address: 'user@example.org', date: '2026-01-01T11:00:00Z' }];
+        bus.dispatch(MAIL_EVENTS.MESSAGES_LOADED, { items });
+        await elementUpdated(modal);
+        expect(panel.textContent).to.contain('Team only');
+        reload([]);
+        await elementUpdated(modal);
+        expect(panel.textContent).not.to.contain('Team only');
+        expect(panel.textContent).not.to.contain(team.email_address);
+        expect(qs(panel, '.settings-panel [data-list-removal]').getAttribute('role')).to.equal('status');
+        reload([team]);
+        await elementUpdated(modal);
+        expect(panel.querySelector('.settings-panel [data-list-removal]')).to.be.null;
+    });
+
     it('expands a thread on Space without also activating its main action', async () => {
         const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
         const bus = getPlatformBus();

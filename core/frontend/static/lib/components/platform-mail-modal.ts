@@ -348,6 +348,7 @@ export class PlatformMailModal extends PlatformModal {
     declare _editingMailboxBindingId: string | null;
     declare _editDraft: MailEditDraft | null;
     declare _cidMaps: Record<string, Record<string, string>>;
+    private readonly bindingChanges = new ChangedEntries(this);
     private readonly threadChanges = new ChangedEntries(this);
     _mailSelect: SelectController<MailState>;
     _calendarSelect: SelectController<CalendarState>;
@@ -1890,6 +1891,9 @@ export class PlatformMailModal extends PlatformModal {
         super.updated(changed);
         if (this.open) {
             this._hydrateCidMaps();
+            this.bindingChanges.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(
+                `[data-my-binding="${CSS.escape(id)}"]`,
+            ));
             this.threadChanges.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(
                 `[data-thread-id="${CSS.escape(id)}"]`,
             ));
@@ -4482,7 +4486,9 @@ export class PlatformMailModal extends PlatformModal {
         const isEditing = isPersonal
             && this._editingMailboxBindingId === binding.mailbox_binding_id;
         return html`
-            <div class="settings-row ${isEditing ? 'editing' : ''}">
+            <div class="settings-row ${isEditing ? 'editing' : ''}"
+                data-my-binding=${this._bindingId(binding)}
+                ?data-remote-change=${this.bindingChanges.has(this._bindingId(binding))}>
                 <div class="settings-row-main">
                     <div class="settings-row-meta">
                         <div class="binding-email">${binding.email_address}</div>
@@ -4710,6 +4716,10 @@ export class PlatformMailModal extends PlatformModal {
 
     _renderSettings(mail: MailState) {
         if (!mail.adminMode || !this._adminDraft) return nothing;
+        if (!mail.loading) {
+            this.bindingChanges.observe('my-bindings', mail.bindings, row => this._bindingId(row),
+                row => JSON.stringify([row.email_address, row.calendar_color, row.is_default]));
+        }
         const isAdmin = mail.canAdmin === true;
         const memberOptions = this._memberOptions();
         return html`
@@ -4728,10 +4738,10 @@ export class PlatformMailModal extends PlatformModal {
                         </button>
                     </div>
                     <div class="settings-body">
-                        <div class="settings-hint">${this.t('settings_reading_hint')}</div>
                         <section class="settings-section">
                             <div class="settings-section-title">${this.t('my_bindings_title')}</div>
                             <div class="settings-hint">${this.t('my_bindings_hint')}</div>
+                            ${this.bindingChanges.removalNotice(this.t('threads_left_list'))}
                             ${mail.bindings.length === 0
                                 ? html`<div class="empty">${this.t('my_bindings_empty')}</div>`
                                 : mail.bindings.map((binding) => this._renderMyBindingRow(binding))}
