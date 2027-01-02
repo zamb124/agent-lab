@@ -9,22 +9,12 @@
  */
 
 import { before, requireUtcInstant } from '@platform/lib/utils/instant.js';
-import { createAsyncOp, createResourceCollection } from '@platform/lib/events/index.js';
+import { createAsyncOp, createResourceCollection, reloadLastList } from '@platform/lib/events/index.js';
 import type { AsyncOpSlice } from '@platform/lib/events/factories/async-op.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import type { ResourceCollectionSlice, ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
 import { isPlatformEventType, isPlainRecord } from '@platform/lib/events/payload.js';
 import type { WikiPage, WikiPageSummary } from '@platform/lib/events/wire/wiki.gen.js';
-
-export const WIKI_PAGE_EVENTS = [
-    'wiki/page/created',
-    'wiki/page/updated',
-    'wiki/page/published',
-    'wiki/page/moved',
-    'wiki/page/deleted',
-    'wiki/page/restored',
-    'wiki/page/access_changed',
-];
 
 function checkedSummary(page: WikiPageSummary): WikiPageSummary {
     requireUtcInstant(page.updated_at);
@@ -34,11 +24,8 @@ function checkedSummary(page: WikiPageSummary): WikiPageSummary {
 function mergeSummary(state: ResourceCollectionSlice<WikiPageSummary>, summary: WikiPageSummary): ResourceCollectionSlice<WikiPageSummary> {
     const id = checkedSummary(summary).wiki_page_id;
     const previous = state.byId[id];
-    if (previous && before(summary.updated_at, previous.updated_at)) return state;
-    const index = state.items.findIndex(item => item.wiki_page_id === id);
-    const items = index === -1
-        ? [...state.items, summary]
-        : state.items.map((item, position: number) => (position === index ? summary : item));
+    if (!previous || previous.namespace !== summary.namespace || before(summary.updated_at, previous.updated_at)) return state;
+    const items = state.items.map(item => item.wiki_page_id === id ? summary : item);
     return { ...state, items, byId: { ...state.byId, [id]: summary } };
 }
 
@@ -69,14 +56,17 @@ export const wikiPagesResource = createResourceCollection({
     transport: 'ws',
     wsTimeoutMs: 8_000,
     listQuery: () => ({}),
-    extraReducer: (state, event) => {
-        if (
-            isPlatformEventType(event, 'wiki/page/created')
-            || isPlatformEventType(event, 'wiki/page/updated')
-            || isPlatformEventType(event, 'wiki/page/published')
-            || isPlatformEventType(event, 'wiki/page/moved')
+    latestListOnly: true,
+    // Company events cannot establish subtree visibility in the viewer's workspace.
+    extraEffect(event, ctx): boolean {
+        return (isPlatformEventType(event, 'wiki/page/created')
             || isPlatformEventType(event, 'wiki/page/restored')
-        ) {
+            || isPlatformEventType(event, 'wiki/page/moved')
+            || isPlatformEventType(event, 'wiki/page/access_changed'))
+            && reloadLastList(ctx, wikiPagesResource);
+    },
+    extraReducer: (state, event) => {
+        if (isPlatformEventType(event, 'wiki/page/updated') || isPlatformEventType(event, 'wiki/page/published')) {
             return mergeSummary(state, event.payload.page);
         }
         if (isPlatformEventType(event, 'wiki/page/deleted')) {

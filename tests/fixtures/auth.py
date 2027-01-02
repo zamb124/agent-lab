@@ -35,12 +35,9 @@ from core.context import require_context, reset_context, set_context
 from core.identity.company_membership import set_company_member_roles
 from core.models.context_models import Context
 from core.models.i18n_models import Language
-from core.models.identity_models import Company, User
+from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
 from core.utils.tokens import TokenType, get_token_service
-from tests.fixtures.ai_provider_defaults import (
-    company_with_test_ai_provider_defaults,
-    make_test_company,
-)
+from tests.fixtures.ai_provider_defaults import make_test_company
 
 _TEST_ADMIN_GROUPS: tuple[str, ...] = ("admin", "developers")
 
@@ -69,7 +66,7 @@ async def ensure_test_company_member(
             name=company_name,
             owner_user_id=user_id,
             members={user_id: roles},
-            platform_llm=platform_llm,
+            platform_llm=platform_llm or company_id == SYSTEM_COMPANY_ID,
             **company_kwargs,
         )
         try:
@@ -84,10 +81,7 @@ async def ensure_test_company_member(
     if subdomain is not None and existing.subdomain != subdomain:
         existing.subdomain = subdomain
         _ = await existing.save(update_fields=["subdomain"])
-    patched = company_with_test_ai_provider_defaults(existing)
-    if patched.metadata != existing.metadata:
-        existing.metadata = patched.metadata
-        _ = await existing.save(update_fields=["metadata"])
+    # Adding a member must not replace platform routing or edit an existing provider profile.
     _ = await Company.put_member_roles(company_id, user_id, roles)
 
 

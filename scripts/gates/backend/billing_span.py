@@ -137,6 +137,10 @@ _ROUTER_JOURNAL = {
         ("RouterReceipt", "settlement", "router_settlement"),
     ),
     "core/ai/router_flow.py": (("", "_turn_key", "router_turn_key"),),
+    "core/ai/router_publication.py": (
+        ("RoutePublisher", "seal", "router_publication_aad"),
+        ("RoutePublisher", "readiness_proof", "router_readiness_aad"),
+    ),
     "core/ai/router_access.py": (("RouterApplicationAccess", "bind_selection", "router_selection_digest"),),
 }
 

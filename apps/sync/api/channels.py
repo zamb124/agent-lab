@@ -11,6 +11,7 @@ from apps.sync.models.channels import (
     ChannelMemberRead,
     ChannelNotificationSettingsUpdate,
     ChannelRead,
+    ChannelsNotificationSettingsUpdatePayload,
     ChannelUpdate,
 )
 from apps.sync.realtime.operations import (
@@ -23,7 +24,6 @@ from apps.sync.realtime.operations import (
     ChannelsListMembersPayload,
     ChannelsListPayload,
     ChannelsMarkReadPayload,
-    ChannelsNotificationSettingsUpdatePayload,
     ChannelsTypingPayload,
     ChannelsUpdatePayload,
     op_channel_company_grants_list,

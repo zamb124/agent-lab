@@ -4,6 +4,7 @@
  */
 
 import { platformAbsoluteUrl } from '../events/effects/embed-request-helpers.js';
+import { changeStyles } from '../styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { workItemLabels, isWorkItemState, workItemAssigneeUserId, type WorkItemLite } from '../utils/work-item-display.js';
@@ -49,12 +50,14 @@ export class PlatformWorkItemRow extends PlatformElement {
         item: { attribute: false },
         workItemId: { type: String, attribute: 'work-item-id' },
         selected: { type: Boolean, reflect: true },
+        changed: { type: Boolean },
     };
     declare displayLocale: string;
     declare platformOrigin: string;
     declare item: WorkItemLite | null;
     declare workItemId: string;
     declare selected: boolean;
+    declare changed: boolean;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -148,6 +151,7 @@ export class PlatformWorkItemRow extends PlatformElement {
                 font-size: var(--text-sm);
             }
         `,
+        changeStyles,
     ];
 
     constructor() {
@@ -157,6 +161,7 @@ export class PlatformWorkItemRow extends PlatformElement {
         this.item = null;
         this.workItemId = '';
         this.selected = false;
+        this.changed = false;
     }
 
     private readonly locale = this.select(s => s.i18n.locale);
@@ -210,7 +215,7 @@ export class PlatformWorkItemRow extends PlatformElement {
         }
         const assignee = workItemAssigneeUserId(item);
         return html`
-            <div class="row">
+            <div class="row" ?data-remote-change=${this.changed}>
                 <button class="row-action surface-action" type="button" aria-labelledby="title"
                     aria-describedby="meta" aria-current=${this.selected ? 'true' : nothing}
                     @click=${this._onOpen}></button>

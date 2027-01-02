@@ -818,6 +818,8 @@
         "action_cancel": "Отмена"
     },
     "channel_notifications": {
+        "muted": "Уведомления отключены",
+        "enabled": "Уведомления включены",
         "title": "Уведомления канала",
         "field_muted": "Отключить уведомления",
         "action_save": "Сохранить",

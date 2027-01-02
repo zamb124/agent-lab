@@ -5,12 +5,11 @@
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
-import { changedValue } from '@platform/lib/styles/shared/records.styles.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { worktrackerInspectorStyles } from '../styles/worktracker-inspector.styles.js';
-import { workItemAssigneeUserId } from '@platform/lib/utils/work-item-display.js';
 import { workItemStateStyles } from '@platform/lib/styles/shared/work-item-state.styles.js';
-import type { WorkItemLike } from '../_helpers/work-item-detail-shared.js';
+import { workItemPropertyValues, type WorkItemLike } from '../_helpers/work-item-detail-shared.js';
 import './worktracker-inspector-row.js';
 import './worktracker-priority-picker.js';
 import './worktracker-assignee-picker.js';
@@ -56,11 +55,11 @@ export class WorktrackerDetailInspector extends PlatformElement {
     };
 
     static override styles = [
+        changeStyles,
         PlatformElement.styles,
         worktrackerInspectorStyles,
         workItemStateStyles,
         css`
-            [data-remote-change] { ${changedValue} }
             :host {
                 display: block;
                 min-width: 0;
@@ -132,7 +131,7 @@ export class WorktrackerDetailInspector extends PlatformElement {
         }
 
         const key = typeof item.work_item_id === 'string' ? item.work_item_id : undefined;
-        const assigneeId = workItemAssigneeUserId(item);
+        const { status, assignment, assigneeId } = workItemPropertyValues(item);
         const queue = typeof this.queueLabel === 'string' ? this.queueLabel : '';
         const board = typeof this.boardLabel === 'string' ? this.boardLabel : '';
 
@@ -196,11 +195,11 @@ export class WorktrackerDetailInspector extends PlatformElement {
                 ${this.showTitle ? html`
                     <h3 class="wt-inspector-title">${this.t('detail_page.section_properties')}</h3>
                 ` : nothing}
-                <worktracker-inspector-row label=${this.t('detail_page.label_state')}>
+                <worktracker-inspector-row label=${this.t('detail_page.label_state')}
+                    ?data-remote-change=${changeHighlight(key, status)}>
                     <platform-field
                         aria-label=${this.t('detail_page.label_state')}
                         class="status-control" type="enum"
-                        ?data-remote-change=${changeHighlight(key, this.statusValue)}
                         mode="edit"
                         pill-density="dense"
                         pill-embed
@@ -231,7 +230,7 @@ export class WorktrackerDetailInspector extends PlatformElement {
                     ></platform-field>
                 </worktracker-inspector-row>
                 <worktracker-assignee-picker
-                    ?data-remote-change=${changeHighlight(key, JSON.stringify([item.assignment?.work_queue_id, assigneeId]))}
+                    ?data-remote-change=${changeHighlight(key, assignment)}
                     user-id=${assigneeId}
                     queue-label=${queue}
                     .teamOptions=${this.teamOptions}

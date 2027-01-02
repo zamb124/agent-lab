@@ -1,6 +1,7 @@
 """Authenticated Auto → Rust Router → private Inference, without provider keys or a paid grant."""
 
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -15,11 +16,14 @@ from apps.flows.src.runtime.documents import DocumentContract, DocumentRun
 from apps.frontend.di import FrontendDi
 from apps.inference.scheduler import DeviceStream
 from core.ai.free_pool import (
+    LOCAL_CHAT_ENDPOINT,
+    PLATFORM_FREE_MODEL_SOURCE,
     PlatformFreeModelRecord,
     PlatformFreeModelsCache,
     serialize_platform_free_models,
 )
 from core.ai.inference_contracts import Permit
+from core.ai.llm_config import router_connection_id
 from core.ai.platform_config import require_ai_platform
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
@@ -45,6 +49,7 @@ from core.models.inference_model import (
     InferenceModel,
     inference_entry_params,
 )
+from core.models.router_operation import RouterOperation
 from core.text_transforms.service import TextTransformService
 from core.types import JsonObject
 from core.utils.time import utcnow
@@ -60,13 +65,16 @@ from tests.fixtures.test_database_env import (
     TEST_WARMUP_PRIVATE,
 )
 from tests.flows.llm_proxy._helpers import LLM_CHAT_COMPLETIONS_PATH, execution_bearer
-from tests.router.client import Router
+from tests.router.client import Router, published_identity, running_router
+from tests.router.free import wait_free_window
 
 pytestmark = pytest.mark.inference_cpu
 
 
+@pytest.mark.parametrize("native", [False, True], ids=["control", "published"])
 @pytest.mark.parametrize("with_refusal", [False, True])
 async def test_local_auto(
+    native: bool, receipt_dsn: str, publication_release: str,
     with_refusal: bool, router_control_url: Router, free_catalog: FreeCatalog, platform_free_cache_key: str,
     di: FlowsDi, flows_client: httpx2.AsyncClient, frontend_di: FrontendDi, control: RouterControl,
     platform_redis_client: RedisClient, unique_id: str, monkeypatch: pytest.MonkeyPatch,
@@ -89,6 +97,7 @@ async def test_local_auto(
     grants: list[FlowPoolGrant] = []
     llm = LLMConfig()
     if with_refusal:
+        await wait_free_window("groq")
         grants.append(FlowPoolGrant(
             company_id=actor.company_id, user_id=actor.user_id, project_id="guest", egress="direct",
             proxy_scope=ProxyScope(kind="execution", namespace="default", resource_id=f"flow_guest_llm_{unique_id}"),
@@ -119,7 +128,28 @@ async def test_local_auto(
     deployment = RouterDeployment(
         service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference", flow_pools=grants,
     )
-    access = RouterApplicationAccess(frontend_di.authz_service, control, deployment, llm, settings.proxy, cache)
+    env, publisher = published_identity(publication_release, local=not grants)
+    access = RouterApplicationAccess(
+        frontend_di.authz_service, control, deployment, llm, settings.proxy, cache,
+        catalog_revision=publication_release if native else None, publisher=publisher if native else None,
+    )
+
+    @asynccontextmanager
+    async def gateway(replica_url: str) -> AsyncGenerator[str]:
+        if not native:
+            async with serve_router_control(router_executable, emulator_server, access, replica=replica_url) as address:
+                yield address
+            return
+        assert await access.publish_local()
+        assert not await access.publish_local()
+        if grants:
+            assert await access.publish_pool(grants[0]) == 1
+        async with running_router(
+            router_executable, None, replica=replica_url, identity=env, receipt_dsn=receipt_dsn,
+            isolate_to=None if grants else replica_url,
+        ) as (address, _):
+            yield address
+
     runtime = Runtime(InferenceInfraConfig(accelerator="cpu"), permit_public_key=TEST_PERMIT_PUBLIC, warmup_key=SecretStr(TEST_WARMUP_PRIVATE), replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
     calls: list[Permit] = []
     rejected: list[Permit] = []
@@ -136,7 +166,7 @@ async def test_local_auto(
         return DeviceStream(iter([
             b'data: {"id":"local","choices":[{"index":0,"delta":{"role":"assistant","content":"Hello"},"finish_reason":null}]}\n\n',
             b'data: {"id":"local","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],'
-            b'"timings":{"predicted_n":1,"predicted_ms":12.5,"prompt_ms":73}}\n\n',
+            + b'"timings":{"predicted_n":1,"predicted_ms":12.5,"prompt_ms":73}}\n\n',
             b'data: {"id":"local","choices":[],"usage":{"prompt_tokens":4,"completion_tokens":1,"total_tokens":5}}\n\n',
             b'data: [DONE]\n\n',
         ]), lambda: None)
@@ -174,11 +204,28 @@ async def test_local_auto(
         finally:
             _ = await platform_redis_client.delete(cooldown_redis_key(candidate))
         assert [r.id for r in records] == (["upstream"] if with_refusal else []) + [entry.api_model_id]
-        async with runtime.serving(), serve_http(replica, unused_tcp_port_factory()) as origin, serve_router_control(
-            router_executable, emulator_server, access, replica=origin,
-        ) as url:
+        async with runtime.serving(), serve_http(replica, unused_tcp_port_factory()) as origin, gateway(origin) as url:
             monkeypatch.setattr(platform.server, "router_service_url", url.removesuffix("/v1"))
+            async def submit_local(tokens: int) -> int:
+                assert row.generation
+                step = ProxyTurn.for_request(
+                    company_id=actor.company_id, user_id=actor.user_id, request_id=uuid4().hex,
+                    scope=ProxyScope(kind="note_markdown", namespace="default", resource_id=unique_id),
+                )
+                packet, auth = step.authorize(
+                    {"model": entry.api_model_id, "stream": True, "messages": [{"role": "user", "content": "question"}],
+                     "stream_options": {"include_usage": True}, "max_tokens": tokens},
+                    provider="inference", model=entry.api_model_id, source=PLATFORM_FREE_MODEL_SOURCE,
+                    cost_origin="platform", connection=router_connection_id("inference", row.generation),
+                    attempt=0, endpoint=LOCAL_CHAT_ENDPOINT,
+                )
+                async with httpx2.AsyncClient(trust_env=False) as http:
+                    return (await http.post(url + "/chat/completions", headers=auth, content=packet)).status_code
+
             with production_llm_env():
+                if native:
+                    assert await submit_local(entry.max_tokens + 1) == 403
+                    assert not await RouterOperation.objects.filter(company_id=actor.company_id).exists()
                 response = await flows_client.post(LLM_CHAT_COMPLETIONS_PATH, headers=headers, json=body)
                 assert response.status_code == 200, response.text
                 assert response.json()["choices"][0]["message"]["content"] == "Hello"
@@ -208,6 +255,15 @@ async def test_local_auto(
                         assert len(rejected) == 1 and job.plan and len(job.plan.packets) >= 2
                         assert "".join(source[p.start:p.end] for p in job.plan.packets) == source
                         assert job.policy and job.policy.document_max_calls == 4
+                if native:
+                    if not with_refusal:
+                        # Three completions and the confirmed rejection used the four project slots.
+                        assert await submit_local(32) == 429
+                    before = await RouterOperation.objects.filter(company_id=actor.company_id).count()
+                    assert row.generation
+                    assert await InferenceModel.fail_placement(row.api_model_id, row.generation, "engine_stopped")
+                    assert await submit_local(32) == 403
+                    assert await RouterOperation.objects.filter(company_id=actor.company_id).count() == before
             async with httpx2.AsyncClient(trust_env=False) as probe:
                 metrics = await probe.get(url.removesuffix("/v1") + "/metrics")
             assert metrics.status_code == 200
@@ -221,7 +277,8 @@ async def test_local_auto(
         assert len(receipts) == len(calls)
         for usage in receipts:
             assert usage.cost == 0 and usage.metadata["tariff"] == {"source": "platform_free", "provider": "inference"}
-        assert row.generation and await InferenceModel.fail_placement(row.api_model_id, row.generation, "engine_stopped")
+        if not native:
+            assert row.generation and await InferenceModel.fail_placement(row.api_model_id, row.generation, "engine_stopped")
         assert all(r.id != entry.api_model_id for r in await cache.available_records(llm))
         offline = await cache.ranking({})
         assert offline.local is None

@@ -1,10 +1,10 @@
 //! A signed turn narrows an already published route. No prompt, user credential
 //! or provider credential is passed into the reservation transaction.
 use super::{
-    DENIED, Expected, Failure, Identity, Metrics, Plan, Request, Subject, Tuple, Type, UNAVAILABLE,
-    Witness, permit, reservation,
+    DENIED, Failure, Identity, Metrics, Plan, Request, Subject, Tuple, Type, UNAVAILABLE, Witness,
+    permit, reservation,
 };
-use crate::gateway::recovery::Recovery;
+use crate::gateway::{plan::Execution, recovery::Recovery};
 use linnex_billing_core::admission::{scope_digest, turn_key};
 use serde_json::{Value, json};
 use std::time::Instant;
@@ -88,6 +88,7 @@ fn intent(claims: &Value, call: &Value, principal: &str) -> Result<Value, Failur
     let mut request = json!({
         "company":text(&claims["company_id"])?, "actor":actor, "executor":executor,
         "principal":principal, "method":method, "exp":claims["exp"], "attempt":route["attempt"],
+        "max_tokens":call["max_tokens"],
         "selector":{
             "scope":scope, "free_pool":free, "model":route["model"], "provider":route["provider"],
             "cost_origin":route["cost_origin"], "connection":route["connection"],
@@ -104,10 +105,28 @@ fn intent(claims: &Value, call: &Value, principal: &str) -> Result<Value, Failur
     Ok(request)
 }
 
+mod service;
+mod units;
+
 impl Identity {
-    pub(in crate::gateway) fn published_turn(&self, turn: &permit::Turn) -> bool {
-        self.keys.is_some()
-            && (turn.0["route"]["free_pool"] != true || turn.free_provider().is_some())
+    async fn turn_snapshot(&self, release: &str, wire: &str) -> Result<Value, Failure> {
+        let row = self
+            .read(
+                "SELECT public.router_turn_lookup($1,$2)",
+                &[(&release, Type::TEXT), (&wire, Type::TEXT)],
+            )
+            .await?
+            .ok_or(UNAVAILABLE)?;
+        let raw: Option<&str> = row.try_get(0).map_err(|_| UNAVAILABLE)?;
+        serde_json::from_str(raw.ok_or(DENIED)?).map_err(|_| UNAVAILABLE)
+    }
+
+    pub(in crate::gateway) fn local_only(&self) -> bool {
+        self.signer.is_none() && self.keys.is_none()
+    }
+
+    pub(in crate::gateway) fn published_turn(&self) -> bool {
+        self.keys.is_some() || self.local_only()
     }
 
     async fn issue_turn(
@@ -119,6 +138,20 @@ impl Identity {
             .as_object_mut()
             .ok_or(UNAVAILABLE)?
             .extend(witness.evidence.as_object().ok_or(UNAVAILABLE)?.clone());
+        self.issue(
+            witness,
+            command,
+            "SELECT public.router_admit_turn($1,$2,$3)",
+        )
+        .await
+    }
+
+    async fn issue(
+        &self,
+        witness: &TurnWitness,
+        command: Value,
+        statement: &'static str,
+    ) -> Result<String, Failure> {
         let release = self.catalog_revision.as_deref().ok_or(UNAVAILABLE)?;
         let (lane, _owner) = self
             .claims
@@ -127,7 +160,7 @@ impl Identity {
         let row = self
             .query(
                 lane,
-                "SELECT public.router_admit_turn($1,$2,$3)",
+                statement,
                 &[
                     (&release, Type::TEXT),
                     (&witness.intent, Type::TEXT),
@@ -163,7 +196,7 @@ impl Identity {
         call: &Value,
         store: &Recovery,
         telemetry: &Metrics,
-    ) -> Result<(Value, Expected), Failure> {
+    ) -> Result<(Value, Execution), Failure> {
         let start = Instant::now();
         let claims = &turn.0;
         let release = self.catalog_revision.as_deref().ok_or(UNAVAILABLE)?;
@@ -176,16 +209,7 @@ impl Identity {
             _ => return Err(DENIED),
         };
         let wire = request.to_string();
-        let row = self
-            .read(
-                "SELECT public.router_turn_lookup($1,$2)",
-                &[(&release, Type::TEXT), (&wire, Type::TEXT)],
-            )
-            .await?
-            .ok_or(UNAVAILABLE)?;
-        let raw: Option<&str> = row.try_get(0).map_err(|_| UNAVAILABLE)?;
-        let mut snapshot: Value =
-            serde_json::from_str(raw.ok_or(DENIED)?).map_err(|_| UNAVAILABLE)?;
+        let mut snapshot = self.turn_snapshot(release, &wire).await?;
         let binding = snapshot["binding"].take();
         let publication = text(&snapshot["publication_id"])?;
         let free = turn.free_provider();
@@ -194,7 +218,7 @@ impl Identity {
         {
             return Err(DENIED);
         }
-        let witness = TurnWitness {
+        let mut witness = TurnWitness {
             admin: claims["scope"]["kind"] == "provider_probe",
             resource: text(&snapshot["resource"])?.to_owned(),
             intent: wire,
@@ -206,6 +230,42 @@ impl Identity {
         telemetry.observe_identity(check.duration_since(start), check.elapsed());
         let mut plan_request = Request::parse(release, call)?;
         plan_request.retry = &retry;
+        let company = text(&request["company"])?;
+        let project = text(&snapshot["project"])?;
+        witness.evidence["turn_attempt"] = json!(attempt);
+        witness.evidence["previous"] = json!(false);
+        if attempt > 0 {
+            let (_, previous) = turn_key(claims, attempt - 1).ok_or(DENIED)?;
+            witness.evidence["previous_scope"] =
+                json!(scope_digest(company, project, &principal, &previous, 0));
+        }
+        if free == Some("inference") {
+            if binding["execution"] != "inference"
+                || !call["inference_digest"].is_string()
+                || witness.admin
+                || origin != "platform"
+            {
+                return Err(DENIED);
+            }
+            let id = text(&call["operation_id"])?;
+            let mut receipt = store.settlement_grant(id, plan_request.method);
+            let scope = scope_digest(company, project, &principal, &retry, 0);
+            let command =
+                plan_request.command(call, &scope, &receipt, text(&binding["path"]["origin"])?)?;
+            let artifact = json!({
+                "generation": text(&binding["free"]["generation"])?,
+                "revision": text(&binding["free"]["revision"])?,
+            });
+            let response = self.issue_turn(&witness, command).await?;
+            receipt.priced(&response)?;
+            if !receipt.replica() {
+                return Err(UNAVAILABLE);
+            }
+            return Ok((
+                json!({"operation_id":id,"reservation_id":id,"local":artifact}),
+                Execution::Replica(receipt),
+            ));
+        }
         if plan_request.method == "generateContent" {
             let capability = match call["pricing_dimensions"]["input_images"].as_u64() {
                 Some(0) => "image_gen",
@@ -222,8 +282,8 @@ impl Identity {
         }
         let choices = json!({ (plan_request.aliases[0]):binding });
         let subject = Subject {
-            company: text(&request["company"])?,
-            project: text(&snapshot["project"])?,
+            company,
+            project,
             principal: &principal,
             owner: text(&binding["target_id"])?,
             origin,
@@ -237,27 +297,18 @@ impl Identity {
             plan_request.method,
             true,
         );
-        let (grant, mut command) = plan.open(
+        let (grant, command) = plan.open(
             self.keys.as_ref().ok_or(UNAVAILABLE)?,
             &plan_request,
             &choices,
             &subject,
             call,
         )?;
-        command["turn_attempt"] = json!(attempt);
-        command["previous"] = json!(false);
-        if attempt > 0 {
-            let (_, previous) = turn_key(claims, attempt - 1).ok_or(DENIED)?;
-            command["previous_scope"] = json!(scope_digest(
-                subject.company,
-                subject.project,
-                &principal,
-                &previous,
-                0
-            ));
-        }
         let response = self.issue_turn(&witness, command).await?;
         plan.confirm_terms(&response)?;
-        Ok((grant, plan.expected(Witness::Turn(Box::new(witness)), true)))
+        Ok((
+            grant,
+            Execution::Provider(plan.expected(Witness::Turn(Box::new(witness)), true)),
+        ))
     }
 }

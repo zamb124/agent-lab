@@ -113,10 +113,9 @@ async def free_catalog() -> AsyncIterator[FreeCatalog]:
 async def platform_free_cache_key(
     unique_id: str, monkeypatch: pytest.MonkeyPatch, platform_redis_client: RedisClient,
 ) -> AsyncIterator[str]:
-    """Isolate the Redis catalog and provider observations for each test across replicas."""
+    """Isolate the Redis catalog. PostgreSQL keys observations by the complete provider revision."""
     key = f"llm:platform:free_models:test:{unique_id}"
     monkeypatch.setattr("core.ai.free_pool.PLATFORM_FREE_MODELS_CACHE_KEY", key)
-    monkeypatch.setattr("core.ai.free_spend.FREE_STATUS_PREFIX", key + ":status")
     try:
         yield key
     finally:

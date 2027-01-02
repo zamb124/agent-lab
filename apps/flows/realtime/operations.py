@@ -31,6 +31,7 @@ from apps.flows.src.models import (
     FlowVariableConfig,
     GraphNodeConfig,
     NodeConfig,
+    ToolReference,
     TriggerConfig,
     branch_payload_to_config,
 )
@@ -84,14 +85,18 @@ from apps.flows.src.services.flows_loader import (
     read_bundle_flow_config,
 )
 from apps.flows.src.services.platform_assistant_skills import seed_platform_assistant_skills
-from apps.flows.src.tools.programs import copy_tool, snapshot_tool
+from apps.flows.src.tools.programs import (
+    copy_program_to_node,
+    select_tools,
+    snapshot_tool,
+)
 from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.ai.runtime import resolve_voice_tts_ws_voice
 from core.authz.errors import AuthzDenied
 from core.authz.ids import PLATFORM_ADMIN_GROUP, parse_namespace_key
 from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.types import AuthzConsistency, AuthzObjectType, AuthzRelation
-from core.capabilities import match_capability_language
+from core.capabilities import CapabilityLanguage, match_capability_language
 from core.clients.flows_models import (
     ASSISTANT_LIMIT,
     AssistantAudience,
@@ -504,13 +509,33 @@ async def get_bundle_update_flags(
     return flags
 
 
+async def require_selected_tools(di: Di, names: set[str]) -> None:
+    """Authorize catalog reads in one batch. Existing programs require no library access."""
+    if not names:
+        return
+    scope = company_scope()
+    visible = await di.flow_access_service.filter_viewable_tool_ids(
+        sorted(names), user_id=scope.user_id, company_id=scope.company_id,
+    )
+    if names.difference(visible):
+        raise_forbidden(AuthzDenied("Tool unavailable"))
+
+
+async def select_visible_tools(names: set[str], di: Di) -> dict[str, ToolReference]:
+    selections = await select_tools(names) if names else {}
+    await require_selected_tools(di, set(selections))
+    return selections
+
+
 async def inline_tools_list(
     tools: Sequence[JsonValue], di: Di
 ) -> list[JsonValue]:
-    inlined: list[JsonValue] = []
-    for tool in tools:
-        inlined.append(await _inline_single_tool(tool, di))
-    return inlined
+    try:
+        names = {name for tool in tools if (name := ToolReference.selection_id(tool)) is not None}
+        selections = await select_visible_tools(names, di)
+        return [await _inline_single_tool(tool, di, selections) for tool in tools]
+    except ValueError as exc:
+        raise_invalid(exc)
 
 
 async def inline_program_tools(tools: list[JsonValue], di: Di) -> list[JsonValue]:
@@ -522,18 +547,16 @@ async def inline_program_tools(tools: list[JsonValue], di: Di) -> list[JsonValue
         raise_invalid(exc)
 
 
-async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
+async def _inline_single_tool(
+    tool: JsonValue, di: Di, selections: dict[str, ToolReference],
+) -> JsonObject:
     if isinstance(tool, str):
-        tool_ref = await copy_tool(tool)
+        tool_ref = selections.get(tool)
         if tool_ref is not None:
-            _ = await require_view_tool(di, tool)
             return tool_ref.document()
         node = await NodeConfig.get(NodeConfig.node_row_id_for_active_company(tool))
         if node is not None:
-            try:
-                inline = node.inline_tool()
-            except ValueError as exc:
-                raise_invalid(exc)
+            inline = node.inline_tool()
             nested_tools = inline.get("tools")
             if isinstance(nested_tools, list):
                 inline["tools"] = await inline_tools_list(nested_tools, di)
@@ -549,10 +572,7 @@ async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
     tool_obj = require_json_object(tool, "tool")
 
     if tool_obj.get("node_type") == "flow":
-        try:
-            flow_ref = FlowToolReference.model_validate(tool_obj)
-        except ValueError as exc:
-            raise_invalid(exc)
+        flow_ref = FlowToolReference.model_validate(tool_obj)
         flow_cfg = await FlowConfig.current_for_flow(flow_ref.flow_id)
         if flow_cfg is None:
             raise_invalid(ValueError(f"Flow tool target '{flow_ref.flow_id}' not found"))
@@ -573,16 +593,10 @@ async def _inline_single_tool(tool: JsonValue, di: Di) -> JsonObject:
 
     if tool_obj.get("node_type") not in (None, "code") or tool_obj.get("code_mode") == "mcp_tool":
         return tool_obj
-    _ = tool_obj.pop("program_id", None)
-    if tool_obj.get("code") is None and isinstance(selection := tool_obj.get("tool_id"), str):
-        _ = await require_view_tool(di, selection)
     children = tool_obj.get("tools")
     if isinstance(children, list) and children:
         tool_obj["tools"] = await inline_program_tools(children, di)
-    try:
-        return await snapshot_tool(tool_obj)
-    except ValueError as exc:
-        raise_invalid(exc)
+    return await snapshot_tool(tool_obj, selections=selections)
 
 
 def _flow_config_to_inline_tool(flow_cfg: FlowConfig) -> JsonObject:
@@ -605,42 +619,39 @@ def listed_sandbox_tool(di: Di, tool_id: str) -> SandboxTool | None:
 async def inline_tools_in_nodes(
     nodes: dict[str, JsonObject], di: Di
 ) -> dict[str, JsonObject]:
-    for node_id, node_config in nodes.items():
-        tools = node_config.get("tools", [])
-        if isinstance(tools, list) and tools:
-            node_config["tools"] = await inline_tools_list(tools, di)
-        if (
-            node_config.get("node_type") == "code"
-            and node_config.get("tool_id")
-            and "code" not in node_config
-        ):
-            tool_id = node_config["tool_id"]
-            if not isinstance(tool_id, str):
-                raise_invalid(ValueError(f"nodes.{node_id}.tool_id must be a string"))
-            tool_ref = await copy_tool(tool_id)
-            if tool_ref is None:
-                raise_invalid(ValueError(f"Tool '{tool_id}' not found in library"))
-            _ = await require_view_tool(di, tool_id)
-            source = tool_ref.code
-            if listed_sandbox_tool(di, tool_id) is not None:
-                # Code nodes have a distinct result envelope from LLM functions.
-                language = node_config.get("language", "python")
-                known = match_capability_language(language) if isinstance(language, str) else None
-                if known is None:
-                    raise_invalid(ValueError(f"Unsupported language: {language}"))
-                [source] = await di.sandbox_client.tool_sources(known, [tool_id])
-            else:
-                node_config["language"] = tool_ref.language
-                if tool_ref.entrypoint:
-                    node_config["entrypoint"] = tool_ref.entrypoint
-            if not source:
-                raise_invalid(ValueError(f"Tool '{tool_id}' has no code for this node"))
-            node_config["code"] = source
-            if tool_ref.parameters_schema:
-                node_config["parameters_schema"] = tool_ref.parameters_schema
-            if tool_ref.description and "description" not in node_config:
-                node_config["description"] = tool_ref.description
-        nodes[node_id] = node_config
+    try:
+        pending: list[tuple[str, JsonObject]] = []
+        for node in nodes.values():
+            tools = node.get("tools")
+            if isinstance(tools, list) and tools:
+                node["tools"] = await inline_tools_list(tools, di)
+            if node.get("node_type") == "code" and (name := ToolReference.selection_id(node)) is not None:
+                pending.append((name, node))
+
+        selected = await select_visible_tools({name for name, _ in pending}, di)
+        # Sandbox owns the distinct node result envelope. Request each source once per language.
+        sdk: dict[CapabilityLanguage, dict[str, list[JsonObject]]] = {}
+        for name, node in pending:
+            if name not in selected:
+                raise ValueError(f"Tool '{name}' not found in library")
+            if listed_sandbox_tool(di, name) is None:
+                copy_program_to_node(node, selected[name])
+                continue
+            language = node.get("language", "python")
+            known = match_capability_language(language) if isinstance(language, str) else None
+            if known is None:
+                raise ValueError(f"Unsupported language: {language}")
+            sdk.setdefault(known, {}).setdefault(name, []).append(node)
+        for known, targets in sdk.items():
+            sources = await di.sandbox_client.tool_sources(known, list(targets))
+            for name, source in zip(targets, sources, strict=True):
+                template = selected[name].model_copy(update={
+                    "code": source, "language": known, "entrypoint": None, "output_schema": None,
+                })
+                for node in targets[name]:
+                    copy_program_to_node(node, template)
+    except ValueError as exc:
+        raise_invalid(exc)
     return nodes
 
 
@@ -777,7 +788,7 @@ async def op_flows_create_assistant(
         ):
             raise_conflict(PlatformConflictError("Assistant request already used"))
         return _flow_item_response(existing, has_bundle_update=False)
-    _ = await seed_platform_assistant_skills(di.files_service, scope.company_id, missing_only=True)
+    _ = await seed_platform_assistant_skills(di.files_service, scope.company_id)
     return await _create_flow(graph, di)
 
 
@@ -1045,6 +1056,7 @@ async def _create_flow(payload: FlowCreateRequest, di: Di) -> FlowResponse:
         # Creation must not disclose an existing private flow's current version.
         raise_conflict(PlatformConflictError("Flow already exists"))
     await sync_flow_employee(di.authz_service, di.mail_service, flow_config)
+    await di.flow_write_service.notify_revision(flow_config)
     return _flow_item_response(
         flow_config,
         has_bundle_update=False,
@@ -1275,11 +1287,7 @@ async def op_flows_reload_from_bundle(
     reloaded_cfg = await FlowConfig.current_for_flow(loaded_id)
     if reloaded_cfg is None:
         raise_internal(RuntimeError(f"Flow '{loaded_id}' missing after reload-from-bundle"))
-    await publish_event_to_user(
-        user_id=company_scope().user_id,
-        type="flows/flow/updated",
-        payload={"flow_id": loaded_id, "version": reloaded_cfg.version},
-    )
+    await di.flow_write_service.notify_revision(reloaded_cfg)
     return ReloadFlowFromBundleResponse(
         flow_id=loaded_id,
         message=f"Flow '{loaded_id}' перезагружен из bundle",
@@ -1607,7 +1615,7 @@ async def op_flows_nodes_bulk_delete(
 ) -> BulkDeleteNodesResponse:
     _ = user
     flow_id = _require_path_id(payload.flow_id, "flow_id")
-    scope = await require_edit_flow(di, flow_id)
+    _ = await require_edit_flow(di, flow_id)
     existing = await FlowConfig.current_for_flow(flow_id)
     if existing is None:
         raise_not_found(PlatformNotFoundError(f"Flow '{flow_id}' not found"))
@@ -1631,11 +1639,7 @@ async def op_flows_nodes_bulk_delete(
         update={"nodes": kept_nodes, "edges": kept_edges, "entry": kept_entry}
     )
     await persist_flow_with_authz(di, updated, previous=existing)
-    await publish_event_to_user(
-        user_id=scope.user_id,
-        type="flows/flow/updated",
-        payload={"flow_id": flow_id, "version": updated.version},
-    )
+    await di.flow_write_service.notify_revision(updated)
     return BulkDeleteNodesResponse(
         flow_id=flow_id,
         deleted_node_ids=deleted_ids,
@@ -1651,7 +1655,7 @@ async def op_flows_metadata_update(
 ) -> FlowMetadataResponse:
     _ = user
     flow_id = _require_path_id(payload.flow_id, "flow_id")
-    scope = await require_edit_flow(di, flow_id)
+    _ = await require_edit_flow(di, flow_id)
     existing = await FlowConfig.current_for_flow(flow_id)
     if existing is None:
         raise_not_found(PlatformNotFoundError(f"Flow '{flow_id}' not found"))
@@ -1662,11 +1666,7 @@ async def op_flows_metadata_update(
     # строке без создания версии — черновик редактора не конфликтует по base_version.
     existing.metadata = metadata
     _ = await existing.save(update_fields={"metadata"})
-    await publish_event_to_user(
-        user_id=scope.user_id,
-        type="flows/flow/updated",
-        payload={"flow_id": flow_id, "version": existing.version},
-    )
+    await di.flow_write_service.notify_revision(existing)
     return FlowMetadataResponse(flow_id=flow_id, metadata=metadata)
 
 

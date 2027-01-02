@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 import pytest_asyncio
-from httpx2 import AsyncClient
+from httpx2 import AsyncClient, Response
 
 from apps.frontend.api.public_session_security import (
     PUBLIC_SEARCH_QUOTA_EXHAUSTED_DETAIL,
@@ -19,14 +19,21 @@ from core.search import PUBLIC_SEARCH_SESSION_ISSUER
 from core.search.guest_quota import (
     PUBLIC_SEARCH_ANONYMOUS_DAILY_LIMIT,
     PUBLIC_SEARCH_RESEARCH_QUOTA_COST,
-    commit_search,
+    SearchReservation,
 )
+from core.types import parse_json_object
 from core.utils.tokens import TokenType, get_token_service
 from tests.fixtures.auth import seed_principal
 
 # Квота считается по client host (request.client.host). Для параллельной изоляции
 # каждый тест получает уникальный client IP через ASGITransport(client=...):
 # redis-ключ квоты становится тестовым, воркеры xdist не делят счётчик.
+
+
+def _session_token(response: Response) -> str:
+    token = parse_json_object(response.content)["token"]
+    assert isinstance(token, str) and token
+    return token
 
 
 def _public_search_session_headers() -> dict[str, str]:
@@ -116,7 +123,7 @@ async def test_platform_session_user_bypasses_search_quota(
             json=_public_search_session_body(),
         )
         assert response.status_code == 200, f"request {index + 1}: {response.text}"
-        token_data = get_token_service().validate_token(response.json()["token"])
+        token_data = get_token_service().validate_token(_session_token(response))
         assert token_data is not None
         assert token_data.token_type == TokenType.EMBED_SESSION
         assert not token_data.user_id.startswith("search_guest_")
@@ -234,7 +241,7 @@ async def test_public_search_preserves_workspace_and_limits_owner_to_guest(
         json=_public_search_session_body(),
     )
     assert response.status_code == 200, response.text
-    token = get_token_service().validate_token(response.json()["token"])
+    token = get_token_service().validate_token(_session_token(response))
     assert token is not None and token.token_type == TokenType.EMBED_SESSION
     assert token.company_id == SYSTEM_COMPANY_ID
     assert token.user_id == owner.user_id
@@ -254,7 +261,7 @@ async def test_serp_token_cannot_start_a_search_or_upload_files(
         json=_public_search_session_body(mode="research", action="serp"),
     )
     assert response.status_code == 200
-    session = response.json()
+    session = parse_json_object(response.content)
     headers = {"Authorization": f"Bearer {session['token']}", "Origin": "http://testserver", "A2A-Version": "1.0"}
     for method in ("SendMessage", "SendStreamingMessage"):
         rejected = await flows_client.post(
@@ -282,9 +289,10 @@ async def test_search_action_must_match_publication(
 
 @pytest.mark.asyncio
 async def test_search_reservation_survives_retry_and_has_one_winner(
-    public_search_client: AsyncClient, frontend_di: FrontendDi, unique_id: str,
+    public_search_client: AsyncClient, unique_id: str,
 ) -> None:
     sessions: list[str] = []
+    reservations: list[str] = []
     for _ in range(3):
         response = await public_search_client.post(
             "/frontend/api/public/search/session", headers=_public_search_session_headers(),
@@ -292,13 +300,16 @@ async def test_search_reservation_survives_retry_and_has_one_winner(
         )
         assert response.status_code == 200, response.text
         assert response.json()["remaining_units"] == PUBLIC_SEARCH_ANONYMOUS_DAILY_LIMIT - PUBLIC_SEARCH_RESEARCH_QUOTA_COST
-        token = get_token_service().validate_token(response.json()["token"])
+        token = get_token_service().validate_token(_session_token(response))
         assert token is not None
         sid = token.metadata["embed_session_id"]
         assert isinstance(sid, str)
         sessions.append(sid)
-    assert len(set(sessions)) == 3
-    claims = await asyncio.gather(*(commit_search(frontend_di.redis_client, sid) for sid in sessions * 4))
+        ref = token.metadata["search_reservation_id"]
+        assert isinstance(ref, str)
+        reservations.append(ref)
+    assert len(set(sessions)) == 3 and len(set(reservations)) == 1
+    claims = await asyncio.gather(*(SearchReservation.consume(ref) for ref in reservations * 4))
     assert sum(claims) == 1
     duplicate = await public_search_client.post(
         "/frontend/api/public/search/session", headers=_public_search_session_headers(),

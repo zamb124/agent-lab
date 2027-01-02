@@ -818,6 +818,8 @@
         "action_cancel": "Cancel"
     },
     "channel_notifications": {
+        "muted": "Notifications muted",
+        "enabled": "Notifications enabled",
         "title": "Channel notifications",
         "field_muted": "Mute notifications",
         "action_save": "Save",

@@ -12,7 +12,9 @@ from typing import Literal, assert_never, final
 
 from botocore.exceptions import ClientError
 
+from core.authz.service import AuthzService
 from core.clients.redis_client import RedisClient
+from core.context import get_context
 from core.data_tables.export_tabular import dump_tabular_bytes
 from core.data_tables.identifiers import validate_ident
 from core.data_tables.import_tabular import import_rows_into_new_table, parse_tabular_bytes
@@ -44,6 +46,7 @@ from core.data_tables.sqlite_format import (
     read_schema_snapshot_by_table_name_asc,
     update_row,
 )
+from core.documents.events import publish_entry_changed
 from core.documents.placement import DocumentPlacement
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
@@ -55,6 +58,7 @@ from core.files.service import FilesService
 from core.files.types import FileCategory, ext_to_category
 from core.logging import get_logger
 from core.pagination import CursorPage
+from core.request_scope import NamespaceScope
 from core.types import JsonObject, JsonValue, require_json_object
 
 logger = get_logger(__name__)
@@ -84,9 +88,11 @@ class DataTableService:
     def __init__(
         self,
         *,
+        authz_service: AuthzService,
         files_service: FilesService,
         redis_client: RedisClient,
     ) -> None:
+        self._authz_service: AuthzService = authz_service
         self._files_service = files_service
         self._redis_client = redis_client
 
@@ -519,9 +525,16 @@ class DataTableService:
             raise ValueError(
                 f"DataTable original_name must use {DATA_TABLE_EXTENSION}, got {record.original_name!r}"
             )
-        return await self._files_service.replace_content(
+        updated = await self._files_service.replace_content(
             record,
             data,
             content_type=DATA_TABLE_CONTENT_TYPE,
             expected_checksum=record.checksum,
         )
+        ctx = get_context()
+        if (ctx and ctx.active_company and ctx.active_company.company_id == record.company_id
+                and ctx.active_namespace and ctx.user.user_id and updated.checksum != record.checksum):
+            scope = NamespaceScope(company_id=ctx.active_company.company_id, user_id=ctx.user.user_id,
+                                   namespace=ctx.active_namespace)
+            await publish_entry_changed(scope, "document", record.file_id, content_readers=self._authz_service)
+        return updated

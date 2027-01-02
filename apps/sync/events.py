@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from apps.sync.models.calls import CallRead
-from apps.sync.models.channels import ChannelRead
+from apps.sync.models.channels import ChannelRead, ChannelsNotificationSettingsUpdatePayload
 from apps.sync.models.common import UserBrief
 from apps.sync.models.git import GitResourceRefRead
 from apps.sync.models.lane_preview import lane_preview
@@ -27,6 +27,7 @@ from core.worktracker.models import WorkItemState
 EventType = Literal[
     "sync/channel/created",
     "sync/channel/updated",
+    "sync/channel/notifications_updated",
     "sync/channel/member_added",
     "sync/channel/read_updated",
     "sync/channel/typing",
@@ -140,6 +141,18 @@ def event_channel_updated(
         payload=parse_json_object(settings.model_dump_json(), "ChannelUpdatedPayload"),
         company_id=company_id,
         recipient_user_ids=recipient_user_ids,
+    )
+
+
+def event_channel_notifications_updated(
+    channel_id: str, *, user_id: str, company_id: str, notifications_muted: bool,
+) -> PlatformEvent:
+    return sync_platform_event(
+        type="sync/channel/notifications_updated",
+        channel_id=channel_id,
+        payload={"notifications_muted": notifications_muted},
+        company_id=company_id,
+        recipient_user_ids=[user_id],
     )
 
 
@@ -612,6 +625,11 @@ register_platform_event(
     "sync/channel/created",
     ChannelRead,
     description="Создан канал Sync (direct/group/topic/calendar_meeting).",
+)
+register_platform_event(
+    "sync/channel/notifications_updated",
+    ChannelsNotificationSettingsUpdatePayload,
+    description="Личная настройка уведомлений канала для текущего участника.",
 )
 register_platform_event(
     "sync/channel/updated",

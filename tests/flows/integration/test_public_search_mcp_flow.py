@@ -6,10 +6,8 @@ from typing import Any
 import pytest
 
 from apps.flows.src.models import BranchConfig, ToolReference
-from apps.flows.src.models.mcp import MCPServerConfig
 from apps.flows.src.models.node_config import NodeLLMConfig
 from apps.flows.src.resources.merge import branch_nodes
-from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.flows.tools.web.index_search import web_search
 from core.integrations.mcp import mcp_tool_reference_id
@@ -31,9 +29,17 @@ from tests.files.chunked_upload_helpers import (
 from tests.fixtures.auth import seed_principal
 from tests.fixtures.clients import asgi_client
 from tests.flows._flow_ui_session import a2a_send, a2a_send_error, text_message
+from tests.flows.fixtures.public_search import (
+    assert_completed,
+    assert_search_resume,
+    ingest_runet_marker,
+    quick_session,
+    sse_results,
+    sync_search_tools,
+    task_response_text,
+)
 from tests.flows.fixtures.state import workflow_state
 from tests.flows.fixtures.tools import captured_tool_names
-from tests.search.builders import ingest_runet_document
 from tests.search.conftest import make_search_index_slug
 from tests.search.integration.snippet_support import strip_snippet_highlight
 
@@ -42,70 +48,8 @@ pytestmark = pytest.mark.usefixtures("search_worker_prerequisites")
 _FLOWS_BUNDLES_DIR = Path(__file__).resolve().parents[3] / "apps" / "flows" / "bundles"
 
 
-async def _quick_session(web, origin: str, unique_id: str):
-    return await web.post(
-        "/frontend/api/public/search/session",
-        headers={"origin": origin, "referer": f"{origin}/search"},
-        json={"mode": "quick", "origin": origin, "expires_in_seconds": 300, "action": "run", "run_id": unique_id},
-    )
-
-
-async def _ingest_runet_marker(
-    rag_client,
-    auth_headers_system: dict[str, str],
-    unique_id: str,
-    marker: str,
-) -> str:
-    doc_text = (
-        f"Public search runet integration document with marker {marker}. "
-        "Длинный текст для стабильного RAG chunk и platform index search."
-    )
-    await ingest_runet_document(
-        rag_client, auth_headers_system, text=doc_text,
-        name=f"public-search-{unique_id}.md", url=f"https://public-search-runet.test/{unique_id}",
-    )
-
-    rag_search = await rag_client.post(
-        "/rag/api/v1/namespaces/runet:platform/search",
-        json={"query": doc_text, "limit": 3},
-        headers=auth_headers_system,
-    )
-    assert rag_search.status_code == 200
-    assert rag_search.json().get("results")
-
-    return doc_text
-
-
-def _assert_completed(payload: dict[str, Any]) -> None:
-    status = payload["status"]
-    assert isinstance(status, dict) and status.get("state") == "TASK_STATE_COMPLETED", payload
-
-
-def _task_response_text(data: dict[str, Any]) -> str:
-    message = data.get("status", {}).get("message") or {}
-    parts = message.get("parts") or []
-    if not parts:
-        return ""
-    return str(parts[0].get("text") or "")
-
-
 def _captured_text(call: dict[str, Any]) -> str:
     return "\n".join(str(message.get("text") or "") for message in call["messages"])
-
-
-def _parse_sse_results(text: str) -> list[dict[str, Any]]:
-    events: list[dict[str, Any]] = []
-    for line in text.splitlines():
-        if not line.startswith("data: "):
-            continue
-        raw = line[6:]
-        if raw == "[DONE]":
-            continue
-        data = json.loads(raw)
-        result = data.get("result")
-        if isinstance(result, dict):
-            events.append(result)
-    return events
 
 
 def _artifact_data_part(artifact: dict[str, Any]) -> dict[str, Any]:
@@ -150,7 +94,7 @@ def _collect_ui_events(stream_text: str) -> list[tuple[str, dict[str, Any]]]:
     events: list[tuple[str, dict[str, Any]]] = []
     previous_by_path: dict[str, object] = {}
     state: dict[str, Any] = {}
-    for event in _parse_sse_results(stream_text):
+    for event in sse_results(stream_text):
         artifact_update = _stream_artifact_update(event)
         if artifact_update is None:
             continue
@@ -244,7 +188,7 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
     # а rag_client — только in-process ASGI и сервер не поднимает.
     _ = search_service, rag_service, rag_worker, inference_service, enable_serp_rerank
     marker = f"public_search_runet_marker_{unique_id}"
-    doc_text = await _ingest_runet_marker(
+    doc_text = await ingest_runet_marker(
         rag_client,
         auth_headers_system,
         unique_id,
@@ -259,19 +203,7 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
             }
         ]
     )
-    search_mcp_server = await MCPServerConfig.get(MCPServerConfig.server_row_id_for_active_company("search"))
-    assert search_mcp_server is not None
-    synced_tool_ids, _ = await sync_mcp_server_tools(
-        variables_service=di.variables_service,
-        flow_access_service=di.flow_access_service,
-        server_config=search_mcp_server,
-    )
-    assert set(synced_tool_ids) >= {
-        mcp_tool_reference_id("search", "meta_web_search"),
-        mcp_tool_reference_id("search", "refine_serp"),
-        mcp_tool_reference_id("search", "search_suggest"),
-        mcp_tool_reference_id("search", "search_result_insights"),
-    }
+    await sync_search_tools(di)
 
     message = text_message(context_id=f"search-mcp-{unique_id}", text=query)
     if entry != "internal":
@@ -280,7 +212,7 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
         async with asgi_client(frontend_app, peer_id=unique_id, origin=origin, follow_redirects=True) as web:
             if owner:
                 web.cookies.set("auth_token", owner.token)
-            issued = await _quick_session(web, origin, unique_id)
+            issued = await quick_session(web, origin, unique_id)
         assert issued.status_code == 200
         session = issued.json()
         token = get_token_service().validate_token(session["token"])
@@ -288,8 +220,9 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
         assert (session["remaining_units"], session["research_units"]) == ((None, None) if owner else (19, 5))
         headers = {"Authorization": f"Bearer {session['token']}", "Origin": origin}
         path = f"embed/{session['embed_id']}"
+        message["taskId"] = f"search-task-{unique_id}"
         payload = await a2a_send(flows_client, flow_id=path, message=message, auth_headers=headers)
-        _assert_completed(payload)
+        assert_completed(payload)
         activity = RouterOperation.objects.filter(company_id="system", user_id=token.user_id, endpoint="rerank")
         operations = await activity.all()
         assert operations and all(
@@ -298,6 +231,10 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
             for item in operations
         )
         calls_before_retry = len(await mock_llm_capture())
+        # The same visitor can recover from a lost SSE response without sending a second message.
+        assert payload["id"] == message["taskId"]
+        await assert_search_resume(flows_client, path, headers, payload)
+        assert len(await mock_llm_capture()) == calls_before_retry
         retry = await a2a_send_error(
             flows_client, flow_id=path, message=message, auth_headers={**headers, "Accept-Language": "ru"},
         )
@@ -308,16 +245,17 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
             user = await User.get(owner.user_id)
             assert user and user.active_company_id == owner.company_id and "system" not in user.companies
         else:
-            assert "уже запущен" in retry["message"]
+            assert isinstance(retry["message"], str) and "уже запущен" in retry["message"]
             english = await a2a_send_error(
                 flows_client, flow_id=path, message=message, auth_headers={**headers, "Accept-Language": "en"},
             )
-            assert english["code"] == retry["code"] and "already started" in english["message"]
+            assert english["code"] == retry["code"]
+            assert isinstance(english["message"], str) and "already started" in english["message"]
             assert len(await mock_llm_capture()) == calls_before_retry
     else:
         payload = await a2a_send(client, flow_id="public_search", message=message)
-    _assert_completed(payload)
-    search_artifact = json.loads(_task_response_text(payload))
+    assert_completed(payload)
+    search_artifact = json.loads(task_response_text(payload))
     assert search_artifact["kind"] == "public_search_serp"
     assert search_artifact["version"] == 1
     assert search_artifact["flow_id"] == "public_search"
@@ -381,7 +319,7 @@ async def test_public_search_resolves_followup_for_retrieval(
 ) -> None:
     _ = search_service, rag_service, rag_worker, inference_service, enable_serp_rerank
     marker = f"public_search_followup_{unique_id}"
-    query = await _ingest_runet_marker(rag_client, auth_headers_system, unique_id, marker)
+    query = await ingest_runet_marker(rag_client, auth_headers_system, unique_id, marker)
     clarification = "Где опубликован этот документ?"
     await mock_llm_redis([
         {"type": "text", "content": query},
@@ -393,8 +331,8 @@ async def test_public_search_resolves_followup_for_retrieval(
         message=text_message(context_id=f"followup-{unique_id}", text=clarification),
         metadata={"variables": {"search_history": [{"question": query, "answer": "SEARCH_FLOW_STREAM_OK"}]}},
     )
-    _assert_completed(followup)
-    artifact = json.loads(_task_response_text(followup))
+    assert_completed(followup)
+    artifact = json.loads(task_response_text(followup))
     assert artifact["query"] == clarification
     assert artifact["effective_query"] == query
     assert artifact["answer"] == "FOLLOWUP_OK [1]"
@@ -423,7 +361,7 @@ async def test_public_search_quick_streams_staged_preview_then_refined(
     # inference_service нужен для reranker в refine-стадии.
     _ = search_service, rag_service, rag_worker, inference_service, enable_serp_rerank
     marker = f"public_search_staged_marker_{unique_id}"
-    query = await _ingest_runet_marker(
+    query = await ingest_runet_marker(
         rag_client,
         auth_headers_system,
         unique_id,
@@ -495,8 +433,8 @@ def test_quick_disables_reasoning_for_every_llm_step() -> None:
     quick = branch_nodes(base, BranchConfig.model_validate(bundle["branches"]["quick"]))
     deep = branch_nodes(base, BranchConfig.model_validate(bundle["branches"]["deep"]))
     for branch in (quick, deep):
-        assert {node["node_type"] for node in branch.values()} == {"mcp", "llm_node"}
-        assert {node["tool_name"] for node in branch.values() if node["node_type"] == "mcp"} == {
+        assert {str(node["node_type"]) for node in branch.values()} == {"mcp", "llm_node"}
+        assert {str(node["tool_name"]) for node in branch.values() if node["node_type"] == "mcp"} == {
             "prepare_search_inputs", "build_search_query", "meta_web_search", "refine_serp",
             "prepare_search_prompt", "build_search_artifact",
         }
@@ -588,7 +526,7 @@ async def test_public_search_with_file_reads_file_before_search(
             if entry == "customer-upload":
                 owner = await seed_principal(frontend_di, unique_id=unique_id, roles=["owner"])
                 web.cookies.set("auth_token", owner.token)
-            issued = await _quick_session(web, origin, unique_id)
+            issued = await quick_session(web, origin, unique_id)
             assert issued.status_code == 200
             session = issued.json()
             headers.update({"Authorization": f"Bearer {session['token']}", "Origin": origin})
@@ -685,8 +623,8 @@ async def test_public_search_source_branch_calls_browser_tool_without_builtin_by
         message=text_message(context_id=f'source-ai-{unique_id}', text='AI по источнику https://example.com/source-ai'),
         branch_id='source',
     )
-    _assert_completed(payload)
-    response_text = _task_response_text(payload)
+    assert_completed(payload)
+    response_text = task_response_text(payload)
     assert "SOURCE_AI_OK" in response_text
     assert "Capability is not declared in manifest" not in response_text
     assert "tools.call_builtin" not in response_text
@@ -753,8 +691,8 @@ async def test_public_search_runet_empty_index_honest(
         message=text_message(context_id=f'empty-runet-{unique_id}', text=query),
         metadata={'variables': {'search_providers': [f'index:{search_index_id}']}},
     )
-    _assert_completed(payload)
-    search_artifact = json.loads(_task_response_text(payload))
+    assert_completed(payload)
+    search_artifact = json.loads(task_response_text(payload))
     assert search_artifact["results"] == []
     assert search_artifact["providers"]["index"]["ok"] is False
     assert search_artifact["providers"]["index"]["error"] == "index returned no results"
@@ -790,7 +728,7 @@ async def test_public_search_research_branch_runs_agentic_loop(
     assert "web_search" in builtin_tool_ids()
 
     marker = f"public_search_research_marker_{unique_id}"
-    query = await _ingest_runet_marker(
+    query = await ingest_runet_marker(
         rag_client,
         auth_headers_system,
         unique_id,
@@ -829,8 +767,8 @@ async def test_public_search_research_branch_runs_agentic_loop(
         metadata={'variables': {'search_providers': ['runet']}},
         branch_id='research',
     )
-    _assert_completed(payload)
-    artifact = json.loads(_task_response_text(payload))
+    assert_completed(payload)
+    artifact = json.loads(task_response_text(payload))
     assert artifact["kind"] == "public_search_research_report"
     assert artifact["version"] == 1
     assert artifact["flow_id"] == "public_search"
@@ -867,7 +805,7 @@ async def test_web_search_builtin_returns_runet_results(
 ) -> None:
     _ = search_service, rag_service, rag_worker, inference_service, search_system_context
     marker = f"public_search_web_search_marker_{unique_id}"
-    query = await _ingest_runet_marker(
+    query = await ingest_runet_marker(
         rag_client,
         auth_headers_system,
         unique_id,
@@ -917,7 +855,7 @@ async def test_public_search_research_branch_streams_ui_events(
 ) -> None:
     _ = search_service, rag_service, rag_worker, inference_service
     marker = f"public_search_research_stream_marker_{unique_id}"
-    query = await _ingest_runet_marker(
+    query = await ingest_runet_marker(
         rag_client,
         auth_headers_system,
         unique_id,
@@ -1006,13 +944,13 @@ async def test_public_search_research_branch_runs_second_search_wave(
     _ = search_service, rag_service, rag_worker, inference_service
     marker_a = f"public_search_research_wave_a_{unique_id}"
     marker_b = f"public_search_research_wave_b_{unique_id}"
-    query_a = await _ingest_runet_marker(
+    query_a = await ingest_runet_marker(
         rag_client,
         auth_headers_system,
         f"{unique_id}-a",
         marker_a,
     )
-    gap_query = await _ingest_runet_marker(
+    gap_query = await ingest_runet_marker(
         rag_client,
         auth_headers_system,
         f"{unique_id}-b",

@@ -580,8 +580,28 @@ async def test_debug_saved_tool_from_llm_node(
         assert "program_id" not in ask and "builtin" not in ask
         await flows_open_editor(page, flows_ui, flow_id)
         reopened = await flows_open_node_editor(page, "echo")
+        await flows_llm_add_named_tool_from_library(page, "ask_user")
+        await expect(reopened.locator('flows-tool-list [data-tool-id="ask_user_2"]')).to_be_visible()
         await reopened.locator('flows-tool-list [data-tool-id="ask_user"] .edit').first.click()
         await expect(content).to_contain_text('tools.call("ask_user", **args)')
+        local = 'async def run(args, state):\n    return {"question": args["question"].strip()}\n'
+        await content.click()
+        await page.keyboard.press("ControlOrMeta+a")
+        await page.keyboard.insert_text(local)
+        await flows_click_platform_button(modal, "Сохранить", "Save")
+        await expect(modal).to_have_count(0)
+        await flows_publish_editor(page)
+        updated = require_json_object(await flows_api_get_flow(flows_ui.origin, auth_token_system, flow_id))
+        latest = require_json_object(require_json_object(updated["nodes"])["echo"])
+        kept, changed, copy = [require_json_object(t) for t in require_json_array(latest["tools"])]
+        assert kept["code"] == edited
+        assert changed["tool_id"] == "ask_user" and changed["code"] == local and changed.get("program_id")
+        assert copy["tool_id"] == "ask_user_2" and copy["code"] == ask["code"] and "program_id" not in copy
+        assert copy["parameters_schema"] == changed["parameters_schema"] == ask["parameters_schema"]
+        await flows_open_editor(page, flows_ui, flow_id)
+        final_panel = await flows_open_node_editor(page, "echo")
+        await final_panel.locator('flows-tool-list [data-tool-id="ask_user"] .edit').first.click()
+        await expect(content).to_contain_text('args["question"].strip()')
     finally:
         try:
             stop = editor.locator('[data-debug="stop"]')

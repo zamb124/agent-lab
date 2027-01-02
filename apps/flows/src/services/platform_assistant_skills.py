@@ -92,20 +92,17 @@ PLATFORM_ASSISTANT_SEED_SKILL_IDS: tuple[str, ...] = (
 async def seed_platform_assistant_skills(
     files_service: FilesService,
     company_id: str,
-    *,
-    missing_only: bool = False,
 ) -> int:
-    """Provision the catalog. Creating an assistant must preserve company customizations."""
+    """Install missing skills once and return the number created under the company lock."""
     if not _SEED_ROOT.is_dir():
         raise FileNotFoundError(f"Agent skills seed root missing: {_SEED_ROOT}")
 
     seeded = 0
     async with AgentSkill.seed_catalog(company_id, PLATFORM_ASSISTANT_SEED_SKILL_IDS) as installed:
         for skill_id in PLATFORM_ASSISTANT_SEED_SKILL_IDS:
-            existing = installed.get(skill_id)
-            if missing_only and existing is not None:
+            if skill_id in installed:
                 continue
-            await install_platform_skill(files_service, skill_id, existing)
+            await install_platform_skill(files_service, skill_id, None)
             seeded += 1
 
     logger.info(
@@ -116,6 +113,14 @@ async def seed_platform_assistant_skills(
     return seeded
 
 
+def read_platform_skill(directory: Path) -> AgentSkill:
+    """Parse the same named skill for installation and for deployment comparisons."""
+    skill = parse_skill_md((directory / "SKILL.md").read_text(encoding="utf-8"))
+    if skill.agent_skill_id != directory.name:
+        raise ValueError(f"Skill {skill.agent_skill_id} does not match directory {directory.name}")
+    return skill
+
+
 async def install_platform_skill(
     files_service: FilesService, skill_id: str, existing: AgentSkill | None,
 ) -> None:
@@ -123,9 +128,7 @@ async def install_platform_skill(
     if skill_id not in PLATFORM_ASSISTANT_SEED_SKILL_IDS:
         raise ValueError("Unknown platform skill")
     skill_dir = _SEED_ROOT / skill_id
-    skill = parse_skill_md((skill_dir / "SKILL.md").read_text(encoding="utf-8"))
-    if skill.agent_skill_id != skill_id:
-        raise ValueError(f"Skill {skill.agent_skill_id} does not match directory {skill_id}")
+    skill = read_platform_skill(skill_dir)
     skill.references = await _resolve_reference_files(
         files_service,
         skill_dir / "references",
@@ -177,5 +180,6 @@ __all__ = [
     "LARA_PLATFORM_SKILL_ROOTS",
     "PLATFORM_ASSISTANT_SEED_SKILL_IDS",
     "install_platform_skill",
+    "read_platform_skill",
     "seed_platform_assistant_skills",
 ]

@@ -3,6 +3,7 @@ from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
+import pytest
 from httpx2 import AsyncClient
 from pydantic import SecretStr
 
@@ -18,10 +19,13 @@ from core.config.models import (
     ProxyConfig,
 )
 from core.models.api_key import ApiKeyRecord
+from core.models.billing_resource_price import BillingResourcePrice
 from core.models.router_key import ROUTER_SCOPE, RouterKeyPolicy
 from core.types import JsonObject
 from core.utils.time import format_instant, utcnow
+from scripts.testing.router_console import project_pair
 from tests.fixtures.auth import Principal
+from tests.fixtures.financial import post_test_movement
 from tests.fixtures.router_identity import active_router_key
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 
@@ -97,3 +101,23 @@ async def application_identity(access: RouterApplicationAccess, secret: str) -> 
         record.company_id, {record.created_by}, admin_id=record.created_by,
     )
     return ApplicationIdentity(record, False, grants)
+
+
+async def publish_application(
+    principal: Principal, di: FrontendDi, control: RouterControl, origin: str, mode: str,
+    release: str, http: AsyncClient, patch: pytest.MonkeyPatch,
+) -> tuple[RouterApplicationAccess, ApiKeyRecord, str]:
+    own, paid = project_pair(principal.company_id, principal.user_id, origin + "/v1")
+    if mode == "byok":
+        await attach_chat_provider(http, principal.headers, own)
+        target = own
+    else:
+        _ = await post_test_movement(principal.company_id, 10)
+        await BillingResourcePrice.replace_catalog(principal.company_id, {"llm": {"*": 0.001}})
+        target = paid
+    access = application_access(target, di, control)
+    access.catalog_revision = release
+    patch.setattr(di.router_http, "access", access)
+    key, secret = await seed_application_key(principal.headers, {**policy(mode), "project_id": target.project_id})
+    await access.publish_catalog(key.key_id)
+    return access, key, secret

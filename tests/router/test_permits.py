@@ -1,5 +1,6 @@
 """Requests through the compiled gateway. There is deliberately no authorization service."""
 
+import asyncio
 import base64
 import time
 from pathlib import Path
@@ -14,6 +15,7 @@ from linnex_native import inference_digest
 from pydantic import SecretStr
 from starlette.datastructures import Headers
 
+from core.ai.inference import PREFIX, router_root
 from core.ai.inference_contracts import (
     WARMUP_PREFIX,
     Intent,
@@ -21,12 +23,15 @@ from core.ai.inference_contracts import (
     dimension_probe,
     json_body,
 )
+from core.ai.platform_config import require_ai_platform
+from core.ai.providers import PROVIDER_INFERENCE
 from core.ai.router_flow import FlowTurn, ProxyScope, ProxyTurn, RouterTurn
 from core.capabilities.tokens import issue_execution_token, sign_claims, verify_execution_claims
 from core.config import get_settings
 from core.config.models import InferenceInfraConfig
 from core.errors.boundary import PlatformAccessDeniedError
 from core.secrets.signing import generate_keypair, private_key, public_key
+from core.types import parse_json_object
 from tests.fixtures.emulators import serve_http
 from tests.fixtures.test_database_env import (
     TEST_PERMIT_PUBLIC,
@@ -35,6 +40,41 @@ from tests.fixtures.test_database_env import (
     TEST_WARMUP_PRIVATE,
 )
 from tests.router.client import running_router
+
+
+@pytest.mark.parametrize("dedicated", [False, True])
+@pytest.mark.parametrize("local", [False, True])
+def test_signed_turn_pins_external_and_local_destinations(
+    monkeypatch: pytest.MonkeyPatch, dedicated: bool, local: bool,
+) -> None:
+    common, external = "http://router:8030", "http://router-turns:8030"
+    isolated = "http://router-local:8030"
+    # The worker reads its own settings. The chat client uses the configuration bound at startup.
+    servers = (get_settings().server, require_ai_platform().server)
+    for server in servers:
+        monkeypatch.setattr(server, "router_service_url", common)
+        monkeypatch.setattr(server, "router_turns_url", external + "/" if dedicated else None)
+        monkeypatch.setattr(server, "router_local_url", isolated + "/" if local else None)
+    destination = isolated if local else common
+    assert router_root() == destination + PREFIX
+    for purpose in ("balance", "free_limits", "probe", "discovery"):
+        destination_url = (external if dedicated else common) + PREFIX
+        assert router_root("openai", purpose=purpose) == destination_url
+    for purpose in ("discovery", "probe", "cache"):
+        assert router_root(PROVIDER_INFERENCE, purpose=purpose) == destination + PREFIX
+    assert router_root(purpose="warmup") == common + PREFIX
+    assert router_root("openai") == router_root("openai", purpose="cache") == (external if dedicated else common) + PREFIX
+    turn = ProxyTurn.for_request(
+        company_id="test", user_id="test", request_id="first",
+        scope=ProxyScope(kind="execution", namespace="test", resource_id="job"),
+    )
+    for server in servers:
+        monkeypatch.setattr(server, "router_turns_url", None)
+        monkeypatch.setattr(server, "router_local_url", None)
+    expected = (external if dedicated else common) + "/v1"
+    assert turn.url == expected
+    assert turn.chat_url("openai") == expected + "/chat/completions"
+    assert turn.chat_url(PROVIDER_INFERENCE) == destination + "/v1/chat/completions"
 
 
 @pytest.mark.parametrize("proxy", [True, False])
@@ -257,6 +297,52 @@ async def test_bootstrap_without_control(router_executable: Path, unused_tcp_por
                 })
                 assert await post("embeddings", body, issue_execution_token(paid)) == 503
                 assert calls == ["inference"] and len(permits) == 3
+
+
+@pytest.mark.parametrize("expired", [False, True], ids=["unusable-permit", "late-grant"])
+async def test_bound_but_unsent_admission_releases_its_hold(
+    router_executable: Path, unused_tcp_port: int, expired: bool,
+) -> None:
+    from fastapi.responses import JSONResponse
+
+    app = FastAPI()
+    mime = "application/json"
+    body = json_body({"model": "text", "input": "test"})
+    operation = uuid4()
+    calls: list[str] = []
+    outcomes: list[object] = []
+
+    @app.post("/{path:path}")
+    async def control(path: str, request: Request) -> Response:
+        calls.append(path)
+        if path == "control/inference":
+            if expired:
+                await asyncio.sleep(max(0, deadline - time.time()) + 0.05)
+            return JSONResponse({
+                "attempt": operation.hex, "operation_id": str(operation),
+                "local": {"generation": "new", "revision": "rev" if expired else ""},
+            })
+        if path == "control/finish":
+            outcomes.append(parse_json_object(await request.body()))
+            return JSONResponse({"operation_id": str(operation), "recorded": True})
+        return Response(status_code=500)
+
+    async with serve_http(app, unused_tcp_port) as origin:
+        async with running_router(router_executable, origin + "/control", replica=origin) as (url, _):
+            async with httpx2.AsyncClient(base_url=url.removesuffix("/v1"), trust_env=False) as client:
+                deadline = int(time.time()) + (3 if expired else 30)
+                intent = Intent(
+                    audience="router.inference", company="tenant", principal="member", purpose="execute", units=1,
+                    exp=deadline, attempt=operation.hex, digest=inference_digest(mime, body),
+                    method="embeddings", model="text", provider="inference", byok=False,
+                )
+                response = await client.post("/internal/inference/v1/embeddings", content=body, headers={
+                    "content-type": mime, "authorization": "Bearer " + issue_execution_token(intent),
+                })
+                assert response.status_code == 503
+                assert response.headers["x-request-id"] == str(operation)
+                assert calls == ["control/inference", "control/finish"]
+                assert outcomes == [{"operation_id": str(operation), "outcome": "rejected", "usage": None}]
 
 
 @pytest.mark.parametrize("local", [True, False])

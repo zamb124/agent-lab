@@ -31,7 +31,8 @@ import {
 } from '@platform/lib/events/index.js';
 import { buildEntityQuery } from '../../_helpers/entity-query.js';
 import { namespaceNamePattern } from '../../_helpers/namespace-name.js';
-import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { isPlainRecord, isPlatformEventType } from '@platform/lib/events/payload.js';
+import { NETWORKLE_CATALOG_CHANGED } from '../types.js';
 import type { EntityResponse } from '@platform/lib/events/wire/networkle.gen.js';
 
 const ENTITY_NAME_MAX = 256;
@@ -112,7 +113,9 @@ export const entityCardOp = createAsyncOp({
     commandType: 'networkle/entities/card_requested',
     restMirror: { method: 'GET', path: '/networkle/api/v1/entities/:entity_id/card' },
     extraEffect: async (event, ctx) => {
-        if (!RELATIONSHIP_CHANGED_EVENTS.has(event.type)) {
+        const relationshipsChanged = isPlatformEventType(event, NETWORKLE_CATALOG_CHANGED)
+            && event.payload.collection === 'relationships';
+        if (!relationshipsChanged && !RELATIONSHIP_CHANGED_EVENTS.has(event.type)) {
             return false;
         }
         rerunLastRequest(ctx, entityCardOp);
@@ -151,6 +154,16 @@ export const entitiesListResource = createCursorList<EntityResponse>({
         403: 'forbidden',
     },
     errorToastKey: 'networkle:toast.entities_list.failed',
+    extraEffect(event, ctx) {
+        if (!isPlatformEventType(event, NETWORKLE_CATALOG_CHANGED) || event.payload.collection !== 'entities') return;
+        // The push intentionally omits private records. Reissue only an existing, permission-checked query.
+        const state = ctx.getState();
+        if (!isPlainRecord(state)) return;
+        const list = entitiesListResource.selectors.slice(state);
+        if (!list.lastRequestId) return;
+        const limit = Math.min(1000, Math.max(entitiesListResource.pageSize, list.items.length + 1));
+        ctx.dispatch(entitiesListResource.events.LOAD_REQUESTED, { filters: list.filters, limit });
+    },
     extraReducer: (state, event) => {
         const saved = opSucceededResult(event, entityUpdateOp);
         if (saved && state.items.some(item => item.entity_id === saved.entity_id)) {

@@ -7,15 +7,23 @@
  *   POST /{suggest_id}/dismiss → NetworkleSuggest
  */
 
-import { createAsyncOp } from '@platform/lib/events/index.js';
-import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { createAsyncOp, rerunLastRequest } from '@platform/lib/events/index.js';
+import { isPlainRecord, isPlatformEventType } from '@platform/lib/events/payload.js';
+import { NETWORKLE_CATALOG_CHANGED } from '../types.js';
 
 export const suggestsListOp = createAsyncOp({
     name: 'networkle/suggests_list',
+    latestResultOnly: true,
     silent: true,
     transport: 'ws',
     wsTimeoutMs: 8_000,
     commandType: 'networkle/suggests/list_requested',
+    extraEffect(event, ctx) {
+        if (!isPlatformEventType(event, NETWORKLE_CATALOG_CHANGED) || event.payload.collection !== 'suggests') return;
+        const state = ctx.getState();
+        if (!isPlainRecord(state) || suggestResolveOp.selectors.busy(state) || suggestDismissOp.selectors.busy(state)) return;
+        rerunLastRequest(ctx, suggestsListOp);
+    },
     restMirror: { method: 'GET', path: '/networkle/api/v1/namespaces/:namespace/suggests' },
     extraReducer: (state, event) => {
         if (

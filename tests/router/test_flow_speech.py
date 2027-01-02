@@ -89,12 +89,13 @@ from tests.fixtures.test_database_env import (
     TEST_WARMUP_PRIVATE,
 )
 from tests.flows.fixtures.state import workflow_state
-from tests.router.client import running_router
+from tests.router.client import inference_router, running_router
 
 
 @pytest.mark.inference_cpu
 @pytest.mark.timeout(90)
 async def test_flow_voice_execution(
+    inference_dsn: str | None,
     di: FlowsDi,
     frontend_di: FrontendDi,
     router_executable: Path,
@@ -273,10 +274,7 @@ async def test_flow_voice_execution(
                 **changes,
             }
         )
-        with (
-            patch("apps.flows.src.services.flow_write_service.sync_flow_employee"),
-            patch("apps.flows.src.services.flow_write_service.publish_event_to_user"),
-        ):
+        with patch("apps.flows.src.services.flow_write_service.sync_flow_employee"):
             return await op_flows_update(payload, user=user, di=di)
 
     async def query(flow_id, branch):
@@ -293,7 +291,7 @@ async def test_flow_voice_execution(
             patch.object(LocalSTTEngine, "transcribe_batch", side_effect=recognize),
             patch.object(LocalTTSEngine, "synthesize", side_effect=speak),
         ):
-            async with runtime.serving(), running_router(router_executable, origin + "/control", replica=origin) as (
+            async with runtime.serving(), inference_router(router_executable, origin, access, inference_dsn) as (
                 url,
                 process,
             ):
@@ -732,8 +730,16 @@ async def _exercise_code_actions(
 
 
 @pytest.fixture
+def snapshot_access(control: RouterControl, authz_service: AuthzService) -> RouterApplicationAccess:
+    deployment = RouterDeployment(
+        service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference",
+    )
+    return RouterApplicationAccess(authz_service, control, deployment, get_settings().llm, ProxyConfig())
+
+
+@pytest.fixture
 async def snapshot_company(
-    emulator_server: EmulatorServer, control: RouterControl, system_user_id: str, authz_service: AuthzService,
+    emulator_server: EmulatorServer, snapshot_access: RouterApplicationAccess, system_user_id: str, authz_service: AuthzService,
 ) -> AsyncIterator[str]:
     cid = (await admission(system_user_id)).company_id
     company, user = await Company.get(cid), await User.get(system_user_id)
@@ -743,12 +749,9 @@ async def snapshot_company(
         "stt": {"inference": 0.0}, "tts": {"inference": 0.001}, "vad": {"inference": 0.0},
         "embedding": {"*": 0.0}, "rerank": {"*": 0.0},
     })
-    settings = get_settings()
-    deployment = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference")
-    access = RouterApplicationAccess(authz_service, control, deployment, settings.llm, ProxyConfig())
     app = emulator_server.app
     start = len(app.router.routes)
-    app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
+    app.add_api_route("/control/{action}", RouterControlHttp(snapshot_access).handle, methods=["POST"])
     token = set_context(Context(user=user, active_company=company, channel="test"))
     try:
         yield cid
@@ -844,6 +847,7 @@ async def _retrieval_snapshot(
 @pytest.mark.slow
 @pytest.mark.timeout(720)
 async def test_router_speech_snapshots(
+    snapshot_access: RouterApplicationAccess, inference_dsn: str | None,
     live_speech_ready, live_vad_model: str, live_stack: LiveStack, snapshot_company: str,
     router_executable: Path, emulator_server: EmulatorServer, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -862,7 +866,7 @@ async def test_router_speech_snapshots(
         return events
 
     settings = get_settings()
-    async with running_router(router_executable, emulator_server.origin + "/control", replica=replica) as (url, _):
+    async with inference_router(router_executable, emulator_server.origin, snapshot_access, inference_dsn, replica=replica) as (url, _):
         monkeypatch.setattr(settings.server, "router_service_url", url.removesuffix("/v1"))
         placed: dict[str, InferenceModel] = {}
         stt_entry, tts_entry = live_speech_ready

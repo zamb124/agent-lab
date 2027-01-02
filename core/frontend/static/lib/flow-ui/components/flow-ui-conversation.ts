@@ -1,3 +1,5 @@
+import { changeHighlight } from '../../platform-element/change-highlight.js';
+import { changeStyles } from '../../styles/shared/records.styles.js';
 import { observeStreamRender } from '../../a2a/render-timing.js';
 /**
  * Блок ``conversation``: лента ходов (Task → ход) и композер. Читает store хоста и подписывается
@@ -92,7 +94,7 @@ export class FlowUIConversation extends LitElement {
         _dropActive: { state: true },
     };
 
-    static override styles = [blockStyles, composerFieldStyles, conversationStyles, chatModelStyles];
+    static override styles = [blockStyles, composerFieldStyles, conversationStyles, chatModelStyles, changeStyles];
 
     constructor() {
         super();
@@ -415,7 +417,11 @@ export class FlowUIConversation extends LitElement {
 
     private _turn(turn: ConversationTurn, previous: ConversationTurn['author']) {
         const host = this.host;
-        const cards = turn.cards.length > 0 && host ? html`<div class="cards">${renderBlocks(turn.cards, { ...host.blockContext(), state: host.store.taskState(turn.taskId) })}</div>` : nothing;
+        const files = turn.cards.filter(card => card.type === 'file_card' || card.type === 'file_list');
+        const cards = changeHighlight(turn.taskId, JSON.stringify(files), changed =>
+            turn.cards.length && host ? html`<div class="cards" ?data-remote-change=${changed && files.length > 0}>
+                ${renderBlocks(turn.cards, { ...host.blockContext(), state: host.store.taskState(turn.taskId) })}
+            </div>` : html``);
         const live = !turn.settled && turn.interrupt === null;
         const reasoning = reasoningActivity(turn.reasoning, this._locale);
         const items = reasoning ? [...turn.activity, reasoning] : turn.activity;

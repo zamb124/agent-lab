@@ -122,6 +122,27 @@ async def test_lara_node_change_requires_review(
         _ = await page.screenshot(path=tmp_path / f"{prefix}-review.png", animations="disabled")
         observe(request, "browser", "flows_get_node", f"{prefix}-review")
         assert await saved_node() == before
+
+        async def repeat_proposal() -> None:
+            await seed_editor(mock_llm_redis, flow_id, node_id, patch)
+            await flows_chat_send_message(page, question, chat_selector=chat)
+            await expect(review).to_be_visible(timeout=55_000)
+            await expect(panel.locator(".cm-lara-removed").first).to_contain_text("unpublished")
+            await expect(panel.locator(".cm-lara-addition").first).to_contain_text("ready")
+            await expect(review.locator('[data-action="apply"] button')).to_be_enabled()
+            assert await saved_node() == before
+
+        if kind == "code" and not unpublished:
+            await review.locator('[data-action="reject"] button').click()
+            _ = await flows_chat_wait_reply(conversation, "Проверьте изменение.", timeout=20_000)
+            await expect(panel.locator(".toolbar-start-wrap")).to_be_visible()
+            await expect(panel.locator("platform-draft-review[active], .draft-feedback, .cm-lara-line")).to_have_count(0)
+            await expect((await flows_code_editor_content(page)).locator(".cm-line")).to_have_text(draft_code.splitlines())
+            await expect(conversation.locator('.fu-chip[data-kind="tool"][data-status="rejected"]')).to_have_count(1)
+            assert await saved_node() == before
+            _ = await page.screenshot(path=tmp_path / "lara-node-code-declined.png", animations="disabled")
+            observe(request, "declined", "flows_patch_node", "lara-node-code-declined")
+            await repeat_proposal()
         await review.locator('[data-action="apply"] button').click()
         _ = await flows_chat_wait_reply(conversation, "Проверьте изменение.", timeout=20_000)
         await expect(review).to_have_count(0)
@@ -144,16 +165,26 @@ async def test_lara_node_change_requires_review(
         _ = await page.screenshot(path=tmp_path / f"{prefix}-applied.png", animations="disabled")
         observe(request, "browser", "flows_patch_node", f"{prefix}-applied")
         observe(request, "accepted", "flows_patch_node", f"{prefix}-applied")
-        if unpublished:
+        if kind == "code":
             await feedback.get_by_role("button").click()
             content = await flows_code_editor_content(page)
             await expect(content).to_contain_text("unpublished")
             await expect(content.locator(".cm-lara-line")).to_have_count(0)
             await expect(highlight).to_have_count(0)
             await expect(feedback).to_have_count(0)
-            assert await saved_node() is None
-            _ = await page.screenshot(path=tmp_path / "lara-node-undo.png", animations="disabled")
-            return
+            assert await saved_node() == before
+            await expect(panel.locator(".toolbar-start-wrap")).to_be_visible()
+            await expect(content.locator(".cm-line")).to_have_text(draft_code.splitlines())
+            undo = "lara-node-undo" if unpublished else "lara-node-code-restored"
+            _ = await page.screenshot(path=tmp_path / f"{undo}.png", animations="disabled")
+            observe(request, "undo", "flows_patch_node", undo)
+            if unpublished:
+                return
+            await repeat_proposal()
+            await review.locator('[data-action="apply"] button').click()
+            _ = await flows_chat_wait_reply(conversation, "Проверьте изменение.", timeout=20_000)
+            await expect(content.locator(".cm-lara-line").first).to_contain_text("ready")
+            await expect(review).to_have_count(0)
         assert await saved_node() == before
         await flows_publish_editor(page)
         saved = await saved_node()
@@ -162,8 +193,13 @@ async def test_lara_node_change_requires_review(
             assert saved["program_id"] and (before is None or saved["program_id"] != before["program_id"])
             await flows_open_editor(page, flows_ui, flow_id)
             _ = await flows_open_node_editor(page, node_id)
-            await expect(await flows_code_editor_content(page)).to_contain_text("ready")
+            reopened = await flows_code_editor_content(page)
+            await expect(reopened).to_contain_text("ready")
+            await expect(reopened.locator(".cm-lara-line")).to_have_count(0)
+            await expect(panel.locator(".editor-header.proposal")).to_have_count(0)
             _ = await page.screenshot(path=tmp_path / "lara-node-reopened.png", animations="disabled")
+            observe(request, "highlight", "flows_patch_node", "lara-node-applied")
+            observe(request, "reopened", "flows_patch_node", "lara-node-reopened")
     finally:
         for graph_id in reversed(created):
             await flows_api_delete_flow(flows_ui.origin, auth_token_system, graph_id)

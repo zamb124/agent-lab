@@ -197,6 +197,15 @@ async function readRpcResponse(response: Response, signal?: AbortSignal | null):
     return parsed;
 }
 
+export function waitForA2aRetry(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+        signal.throwIfAborted();
+        const timer = setTimeout(() => { signal.removeEventListener('abort', cancel); resolve(); }, ms);
+        function cancel() { clearTimeout(timer); reject(signal.reason); }
+        signal.addEventListener('abort', cancel, { once: true });
+    });
+}
+
 export async function consumeA2AStream(
     options: A2aRequestOptions,
     onFrame: (frame: unknown) => void,

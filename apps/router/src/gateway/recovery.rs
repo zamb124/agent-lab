@@ -16,7 +16,7 @@ use std::{
 };
 use tokio::{
     sync::Semaphore,
-    time::{sleep, timeout},
+    time::{Instant, sleep, timeout},
 };
 use zeroize::Zeroizing;
 pub(super) enum Stored {
@@ -31,6 +31,7 @@ const ACCESS: &str = "
        AND has_function_privilege('public.router_finish_byok(text,text,text)','EXECUTE')
        AND has_function_privilege('public.router_finish_published(text,text,text,text)','EXECUTE')
        AND has_function_privilege('public.router_claim_batch(boolean)','EXECUTE')
+       AND has_function_privilege('public.router_review_pending()','EXECUTE')
        AND NOT has_function_privilege('public.router_add_usage(public.router_operations,text,text,jsonb,jsonb)','EXECUTE')
        AND has_function_privilege('public.router_defer_receipt(text,text,integer)','EXECUTE')
        AND has_function_privilege('public.router_claim_receipts()','EXECUTE')
@@ -126,6 +127,10 @@ impl Recovery {
         }))
     }
 
+    pub(super) async fn prepare_delivery(&self) -> Result<(), ()> {
+        self.direct.prepare(&self.database).await
+    }
+
     pub(super) fn ready(&self) -> bool {
         self.healthy.load(Ordering::Acquire)
     }
@@ -155,10 +160,9 @@ impl Recovery {
                 (&amount, Type::TEXT),
             ];
             let row = session
-                .client
-                .query_typed_one("SELECT public.router_finish_published($1,$2,$3,$4)", &input)
-                .await
-                .map_err(|_| ())?;
+                .query_optional("SELECT public.router_finish_published($1,$2,$3,$4)", &input)
+                .await?
+                .ok_or(())?;
             row.try_get::<_, bool>(0).map_err(|_| ())
         };
         match timeout(budget, send).await {
@@ -256,6 +260,18 @@ impl Recovery {
         }
     }
 
+    async fn review_pending(&self) -> Result<bool, ()> {
+        self.worker
+            .acquire(&self.database)
+            .await?
+            .client
+            .query_one("SELECT public.router_review_pending()", &[])
+            .await
+            .map_err(|_| ())?
+            .try_get(0)
+            .map_err(|_| ())
+    }
+
     async fn claim(&self, published_only: bool) -> Result<Vec<tokio_postgres::Row>, ()> {
         let client = self.worker.acquire(&self.database).await?;
         client
@@ -274,8 +290,10 @@ pub(super) async fn run(gateway: Shared) {
         return;
     };
     let stopping = &gateway.drain.stopping;
+    let published_only = gateway.control.is_none();
+    let mut next_review = Instant::now();
     while !stopping.is_cancelled() {
-        let result = timeout(LIMIT, store.claim(gateway.control.is_none())).await;
+        let result = timeout(LIMIT, store.claim(published_only)).await;
         store
             .healthy
             .store(matches!(result, Ok(Ok(_))), Ordering::Release);
@@ -297,6 +315,25 @@ pub(super) async fn run(gateway: Shared) {
                 Duration::from_secs(5)
             }
         };
+        // Monitor the durable queue even while the System ticket worker is offline.
+        // Do this after replay, outside the admission and settlement lanes.
+        if published_only
+            && store.ready()
+            && Instant::now() >= next_review
+            && !stopping.is_cancelled()
+        {
+            match timeout(LIMIT, store.review_pending()).await {
+                Ok(Ok(waiting)) => {
+                    gateway.metrics.review_waiting.set(i64::from(waiting));
+                    next_review = Instant::now() + Duration::from_secs(30);
+                }
+                _ => {
+                    store.worker.discard();
+                    gateway.metrics.recovery_errors.inc();
+                    next_review = Instant::now() + Duration::from_secs(5);
+                }
+            }
+        }
         tokio::select! {
             _ = stopping.cancelled() => break,
             _ = sleep(delay) => {}

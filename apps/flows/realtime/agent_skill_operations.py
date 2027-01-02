@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from apps.flows.di import Di
 from apps.flows.realtime.operations import (
-    company_scope,
     require_company_member,
+    require_selected_tools,
 )
 from apps.flows.src.models.agent_skill import (
     AgentSkill,
@@ -19,15 +19,14 @@ from apps.flows.src.models.agent_skill import (
 )
 from apps.flows.src.models.tool_reference import ToolReference
 from apps.flows.src.services.platform_assistant_skills import (
+    PLATFORM_ASSISTANT_SEED_SKILL_IDS,
     seed_platform_assistant_skills,
 )
-from core.authz.errors import AuthzDenied
 from core.models.identity_models import User
 from core.pagination import OffsetPage
 from core.websocket import (
     EmptyPayload,
     raise_conflict,
-    raise_forbidden,
     raise_invalid,
     raise_not_found,
 )
@@ -69,14 +68,7 @@ async def op_flows_agent_skills_item(
 
 async def _resolve_skill_tools(refs: list[ToolReference], di: Di) -> None:
     """Authorize only new selections. Reopening a saved copy never requires library access."""
-    selected = await AgentSkill.resolve_tool_refs(refs)
-    if selected:
-        scope = company_scope()
-        visible = await di.flow_access_service.filter_viewable_tool_ids(
-            sorted(selected), user_id=scope.user_id, company_id=scope.company_id,
-        )
-        if selected.difference(visible):
-            raise_forbidden(AuthzDenied("Tool unavailable"))
+    await require_selected_tools(di, await AgentSkill.resolve_tool_refs(refs))
 
 
 async def op_flows_agent_skills_create(
@@ -156,8 +148,6 @@ async def op_flows_agent_skills_ensure_seed(
     _ = payload
     _ = user
     scope = await require_company_member(di)
-    seeded = await seed_platform_assistant_skills(
-        di.files_service,
-        scope.company_id,
-    )
-    return AgentSkillEnsureSeedResponse(seeded=seeded)
+    _ = await seed_platform_assistant_skills(di.files_service, scope.company_id)
+    # The API reports the number guaranteed present after a successful transaction.
+    return AgentSkillEnsureSeedResponse(seeded=len(PLATFORM_ASSISTANT_SEED_SKILL_IDS))

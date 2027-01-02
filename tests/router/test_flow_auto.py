@@ -4,11 +4,11 @@ import asyncio
 import json
 import time
 from contextlib import AsyncExitStack
+from datetime import timedelta
 from pathlib import Path
 
 import httpx2
 import pytest
-from pydantic import SecretStr
 
 from apps.flows.config import get_settings as flow_settings
 from apps.flows.di import FlowsDi
@@ -20,34 +20,29 @@ from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_co
 from apps.flows.src.runtime.nodes import ReflectionNode, create_node
 from apps.flows.src.services.tool_tag_group_service import ToolTagGroupService
 from apps.frontend.di import FrontendDi
-from apps.frontend.services.router_catalog import refresh_catalogs
 from core.ai.company_settings import METADATA_KEY
 from core.ai.free_pool import (
-    PLATFORM_FREE_MODEL_SOURCE,
-    PlatformFreeModelRecord,
     PlatformFreeModelsCache,
     serialize_platform_free_models,
 )
-from core.ai.llm_config import router_connection_id
 from core.ai.platform_config import require_ai_platform
 from core.ai.providers import (
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
-    ZERO_PRICE_LLM_PROVIDER_SLUGS,
 )
 from core.ai.requirements import LLMSelection
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
-from core.ai.router_flow import ProxyScope, ProxyTurn
-from core.ai.router_routes import FlowPoolGrant, RouterDeployment
+from core.ai.router_flow import ProxyScope
+from core.ai.router_publication import RoutePublisher
+from core.ai.router_routes import FlowPoolGrant
 from core.ai.runtime import LLMRuntime
 from core.clients.llm.candidate_cooldown import CandidateCooldownStore
 from core.clients.llm.client import LLMClient
 from core.clients.llm.provider_runtime_status import LLMRuntimeStatusService
-from core.clients.llm.runtime import LLMClientFactory
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.config.llm_openai_compat import llm_provider_block
-from core.config.models import FreeProviderQuota, LLMConfig
+from core.config.models import FreeProviderQuota
 from core.context import reset_context, set_context
 from core.identity.system_bootstrap import build_system_admin_job_context
 from core.models.billing_models import UsageRecord
@@ -67,7 +62,6 @@ from tests.fixtures.llm_runtime import (
 from tests.fixtures.messages import text_message
 from tests.fixtures.platform_redis_stores import FreeCatalog
 from tests.fixtures.router_gateway import serve_router_control
-from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 from tests.flows.durable_runtime_harness import ensure_workflow_started, run_node
 from tests.flows.fixtures.llm_runner import make_llm_runner
 from tests.flows.fixtures.reflection import reflection_node_config
@@ -77,38 +71,9 @@ from tests.flows.llm_proxy._helpers import (
     execution_bearer,
     office_editor_bearer,
 )
-from tests.router.client import Router, published_identity, running_router
-
-
-async def _pool_factory(
-    pool: FlowPoolGrant, provider: str, origin: str, platform_free_cache_key: str, free_catalog: FreeCatalog, frontend_di: FrontendDi,
-    control: RouterControl, platform_redis_client: RedisClient, application_url: str, monkeypatch: pytest.MonkeyPatch,
-) -> LLMClientFactory:
-    deployment = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", flow_pools=[pool])
-    assert deployment.projects_for(pool.company_id, pool.user_id) == []
-    # Every catalog provider must work with only its own credentials.
-    llm = LLMConfig.model_validate({provider: {"api_key": "free-key", "base_url": origin + "/v1"}})
-    confirm_emulated_free(llm, provider)
-    platform = require_ai_platform()
-    monkeypatch.setattr(platform, "llm", llm)
-    monkeypatch.setattr(platform.server, "router_service_url", application_url.removesuffix("/v1"))
-    # The resolver and the admitting replica read the same isolated catalog.
-    settings = get_settings()
-    monkeypatch.setattr(settings, "llm", llm)
-    monkeypatch.setattr(settings.proxy, "router", control.egress.policy)
-    cache = PlatformFreeModelsCache(platform_redis_client, settings)
-    free = PlatformFreeModelRecord(
-        provider=provider, id="upstream", score=100, context_length=8192,
-        supported_parameters=("tools", "structured_outputs"), input_modalities=("text",), output_modalities=("text",),
-        free_reason="verified_zero_price" if provider in ZERO_PRICE_LLM_PROVIDER_SLUGS else "account_free_tier",
-    )
-    await free_catalog.seed(free)
-    assert await platform_redis_client.set(platform_free_cache_key, serialize_platform_free_models([free]), ttl=120)
-    access = RouterApplicationAccess(frontend_di.authz_service, control, deployment, llm, settings.proxy, cache)
-    monkeypatch.setattr(frontend_di.router_http, "access", access)
-    return LLMClientFactory(
-        CandidateCooldownStore(platform_redis_client), cache, llm, platform.server,
-    )
+from tests.router.client import Router, published_identity, running_router, wait_publication_ready
+from tests.router.free import send_free_turn, setup_pool, wait_free_window
+from tests.router.linux import binary_digest, selected_image
 
 
 @pytest.mark.parametrize("provider", PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER)
@@ -130,7 +95,7 @@ async def test_flow_auto_free_turn(
     pool = FlowPoolGrant(
         company_id=company.company_id, user_id=owner, flow_id=flow, project_id="support", egress="direct",
     )
-    factory = await _pool_factory(
+    factory = await setup_pool(
         pool, provider, origin, platform_free_cache_key, free_catalog, frontend_di, control, platform_redis_client,
         application_url, monkeypatch,
     )
@@ -167,9 +132,7 @@ async def test_flow_auto_free_turn(
         cache = frontend_di.router_http.access.free_models
         assert cache is not None
         assert not any(item.provider == provider for item in await cache.available_records(llm))
-        async with asyncio.timeout(4):
-            while await RouterOperation.free_pauses([provider]):
-                await asyncio.sleep(0.1)
+        await wait_free_window(provider)
 
     since = utcnow()
     async with record.context():
@@ -268,7 +231,7 @@ async def test_reflection_structured_turn_replays_without_another_charge(
     pool = FlowPoolGrant(
         company_id=record.company_id, user_id=record.user_id, flow_id=flow, project_id="review", egress="direct",
     )
-    factory = await _pool_factory(
+    factory = await setup_pool(
         pool, PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER[0], origin, platform_free_cache_key, free_catalog,
         frontend_di, control, platform_redis_client, application_url, monkeypatch,
     )
@@ -315,7 +278,7 @@ async def test_probe_requires_matching_free_model_and_grant(
         company_id=ctx.active_company.company_id, user_id=ctx.user.user_id, project_id="probes", egress="direct",
         proxy_scope=ProxyScope(kind="provider_probe", namespace=ctx.active_namespace, resource_id="groq"),
     )
-    _ = await _pool_factory(
+    _ = await setup_pool(
         pool, "groq", origin, platform_free_cache_key, free_catalog, frontend_di, control, platform_redis_client,
         application_url, monkeypatch,
     )
@@ -360,7 +323,7 @@ async def test_tool_catalog_signed_delivery_and_skip(
         company_id=ctx.active_company.company_id, user_id=ctx.user.user_id, project_id=f"tools-{unique_id}", egress="direct",
         proxy_scope=ProxyScope(kind="tool_catalog", namespace=ctx.active_namespace, resource_id="tool_tag_groups"),
     )
-    factory = await _pool_factory(
+    factory = await setup_pool(
         pool, PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER[0], origin, platform_free_cache_key, free_catalog,
         frontend_di, control, platform_redis_client, application_url, monkeypatch,
     )
@@ -415,7 +378,7 @@ async def test_evaluation_signed_once_for_the_selected_flow(
             company_id=record.company_id, user_id=record.user_id, project_id="evaluation", egress="direct",
             proxy_scope=ProxyScope(kind="evaluation", namespace=ctx.active_namespace, resource_id=state.session_flow_id),
         )
-        factory = await _pool_factory(
+        factory = await setup_pool(
             pool, PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER[0], origin, platform_free_cache_key, free_catalog,
             frontend_di, control, platform_redis_client, application_url, monkeypatch,
         )
@@ -458,7 +421,7 @@ async def test_proxy_auto_via_router(
         token = execution_bearer(user_id=actor.user_id, company_id=company_id, unique_id=unique_id)
         scope = ProxyScope(kind="execution", namespace="default", resource_id=f"flow_guest_llm_{unique_id}")
     pool = FlowPoolGrant(company_id=company_id, user_id=actor.user_id, proxy_scope=scope, project_id="guest", egress="direct")
-    factory = await _pool_factory(
+    factory = await setup_pool(
         pool, "groq", origin, platform_free_cache_key, free_catalog, frontend_di, control, platform_redis_client,
         application_url, monkeypatch,
     )
@@ -494,9 +457,11 @@ async def test_proxy_auto_via_router(
     assert sends == ["Bearer free-key", "Bearer free-key"]
 
 
-@pytest.mark.parametrize(("replicas", "published"), [(1, False), (3, False), (3, True)])
+@pytest.mark.parametrize(("replicas", "mode"), [
+    (1, "control"), (3, "control"), (3, "cold"), (3, "direct"), (3, "proxy_then_direct"),
+])
 async def test_free_replica_load(
-    router_binary_sha256: str, published: bool, receipt_dsn: str, publication_release: str,
+    router_binary_sha256: str, mode: str, refused_proxy: str, receipt_dsn: str, publication_release: str,
     replicas: int, platform_free_cache_key: str, free_catalog: FreeCatalog, frontend_di: FrontendDi,
     monkeypatch: pytest.MonkeyPatch, application_url: str, router_control_url: Router, control: RouterControl,
     platform_redis_client: RedisClient, unique_id: str, router_executable: Path, emulator_server: EmulatorServer,
@@ -510,7 +475,7 @@ async def test_free_replica_load(
     )
     provider = "requesty"
     count, limit, concurrency = 96, 48, 8
-    factory = await _pool_factory(
+    factory = await setup_pool(
         grant, provider, origin, platform_free_cache_key, free_catalog, frontend_di, control, platform_redis_client,
         application_url, monkeypatch,
     )
@@ -523,10 +488,18 @@ async def test_free_replica_load(
     urls: list[str] = []
     since = utcnow()
     async with AsyncExitStack() as stack:
-        if published:
+        if mode != "control":
+            if image := selected_image():
+                router_binary_sha256 = await binary_digest(image)
+            if mode == "proxy_then_direct":
+                control.egress.policy.providers[provider] = "proxy_then_direct"
+                monkeypatch.setattr(access.proxy, "enabled", True)
+                monkeypatch.setattr(access.proxy, "proxies", [refused_proxy])
             env, access.publisher = published_identity(publication_release)
             access.catalog_revision = publication_release
-            assert await refresh_catalogs(access) == 1
+            # Catalog refresh also processes pending app keys belonging to unrelated companies.
+            assert await access.publish_pool(grant) == 1
+            assert await access.publish_pool(grant) == 0
             for _ in range(replicas):
                 url, _process = await stack.enter_async_context(running_router(
                     router_executable, None, identity=env, receipt_dsn=receipt_dsn, isolate_to=origin,
@@ -545,20 +518,21 @@ async def test_free_replica_load(
         assert len(set(urls)) == replicas
         client = await stack.enter_async_context(httpx2.AsyncClient(trust_env=False, timeout=15))
         slots = asyncio.Semaphore(concurrency)
+        readiness_ms = None
+        if mode in {"direct", "proxy_then_direct"}:
+            checking = time.monotonic()
+            _ = await asyncio.gather(*(wait_publication_ready(client, url) for url in urls))
+            readiness_ms = elapsed(checking)
+            assert not sends
 
         async def submit(i: int, url: str) -> tuple[int, float, float]:
             queued = time.monotonic()
             async with slots:
                 start = time.monotonic()
-                turn = ProxyTurn.for_request(
-                    company_id=actor.company_id, user_id=actor.user_id, scope=scope, request_id=f"{unique_id}-{i}",
+                response = await send_free_turn(
+                    client, url, company=actor.company_id, user=actor.user_id, scope=scope,
+                    request_id=f"{unique_id}-{i}", provider=provider, origin=origin,
                 )
-                body, headers = turn.authorize(
-                    {"model": "upstream", "messages": [{"role": "user", "content": "test"}], "stream": True},
-                    model="upstream", provider=provider, source=PLATFORM_FREE_MODEL_SOURCE, cost_origin="platform",
-                    connection=router_connection_id(provider, "free-key"), attempt=0, endpoint=origin + "/v1",
-                )
-                response = await client.post(url + "/chat/completions", headers=headers, content=body)
                 status = response.status_code
                 if status == 200:
                     assert response.text.count("data: [DONE]") == 1
@@ -588,12 +562,84 @@ async def test_free_replica_load(
         for row in rows:
             assert row.cost == 0
             assert row.metadata["tariff"] == {"source": "platform_free", "provider": provider}
+        if mode == "proxy_then_direct":
+            operations = await RouterOperation.objects.filter(company_id=actor.company_id).all()
+            assert len(operations) == limit
+            assert all(op.network_path and op.network_path.get("failed_proxy")
+                       and op.network_path.get("can_replace") is False for op in operations)
         report = {
-            "router_binary_sha256": router_binary_sha256,
+            "mode": mode, "router_binary_sha256": router_binary_sha256,
             "replicas": replicas, "concurrency": concurrency, "attempts": count, "admitted": len(rows),
             "rejected": count - limit, "provider_calls": len(sends), "duration_ms": duration,
             "requests_per_second": round(count * 1000 / duration, 2),
             "latency_ms": {str(code): timings([ms for status, ms, _ in results if status == code]) for code in (200, 429)},
+            "readiness_ms": readiness_ms,
+            "first_wave_ms": timings([ms for _, ms, _ in results[:concurrency]]),
+            "subsequent_200_ms": timings([ms for status, ms, _ in results[concurrency:] if status == 200]),
             "total_ms": timings([ms for _, _, ms in results]),
         }
-        _ = (RUN_DIR / f"router-free-load-{replicas}.json").write_text(json.dumps(report, indent=2))
+        suffix = "" if mode == "control" else f"-{mode}"
+        _ = (RUN_DIR / f"router-free-load-{replicas}{suffix}.json").write_text(json.dumps(report, indent=2))
+
+
+@pytest.mark.parametrize("admission_gateway", ["isolated"], indirect=True)
+async def test_offline_free_authority_expires_per_provider(
+    platform_free_cache_key: str, free_catalog: FreeCatalog, frontend_di: FrontendDi, control: RouterControl,
+    platform_redis_client: RedisClient, unique_id: str, monkeypatch: pytest.MonkeyPatch,
+    admission_gateway: tuple[str, RoutePublisher | None], publication_release: str, router_control_url: Router,
+) -> None:
+    """Lose discovery, cross a real approval deadline, restore only the expired binding."""
+    url, publisher = admission_gateway
+    assert publisher is not None
+    origin, sends, _ = router_control_url
+    actor = await seed_principal(frontend_di, unique_id=unique_id)
+    scope = ProxyScope(kind="office_editor", namespace="docs", resource_id=unique_id)
+    pool = FlowPoolGrant(
+        company_id=actor.company_id, user_id=actor.user_id, proxy_scope=scope, project_id="offline", egress="direct",
+    )
+    factory = await setup_pool(
+        pool, "requesty", origin, platform_free_cache_key, free_catalog, frontend_di, control,
+        platform_redis_client, url, monkeypatch, additional=("groq",),
+    )
+    access = frontend_di.router_http.access
+    assert access is not None
+    access.catalog_revision = publication_release
+    access.publisher = publisher
+    assert await access.publish_pool(pool) == 2
+    async with httpx2.AsyncClient(trust_env=False) as http:
+        await wait_publication_ready(http, url)
+
+        async def submit(provider: str, key: str) -> int:
+            response = await send_free_turn(
+                http, url, company=actor.company_id, user=actor.user_id, scope=scope, request_id=f"{unique_id}-{key}",
+                provider=provider, origin=origin,
+            )
+            if response.status_code == 200:
+                assert response.text.count("data: [DONE]") == 1
+            return response.status_code
+
+        approvals = factory.llm.platform_free_pool.zero_spend
+        deadline = utcnow() + timedelta(seconds=3)
+        approvals["requesty"].valid_until = deadline
+        assert await access.publish_pool(pool) == 1
+        snapshot = await platform_redis_client.get(platform_free_cache_key)
+        assert snapshot and await platform_redis_client.delete(platform_free_cache_key) == 1
+        assert await submit("requesty", "first") == 200
+        await asyncio.sleep(max(0, (deadline - utcnow()).total_seconds()) + 0.1)
+        assert await submit("requesty", "held") == 403
+        assert sends == ["Bearer free-key"]
+        assert await submit("groq", "unaffected") == 200
+
+        # A local configuration change alone must not extend an expired grant.
+        approvals["requesty"].valid_until = utcnow() + timedelta(hours=1)
+        assert await platform_redis_client.set(platform_free_cache_key, snapshot, ttl=120)
+        assert await submit("requesty", "held") == 403
+        assert await access.publish_pool(pool) == 1
+        assert await access.publish_pool(pool) == 0
+        assert await submit("requesty", "held") == 200
+        assert await submit("requesty", "held") == 409
+        assert await submit("requesty", "first") == 409
+    assert sends == ["Bearer free-key"] * 3
+    rows = await RouterOperation.objects.filter(company_id=actor.company_id).all()
+    assert len(rows) == 3 and all(row.state == "settled" and row.charged_rub == 0 and row.receipt for row in rows)
+    assert sorted(str((row.tariff or {}).get("provider")) for row in rows) == ["groq", "requesty", "requesty"]

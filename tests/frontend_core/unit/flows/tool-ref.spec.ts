@@ -20,7 +20,10 @@ describe('flows tool ref helpers', () => {
         const template = {
             tool_id: 'repeated', code: 'async def run(args, state):\n    return await tools.worker()\n',
             parameters_schema: { type: 'object', properties: {} },
-            tools: [{ tool_id: 'worker', code: 'def run(args, state): return 42', params: { count: 1 } }],
+            tools: [{
+                tool_id: 'worker', code: 'def run(args, state): return 42', params: { count: 1 },
+                parameters_schema: { type: 'object', properties: {} },
+            }],
         };
         const selection = Array.from({ length: 500 }, () => template);
         const start = performance.now();
@@ -60,6 +63,27 @@ describe('flows tool ref helpers', () => {
     it('rejects incomplete programs instead of saving a catalog pointer', () => {
         expect(() => toolBindingFromLibrary('read_file', { language: 'python' })).toThrow();
         expect(() => toolBindingFromLibrary('read_file', { code: 'x' })).toThrow();
+        const partial = { code: 'x', parameters_schema: {}, tools: [{ tool_id: 'missing' }] };
+        expect(() => toolBindingFromLibrary('parent', partial)).toThrow();
+        expect(() => nodeConfigToToolRef({ node_type: 'code', node_id: 'parent', ...partial })).toThrow();
+    });
+
+    it('detaches dependencies and preserves user fields on selection, cancellation and save', () => {
+        const schema = { type: 'object', properties: { company_id: { type: 'string' } } };
+        const worker = {
+            tool_id: 'worker', code: 'def run(args, state): return 42', parameters_schema: schema,
+            params: { program_id: 'user data' },
+        };
+        const row = { ...worker, program_id: 'old', company_id: 'company', tool_row_id: 'row' };
+        const parent = { ...worker, tool_id: 'parent', tools: [row] };
+        const selected = toolBindingFromLibrary('parent', parent);
+        const expected = { ...parent, tools: [worker] };
+        expect(selected).toEqual(expected);
+        const draft = toolEditorOptions(() => [selected], selected, () => { throw new Error('unexpected save'); });
+        expect(draft.toolRef.tools).not.toBe(selected.tools);
+        draft.toolRef.code = 'discarded';
+        expect(selected).toEqual(expected);
+        expect(nodeConfigToToolRef({ ...parent, node_id: 'parent', node_type: 'code' })).toEqual(expected);
     });
 
     it('preserves the MCP schema contract on a tool binding through an edit', () => {

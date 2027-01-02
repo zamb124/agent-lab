@@ -487,6 +487,7 @@ export class WorkItemDetailEditor extends PlatformElement {
         if (!item || typeof value !== 'string' || value.length === 0) {
             return;
         }
+        if (value === this._status(item).value) return;
         if (typeof item.board_id === 'string' && item.board_id.length > 0) {
             const board = this._boards.byId[item.board_id];
             if (board && Array.isArray(board.columns)) {
@@ -499,9 +500,6 @@ export class WorkItemDetailEditor extends PlatformElement {
                     return;
                 }
             }
-        }
-        if (value === item.state) {
-            return;
         }
         this._moveOp.run({
             work_item_id: item.work_item_id,
@@ -550,31 +548,19 @@ export class WorkItemDetailEditor extends PlatformElement {
         };
     }
 
-    private _statusEnumConfig(item: WorkItemRecord) {
-        if (typeof item.board_id === 'string' && item.board_id.length > 0) {
-            const board = this._boards.byId[item.board_id];
-            if (board && Array.isArray(board.columns) && board.columns.length > 0) {
-                return {
-                    values: board.columns.map((col) => ({
-                        value: col.board_column_id,
-                        label: col.label,
-                    })),
-                };
-            }
+    private _status(item: WorkItemRecord) {
+        const state = typeof item.state === 'string' ? item.state : 'open';
+        const board = typeof item.board_id === 'string' ? this._boards.byId[item.board_id] : null;
+        if (board && Array.isArray(board.columns) && board.columns.length > 0) {
+            const values = board.columns.map(col => ({value: col.board_column_id, label: col.label}));
+            const column = board.columns.find(col => col.board_column_id === item.board_column_id);
+            if (column && column.state === state) return { value: column.board_column_id, values };
+            // A missing or out-of-date lane must never mask the actual task state.
+            let value = 'state:' + state;
+            while (values.some(option => option.value === value)) value = ':' + value;
+            return { value, values: [...values, {value, label: this.t('state.' + state)}] };
         }
-        return {
-            values: WORK_ITEM_STATES.map((value) => ({
-                value,
-                label: this.t(`state.${value}`),
-            })),
-        };
-    }
-
-    private _statusValue(item: WorkItemRecord) {
-        if (typeof item.board_id === 'string' && item.board_id.length > 0 && typeof item.board_column_id === 'string') {
-            return item.board_column_id;
-        }
-        return typeof item.state === 'string' ? item.state : 'open';
+        return { value: state, values: WORK_ITEM_STATES.map(value => ({value, label: this.t('state.' + value)})) };
     }
 
     private _teamMemberOptions() {
@@ -649,6 +635,7 @@ export class WorkItemDetailEditor extends PlatformElement {
     }
 
     private _renderInspector(item: WorkItemRecord, showTitle: boolean) {
+        const status = this._status(item);
         const showClaim = canClaimWorkItem(item, this.viewer.value);
         const moveFailure = this._moveFailureMessage(item.work_item_id);
         return html`
@@ -660,8 +647,8 @@ export class WorkItemDetailEditor extends PlatformElement {
                     due-date-draft=${this._dueDateDraft}
                     .labelsDraft=${this._labelsDraft}
                     .variablesDraft=${this._variablesDraft}
-                    status-value=${this._statusValue(item)}
-                    .statusConfig=${this._statusEnumConfig(item)}
+                    status-value=${status.value}
+                    .statusConfig=${{values: status.values}}
                     .priorityConfig=${this._priorityEnumConfig()}
                     .teamOptions=${this._teamMemberOptions()}
                     queue-label=${this._queueLabel(item)}

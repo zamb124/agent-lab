@@ -35,6 +35,7 @@ from apps.office.realtime.operations import (
 from apps.office.services.document_type import supports_onlyoffice_viewer
 from apps.office.services.file_binding_metadata import resolve_binding_metadata
 from apps.office.services.viewer_access import require_attachment_access
+from core.authz.models import AuthzObject
 from core.context import require_context
 from core.documents.catalog import DocumentCatalog
 from core.files.create_spec import SYNC_SOURCE_KINDS
@@ -128,6 +129,15 @@ async def _sync_open_editor(
         )
 
 
+async def _table_permissions(di: Di, config: OfficeEditorConfigResponse, user_id: str) -> OfficeEditorConfigResponse:
+    if config.handler != "data_table" or not config.capabilities.edit:
+        return config
+    if await di.authz_service.can_edit(AuthzObject.document_file(config.file_id), user_id=user_id):
+        return config
+    capabilities = config.capabilities.model_copy(update={"edit": False, "server_mutations": False})
+    return config.model_copy(update={"capabilities": capabilities})
+
+
 async def op_editor_file_config(
     payload: OfficeEditorConfigPayload,
     *,
@@ -157,7 +167,7 @@ async def op_editor_file_config(
         meta.original_name, _content_type_base(meta)
     )
     try:
-        return await di.viewer_service.open_config_for_file(
+        config = await di.viewer_service.open_config_for_file(
             public_origin=payload.public_origin,
             file_record=meta,
             company_id=meta.company_id,
@@ -169,6 +179,7 @@ async def op_editor_file_config(
             onlyoffice_document_type=onlyoffice_document_type,
             namespace=namespace,
         )
+        return await _table_permissions(di, config, user.user_id)
     except ValueError as exc:
         raise_invalid(exc)
 
@@ -185,7 +196,7 @@ async def op_editor_document_config(
     await require_binding_catalog_access(di, row, scope.user_id)
     meta = await _load_company_file(di, row.file_id, scope.company_id)
     try:
-        return await di.viewer_service.open_config_for_binding(
+        config = await di.viewer_service.open_config_for_binding(
             public_origin=payload.public_origin,
             binding=row,
             file_record=meta,
@@ -193,6 +204,7 @@ async def op_editor_document_config(
             user_name=_user_display_name(user),
             editor_lang=di.viewer_service.default_editor_lang(context.language),
         )
+        return await _table_permissions(di, config, user.user_id)
     except ValueError as exc:
         raise_invalid(exc)
 

@@ -1784,7 +1784,7 @@ groups:
         to: 0
       datasourceUid: prometheus
       model:
-        expr: up{job=~"platform-granian|kubelet.*|node-exporter|kube-state-metrics"} == 0
+        expr: 1 - up{job=~"platform-granian|kubelet.*|node-exporter|kube-state-metrics"}
         refId: A
     - refId: B
       relativeTimeRange:
@@ -1811,6 +1811,53 @@ groups:
     annotations:
       summary: 'Scrape target down: {{ $labels.job }}/{{ $labels.service }}{{ $labels.pod }}{{ $labels.node }}'
       description: Prometheus cannot scrape {{ $labels.job }} target {{ $labels.instance }}
+    labels:
+      severity: critical
+  - uid: router-receipts-review
+    title: Router Settlement Review
+    condition: C
+    data:
+    - refId: A
+      queryType: instant
+      relativeTimeRange:
+        from: 300
+        to: 0
+      datasourceUid: prometheus
+      model:
+        expr: >-
+          max by (service) (router_review_waiting{namespace="platform"} > 0)
+          or sum by (service) (
+            increase(router_receipts_stopped_total{namespace="platform"}[10m])
+            + increase(router_receipts_not_deferred_total{namespace="platform"}[10m])
+            + increase(router_unknown_outcomes_total{namespace="platform"}[10m])
+          )
+        refId: A
+    - refId: B
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        expression: A
+        reducer: last
+        refId: B
+        type: reduce
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        expression: $B > 0
+        refId: C
+        type: math
+    noDataState: OK
+    execErrState: Error
+    for: 0s
+    keepFiringFor: 10m
+    annotations:
+      summary: 'Router settlement needs review on {{ $labels.service }}'
+      description: Check undelivered reviews, stopped receipts, failed persistence and unknown outcomes in the Router journal. Match the operation with provider evidence before any manual adjustment. Do not retry the model call.
     labels:
       severity: critical
   - uid: pod-crashloop

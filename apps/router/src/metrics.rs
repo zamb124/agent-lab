@@ -51,6 +51,7 @@ pub struct Metrics {
     pub recovered: IntCounter,
     pub recovery_errors: IntCounter,
     pub recovery_stopped: IntCounter,
+    pub review_waiting: IntGauge,
 }
 
 impl Metrics {
@@ -74,8 +75,14 @@ impl Metrics {
             "Admitted operations awaiting a final acknowledgement or delivery failure.",
         )?;
         registry.register(Box::new(active.clone()))?;
+        let review_waiting = IntGauge::new(
+            "router_review_waiting",
+            "At least one overdue operation awaits delivery to the System review queue.",
+        )?;
+        registry.register(Box::new(review_waiting.clone()))?;
         Ok(Self {
             active,
+            review_waiting,
             chat_stream: latency(
                 "router_inference_chat_stream_seconds",
                 "Local chat response headers to complete SSE, including downstream backpressure.",

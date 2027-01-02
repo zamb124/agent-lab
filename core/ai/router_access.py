@@ -78,6 +78,7 @@ from core.models.base import StrictBaseModel
 from core.models.context_models import EmbedExecution
 from core.models.embed_models import EmbedConfig
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
+from core.models.inference_model import inference_entry_params
 from core.models.router_key import (
     ROUTER_METHOD_CAPABILITIES,
     RouterImageParameter,
@@ -88,7 +89,6 @@ from core.models.router_key import (
 )
 from core.models.router_operation import RouterOperation
 from core.models.router_turn import RouterTurnPublication
-from core.search.public import PUBLIC_SEARCH_FLOW_ID, PUBLIC_SEARCH_SESSION_ISSUER
 from core.types import JsonObject, model_json_object
 from core.utils.time import utcnow
 
@@ -337,7 +337,7 @@ class RouterApplicationAccess:
                 *([publication.publication_id, [(item.revision, item.provider_label) for item in candidates[1:]]]
                   if publication else []),
             ], sort_keys=True, separators=(",", ":")).encode()
-            offer_id = hmac.digest(self.deployment.service_token.get_secret_value().encode(), terms, "sha256").hex()
+            offer_id = hmac.digest(self.deployment.offer_secret().get_secret_value().encode(), terms, "sha256").hex()
             offers.setdefault(target.model_id, []).append(RouterProjectMethod(
                 project_check=budget.check(target.cost_origin, target.maximum_token_rub),
                 maximum_token_rub=target.maximum_token_rub, maximum_usd=target.maximum_usd,
@@ -436,6 +436,48 @@ class RouterApplicationAccess:
             self.publisher.readiness_proof(release) if self.publisher and bindings else None,
         ):
             raise InvalidRouterKey
+
+    async def publish_local(self) -> bool:
+        """Pin the validated artifact, never its renewable lease or a caller credential."""
+        release, project = self.catalog_revision, self.deployment.inference_project
+        if not release or not self.publisher:
+            return False
+        if not project:
+            return await RouterTurnPublication.publish_local(release, None)
+        path = model_json_object(self.control.egress.inference_path())
+        units: JsonObject = {
+            "project": project, "path": path, "rates": self.control.billing.inference_terms(),
+            "delegates": [model_json_object(g) for g in self.deployment.public_flows if self.deployment.allows_local_rerank(g)],
+        }
+        config = self.llm.platform_free_pool
+        chat = await local_chat(config) if self.free_models is not None else None
+        if not chat:
+            return await RouterTurnPublication.publish_local(release, {"units": units})
+        entry = chat.entry
+        quota = config.quotas.get(PROVIDER_INFERENCE)
+        policy: JsonObject = {
+            "units": units, "project": project, "max_tokens": entry.max_tokens,
+            "selector": {
+                "provider": PROVIDER_INFERENCE, "model": entry.api_model_id, "cost_origin": "platform",
+                "endpoint_digest": endpoint_digest(LOCAL_CHAT_ENDPOINT), "connection": chat.connection, "free_pool": True,
+            },
+            "pools": [
+                {"company_id": p.company_id, "user_id": p.user_id, "project_id": p.project_id,
+                 "scope": model_json_object(p.proxy_scope) if p.proxy_scope else p.flow_id}
+                for p in self.deployment.flow_pools
+            ],
+            "delegates": [model_json_object(g) for g in self.deployment.public_flows if g.payment == "free"],
+            "binding": {
+                "execution": "inference", "effective_mode": "direct", "connection_revision": chat.connection,
+                "path": path,
+                "free": {
+                    "provider": PROVIDER_INFERENCE, "quota": model_json_object(quota) if quota else None,
+                    "hf_model_id": entry.hf_model_id, "params": inference_entry_params(entry),
+                    "revision": entry.revision, "sha256": entry.sha256, "generation": chat.generation,
+                },
+            },
+        }
+        return await RouterTurnPublication.publish_local(release, policy)
 
     async def publish_pool(self, pool: FlowPoolGrant) -> int:
         """Bind catalog and operator proof to each authorized key. No credentials in selectors."""
@@ -669,9 +711,7 @@ class RouterApplicationAccess:
         executor = principal
         if publication is not None:
             grant = self._publication_grant(publication, company_id, principal)
-            if (not grant.local_search_rerank or company_id != SYSTEM_COMPANY_ID
-                    or grant.issuer != PUBLIC_SEARCH_SESSION_ISSUER or grant.flow_id != PUBLIC_SEARCH_FLOW_ID
-                    or grant.project_id != self.deployment.inference_project):
+            if not self.deployment.allows_local_rerank(grant):
                 raise RouterAccessDenied
             executor = grant.user_id
         grants = await self.authz.check_company_grants(company_id, {executor})

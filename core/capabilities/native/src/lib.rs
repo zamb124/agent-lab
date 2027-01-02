@@ -1,7 +1,9 @@
 //! Ed25519 envelope shared by platform issuers, Router and execution workers.
 //! Verify the original encoded segment before decoding or inspecting any claims.
 mod fingerprint;
-pub use fingerprint::{Fingerprint, inference_digest, turn_body_digest};
+mod publication;
+pub use fingerprint::{Fingerprint, inference_digest, rerank_scope, turn_body_digest};
+pub use publication::PublicationScope;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};

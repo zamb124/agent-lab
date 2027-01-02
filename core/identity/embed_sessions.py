@@ -55,6 +55,7 @@ async def issue_public_embed_session(
     authenticated_user_id: str | None = None,
     session_id: str | None = None,
     search_action: str | None = None,
+    search_reservation_id: str | None = None,
 ) -> tuple[str, Instant]:
     """Bind the same publication, identity and expiry to the token and the runtime guest."""
     if config.status != EmbedStatus.ACTIVE or ttl <= 0:
@@ -70,6 +71,10 @@ async def issue_public_embed_session(
     if search_action is not None:
         metadata["search_action"] = search_action
         metadata["search_anonymous"] = authenticated_user_id is None
+        if search_action == "run" and authenticated_user_id is None:
+            if not search_reservation_id:
+                raise ValueError("Missing anonymous search reservation")
+            metadata["search_reservation_id"] = search_reservation_id
     expires_at = utcnow() + timedelta(seconds=ttl)
     user_id = authenticated_user_id or f"{guest_prefix}_{uuid.uuid4().hex}"
     if authenticated_user_id is None:

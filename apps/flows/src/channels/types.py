@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from a2a.types import Message
 from pydantic import Field
 
+from apps.flows.src.models.flow_dispatch import TurnCheck
 from apps.flows.src.state import ExecutionState, ExecutionTaskState, InterruptData
 from core.files.file_ref import FileRef
 from core.models import StrictBaseModel
@@ -42,3 +43,4 @@ class PreparedTaskParams:
     handoff_parent: ExecutionState | None
     share_grant: FlowUIShareGrant | None = None
     takeover_work_item_id: str | None = None
+    before_accept: TurnCheck | None = None

@@ -44,6 +44,8 @@ def test_billing_gate_rejects_an_independent_journal_formula() -> None:
         ("core/billing/router.py", "router_settlement"),
         ("core/ai/router_access.py", "router_selection_digest"),
         ("core/ai/router_flow.py", "router_turn_key"),
+        ("core/ai/router_publication.py", "router_publication_aad"),
+        ("core/ai/router_publication.py", "router_readiness_aad"),
     ):
         code = (ROOT / path).read_text()
         assert not router_journal_errors(path, ast.parse(code))
@@ -139,3 +141,19 @@ def test_signed_request_fingerprints_match_original_wire_contract() -> None:
     assert turn_body_digest(b"") == "249021c9fab130f55aea75963f2cb400a9b0e57857848cfdf8b057995f795e90"
     audio = bytes([97, 0, 255])
     assert inference_digest("application/json", audio) == "79b845a1ba5e4ae04192b82d1f37d4a3764f3b37a142a819248d0396d2fa5fd3"
+
+
+def test_publication_matches_persisted_v1_context() -> None:
+    from linnex_native import router_publication_aad, router_readiness_aad
+
+    release = "сборка-🛒"
+    binding = {
+        "company": "компания", "project": "team/1", "principal": 'id"42', "release": release,
+        "model": "model\n1", "method": "chat/completions", "target": "one,two", "revision": "1\\2",
+    }
+    # The v1 publisher wrote compact UTF-8 JSON. Preserve delimiters, escaping and field order.
+    expected = json.dumps(["router-publication-v1", *binding.values()], ensure_ascii=False, separators=(",", ":"))
+    assert router_publication_aad(**binding) == expected.encode()
+    assert router_readiness_aad(release) == '["router-readiness-v1","сборка-🛒"]'.encode()
+    for field in binding:
+        assert router_publication_aad(**{**binding, field: ""}) != expected.encode()

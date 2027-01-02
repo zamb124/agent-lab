@@ -3,7 +3,7 @@
 
 Читает ``apps/flows/registry.yaml``, для каждого id из секции ``flows`` подгружает
 каталог ``apps/flows/bundles/<bundle_id>/`` с ``flow.yaml`` (или ``flow.json``) и при необходимости
-``nodes.json``. Резолвит tool refs через ``tool_repository``.
+``nodes.json``. Раскрывает новые ссылки через общий каталог программ.
 
 Конфигурация тулов по пути в репозитории: ``apps/flows/tools/``.
 """
@@ -29,13 +29,13 @@ from apps.flows.src.models import (
     TriggerConfig,
 )
 from apps.flows.src.models.bundle_registry import FlowBundleRegistry
-from apps.flows.src.models.flow_config import BranchConfig
+from apps.flows.src.models.flow_config import BranchConfig, CodeEdgeCondition
 from apps.flows.src.models.node_config import NodeLLMConfig
 from apps.flows.src.services.agent_memory_provisioner import AgentMemoryNamespaceProvisioner
 from apps.flows.src.services.bundle_upgrade import require_safe_bundle_update
 from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.tools.decorator import FunctionTool
-from apps.flows.src.tools.programs import select_tools, tool_template
+from apps.flows.src.tools.programs import copy_program_to_node, select_tools, tool_template
 from apps.flows.tools.builtin_catalog import builtin_tools
 from core.context import get_context
 from core.files.file_ref import stored_file_ref
@@ -102,13 +102,12 @@ def inline_bundle_prompt(node: JsonObject, bundle_dir: Path) -> JsonObject:
 _INLINE_SELF_CONTAINED_TOOL_TYPES = frozenset(
     {
         "channel",
-        "flow",
         "mcp",
         "datasource",
         "external_api",
         "remote_flow",
         "code_agent",
-        "code",
+        "hitl_node",
         "resource",
     }
 )
@@ -166,7 +165,7 @@ class FlowsLoader:
         self._loaded_nodes: list[str] = []
         self._tools_cache: dict[str, ToolReference] = {}  # session memo: tool refs для инлайнинга
         self._nodes_cache: dict[str, NodeConfig] = {}  # session memo: nodes для инлайнинга
-        self._preloaded_bundle_ids: set[str] = set()
+        self._bundle_nodes: dict[str, list[NodeConfig]] = {}
         self._target_company_id: str | None = None
 
     async def _sync_loaded_flow(self, flow_config: FlowConfig, *, owner_user_id: str | None) -> None:
@@ -229,18 +228,13 @@ class FlowsLoader:
 
     async def preload_nodes_to_cache(self, bundle_id: str) -> None:
         """Предзагрузка nodes из каталога bundle в session memo (без сохранения flow в БД)."""
-        if bundle_id in self._preloaded_bundle_ids:
+        if bundle_id in self._bundle_nodes:
             return
-
         bundle_dir = self.bundles_dir / bundle_id
-
         nodes_path = bundle_dir / "nodes.json"
-        if not nodes_path.exists():
-            self._preloaded_bundle_ids.add(bundle_id)
-            return
-
-        await self._load_nodes(bundle_dir, nodes_path)
-        self._preloaded_bundle_ids.add(bundle_id)
+        self._bundle_nodes[bundle_id] = (
+            await self._load_nodes(bundle_dir, nodes_path) if nodes_path.exists() else []
+        )
 
     async def _ensure_references_resolved(self, reference_ids: set[str]) -> None:
         """Подгружает tool/node refs по явным ID через found_unique_by_tool_ids (demand-driven)."""
@@ -256,15 +250,7 @@ class FlowsLoader:
             return
 
         resolved_tools = await select_tools(missing_tool_lookup)
-        for ref_id, tool_ref in resolved_tools.items():
-            if tool_ref.tool_id.startswith("mcp:"):
-                continue
-            if not tool_ref.code and ref_id not in builtin_tools():
-                raise ValueError(
-                    f"Tool '{tool_ref.tool_id}' in the database has no code. "
-                    + "Custom code tools must have inline code for the isolated runner."
-                )
-            self._tools_cache[ref_id] = tool_ref
+        self._tools_cache.update(resolved_tools)
 
         still_missing = [
             ref_id
@@ -288,52 +274,16 @@ class FlowsLoader:
             node_count=len(resolved_nodes),
         )
 
-    def _collect_reference_ids_from_tool(self, tool: JsonValue) -> set[str]:
-        if isinstance(tool, str):
-            return {tool}
-
-        if isinstance(tool, dict):
-            tool_payload = tool
-            tool_id = tool_payload.get("tool_id")
-            exec_kind = tool_payload.get("node_type")
-            code_mode = tool_payload.get("code_mode")
-
-            if exec_kind == "llm_node" or tool_payload.get("prompt"):
-                nested_tools = tool_payload.get("tools")
-                if isinstance(nested_tools, list):
-                    return self._collect_reference_ids_from_tools(
-                        require_json_array(nested_tools, "tool.tools")
-                    )
-                return set()
-
-            if exec_kind in _INLINE_SELF_CONTAINED_TOOL_TYPES:
-                return set()
-            if code_mode == CodeMode.MCP_TOOL.value:
-                return set()
-
-            if isinstance(tool_id, str) and tool_id and not tool_payload.get("code"):
-                return {tool_id}
-
-            if tool_payload.get("code") or tool_payload.get("prompt"):
-                return set()
-
-            return set()
-
-        return set()
-
-    def _collect_reference_ids_from_tools(self, tools: JsonArray) -> set[str]:
-        reference_ids: set[str] = set()
-        for tool in tools:
-            reference_ids.update(self._collect_reference_ids_from_tool(tool))
-        return reference_ids
+    @staticmethod
+    def _collect_reference_ids_from_tools(tools: JsonArray) -> set[str]:
+        return {name for _, _, name in ToolReference.selections(tools)}
 
     def _collect_reference_ids_from_nodes(self, nodes: dict[str, JsonObject]) -> set[str]:
         reference_ids: set[str] = set()
         for node_id, node_config in nodes.items():
             if node_config.get("node_type") == "code":
-                tool_id = node_config.get("tool_id")
-                if isinstance(tool_id, str) and tool_id and not node_config.get("code"):
-                    reference_ids.add(tool_id)
+                if (name := ToolReference.selection_id(node_config)) is not None:
+                    reference_ids.add(name)
 
             tools_raw = node_config.get("tools", [])
             reference_ids.update(
@@ -367,11 +317,17 @@ class FlowsLoader:
         target_flow_id: str | None = None,
         name: str | None = None,
         description: str | None = None,
+        replace_existing: bool = False,
     ) -> str | None:
-        """Один каталог bundle -> FlowConfig в БД. Nodes предзагружены в preload_nodes_to_cache."""
-        flow_config = await self.build_flow_bundle_config(bundle_id)
-        if flow_config is None:
+        """Provision missing agents. Only explicit reload may replace its selected target."""
+        bundle = self._read_bundle(bundle_id)
+        if bundle is None:
             return None
+        config_path, raw, catalog_id = bundle
+        previous = await FlowConfig.current_for_flow(target_flow_id or catalog_id)
+        if previous is not None and not replace_existing:
+            return previous.flow_id
+        flow_config = await self._assemble_bundle(config_path, raw, catalog_id)
 
         overrides: dict[str, str] = {}
         if target_flow_id is not None and target_flow_id != flow_config.flow_id:
@@ -385,9 +341,13 @@ class FlowsLoader:
         if overrides:
             flow_config = flow_config.model_copy(update=overrides)
 
-        previous = await FlowConfig.current_for_flow(flow_config.flow_id)
         if previous is not None:
             require_safe_bundle_update(bundle_id, previous, flow_config)
+
+        # Comparing a bundle with an installed Flow must never publish catalog nodes.
+        for definition in self._bundle_nodes[bundle_id]:
+            _ = await NodeConfig.set(definition)
+            self._loaded_nodes.append(definition.node_id)
 
         if self.agent_memory_provisioner is not None:
             # Provisioning банков памяти — та же гарантия, что API write-path:
@@ -430,22 +390,29 @@ class FlowsLoader:
             for key, value in self._inline_tools_in_branches(branches).items()
         }
 
+    def _read_bundle(self, bundle_id: str) -> tuple[Path, JsonObject, str] | None:
+        path = find_bundle_flow_config(self.bundles_dir / bundle_id)
+        if path is None:
+            logger.warning("flows.loader.flow_config_missing", bundle_dir=str(self.bundles_dir / bundle_id))
+            return None
+        raw = read_bundle_flow_config(path)
+        flow_id = raw.get("flow_id")
+        if not isinstance(flow_id, str) or not flow_id.strip():
+            raise ValueError(f"{path.name}: flow_id is required and must be a non-empty string")
+        return path, raw, flow_id
+
     async def build_flow_bundle_config(self, bundle_id: str) -> FlowConfig | None:
         """Собирает FlowConfig из bundle без сохранения в БД."""
-        bundle_dir = self.bundles_dir / bundle_id
-        config_path = find_bundle_flow_config(bundle_dir)
-        if config_path is None:
-            logger.warning("flows.loader.flow_config_missing", bundle_dir=str(bundle_dir))
-            return None
+        bundle = self._read_bundle(bundle_id)
+        return await self._assemble_bundle(*bundle) if bundle is not None else None
 
-        if not self._defaults and self.registry_path.exists():
+    async def _assemble_bundle(self, config_path: Path, raw_config: JsonObject, raw_flow_id: str) -> FlowConfig:
+        bundle_dir = config_path.parent
+        config_label = config_path.name
+        if not self._registry and self.registry_path.exists():
             self.load_registry_yaml()
 
-        await self.preload_nodes_to_cache(bundle_id)
-
-        raw_config = read_bundle_flow_config(config_path)
-        config_label = config_path.name
-
+        await self.preload_nodes_to_cache(bundle_dir.name)
         nodes = await self._load_nodes_with_prompts(bundle_dir, raw_config)
         nodes = self._apply_defaults(nodes)
         branches = await self._load_branches_with_prompts(bundle_dir, raw_config)
@@ -478,9 +445,6 @@ class FlowsLoader:
                 triggers[trigger_key] = TriggerConfig.model_validate(trigger_obj)
 
         store_card_image_url = await self._resolve_store_card_image_url(raw_config, bundle_dir)
-        raw_flow_id = raw_config.get("flow_id")
-        if not isinstance(raw_flow_id, str) or not raw_flow_id.strip():
-            raise ValueError(f"{config_label}: flow_id is required and must be a non-empty string")
         raw_name = raw_config.get("name")
         if not isinstance(raw_name, str) or not raw_name.strip():
             raise ValueError(f"{config_label}: name is required and must be a non-empty string")
@@ -492,10 +456,10 @@ class FlowsLoader:
         if not isinstance(raw_hidden, bool):
             raise ValueError(f"{config_label}: hidden must be boolean")
 
-        depends_on_flow_ids = self._read_bundle_depends_on_flow_ids(bundle_dir)
+        depends_on_flow_ids = self._parse_bundle_depends_on_flow_ids(raw_config, bundle_dir.name)
 
         raw_interface = raw_config.get("interface")
-        return FlowConfig.model_validate(
+        flow = FlowConfig.model_validate(
             {
                 "flow_id": raw_flow_id,
                 "name": raw_name,
@@ -515,6 +479,17 @@ class FlowsLoader:
                 **({"interface": raw_interface} if raw_interface is not None else {}),
             }
         )
+
+        # Publication IDs belong to the exporting sandbox. Only source travels with the bundle.
+        for graph in (flow, *flow.branches.values()):
+            for node_id, node in (graph.nodes or {}).items():
+                kind = node.get("node_type") or (flow.nodes or {}).get(node_id, {}).get("node_type")
+                if kind in ("code", "map"):
+                    _ = node.pop("program_id", None)
+            for edge in graph.edges or ():
+                if isinstance(edge.condition, CodeEdgeCondition):
+                    edge.condition.program_id = None
+        return flow
 
     async def _resolve_store_card_image_url(
         self,
@@ -562,8 +537,8 @@ class FlowsLoader:
             return raw_url.strip()
         return None
 
-    async def _load_nodes(self, bundle_dir: Path, nodes_path: Path) -> None:
-        """Загружает ноды из nodes.json в БД."""
+    async def _load_nodes(self, bundle_dir: Path, nodes_path: Path) -> list[NodeConfig]:
+        """Resolve local definitions in dependency order, without writing the shared node catalog."""
         with open(nodes_path, "r", encoding="utf-8") as f:
             nodes_list = parse_json_array(f.read(), "nodes.json")
 
@@ -583,6 +558,7 @@ class FlowsLoader:
             ).intersection(nodes))
             for key, node in nodes.items()
         }
+        definitions: list[NodeConfig] = []
         for node_id in TopologicalSorter(dependencies).static_order():
             raw_node = nodes[node_id]
             # Инлайним промпт и схему structured output из файлов
@@ -591,7 +567,10 @@ class FlowsLoader:
             raw_node = self._inline_code_from_file(raw_node, bundle_dir)
             raw_node = await self._materialize_node_files(raw_node, node_id, bundle_dir.name)
 
-            # Конвертируем tools в List[ToolReference]
+            if raw_node.get("node_type") == "code" and (name := ToolReference.selection_id(raw_node)) is not None:
+                await self._ensure_references_resolved({name})
+                self._copy_code_node(raw_node, node_id, name)
+
             tools = await self._convert_tools(
                 require_json_array(raw_node.get("tools", []), f"nodes.{node_id}.tools")
             )
@@ -633,7 +612,10 @@ class FlowsLoader:
                     "structured_output": raw_node.get("structured_output", False),
                     "output_schema": raw_node.get("output_schema"),
                     "react": raw_node.get("react"),
-                    **{key: raw_node[key] for key in ("code", "language", "entrypoint") if key in raw_node},
+                    **{key: raw_node[key] for key in (
+                        "code", "language", "entrypoint", "input_mapping", "output_mapping", "state_mapping",
+                        "tags", "resources", "public_fields",
+                    ) if key in raw_node},
                     "parameters_schema": raw_node.get("parameters_schema"),
                     "files": raw_node.get("files", []),
                     "local_variables": raw_node.get("variables", {}),
@@ -641,11 +623,9 @@ class FlowsLoader:
                 }
             )
 
-            _ = await NodeConfig.set(node_config)
-            # Добавляем в кеш для инлайнинга в flows
             self._nodes_cache[node_id] = node_config
-            self._loaded_nodes.append(node_id)
-            logger.info("flows.loader.node_saved", node_id=node_id)
+            definitions.append(node_config)
+        return definitions
 
     def _resolve_target_company_id(self) -> str:
         context = get_context()
@@ -762,11 +742,11 @@ class FlowsLoader:
             if raw.get("node_type") == "flow":
                 result.append(FlowToolReference.model_validate(raw))
                 continue
-            # A node can reference another node declared later in the same file.
-            # Expand those edges only after every node has been loaded.
-            name = raw.get("tool_id")
-            if isinstance(name, str) and name in self._tools_cache and raw.get("code") is None:
-                raw = self._tools_cache[name].with_overrides(raw)
+            # Only graph actions stay as node references. Code is already available in topological order.
+            name = ToolReference.selection_id(raw)
+            node = self._nodes_cache.get(name) if name else None
+            if node is None or node.node_type == "code":
+                raw = self._inline_single_tool(raw, "nodes.tools", 0)
             result.append(ToolReference.model_validate(raw))
         return result
 
@@ -854,34 +834,12 @@ class FlowsLoader:
         if not cached_node:
             raise ValueError(f"Node '{ref_node_id}' not found in nodes.json")
 
-        # Базовые данные из nodes.json
-        merged: JsonObject = {
-            "node_type": cached_node.node_type,
-            "name": cached_node.name,
-            "description": cached_node.description,
-            "prompt": cached_node.prompt,
-            "llm": (
-                cached_node.llm.model_dump(mode="json")
-                if cached_node.llm
-                else {}
-            ),
-        }
-        if cached_node.node_type == "code":
-            merged.update(cached_node.model_dump(mode="json", include={"code", "language", "entrypoint"}, exclude_none=True))
-
-        # Tools из cached_node (exclude_none, чтобы не было code=None)
-        if cached_node.tools:
-            merged["tools"] = [
-                t.model_dump(mode="json", exclude_none=True)
-                for t in cached_node.tools
-            ]
+        merged = cached_node.inline_node()
 
         # Переопределения из flow-конфига бандла имеют приоритет
         for key, value in node_config.items():
             if value is not None and key != "node_id":
-                if key == "tools" and value:
-                    merged["tools"] = value
-                elif key == "llm" and isinstance(value, dict):
+                if key == "llm" and isinstance(value, dict):
                     base_llm = merged.get("llm")
                     if not isinstance(base_llm, dict):
                         base_llm = {}
@@ -1002,36 +960,18 @@ class FlowsLoader:
 
         return nodes
 
-    def _inline_tools_in_nodes(self, nodes: dict[str, JsonObject]) -> dict[str, JsonObject]:
-        """
-        Рекурсивно резолвит tools в nodes агента.
+    def _copy_code_node(self, node: JsonObject, node_id: str, name: str) -> None:
+        template = self._tools_cache.get(name)
+        if template is None:
+            raise ValueError(f"Node {node_id!r}: program {name!r} not found")
+        copy_program_to_node(node, template)
 
-        Для каждой ноды:
-        1. Заменяет tool_id на контракт tool ref; code есть только у пользовательских code tools
-        2. Валидирует уникальность reason/exit tools по react_role
-        3. Для code-node templates с tool_id подтягивает пользовательский code template
-        """
+    def _inline_tools_in_nodes(self, nodes: dict[str, JsonObject]) -> dict[str, JsonObject]:
+        """Resolve only new selections, including dependencies of code nodes."""
         for node_id, node_config in nodes.items():
             node_type = node_config.get("node_type")
-
-            # Для нод типа code с tool_id - инлайним код
-            if node_type == "code":
-                tool_id = node_config.get("tool_id")
-                if isinstance(tool_id, str) and tool_id and not node_config.get("code"):
-                    tool_ref = self._tools_cache.get(tool_id)
-                    if tool_ref and tool_ref.code:
-                        node_config["code"] = tool_ref.code
-                        if tool_ref.description and not node_config.get("description"):
-                            node_config["description"] = tool_ref.description
-                        if tool_ref.parameters_schema and not node_config.get("parameters_schema"):
-                            node_config["parameters_schema"] = tool_ref.parameters_schema
-                        logger.debug(
-                            "flows.loader.tool_code_inlined", node_id=node_id, tool_id=tool_id
-                        )
-                    else:
-                        raise ValueError(
-                            f"Node '{node_id}' type=tool references tool_id='{tool_id}' which was not found in tools_cache"
-                        )
+            if node_type == "code" and (name := ToolReference.selection_id(node_config)) is not None:
+                self._copy_code_node(node_config, node_id, name)
 
             # В частичном описании ветки пропуск наследует tools, явный [] очищает их.
             if "tools" not in node_config:
@@ -1063,118 +1003,41 @@ class FlowsLoader:
         return [self._inline_single_tool(tool, context, depth) for tool in tools]
 
     def _inline_single_tool(self, tool: JsonValue, context: str, depth: int) -> JsonObject:
-        """
-        Резолвит один tool рекурсивно.
-
-        Если tool — llm_node (вложенный flow как tool), рекурсивно инлайнит его tools.
-        """
+        """Expand a complete tool tree without looking up an authored program by name."""
         if isinstance(tool, str):
-            # Строка - это ID (может быть tool_id или node_id)
-            # Сначала ищем в tools_cache
-            tool_ref = self._tools_cache.get(tool)
-            if tool_ref:
-                result = tool_ref.document()
-                logger.debug("flows.loader.tool_ref_resolved", context=context, tool_id=tool)
-                return result
-
-            # Если не нашли как tool - ищем в nodes_cache (node используется как tool)
-            node_config = self._nodes_cache.get(tool)
-            if node_config:
-                return self._inline_node_as_tool(node_config, context, depth)
-
-            raise ValueError(f"{context}: ID '{tool}' not found in tools_cache or nodes_cache")
-
+            item: JsonObject = {"tool_id": tool}
         elif isinstance(tool, dict):
-            tool_payload = tool
-            tool_id = tool_payload.get("tool_id")
-            exec_kind = tool_payload.get("node_type")
-            code_mode = tool_payload.get("code_mode")
+            item = tool
+        else:
+            raise ValueError(f"{context}: unknown tool format: {type(tool)}")
 
-            # Если это llm_node (агент как инструмент) - рекурсивно инлайним его tools
-            if exec_kind == "llm_node" or tool_payload.get("prompt"):
-                return self._inline_llm_node_tool(tool_payload, context, depth)
+        if item.get("node_type") == "flow":
+            return FlowToolReference.model_validate(item).model_dump(mode="json", exclude_none=True)
+        if item.get("node_type") in _INLINE_SELF_CONTAINED_TOOL_TYPES or item.get("code_mode") == CodeMode.MCP_TOOL.value:
+            return item
 
-            # Tool с tool_id без code — ищем в caches
-            # Полностью определённые inline tools (не требуют поиска в кэшах)
-            if exec_kind == "flow":
-                flow_ref = FlowToolReference.model_validate(tool_payload)
-                logger.debug(
-                    "flows.loader.inline_flow_tool", context=context, tool_id=flow_ref.tool_id
-                )
-                return flow_ref.model_dump(mode="json", exclude_none=True)
-            if exec_kind in _INLINE_SELF_CONTAINED_TOOL_TYPES:
-                logger.debug(
-                    "flows.loader.inline_tool",
-                    context=context,
-                    tool_id=tool_id,
-                    exec_kind=exec_kind,
-                )
-                return tool_payload
-            if code_mode == CodeMode.MCP_TOOL.value:
-                logger.debug("flows.loader.inline_mcp_tool", context=context, tool_id=tool_id)
-                return tool_payload
+        name = ToolReference.selection_id(item)
+        if name is not None:
+            if template := self._tools_cache.get(name):
+                item = template.with_overrides(item)
+            elif node := self._nodes_cache.get(name):
+                item = node.inline_tool()
+            else:
+                raise ValueError(f"{context}: ID {name!r} not found in tools_cache or nodes_cache")
+        elif not item.get("code") and not item.get("prompt") and item.get("node_type") != "llm_node":
+            raise ValueError(f"{context}: inline tool requires a program or an embedded node")
 
-            if isinstance(tool_id, str) and tool_id and not tool_payload.get("code"):
-                # Сначала в tools_cache
-                tool_ref = self._tools_cache.get(tool_id)
-                if tool_ref:
-                    return tool_ref.with_overrides(tool_payload)
-
-                # Если не нашли как tool - ищем в nodes_cache (node как tool)
-                node_config = self._nodes_cache.get(tool_id)
-                if node_config:
-                    return self._inline_node_as_tool(node_config, context, depth)
-
-                raise ValueError(
-                    f"{context}: tool '{tool_id}' not found in tools_cache or nodes_cache"
-                )
-
-            if not tool_payload.get("code") and not tool_payload.get("prompt"):
-                raise ValueError(
-                    f"{context}: inline tool requires 'type', 'code' or 'prompt': {tool_payload}"
-                )
-
-            return tool_payload
-
-        raise ValueError(f"{context}: unknown tool format: {type(tool)}")
-
-    def _inline_llm_node_tool(
-        self, node_config: JsonObject, context: str, depth: int
-    ) -> JsonObject:
-        """
-        Инлайнит llm_node который используется как tool.
-        Рекурсивно инлайнит все его tools и валидирует уникальность reason/exit.
-        """
-        result: JsonObject = dict(node_config)
-        raw_node_id = result.get("tool_id") or result.get("node_id")
-        node_id = raw_node_id if isinstance(raw_node_id, str) and raw_node_id else "unknown"
-
-        # Рекурсивно инлайним tools этой ноды
-        if "tools" in result:
-            inlined_tools = self._inline_tools_recursive(
-                require_json_array(result["tools"], f"{context}.tools"),
-                context=f"{context} → llm_node '{node_id}'",
-                depth=depth + 1,
+        if item.get("code"):
+            item = ToolReference.local_fields(item)
+        if "tools" in item:
+            children = self._inline_tools_recursive(
+                require_json_array(item["tools"], f"{context}.tools"),
+                context=f"{context}.{item.get('tool_id')}", depth=depth + 1,
             )
-            result["tools"] = inlined_tools
-
-            # Валидируем уникальность reason/exit tools
-            self._validate_llm_node_tools(node_id, inlined_tools)
-
-        logger.debug("flows.loader.llm_node_inlined", context=context, node_id=node_id, depth=depth)
-        return result
-
-    def _inline_node_as_tool(self, node_config: NodeConfig, context: str, depth: int) -> JsonObject:
-        result = node_config.inline_tool()
-        tools = result.get("tools")
-        if isinstance(tools, list):
-            inlined = self._inline_tools_recursive(
-                tools, context=f"{context} → node '{node_config.node_id}'", depth=depth + 1
-            )
-            result["tools"] = inlined
-            if node_config.node_type == "llm_node":
-                self._validate_llm_node_tools(node_config.node_id, inlined)
-        return result
+            item = {**item, "tools": children}
+            if item.get("node_type") == "llm_node" or item.get("prompt"):
+                self._validate_llm_node_tools(str(item.get("tool_id")), children)
+        return item
 
     def _validate_llm_node_tools(self, node_id: str, tools: JsonArray) -> None:
         """
@@ -1295,35 +1158,6 @@ class FlowsLoader:
             visit(bundle_id, [])
         return ordered
 
-    async def _reload_bundle_chain(
-        self,
-        bundle_id: str,
-        *,
-        seen: set[str],
-        target_flow_id: str | None = None,
-        name: str | None = None,
-        description: str | None = None,
-    ) -> str:
-        if bundle_id in seen:
-            return target_flow_id if target_flow_id is not None else bundle_id
-        seen.add(bundle_id)
-        bundle_dir = self.bundles_dir / bundle_id
-        if find_bundle_flow_config(bundle_dir) is None:
-            raise ValueError(
-                f"Bundle directory '{bundle_id}' not found or has no flow config: {bundle_dir}"
-            )
-        for companion_id in self._read_bundle_depends_on_flow_ids(bundle_dir):
-            _ = await self._reload_bundle_chain(companion_id, seen=seen)
-        loaded_flow_id = await self._load_flow_bundle(
-            bundle_id,
-            target_flow_id=target_flow_id,
-            name=name,
-            description=description,
-        )
-        if not loaded_flow_id:
-            raise ValueError(f"Failed to load bundle '{bundle_id}' into the database")
-        return loaded_flow_id
-
     async def reload_flow_bundle(
         self,
         bundle_id: str,
@@ -1350,14 +1184,18 @@ class FlowsLoader:
 
         self.load_registry_yaml()
 
-        seen: set[str] = set()
-        return await self._reload_bundle_chain(
-            bundle_id,
-            seen=seen,
-            target_flow_id=target_flow_id,
-            name=name,
-            description=description,
+        # Use the same cycle checks and dependency order as company provisioning.
+        for dependency in self._bundle_dependencies([bundle_id]):
+            if dependency == bundle_id:
+                continue
+            if await self._load_flow_bundle(dependency) is None:
+                raise ValueError(f"Missing flow for dependency '{dependency}'")
+        result = await self._load_flow_bundle(
+            bundle_id, target_flow_id=target_flow_id, name=name, description=description, replace_existing=True,
         )
+        if result is None:
+            raise ValueError(f"Bundle directory '{bundle_id}' not found or has no flow config")
+        return result
 
 
 async def load_tools_to_db(
@@ -1367,10 +1205,8 @@ async def load_tools_to_db(
     company_id: str = "system",
 ) -> list[str]:
     """
-    Загружает контракты trusted platform tools из Python модулей в БД.
-
-    Поддерживает:
-    - FunctionTool (созданные через @tool декоратор) - сохраняет schema/metadata без source-кода
+    Синхронизирует каталог компании и разрешения SDK. Публичные операции
+    получают исходник из того же генератора, что и редактор.
 
     Аргументы:
         modules: Список модулей для загрузки

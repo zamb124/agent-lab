@@ -37,7 +37,7 @@ from core.models.flow_speech_settings import FlowSpeechSettings
 logger = get_logger(__name__)
 
 
-def _is_audio_item(item: FileRef) -> bool:
+def is_audio_item(item: FileRef) -> bool:
     """Определяет категорию AUDIO по content_type, иначе по расширению `original_name`."""
     content_type = item.content_type.strip()
     cat = mime_to_category(content_type.split(";", 1)[0].strip())
@@ -88,7 +88,7 @@ async def transcribe_incoming_audio_files(
         raise ValueError("transcribe_incoming_audio_files: company_id is required.")
 
     audio_items: list[FileRef] = [
-        item for item in files_data if _is_audio_item(item)
+        item for item in files_data if is_audio_item(item)
     ]
     if not audio_items:
         return ""

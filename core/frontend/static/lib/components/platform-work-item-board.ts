@@ -45,10 +45,12 @@ export class PlatformWorkItemBoard extends PlatformElement {
 
     static override properties: PropertyDeclarations = {
         items: { attribute: false },
+        highlights: { attribute: false },
         selectedWorkItemId: { type: String, attribute: 'selected-work-item-id' },
         _dragOverState: { state: true },
     };
     declare items: WorkItemBoardItem[];
+    declare highlights?: ReadonlySet<string>;
     declare selectedWorkItemId: string;
     declare _dragOverState: string;
 
@@ -304,6 +306,7 @@ export class PlatformWorkItemBoard extends PlatformElement {
                                                 <platform-work-item-row
                                                     data-no-default-nav
                                                     .item=${shown}
+                                                    ?changed=${this.highlights?.has(item.work_item_id)}
                                                     ?selected=${item.work_item_id === this.selectedWorkItemId}
                                                 ></platform-work-item-row>
                                                 ${moving

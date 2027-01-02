@@ -55,7 +55,7 @@ fi
 EXPECTED_DEPLOYMENTS=(
   flows frontend networkle rag sync worktracker office wiki sandbox realtime scheduler-api voice browser chromium-cdp search secrets shop geo
   flows-worker scheduler rag-worker sync-worker networkle-worker networkle-summary-worker idle-worker search-worker shop-worker geo-worker
-  livekit livekit-egress onlyoffice grafana router openfga centrifugo
+  livekit livekit-egress onlyoffice grafana openfga centrifugo
   prometheus kube-state-metrics
 )
 EXPECTED_STATEFULSETS=(postgres redis redis-realtime loki tempo seaweedfs)
@@ -76,7 +76,26 @@ fi
 
 # 2. GPU на ноде Inference
 log_section "2) GPU"
-if ! INFERENCE_URL=$($K get deploy router -n "$PLATFORM_NS" \
+# The stable Service lists the expected deployments, even when a reader is missing.
+ROUTER_EXECUTOR=router
+if ! ROUTER_READERS=$($K get svc router -n "$PLATFORM_NS" -o 'jsonpath={.metadata.annotations.linnex\.io/router-readers}'); then
+  log_error "Не удалось получить состав Router"
+fi
+read -r -a READERS <<<"${ROUTER_READERS:-router}"
+for READER in "${READERS[@]}"; do
+  case "$READER" in
+    router|router-applications|router-turns|router-local) EXPECTED_DEPLOYMENTS+=("$READER") ;;
+    *) log_error "Неизвестный компонент Router" ;;
+  esac
+done
+if [[ " ${READERS[*]} " != *" router "* ]]; then
+  if [[ " ${READERS[*]} " == *" router-local "* ]]; then
+    ROUTER_EXECUTOR=router-local
+  else
+    ROUTER_EXECUTOR=router-turns
+  fi
+fi
+if ! INFERENCE_URL=$($K get deploy "$ROUTER_EXECUTOR" -n "$PLATFORM_NS" \
   -o jsonpath='{.spec.template.spec.containers[?(@.name=="router")].env[?(@.name=="ROUTER_INFERENCE_URL")].value}'); then
   log_error "Не удалось прочитать конфигурацию Router"
 elif [ -z "$INFERENCE_URL" ]; then

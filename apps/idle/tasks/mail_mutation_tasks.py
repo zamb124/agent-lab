@@ -89,7 +89,7 @@ async def _notify_users_for_binding(
     await publish_event_to_users(
         user_ids,
         event_type,
-        payload,
+        {**payload, "mailbox_binding_id": mailbox_binding_id},
         company_id=company_id,
     )
 

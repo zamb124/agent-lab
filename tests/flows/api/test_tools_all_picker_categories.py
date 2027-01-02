@@ -152,7 +152,7 @@ async def test_picker_category_code_total_ignores_mcp_batch(
     mcp_tool_id = mcp_tool_reference_id(server_id, "bulk_tool_0")
     assert mcp_tool_id in only_ids
     assert mcp_tool_id not in exclude_ids
-    assert await ToolReference.count_index(mcp="exclude") == len(exclude_ids)
+    assert only_ids.isdisjoint(exclude_ids)
 
     after = await client.get(
         f"/flows/api/v1/tools/all?limit={_TOOLS_ALL_PAGE}&offset=0&picker_category=code"
@@ -207,3 +207,21 @@ async def test_graph_actions_have_no_public_sdk_program(client, app, di, name):
     action = await di.tool_registry.materialize({"tool_id": name})
     assert action is di.tool_registry.require_builtin(name)
     assert not action.listed_in_platform_tool_docs
+
+
+@pytest.mark.asyncio
+async def test_mixed_picker_offsets_count_flow_and_program_with_the_same_id(client, app, unique_id, di):
+    name = f"overlap_{unique_id}"
+    tool = _inline_tool_reference(name)
+    await _persist_tool(di, tool)
+    await save_accessible_flow(di, _flow_config(name))
+    items = []
+    for offset in range(3):
+        response = await client.get(f"/flows/api/v1/tools/all?limit=1&offset={offset}&q={name}")
+        assert response.status_code == 200, response.text
+        page = response.json()
+        assert page["total"] == 2
+        assert len(page["items"]) == (1 if offset < 2 else 0)
+        items.extend(page["items"])
+    assert [(item["item_type"], item["tool_id"]) for item in items] == [("flow", name), ("tool", name)]
+    assert items[1]["code"] == tool.code

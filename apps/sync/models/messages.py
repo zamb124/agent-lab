@@ -218,6 +218,7 @@ class MessageRead(BaseModel):
 
     thread_anchor: bool = Field(default=False, description="Содержимое удалено, ответы доступны.")
     can_register_question: bool = Field(default=False, description="Оператор может принять этот вопрос из истории.")
+    reply_thread_id: str | None = Field(default=None, description="Ветка обсуждения у исходного сообщения.")
     support_thread_id: str | None = Field(default=None, description="Ветка вопроса в поддержке.")
     support_team_reply: bool | None = Field(default=None, description="Сторона реплики при её отправке в ветку поддержки.")
     thread_activity: ThreadActivity | None = None

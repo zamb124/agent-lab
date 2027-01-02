@@ -160,6 +160,27 @@ class BillingService:
         )
         self._balance_enforcement_exempt_company_ids: frozenset[str] = frozenset(exempt)
 
+    def inference_terms(self) -> JsonObject:
+        """Only config is published. Resolve today's overrides and tariff under the tenant lock."""
+        kinds = ("embedding", "rerank", "tts", "stt", "vad")
+        defaults: JsonObject = {}
+        for kind in kinds:
+            defaults[kind] = {
+                name: str(rate) for name, rate in self._resource_base_prices_static.get(kind, {}).items()
+            }
+        return {
+            "defaults": defaults,
+            "multipliers": {
+                plan.value: {
+                    kind: {name: str(rate) for name, rate in self._tariff_prices.get(plan, {}).get(kind, {}).items()}
+                    for kind in kinds
+                }
+                for plan in TariffPlan
+            },
+            "enforce": self._balance_enforcement_enabled,
+            "exempt": sorted(self._balance_enforcement_exempt_company_ids),
+        }
+
     def _enforces_balance(self, company_id: str) -> bool:
         """Exemption affects available funds only. Prices, limits and usage still apply."""
         return self._balance_enforcement_enabled and company_id not in self._balance_enforcement_exempt_company_ids

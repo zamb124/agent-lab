@@ -8,7 +8,7 @@ from fastapi import Request
 
 from core.clients.redis_client import RedisClient
 from core.logging import get_logger
-from core.search.guest_quota import reserve_search
+from core.search.guest_quota import SearchReservation
 from core.search.public import PublicSearchMode
 from core.websocket import WsCommandError
 
@@ -92,13 +92,12 @@ async def enforce_public_session_issue_rate_limit(
 
 
 async def reserve_public_search_run(
-    *, redis_client: RedisClient, request: Request, mode: PublicSearchMode,
-    session_id: str, run_id: str, ttl: int,
-) -> int:
+    *, request: Request, mode: PublicSearchMode, run_id: str, ttl: int,
+) -> tuple[str, int]:
     try:
-        remaining = await reserve_search(
-            redis_client, client=f"{_key_part('public_search')}:{_key_part(_client_identity(request))}",
-            mode=mode, session_id=session_id, run_id=run_id, ttl=ttl,
+        reservation, remaining = await SearchReservation.reserve(
+            client=f"{_key_part('public_search')}:{_key_part(_client_identity(request))}",
+            mode=mode, run_id=run_id, ttl=ttl,
         )
     except Exception:
         logger.exception("public_search_run_quota_unavailable")
@@ -107,4 +106,6 @@ async def reserve_public_search_run(
         raise WsCommandError("forbidden", "Search already started", error_code="forbidden")
     if remaining < 0:
         raise WsCommandError("rate_limited", PUBLIC_SEARCH_QUOTA_EXHAUSTED_DETAIL, error_code="rate_limited")
-    return remaining
+    if not reservation:
+        raise WsCommandError("unavailable", "Public sessions are temporarily unavailable", error_code="unavailable")
+    return reservation, remaining

@@ -8,6 +8,29 @@ export const changedValue = css`
     border-radius: var(--radius-sm);
 `;
 
+// Adopt only on surfaces that render an explicit change marker. User HTML stays inert.
+export const changeStyles = css`
+    [data-remote-change] { ${changedValue} }
+    [data-list-removal] {
+        display: block;
+        width: fit-content;
+        padding: var(--space-1) var(--space-2);
+        margin: var(--space-1) var(--space-2);
+        font-size: var(--text-xs);
+        font-weight: var(--font-medium);
+        color: var(--text-primary);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        [data-remote-change] { animation: platform-change-emphasis 480ms ease-out; }
+        @keyframes platform-change-emphasis {
+            from { background-color: color-mix(in srgb, var(--change-accent, var(--accent)) 23%, transparent); }
+        }
+    }
+    @media (forced-colors: active) {
+        [data-remote-change] { box-shadow: none; border-inline-start: 3px solid Highlight; }
+    }
+`;
+
 export const sectionCaption = css`
     font-size: var(--text-xs);
     font-weight: var(--font-semibold);

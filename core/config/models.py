@@ -420,6 +420,8 @@ class ServerConfig(BaseModel):
     voice_service_url: str | None = None
     sandbox_service_url: str | None = None
     router_service_url: str | None = None
+    router_turns_url: str | None = None
+    router_local_url: str | None = None
     platform_public_base_url: str | None = Field(
         default="https://linnex.io",
         description=(
@@ -458,6 +460,17 @@ class ServerConfig(BaseModel):
         "sandbox": 8029,
         "router": 8030,
     }
+
+    def router_endpoint(self, pool: Literal["shared", "turns", "local"]) -> str:
+        """Select before sending. A transport error never replays to the shared address."""
+        match pool:
+            case "turns":
+                address = self.router_turns_url
+            case "local":
+                address = self.router_local_url
+            case "shared":
+                address = None
+        return (address or self.get_service_url("router")).rstrip("/")
 
     def get_service_url(self, service: str | None = None) -> str:
         """

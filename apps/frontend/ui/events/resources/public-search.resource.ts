@@ -12,9 +12,12 @@ import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { createAsyncOp } from '@platform/lib/events/index.js';
 import { httpRequest, HttpError } from '@platform/lib/events/http.js';
-import { a2aEndpointUrl, buildSendMessageBody, buildUserMessage } from '@platform/lib/a2a/a2a-codec.js';
+import { a2aEndpointUrl, buildSendMessageBody, buildSubscribeTaskBody, buildUserMessage, createProtocolId } from '@platform/lib/a2a/a2a-codec.js';
 import {
     A2aEventLedger,
+    A2aRejection,
+    A2aTransportError,
+    waitForA2aRetry,
     consumeA2AStream as consumeA2aStream,
     sameJson,
     isTerminalTaskState,
@@ -37,6 +40,8 @@ const PUBLIC_SEARCH_ERROR_KINDS = Object.freeze(new Set([
     'search_service_unavailable',
     'search_runtime_unavailable',
     'search_stream_incomplete',
+    'search_check_result',
+    'search_check_expired',
     'search_quota_exhausted',
     'search_failed',
 ]));
@@ -189,6 +194,8 @@ interface SearchRunRequest {
     mode: PublicSearchMode;
 }
 
+type SearchCommand = SearchRunRequest | { run_id: string; check: true };
+
 interface SourceDescribeRequest {
     run_id: string;
     query: string;
@@ -202,6 +209,7 @@ interface StagedSearchEvent {
 }
 
 interface TaskStreamFields {
+    completed: boolean;
     task_id: string;
     context_id: string;
     task_primed: boolean;
@@ -355,11 +363,15 @@ function _requirePublicSearchErrorKind(value: unknown, label: string) {
     return kind;
 }
 
-function _normalizeRunPayload(payload: unknown): SearchRunRequest {
+function _normalizeRunPayload(payload: unknown): SearchCommand {
     const body = _requireObject(payload, 'frontend/public_search_run payload');
     const runId = _requireNonEmptyString(body.run_id, 'run_id');
     if (!RUN_ID_PATTERN.test(runId)) {
         throw new Error('run_id must contain only latin letters, digits, underscore or dash');
+    }
+    if ('check' in body) {
+        if (body.check !== true) throw new Error('check must be true');
+        return { run_id: runId, check: true };
     }
     const query = _requireNonEmptyString(body.query, 'query');
     const mode = _requireSearchRunMode(body.mode, 'mode');
@@ -866,44 +878,81 @@ function _stagedSearchEvents(fold: SearchStateFold) {
     return events;
 }
 
-function _searchListener(controller: AbortController, consume: (frame: A2aUnwrappedFrame) => void, fail: (error: Error) => void) {
-    const ledger = new A2aEventLedger();
-    return (frame: unknown) => {
-        if (controller.signal.aborted) return;
-        try {
-            const envelope = _requireObject(frame, 'A2A SSE frame');
-            if (Object.prototype.hasOwnProperty.call(envelope, 'error')) {
-                const rawError = envelope.error;
-                const message = isPlainRecord(rawError) && typeof rawError.message === 'string'
-                    ? rawError.message
-                    : 'A2A stream error';
-                throw new Error(message);
-            }
-            const result = _requireObject(envelope.result, 'A2A SSE result');
-            const unwrapped = unwrapA2aStreamResult(result);
-            if (!unwrapped) throw new Error('A2A SSE result is not a StreamResponse frame');
-            ledger.apply(unwrapped, consume);
-        } catch (error) {
-            fail(new Error(_errorMessage(error)));
-            controller.abort();
-        }
-    };
+function _createSearchTask(session: PublicSearchSession) {
+    return { session, taskId: createProtocolId('search'), ledger: new A2aEventLedger() };
 }
 
-function _taskFrame(stream: TaskStreamFields, unwrapped: A2aUnwrappedFrame) {
-    const { frameKind, event } = unwrapped;
-    const taskId = frameKind === 'task' ? event.id : event.taskId;
-    if (typeof taskId === 'string' && taskId !== '') {
-        stream.task_id = taskId;
-    }
-    if (typeof event.contextId === 'string' && event.contextId !== '') {
-        stream.context_id = event.contextId;
-    }
-    if (!stream.task_primed && typeof taskId === 'string' && taskId !== '') {
-        stream.task_primed = true;
-        return true;
+interface SearchRead {
+    task: ReturnType<typeof _createSearchTask>;
+    stream: PublicSearchStream;
+    fold: SearchStateFold;
+}
+
+// A continuation never holds a submission or browser files. Keep credentials off the event bus.
+let pendingRead: SearchRead | null = null;
+
+function _unavailableSearchRead() {
+    return new HttpError('search_check_expired', 410, { error_code: 'search_check_expired' });
+}
+
+/** Send once. A missing submission can only subscribe to the original task. */
+async function _followSearch(
+    { session, taskId, ledger }: ReturnType<typeof _createSearchTask>, stream: TaskStreamFields, signal: AbortSignal,
+    consume: (frame: A2aUnwrappedFrame) => void,
+    message?: Parameters<typeof buildUserMessage>[0], variables: Record<string, unknown> | null = null,
+) {
+    const url = a2aEndpointUrl({ baseUrl: _flowsBaseUrl(), embedId: session.embed_id });
+    const headers = { Authorization: `${session.token_type} ${session.token}` };
+    const submission = message && buildSendMessageBody(
+        buildUserMessage({ ...message, taskId, contextId: stream.context_id }),
+        { branchId: session.branch_id, variables },
+    );
+    let terminal = false;
+    const onFrame = (frame: unknown) => {
+        signal.throwIfAborted();
+        const envelope = _requireObject(frame, 'A2A SSE frame');
+        if ('error' in envelope) {
+            const error = envelope.error;
+            throw new Error(isPlainRecord(error) && typeof error.message === 'string' ? error.message : 'A2A stream error');
+        }
+        const unwrapped = unwrapA2aStreamResult(envelope.result);
+        if (!unwrapped) throw new Error('Invalid A2A search frame');
+        const { frameKind, event } = unwrapped;
+        const id = frameKind === 'task' ? event.id : event.taskId;
+        if (id !== taskId || event.contextId !== stream.context_id) throw new Error('Unexpected search task');
+        if (isPlainRecord(event.status)) terminal = isTerminalTaskState(event.status.state);
+        ledger.apply(unwrapped, consume);
+    };
+    const retries = submission ? 2 : 0;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+        signal.throwIfAborted();
+        if (attempt) await waitForA2aRetry(400 * attempt, signal);
+        const body = attempt === 0 && submission ? submission : buildSubscribeTaskBody(taskId);
+        try {
+            await consumeA2aStream({ url, body, headers, credentials: 'omit', signal }, onFrame);
+        } catch (error) {
+            // An upstream timeout can occur after acceptance. Only read the same task.
+            if (error instanceof A2aRejection && body !== submission) throw _unavailableSearchRead();
+            const status = error instanceof Error && 'status' in error ? error.status : null;
+            if (!(error instanceof A2aTransportError) && !(typeof status === 'number' && (status === 408 || status >= 500))) {
+                throw error;
+            }
+        }
+        signal.throwIfAborted();
+        if (stream.completed || terminal) return true;
     }
     return false;
+}
+
+function _taskFrame(stream: TaskStreamFields, { frameKind, event }: A2aUnwrappedFrame) {
+    if (stream.task_primed) return false;
+    stream.task_id = _requireNonEmptyString(frameKind === 'task' ? event.id : event.taskId, 'task id');
+    stream.task_primed = true;
+    return true;
+}
+
+function _taskArtifacts(event: Record<string, unknown>) {
+    return (Array.isArray(event.artifacts) ? event.artifacts : []).map(value => _requireObject(value, 'task.artifact'));
 }
 
 function _statusFrameError(status: Record<string, unknown>) {
@@ -926,14 +975,25 @@ function _applySearchFrame(stream: PublicSearchStream, fold: SearchStateFold, un
         stream.phase = 'searching';
     }
     if (unwrapped.frameKind === 'task') {
+        const error = _statusFrameError(_requireObject(unwrapped.event.status, 'task.status'));
+        if (error) throw error;
+        const artifacts = _taskArtifacts(unwrapped.event);
+        const snapshot = artifacts.find(item => item.artifactId === STATE_ARTIFACT_ID);
+        if (snapshot) {
+            fold.state = applyStateParts({}, snapshot.parts);
+            for (const stage of _stagedSearchEvents(fold)) _applySearchUiEvent(stream, stage);
+        }
+        const response = artifacts.find(item => item.name === RESPONSE_ARTIFACT_NAME);
+        if (!stream.completed && response) {
+            if (stream.phase === 'synthesizing') stream.report = textFromParts(response.parts);
+            if (stream.phase === 'insights' || stream.phase === 'answering') stream.answer = textFromParts(response.parts);
+        }
         return true;
     }
     if (unwrapped.frameKind === 'statusUpdate') {
         const status = _requireObject(unwrapped.event.status, 'statusUpdate.status');
         const error = _statusFrameError(status);
-        if (error !== null) {
-            throw error;
-        }
+        if (error) throw error;
         const message = status.message;
         if (!isTerminalTaskState(status.state) && isPlainRecord(message)) {
             const activity = textFromParts(message.parts);
@@ -979,7 +1039,11 @@ function _applySourceDescribeFrame(stream: SourceDescribeStream, unwrapped: A2aU
     if (started && stream.phase === 'starting') {
         stream.phase = 'reading';
     }
-    if (unwrapped.frameKind === 'statusUpdate') {
+    if (unwrapped.frameKind === 'task') {
+        const response = _taskArtifacts(unwrapped.event).find(item => item.name === RESPONSE_ARTIFACT_NAME);
+        if (response) stream.answer = textFromParts(response.parts);
+    }
+    if (unwrapped.frameKind === 'statusUpdate' || unwrapped.frameKind === 'task') {
         const status = _requireObject(unwrapped.event.status, 'statusUpdate.status');
         const error = _statusFrameError(status);
         if (error !== null) {
@@ -1029,6 +1093,7 @@ function _publicSearchErrorKind(detail: string, transportStatus: number, errorBo
     }
     if (isPlainRecord(errorBody)) {
         const errorCode = errorBody.error_code;
+        if (errorCode === 'search_check_result' || errorCode === 'search_check_expired') return errorCode;
         if (typeof errorCode === 'string' && errorCode === 'search_quota_exhausted') {
             return 'search_quota_exhausted';
         }
@@ -1105,61 +1170,58 @@ async function _issuePublicSearchSession(mode: string, action: 'run' | 'serp' | 
     return session;
 }
 
-async function _runPublicSearch({ payload: request, ctx, event }: { payload: SearchRunRequest; ctx: EffectCtx; event: PlatformEvent }) {
+async function _runPublicSearch({ payload: request, ctx, event }: { payload: SearchCommand; ctx: EffectCtx; event: PlatformEvent }) {
     if (!ctx || typeof ctx.dispatch !== 'function') {
         throw new Error('frontend/public_search_run: ctx.dispatch required');
     }
     if (!event || typeof event.id !== 'string' || event.id === '') {
         throw new Error('frontend/public_search_run: event.id required');
     }
-    const pendingFiles = takePendingPublicSearchRunFiles(request.run_id);
+    const saved = pendingRead;
+    if ('check' in request && saved?.stream.run_id !== request.run_id) throw _unavailableSearchRead();
+    pendingRead = null;
+    const stream = 'check' in request ? saved?.stream : _streamFromRunPayload(request);
+    if (!stream) throw _unavailableSearchRead();
     const controller = new AbortController();
     _replaceActiveSearchRun(request.run_id, controller);
-    const stream = _streamFromRunPayload(request);
+    const { signal } = controller;
     const publisher = _createStreamPublisher(ctx, event.id, stream);
     publisher.publish(true);
-
-    let streamError: Error | null = null;
-    const fold = _createStateFold();
-    const onEvent = _searchListener(controller, frame => {
-        const hadText = Boolean(stream.answer || stream.report);
-        const immediate = _applySearchFrame(stream, fold, frame);
-        publisher.publish(immediate || (!hadText && Boolean(stream.answer || stream.report)));
-    }, error => { streamError = error; });
-
     try {
-        const session = await _issuePublicSearchSession(request.mode, 'run', request.run_id);
-        controller.signal.throwIfAborted();
-        stream.remaining_units = session.remaining_units;
-        stream.research_units = session.research_units;
-        const a2aFiles = pendingFiles.length > 0
-            ? await uploadPublicSearchFilesForA2a(pendingFiles, { tokenType: session.token_type, token: session.token })
-            : [];
-        controller.signal.throwIfAborted();
-        await consumeA2aStream({
-            url: a2aEndpointUrl({ baseUrl: _flowsBaseUrl(), embedId: session.embed_id }),
-            body: buildSendMessageBody(
-                buildUserMessage({ contextId: stream.context_id, text: request.query, files: a2aFiles }),
-                {
-                    branchId: session.branch_id,
-                    variables: { search_history: request.history, search_language: request.language },
-                },
-            ),
-            headers: { Authorization: `${session.token_type} ${session.token}` },
-            credentials: 'omit',
-            signal: controller.signal,
-        }, onEvent);
-    } catch (error) {
-        if (streamError !== null) {
-            throw streamError;
+        let read: SearchRead;
+        let message: Parameters<typeof buildUserMessage>[0] | undefined;
+        let variables: Record<string, unknown> | null = null;
+        if ('check' in request) {
+            if (!saved || instantMilliseconds(saved.task.session.expires_at) <= Date.now()) throw _unavailableSearchRead();
+            read = saved;
+        } else {
+            const files = takePendingPublicSearchRunFiles(request.run_id);
+            const session = await _issuePublicSearchSession(request.mode, 'run', request.run_id);
+            signal.throwIfAborted();
+            stream.remaining_units = session.remaining_units;
+            stream.research_units = session.research_units;
+            const uploaded = files.length > 0
+                ? await uploadPublicSearchFilesForA2a(files, { tokenType: session.token_type, token: session.token })
+                : [];
+            signal.throwIfAborted();
+            read = { task: _createSearchTask(session), stream, fold: _createStateFold() };
+            message = { text: request.query, files: uploaded };
+            variables = { search_history: request.history, search_language: request.language };
         }
-        throw error;
+        const settled = await _followSearch(read.task, stream, signal, frame => {
+            const hadText = Boolean(stream.answer || stream.report);
+            const immediate = _applySearchFrame(stream, read.fold, frame);
+            publisher.publish(immediate || (!hadText && Boolean(stream.answer || stream.report)));
+        }, message, variables);
+        signal.throwIfAborted();
+        if (!settled) {
+            _publishStream(ctx, event.id, stream);
+            pendingRead = read;
+            throw new HttpError('search_check_result', 503, { error_code: 'search_check_result' });
+        }
     } finally {
         publisher.cancel();
         _clearActiveSearchRun(request.run_id, controller);
-    }
-    if (streamError !== null) {
-        throw streamError;
     }
     if (stream.completed !== true) {
         throw new Error('A2A stream finished before search/serp/completed');
@@ -1200,33 +1262,10 @@ async function _runPublicSearchSourceDescribe({ payload, ctx, event }: { payload
     const sourceStream = _sourceStreamFromPayload(request);
     _publishSourceDescribeStream(ctx, event.id, sourceStream);
 
-    let streamError: Error | null = null;
-    const controller = new AbortController();
-    const onEvent = _searchListener(controller, frame => {
+    await _followSearch(_createSearchTask(session), sourceStream, new AbortController().signal, frame => {
         _applySourceDescribeFrame(sourceStream, frame);
         _publishSourceDescribeStream(ctx, event.id, sourceStream);
-    }, error => { streamError = error; });
-
-    try {
-        await consumeA2aStream({
-            url: a2aEndpointUrl({ baseUrl: _flowsBaseUrl(), embedId: session.embed_id }),
-            body: buildSendMessageBody(
-                buildUserMessage({ contextId: sourceStream.context_id, text: _sourceDescribeMessage(request) }),
-                { branchId: session.branch_id },
-            ),
-            headers: { Authorization: `${session.token_type} ${session.token}` },
-            credentials: 'omit',
-            signal: controller.signal,
-        }, onEvent);
-    } catch (error) {
-        if (streamError !== null) {
-            throw streamError;
-        }
-        throw error;
-    }
-    if (streamError !== null) {
-        throw streamError;
-    }
+    }, { text: _sourceDescribeMessage(request) });
     if (sourceStream.completed !== true) {
         throw new Error('A2A stream finished before source description completed');
     }
@@ -1267,7 +1306,10 @@ export const publicSearchRunOp = createAsyncOp<PublicSearchStream, SearchState, 
     extraEvents: { STREAM_EVENT: 'stream_event', SERP_APPEND: 'serp_append' },
     actions: { reset: 'reset', restore: 'restore' },
     extraEffect: (event, _ctx, events) => {
-        if (event.type === events.RESET || event.type === events.RESTORE) activeSearchRun?.controller.abort();
+        if (event.type === events.RESET || event.type === events.RESTORE) {
+            pendingRead = null;
+            activeSearchRun?.controller.abort();
+        }
     },
     extraReducer: (state, event, events) => {
         if (event.type === events.RESTORE || event.type === events.RESET) {
@@ -1317,6 +1359,10 @@ export const publicSearchRunOp = createAsyncOp<PublicSearchStream, SearchState, 
         }
         if (event.type === events.REQUESTED) {
             const request = _normalizeRunPayload(event.payload);
+            if ('check' in request) {
+                if (state.stream.run_id !== request.run_id) return { ...state, busy: Boolean(state.active_run_id) };
+                return { ...state, active_run_id: request.run_id, error_kind: '', error_detail: '' };
+            }
             return {
                 ...state,
                 parents: request.parents,
@@ -1381,7 +1427,7 @@ export const publicSearchRunOp = createAsyncOp<PublicSearchStream, SearchState, 
             const errorKind = _publicSearchErrorKind(detail, transportStatus, errorBody);
             const status = _publicSearchErrorStatus(errorKind, transportStatus);
             throw new HttpError(errorKind, status, {
-                detail,
+                detail: errorKind.startsWith('search_check_') ? '' : detail,
                 error_kind: errorKind,
                 run_id: request.run_id,
             });

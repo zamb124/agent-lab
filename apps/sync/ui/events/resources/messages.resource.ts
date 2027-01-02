@@ -98,6 +98,7 @@ function mergeMessage(current: Record<string, unknown> | undefined, patch: Recor
     const merged = {...current, ...patch};
     // Broadcast edits and acknowledgements have no viewer-specific read position.
     if (current?.thread_activity) merged.thread_activity = current.thread_activity;
+    if (current?.reply_thread_id && !patch.reply_thread_id) merged.reply_thread_id = current.reply_thread_id;
     if (typeof current?.support_updated_at === 'string'
         && (typeof patch.support_updated_at !== 'string' || before(patch.support_updated_at, current.support_updated_at))) {
         merged.support_state = current.support_state;
@@ -111,14 +112,25 @@ function mergeMessage(current: Record<string, unknown> | undefined, patch: Recor
             support_thread_id: current?.support_thread_id ?? patch.support_thread_id,
         });
     }
-    if (merged.support_thread_id) merged.can_register_question = false;
+    if (merged.support_thread_id) {
+        merged.can_register_question = false;
+        delete merged.reply_thread_id;
+    }
     return Object.freeze(merged);
+}
+
+function threadLink(event: PlatformEvent): Record<string, unknown> | null {
+    if (event.type !== 'sync/thread/created' && event.type !== 'sync/threads/created') return null;
+    const thread = event.type === 'sync/thread/created' ? event.payload : payloadRecord(event)?.item;
+    if (!isPlainRecord(thread) || typeof thread.root_message_id !== 'string'
+        || typeof thread.thread_id !== 'string' || typeof thread.channel_id !== 'string') return null;
+    return {message_id: thread.root_message_id, channel_id: thread.channel_id, reply_thread_id: thread.thread_id};
 }
 
 function trackChange(page: HistoryPage, event: PlatformEvent): HistoryPage {
     const data = payloadRecord(event);
     const confirmed = event.type === 'sync/messages_store/send_confirmed';
-    const row = confirmed ? _normalizeMessage(data?.message) : data;
+    const row = confirmed ? _normalizeMessage(data?.message) : threadLink(event) ?? data;
     if (!row || typeof row.message_id !== 'string') return page;
     const id = row.message_id;
     const prior = page.changes[id];
@@ -140,7 +152,8 @@ function trackChange(page: HistoryPage, event: PlatformEvent): HistoryPage {
             patch = {support_thread_id: row.support_thread_id, support_state: row.support_state, support_updated_at: row.support_updated_at};
         }
         else if (event.type === 'sync/message/status_changed') patch = {status: row.status};
-        else if (event.type === 'sync/message/updated' || created) patch = row;
+        else if (event.type === 'sync/message/updated' || event.type === 'sync/thread/created'
+            || event.type === 'sync/threads/created' || created) patch = row;
         else return page;
         // An acknowledgement may follow an edit of the same, already delivered message.
         change = {
@@ -170,7 +183,9 @@ function reconcilePending(channel: SyncChannelMessagesData, rows: readonly Recor
 function mergePage(channel: SyncChannelMessagesData, page: HistoryPage, items: Record<string, unknown>[]) {
     const versions = new Map<unknown, Record<string, unknown>>();
     for (const item of channel.items) {
-        if (item.support_thread_id) {
+        if (item.reply_thread_id) {
+            versions.set(item.message_id, {reply_thread_id: item.reply_thread_id});
+        } else if (item.support_thread_id) {
             versions.set(item.message_id, {thread_anchor: item.thread_anchor, support_thread_id: item.support_thread_id, support_state: item.support_state, support_updated_at: item.support_updated_at});
         }
     }
@@ -542,10 +557,12 @@ export const messagesStoreSlice = createSlice({
                     };
                 });
             }
+            case 'sync/thread/created':
+            case 'sync/threads/created':
             case 'sync/message/updated': {
                 const m = isPlatformEventType(event, 'sync/message/updated')
                     ? _normalizeMessage(event.payload)
-                    : null;
+                    : threadLink(event);
                 if (!m || typeof m.channel_id !== 'string' || typeof m.message_id !== 'string') return state;
                 return updateChannel(m.channel_id, (cur) => {
                     const idx = cur.items.findIndex((x) => x.message_id === m.message_id);

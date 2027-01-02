@@ -108,12 +108,16 @@ def test_chat_clients_carry_the_signed_router_turn() -> None:
     for source in (
         "client.chat(messages)", "llm.chat(messages, flow_turn=None)", "self.llm_client.stream(messages)",
         "model.stream(messages=messages)", "llm.invoke(messages)",
+        "factory.client_from_call_config(config).stream(items)", "runtime.vision_client(config).invoke(items)",
+        "ImageGenClient(runtime, cfg).generate(spec)", "client.edit(ImageGenSpec.model_validate(data), turn=None)",
     ):
         assert check_inference_boundary("apps/flows/node.py", source)
         assert check_inference_boundary("core/files/reader.py", source)
     for source in (
         "http_client.stream('GET', url)", "llm.stream(messages, flow_turn=scheduled_turn(state))",
         "client.chat(messages, flow_turn=turn.part(index))", "command.invoke(payload)",
+        "client.edit(ImageGenSpec.model_validate(data), turn=turn)", "document.edit(payload)",
+        "client.generate(ImageGenSpec(prompt=prompt), turn=scheduled_turn(state))",
     ):
         assert not check_inference_boundary("core/files/reader.py", source)
 

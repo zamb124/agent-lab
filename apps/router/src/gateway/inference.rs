@@ -1,5 +1,5 @@
 //! Private calls share control authentication, transport, body limits and error boundaries.
-use super::{Failure, INVALID, NO_ROUTE, Outcome, Receipt, RequestContext, Shared, UNKNOWN};
+use super::{Failure, INVALID, NO_ROUTE, Outcome, RequestContext, Shared, UNKNOWN};
 use crate::providers::catalog::{Catalog, Page};
 use crate::providers::{Adapter, Credential, Operation};
 use crate::transport::{Egress, connect_failed_before_send, read_body, send_upstream};
@@ -465,8 +465,8 @@ pub(super) async fn execute(
         return Err(INVALID);
     }
     let digest = linnex_capabilities::inference_digest(mime, &body);
-    let (grant, local_permit) =
-        super::permit::admit(&g, &context, &headers, &method, &digest, &body).await?;
+    let (grant, local_permit, mut receipt) =
+        super::permit::admit(&g, context, &headers, &method, &digest, &body).await?;
     if grant.get("catalog").is_some() {
         return catalog(&g, &grant).await;
     }
@@ -477,9 +477,6 @@ pub(super) async fn execute(
         )
             .into_response());
     }
-    let mut receipt = grant["operation_id"]
-        .as_str()
-        .map(|id| Receipt::start(g.clone(), context, id.to_owned(), false));
     let external = grant.get("external");
     let mut replacement = None;
     let (sent, sample, attempt, text_operation) = loop {
@@ -638,11 +635,10 @@ pub(super) async fn vad_stream(
 
     let replica = g.replica.as_ref().ok_or(NO_ROUTE)?;
     let digest = linnex_capabilities::inference_digest("application/octet-stream", b"");
-    let (grant, permit) =
-        super::permit::admit(&g, &context, &headers, "audio/vad/stream", &digest, b"").await?;
+    let (_, permit, receipt) =
+        super::permit::admit(&g, context, &headers, "audio/vad/stream", &digest, b"").await?;
     let permit = permit.ok_or(NO_ROUTE)?;
-    let id = grant["operation_id"].as_str().ok_or(NO_ROUTE)?;
-    let receipt = Receipt::start(g.clone(), context, id.to_owned(), false);
+    let receipt = receipt.ok_or(NO_ROUTE)?;
     let address = format!(
         "{}/v1/audio/vad/stream",
         replica.base.replacen("http:", "ws:", 1)

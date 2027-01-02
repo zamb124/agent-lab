@@ -686,7 +686,7 @@ class BaseChannel(ABC):
             background_kind="flow_task",
         )
         task, sequence, dispatch = await FlowDispatch.accept_turn(
-            run,
+            run, before_accept=params.before_accept,
             execution_branch_id=params.state.durable_execution_branch_id if params.state is not None else None,
         )
         if dispatch is None:

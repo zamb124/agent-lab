@@ -55,10 +55,10 @@ def router_control_http(
     egress_route_preference: EgressRoutePreference, platform_free_models_cache: PlatformFreeModelsCache,
 ) -> RouterControlHttp:
     deployment = settings.router_control
-    if settings.router_publication_key is not None and not settings.router_catalog_revision:
-        raise ValueError("Router publication requires a pinned release")
-    if settings.router_catalog_revision and (deployment is None or not settings.router_identity_public_key):
-        raise ValueError("Router catalog publication requires deployment and Identity")
+    publisher = RoutePublisher.configured(
+        deployment, release=settings.router_catalog_revision, secret=settings.router_publication_key,
+        identity_public_key=settings.router_identity_public_key,
+    )
     if deployment is None:
         return RouterControlHttp(None, identity_public_key=settings.router_identity_public_key)
     control = RouterControl(
@@ -68,7 +68,7 @@ def router_control_http(
     return RouterControlHttp(RouterApplicationAccess(
         authz_service, control, deployment, settings.llm, settings.proxy, platform_free_models_cache,
         catalog_revision=settings.router_catalog_revision,
-        publisher=RoutePublisher(settings.router_publication_key) if settings.router_publication_key is not None else None,
+        publisher=publisher,
     ), identity_public_key=settings.router_identity_public_key)
 
 

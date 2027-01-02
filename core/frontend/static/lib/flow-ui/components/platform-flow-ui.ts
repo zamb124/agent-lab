@@ -626,7 +626,7 @@ export class PlatformFlowUI extends LitElement {
     }
 
     private _topActions(chromeMode: string, locale: string, showStop: boolean, settings: FlowUIConversationSettings) {
-        const files = settings.show_files_panel === false || this.capabilities.files === false ? [] : sessionFiles(this.store);
+        const files = settings.show_files_panel === false || this.capabilities.files === false ? null : sessionFiles(this.store);
         const viewer = this.viewer;
         const share = keyed(this.client, html`<flow-ui-share-menu .host=${this} .contextId=${this.contextId} locale=${locale}
             ?can-share=${viewer?.can_share === true} embed-page-url=${this._embedPageUrl()}></flow-ui-share-menu>`);
@@ -637,7 +637,7 @@ export class PlatformFlowUI extends LitElement {
             ${this.sessionNavigation && viewer?.auth_mode === 'platform' && this.client
                 ? html`<flow-ui-skills .client=${this.client} locale=${locale}></flow-ui-skills>` : nothing}
             ${memoryBanks.length > 0 ? html`<flow-ui-memory-brains .banks=${memoryBanks} .events=${memoryEvents} locale=${locale} .networkleHref=${this._memoryNetworkleHref()}></flow-ui-memory-brains>` : nothing}
-            ${files.length > 0 ? html`<flow-ui-files-panel .currentId=${this.store.currentDocument?.currentId} .platformUiOrigin=${this.platformUiOrigin} .files=${files} locale=${locale}></flow-ui-files-panel>` : nothing}
+            ${files ? html`<flow-ui-files-panel .updating=${this.store.turnActive} ?drawer=${this.display === 'drawer'} ?hidden=${!files.length} .sessionKey=${JSON.stringify([this.flowId, this.contextId])} .currentId=${this.store.currentDocument?.currentId} .platformUiOrigin=${this.platformUiOrigin} .files=${files} locale=${locale}></flow-ui-files-panel>` : nothing}
             ${this.effectiveReadonly && chromeMode === 'full' ? html`<span class="readonly-pill">${flowUIText(locale, 'read_only')}</span>` : nothing}
             <flow-ui-task-controls .active=${showStop} .waiting=${!working}
                 .cancelling=${this.store.cancelling} .canCancel=${settings.allow_cancel !== false && this.capabilities.cancel === true && !this.effectiveReadonly}

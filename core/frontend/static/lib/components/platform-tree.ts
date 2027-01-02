@@ -27,7 +27,7 @@ import { repeat } from 'lit/directives/repeat.js';
 import { PlatformElement } from '../platform-element/index.js';
 import './platform-icon.js';
 import type { ChangedEntries } from '../platform-element/change-highlight.js';
-import { changedValue } from '../styles/shared/records.styles.js';
+import { changeStyles } from '../styles/shared/records.styles.js';
 import './platform-menu.js';
 import './platform-popover.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
@@ -114,6 +114,7 @@ export class PlatformTree extends PlatformElement {
     private _revealedSelectedId: string;
 
     static override styles: CSSResultGroup = [
+        changeStyles,
         PlatformElement.styles,
         css`
             :host {
@@ -152,7 +153,6 @@ export class PlatformTree extends PlatformElement {
                 font-weight: var(--font-medium);
             }
 
-            .row[data-remote-change] { ${changedValue} }
 
             .row.is-focused {
                 outline: 2px solid var(--accent);
@@ -285,11 +285,10 @@ export class PlatformTree extends PlatformElement {
     override updated(changed: PropertyValues): void {
         super.updated(changed);
         this._revealSelected();
-        this.changes?.revealOnce(id => {
-            const row = this.renderRoot.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"]`);
-            if (!row && this.nodes.some(node => node.id === id)) this.revealNode(id);
-            return row;
-        });
+        this.changes?.revealOnce(
+            id => this.renderRoot.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"]`),
+            id => { if (this.nodes.some(node => node.id === id)) this.revealNode(id); },
+        );
     }
 
     /**

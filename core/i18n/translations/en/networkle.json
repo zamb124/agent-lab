@@ -272,6 +272,7 @@
     "reset": "Reset filters"
   },
   "neighbor_row": {
+    "journal": "Assistant activity · {{count}}",
     "link_confidence": "Relationship confidence — {{percent}}%",
     "semantic_match": "Search relevance — {{percent}}%",
     "outgoing_from_object": "Outgoing →",

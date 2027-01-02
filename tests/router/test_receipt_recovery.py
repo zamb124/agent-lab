@@ -37,9 +37,9 @@ from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_billing import AGE, admission, admit, free_turn, service
 from tests.fixtures.router_identity import active_router_key
 from tests.fixtures.service_processes import ServiceProcesses
-from tests.fixtures.test_database_env import router_identity_env
+from tests.fixtures.test_database_env import TEST_DATABASE_ENV, router_identity_env
 from tests.router.application import CONTROL
-from tests.router.client import Router, running_router
+from tests.router.client import Router, running_router, waiting_transaction
 from tests.router.egress import ProxyPeer, setup_proxy
 
 
@@ -509,6 +509,7 @@ async def test_response_lost_after_commit_never_queues_second_settlement(
 
 @pytest.mark.parametrize(("status", "expected", "state", "recovery"), [
     (200, 200, "settled", None), (429, 429, "rejected", None), (502, 502, "reconciliation", None),
+    (200, 200, "settled", "brief_lock"),
     (200, 502, "settled", "replica"), (200, 502, "settled", "rotation"),
 ])
 async def test_direct_byok_finishes_when_control_disappears(
@@ -516,7 +517,7 @@ async def test_direct_byok_finishes_when_control_disappears(
     frontend_app: FastAPI, emulator_server: EmulatorServer, router_executable: Path, publication_release: str,
     control: RouterControl, monkeypatch: pytest.MonkeyPatch, status: int, expected: int, state: str, recovery: str | None,
 ) -> None:
-    restart = recovery is not None
+    restart = recovery in {"replica", "rotation"}
     rotated = recovery == "rotation"
     peer = ProxyPeer(status=status)
     peer.usage["cost"] = 0.00000001
@@ -537,7 +538,7 @@ async def test_direct_byok_finishes_when_control_disappears(
             if message["type"] == "http.response.body":
                 assert isinstance(message["body"], bytes)
                 internal.extend(message["body"])
-                if restart:
+                if recovery is not None:
                     admitted.set()
                     _ = await allowed.wait()
             await send(message)
@@ -566,13 +567,22 @@ async def test_direct_byok_finishes_when_control_disappears(
                     response = group.create_task(client.post(
                         "chat/completions", headers={"authorization": f"Bearer {secret}"}, json=_BODY,
                     ))
-                    if restart:
-                        # Keep the admission durable, but block every foreground settlement attempt.
+                    if recovery is not None:
                         _ = await admitted.wait()
-                        async with atomic(using="shared"):
-                            _ = await Company.lock_by_id(key.company_id)
-                            allowed.set()
-                            _ = await response
+                        writer = await open_postgres_connection(TEST_DATABASE_ENV["DATABASE__SHARED_URL"], command_timeout=5)
+                        try:
+                            async with writer.transaction():
+                                _ = await writer.execute("SELECT FROM companies WHERE company_id=$1 FOR UPDATE", key.company_id)
+                                allowed.set()
+                                if restart:
+                                    # Exhaust every foreground attempt while the company remains locked.
+                                    _ = await response
+                                else:
+                                    first = await waiting_transaction(writer)
+                                    _ = await waiting_transaction(writer, after=first)
+                                    assert not response.done()
+                        finally:
+                            await writer.close()
                 answer = response.result()
                 assert actions == ["admit"]
                 assert answer.status_code == expected
@@ -580,6 +590,8 @@ async def test_direct_byok_finishes_when_control_disappears(
                 metrics = await client.get(url.removesuffix("/v1") + "/metrics")
                 assert f"router_receipts_direct_total {int(not restart)}" in metrics.text
                 assert f"router_receipts_deferred_total {int(restart)}" in metrics.text
+                if recovery == "brief_lock":
+                    assert "router_confirmation_retries_total 0" in metrics.text
                 if not restart:
                     assert "router_receipt_storage_errors_total 0" in metrics.text
                 process.kill()

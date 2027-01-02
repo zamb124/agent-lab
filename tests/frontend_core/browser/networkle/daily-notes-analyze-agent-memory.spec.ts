@@ -12,6 +12,7 @@
  *     analysis-draft-agent-memory.spec.ts) — петля от слов к графу неразрывна.
  */
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
+import { calendarToday } from '@platform/lib/utils/format-platform-date.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { seedCompanyNamespaceSelection } from '../helpers/namespace-selection.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -249,6 +250,32 @@ describe('networkle daily notes analyze entry point', function () {
         return { root, type, enter };
     }
 
+    for (const width of [390, 1280]) {
+        it(`marks only a live arrival and its removal at ${width}px`, async () => {
+            seedNetworkle('ru');
+            const note_date = calendarToday().toString();
+            journalRows = [{ ...NOTE, name: 'План доставки', description: 'Сверить накладные.', note_date }];
+            const { root } = await journalSearch(width);
+            expect(root.querySelector('[data-remote-change]')).to.equal(null);
+            const note = { ...NOTE, entity_id: 'incoming', name: 'Встреча в четверг',
+                description: 'Начало в 11 утра. Обсудим маршрут.', note_date };
+            const payload = { note_id: note.entity_id, namespace: note.namespace, note_date };
+            const bus = getPlatformBus();
+            bus.dispatch('networkle/note/updated', { ...payload, action: 'created', note });
+            await waitUntil(() => !!root.querySelector('[data-remote-change] [data-note-id="incoming"]'));
+            expect(root.querySelectorAll('.note-card[data-remote-change]')).to.have.length(1);
+            const capture = (step: string) => executeServerCommand('review-screenshot', {
+                path: `/tmp/networkle-live-${step}-${width}.png`, x: 0, y: 0, width, height: 900,
+            });
+            await capture('new');
+            bus.dispatch('networkle/note/updated', { ...payload, action: 'deleted' });
+            await waitUntil(() => !!root.querySelector('[data-list-removal]'));
+            expect(root.querySelector('.note-card[data-remote-change]')).to.equal(null);
+            expect(qs(root, '[data-list-removal]').textContent).to.contain('Убрано из списка');
+            await capture('removed');
+        });
+    }
+
     it('marks a completed multi-part analysis without showing an error or starting another task', async () => {
         seedNetworkle('ru');
         journalRows = [{ ...NOTE, name: 'Платёжка', attributes: {
@@ -435,6 +462,7 @@ describe('networkle daily notes analyze entry point', function () {
         expect(qs(root, '.entity-link').textContent?.trim()).to.equal('Ivan Petrov');
         expect(root.querySelector('.load-more')).to.equal(null);
         const calls = feedBodies.length;
+        expect(root.querySelector('[data-remote-change]')).to.equal(null);
         const second = qs<HTMLButtonElement>(root, '[data-note-id="sketch-2"]');
         const down = () => new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
         qs(root, '.search-box').dispatchEvent(down());

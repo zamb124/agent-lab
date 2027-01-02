@@ -17,6 +17,7 @@ from core.authz.types import AuthzRelation, AuthzSubjectKind
 from core.clients.rag_client import RagClient
 from core.config.models import CalendarSyncConfig, MailConfig, MailLocalDevConfig
 from core.context import get_context
+from core.events.readers import publish_to_readers
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.reader.service import read_stored_file_by_id
 from core.files.registry import default_retention_for_source
@@ -30,6 +31,7 @@ from core.mail.authz.tuples import (
 )
 from core.mail.calendar_colors import default_calendar_color, require_mail_calendar_color
 from core.mail.enqueue import enqueue_mail_rag_index, enqueue_mail_sync_binding
+from core.mail.events import MAIL_FOLDERS_CHANGED
 from core.mail.exceptions import (
     MailBindingNotFoundError,
     MailConfigError,
@@ -118,6 +120,7 @@ from core.namespace import (
 )
 from core.pagination import decode_cursor, encode_cursor
 from core.rag.models import RAGMetadata
+from core.request_scope import CompanyScope
 from core.secrets.credentials import decrypt_secret, encrypt_secret
 from core.utils.time import format_instant, utcnow
 
@@ -1834,6 +1837,14 @@ class MailService:
             marked_seen_uids=marked_seen_uids,
         )
 
+    async def _folders_changed(self, binding: MailboxBinding, *folders: str) -> None:
+        await publish_to_readers(
+            CompanyScope(company_id=binding.company_id, user_id=self._active_user_id()),
+            self._authz, AuthzObject.mailbox_binding(binding.mailbox_binding_id),
+            MAIL_FOLDERS_CHANGED,
+            {"mailbox_binding_id": binding.mailbox_binding_id, "folders": list(dict.fromkeys(folders))},
+        )
+
     async def mark_message_seen_local(
         self,
         payload: MailMessageFlagPayload,
@@ -1902,6 +1913,7 @@ class MailService:
             uid=int(payload.uid),
             unread=False,
         )
+        await self._folders_changed(binding, payload.folder)
         return MailMessageFlagResult(uid=payload.uid, unread=False)
 
     async def mark_message_unseen(
@@ -1932,6 +1944,7 @@ class MailService:
             uid=int(payload.uid),
             unread=True,
         )
+        await self._folders_changed(binding, payload.folder)
         return MailMessageFlagResult(uid=payload.uid, unread=True)
 
     async def request_sync_now(
@@ -2024,28 +2037,30 @@ class MailService:
             uids=[int(payload.uid)],
         )
         if destination_uid is None:
-            # Server did not return COPYUID; sync will pick up destination copy.
-            return MailMessageMoveResult(
-                uid=payload.uid,
-                folder=payload.folder,
-                destination_folder=payload.destination_folder,
-                destination_uid=None,
+            # Without COPYUID refresh the destination tail before notifying readers.
+            # Never infer the moved UID from order or a non-unique Message-ID.
+            messages = await port.fetch_messages(
+                secret, MailFetchQuery(mailbox=payload.destination_folder, limit=10, include_bodies=True)
             )
-        try:
-            inbound = await port.fetch_message_by_uid(
-                secret,
-                mailbox=payload.destination_folder,
-                uid=destination_uid,
+        else:
+            try:
+                inbound = await port.fetch_message_by_uid(
+                    secret,
+                    mailbox=payload.destination_folder,
+                    uid=destination_uid,
+                )
+            except MailUidNotFoundError as exc:
+                raise MailMessageNotFoundError(payload.mailbox_binding_id, destination_uid) from exc
+            messages = [inbound]
+        if messages:
+            await self._persist_synced_messages(
+                binding,
+                folder=payload.destination_folder,
+                messages=messages,
+                port=port,
+                secret=secret,
             )
-        except MailUidNotFoundError as exc:
-            raise MailMessageNotFoundError(payload.mailbox_binding_id, destination_uid) from exc
-        await self._persist_synced_messages(
-            binding,
-            folder=payload.destination_folder,
-            messages=[inbound],
-            port=port,
-            secret=secret,
-        )
+        await self._folders_changed(binding, payload.folder, payload.destination_folder)
         return MailMessageMoveResult(
             uid=payload.uid,
             folder=payload.folder,
@@ -2171,7 +2186,9 @@ class MailService:
             add_flags=add_flags,
             remove_flags=remove_flags,
         )
-        return await self.star_message_local(payload, company_id=company_id)
+        result = await self.star_message_local(payload, company_id=company_id)
+        await self._folders_changed(binding, payload.folder)
+        return result
 
     async def save_draft(
         self,
@@ -2232,6 +2249,7 @@ class MailService:
             port=port,
             secret=self._binding_secret(binding),
         )
+        await self._folders_changed(binding, drafts_folder)
         return MailDraftSaveResult(
             uid=append_result.uid,
             folder=drafts_folder,

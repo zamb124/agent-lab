@@ -111,6 +111,9 @@ describe('Sync message history', () => {
         await waitUntil(() => !!root.querySelector('.unread-jump'));
         for (const id of [24, 24, 25]) getPlatformBus().dispatch('sync/message/created', entry(id));
         await waitUntil(() => root.querySelector('.unread-jump span')?.textContent === '2');
+        const bubbles = Array.from(root.querySelectorAll('sync-message-bubble'));
+        expect(bubbles.filter(row => row.shadowRoot?.querySelector('.bubble-stack[data-remote-change]'))
+            .map(row => row.getAttribute('data-id'))).to.deep.equal(['incoming-24', 'incoming-25']);
         const button = root.querySelector<HTMLButtonElement>('.unread-jump');
         if (!button) throw new Error('Missing jump action');
         expect(scroll.scrollTop).to.equal(120);

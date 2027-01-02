@@ -5,8 +5,9 @@
 import {
     createResourceCollection,
     createForm,
+    reloadLastList,
 } from '@platform/lib/events/index.js';
-import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { isPlainRecord, isPlatformEventType } from '@platform/lib/events/payload.js';
 
 export const boardsResource = createResourceCollection({
     name: 'worktracker/boards',
@@ -15,6 +16,11 @@ export const boardsResource = createResourceCollection({
     operations: ['list', 'get', 'create', 'update'],
     transport: 'ws',
     wsTimeoutMs: 5_000,
+    latestListOnly: true,
+    extraEffect(event, ctx): boolean {
+        return isPlatformEventType(event, 'worktracker/catalog/changed') && event.payload.collection === 'boards'
+            && reloadLastList(ctx, boardsResource);
+    },
     listQuery: (payload: unknown) => {
         const query: Record<string, string> = {};
         const ns = isPlainRecord(payload) ? payload.namespace : undefined;

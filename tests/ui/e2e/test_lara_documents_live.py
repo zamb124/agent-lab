@@ -86,6 +86,9 @@ async def test_lara_folder_live(
                 "Индексация отключена." if active else "Индексация включена.", **{tool: ref},
             )
             await verify(original, not active, stage)
+        chat.record_cycle("documents_update_catalog", "graph-folder-renamed", "graph-folder-returned", "graph-folder-returned-saved")
+        chat.record_cycle("documents_catalog_rag_enable", "graph-folder-on", "graph-folder-off", "graph-folder-off-saved")
+        chat.record_cycle("documents_catalog_rag_disable", "graph-folder-off", "graph-folder-on-again", "graph-folder-on-again-saved")
 
         # Only the empty folder created above may be removed.
         await office_e2e_catalog_context_action(other, original, "Удалить", "Delete")

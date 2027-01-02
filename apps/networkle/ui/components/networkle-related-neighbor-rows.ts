@@ -1,5 +1,7 @@
 import { progressStyles, renderMeter } from '@platform/lib/components/progress.js';
 import { renderSemanticIndex } from './semantic-index-indicator.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
@@ -8,6 +10,9 @@ import {
     entityDisplayIconName,
     relatedSubtitle,
     relatedTone,
+    assistantJournal,
+    journalStyles,
+    splitAssistantJournal,
 } from '../_helpers/related-entity-presenter.js';
 import type {
     CSSResultGroup,
@@ -18,6 +23,7 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 
 export class NetworkleRelatedNeighborRows extends PlatformElement {
     static i18nNamespace = 'networkle';
+    declare scope: string | null;
     declare rows: unknown[];
     declare entityTypeRows: unknown[];
     declare emptyText: string;
@@ -49,9 +55,13 @@ export class NetworkleRelatedNeighborRows extends PlatformElement {
             }
         `,
         relatedEntityCardSharedStyles,
+        journalStyles,
+        changeStyles,
     ];
 
+    private readonly changes = new ChangedEntries(this);
     static override properties: PropertyDeclarations = {
+        scope: { attribute: false },
         rows: { type: Array, attribute: false },
         entityTypeRows: { type: Array, attribute: false },
         emptyText: { type: String, attribute: 'empty-text' },
@@ -60,6 +70,7 @@ export class NetworkleRelatedNeighborRows extends PlatformElement {
 
     constructor() {
         super();
+        this.scope = null;
         this.rows = [];
         this.entityTypeRows = [];
         this.emptyText = '';
@@ -110,12 +121,29 @@ export class NetworkleRelatedNeighborRows extends PlatformElement {
         if (!Array.isArray(this.rows)) {
             throw new Error('networkle-related-neighbor-rows: rows must be an array');
         }
-        if (this.rows.length === 0) {
-            return html`<div class="related-empty">${this.emptyText}</div>`;
-        }
+        const {primary, journal} = splitAssistantJournal(this.rows, row => isPlainRecord(row) ? row.otherEntity : null);
+        if (this.scope) {
+            this.changes.observe(this.scope, primary,
+                row => isPlainRecord(row) ? String(row.relationshipId) : '',
+                row => isPlainRecord(row) ? JSON.stringify([row.relationshipTypeLabel, row.directionText]) : '');
+        } else this.changes.clear();
+        const notice = this.changes.removalNotice(this.t('list_removed', null, 'platform'));
+        return html`
+            ${notice}
+            ${primary.length ? this.renderRows(primary)
+                : html`<div class="related-empty">${this.emptyText}</div>`}
+            ${assistantJournal(this, journal.length, () => this.renderRows(journal))}
+        `;
+    }
+
+    override updated() {
+        this.changes.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`[data-link="${CSS.escape(id)}"]`));
+    }
+
+    private renderRows(rows: unknown[]) {
         return html`
             <div class="neighbor-rows">
-                ${this.rows.map((raw) => {
+                ${rows.map((raw) => {
                     if (!isPlainRecord(raw)) {
                         throw new Error('networkle-related-neighbor-rows: row must be an object');
                     }
@@ -143,6 +171,8 @@ export class NetworkleRelatedNeighborRows extends PlatformElement {
                         <div class="neighbor-line">
                             <button
                                 type="button"
+                                data-link=${row.relationshipId}
+                                ?data-remote-change=${this.changes.has(row.relationshipId)}
                                 class="related-card tone-${tone}"
                                 @click=${() => this._onOpen(row)}
                             >

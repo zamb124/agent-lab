@@ -1,4 +1,5 @@
 {
+    "list_removed": "Removed from list",
     "draft_review": {
         "screen_changed": "The screen changed. Please send your request again from the intended page.",
         "previous": "Previous change",

@@ -56,7 +56,7 @@ export function toolEditorOptions(
     const current = ref === undefined ? null : normalizeToolRef(ref);
     const reservedNames = read().map(normalizeToolRef).filter(row => row.key !== current?.key)
         .map(row => sanitizeToolName(row.tool_id));
-    const toolRef = current?.raw ?? {
+    const toolRef = current ? structuredClone(current.raw) : {
         tool_id: availableName('new_tool', new Set(reservedNames)),
         language: 'python', code: starterCodeForLanguage('python'),
         parameters_schema: { type: 'object', properties: {} },
@@ -123,15 +123,9 @@ export function toolBindingFromLibrary(toolId: string, item: unknown): Record<st
             'mcp_schema_hash', 'mcp_schema_version', 'mcp_output_schema', 'mcp_annotations', 'mcp_execution']) {
             if (source[key] !== undefined && source[key] !== null) ref[key] = source[key];
         }
-    } else {
-        if (typeof source.code !== 'string' || !source.code.trim() || !isPlainObject(source.parameters_schema)) {
-            throw new Error('flows-tool-ref: a complete program and parameters_schema are required');
-        }
-        for (const key of CODE_TOOL_REF_KEYS) {
-            if (source[key] != null) ref[key] = source[key];
-        }
+        return structuredClone(ref);
     }
-    return structuredClone(ref);
+    return structuredClone(programDocument(toolId, source));
 }
 
 const EMBEDDED_NODE_TYPES = new Set([
@@ -188,8 +182,7 @@ export function toolRefToInitialNode(raw: unknown, toolId: string): Record<strin
 
 const STRIP_NODE_KEYS = new Set(['position', 'layout']);
 
-/** Поля ToolReference (+ mapping) для code/inline tool; type=code — GraphNodeConfig, не ToolReference. */
-const CODE_TOOL_REF_KEYS = new Set([
+const PROGRAM_FIELDS = [
     'tool_exception_as_response',
     'output_schema',
     'name',
@@ -201,28 +194,35 @@ const CODE_TOOL_REF_KEYS = new Set([
     'language',
     'entrypoint',
     'code',
-    'tools',
     'permission',
     'tags',
     'react_role',
     'public_fields',
     'code_mode',
-    'mcp_server_id',
-    'mcp_tool_name',
-    'mcp_schema_hash',
-    'mcp_schema_version',
-    'mcp_output_schema',
-    'mcp_annotations',
-    'mcp_execution',
     'input_mapping',
     'output_mapping',
     'state_mapping',
-]);
+] as const;
 
-/**
- * @param {Record<string, unknown>} node
- * @returns {Record<string, unknown>}
- */
+/** Project only program fields at every level. Schema and argument keys are user data. */
+function programDocument(id: string, source: Record<string, unknown>): Record<string, unknown> {
+    if (!id || typeof source.code !== 'string' || !source.code.trim() || !isPlainObject(source.parameters_schema)) {
+        throw new Error('flows-tool-ref: a complete program and parameters_schema are required');
+    }
+    const result: Record<string, unknown> = { tool_id: id };
+    for (const key of PROGRAM_FIELDS) {
+        if (source[key] != null) result[key] = source[key];
+    }
+    if (source.tools != null) {
+        if (!Array.isArray(source.tools)) throw new Error('flows-tool-ref: invalid dependencies');
+        result.tools = source.tools.map(item => {
+            const child = normalizeToolRef(item);
+            return programDocument(child.tool_id, child.raw);
+        });
+    }
+    return result;
+}
+
 export function nodeConfigToToolRef(node: unknown, binding?: unknown): Record<string, unknown> {
     const ref = toolDefinitionFromNode(node);
     if (isPlainObject(binding) && typeof binding.tool_exception_as_response === 'boolean') {
@@ -264,12 +264,7 @@ function toolDefinitionFromNode(node: unknown): Record<string, unknown> {
     }
     const nodeType = asString(node.node_type);
     if (nodeType === 'code' || (typeof node.code === 'string' && node.code.length > 0 && nodeType.length === 0)) {
-        const out: Record<string, unknown> = { tool_id: nid };
-        for (const key of CODE_TOOL_REF_KEYS) {
-            if (!(key in node)) continue;
-            out[key] = node[key];
-        }
-        return out;
+        return programDocument(nid, node);
     }
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(node)) {

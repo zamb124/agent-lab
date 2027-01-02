@@ -4,7 +4,7 @@
  * такие Tasks клиент дочитывает через SubscribeToTask до terminal-состояния.
  */
 
-import { isPlainRecord } from '../../events/payload.js';
+import { isPlainRecord, recordOrEmpty, stringField } from '../../events/payload.js';
 import { isInterruptedTaskState } from '../../a2a/a2a-stream.js';
 import { textFromParts } from '../../a2a/parts.js';
 
@@ -13,11 +13,6 @@ import { textFromParts } from '../../a2a/parts.js';
 const CONTINUING_KINDS: ReadonlySet<string> = new Set(['operator_task', 'oauth_required', 'handoff', 'client_tools']);
 
 type FlowUiRecord = Record<string, unknown>;
-
-function objectOrEmpty(value: unknown): FlowUiRecord {
-    if (isPlainRecord(value)) return value;
-    return {};
-}
 
 export interface FlowUiTaskInterrupt {
     kind: string;
@@ -33,31 +28,25 @@ export interface FlowUiTaskInterrupt {
 
 export function taskInterrupt(task: FlowUiRecord | null | undefined): FlowUiTaskInterrupt | null {
     if (!task || typeof task !== 'object') return null;
-    const status = objectOrEmpty(task.status);
+    const status = recordOrEmpty(task.status);
     if (!isInterruptedTaskState(status.state)) return null;
-    const message = objectOrEmpty(status.message);
-    const breakpoint = objectOrEmpty(task.metadata).breakpoint === true
-        || objectOrEmpty(message.metadata).breakpoint === true;
-    const packed = objectOrEmpty(message.metadata).platform_interrupt
-        ?? objectOrEmpty(task?.metadata).platform_interrupt;
-    const interrupt = objectOrEmpty(packed);
-    const body = objectOrEmpty(interrupt.body);
-    const kind = breakpoint
-        ? 'breakpoint'
-        : (typeof body.kind === 'string' && body.kind !== '' ? body.kind : 'user_message');
-    const question = typeof interrupt.question === 'string' && interrupt.question !== ''
-        ? interrupt.question
-        : textFromParts(message.parts);
+    const message = recordOrEmpty(status.message);
+    const owner = recordOrEmpty(task.metadata);
+    const meta = recordOrEmpty(message.metadata);
+    const breakpoint = owner.breakpoint === true || meta.breakpoint === true;
+    const interrupt = recordOrEmpty(meta.platform_interrupt ?? owner.platform_interrupt);
+    const body = recordOrEmpty(interrupt.body);
+    const kind = breakpoint ? 'breakpoint' : stringField(body.kind) ?? 'user_message';
     return {
         kind,
-        question,
+        question: stringField(interrupt.question) ?? textFromParts(message.parts),
         continues: CONTINUING_KINDS.has(kind),
-        handoffMode: typeof body.handoff_mode === 'string' && body.handoff_mode !== '' ? body.handoff_mode : 'single_reply',
-        workItemId: typeof body.work_item_id === 'string' && body.work_item_id !== '' ? body.work_item_id : null,
-        taskTitle: typeof body.task_title === 'string' ? body.task_title : '',
-        authUrl: typeof body.auth_url === 'string' ? body.auth_url : '',
-        provider: typeof body.provider === 'string' ? body.provider : '',
-        service: typeof body.service === 'string' ? body.service : '',
+        handoffMode: stringField(body.handoff_mode) ?? 'single_reply',
+        workItemId: stringField(body.work_item_id),
+        taskTitle: stringField(body.task_title) ?? '',
+        authUrl: stringField(body.auth_url) ?? '',
+        provider: stringField(body.provider) ?? '',
+        service: stringField(body.service) ?? '',
     };
 }
 
@@ -68,24 +57,19 @@ export interface OperatorHandoff {
 }
 
 export function operatorHandoffFromTask(task: FlowUiRecord | null | undefined): OperatorHandoff | null {
+    if (!task) return null;
     const interrupt = taskInterrupt(task);
     if (interrupt === null || interrupt.kind !== 'operator_task') return null;
     if (interrupt.handoffMode !== 'takeover' && interrupt.handoffMode !== 'single_reply') {
         throw new Error(`operatorHandoffFromTask: unsupported handoff_mode ${JSON.stringify(interrupt.handoffMode)}`);
     }
-    if (task === undefined || task === null) {
-        throw new Error('operatorHandoffFromTask: task required');
-    }
-    const rawId = task.id;
-    const taskId = rawId === undefined || rawId === null || rawId === '' || rawId === false || rawId === 0
-        ? ''
-        : String(rawId);
+    const taskId = task.id ? String(task.id) : '';
     return { mode: interrupt.handoffMode, workItemId: interrupt.workItemId, taskId };
 }
 
 export function operatorHandoffFromTasks(tasksById: unknown, taskOrder: unknown): OperatorHandoff | null {
     const order: unknown[] = Array.isArray(taskOrder) ? taskOrder : [];
-    const byId = objectOrEmpty(tasksById);
+    const byId = recordOrEmpty(tasksById);
     for (let index = order.length - 1; index >= 0; index -= 1) {
         const raw = byId[String(order[index])];
         if (raw !== undefined && raw !== null && !isPlainRecord(raw)) {

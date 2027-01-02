@@ -15,6 +15,9 @@ import json
 from pathlib import Path
 
 import pytest
+from httpx2 import AsyncClient
+
+from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 
 BUNDLES_DIR = Path(__file__).parent.parent.parent.parent / "apps" / "flows" / "bundles"
 
@@ -616,6 +619,31 @@ class TestFlowValidationReferences:
         assert data["valid"] is False
         error_codes = [e["code"] for e in data["errors"]]
         assert "tool_not_found" in error_codes
+
+    @pytest.mark.asyncio
+    async def test_validate_only_unresolved_programs(self, client: AsyncClient, unique_id: str) -> None:
+        missing = f"missing_{unique_id}"
+        local: JsonObject = {
+            "tool_id": missing, "node_type": "code", "parameters_schema": {"type": "object", "properties": {}},
+            "code": "async def run(args, state):\n    return 17\n",
+        }
+        selection: JsonObject = {"node_type": "code", "tool_id": missing}
+        for tool, error in (
+            (selection, "tool_not_found"),
+            ({**local, "tools": [selection]}, "tool_not_found"),
+            ({**local, "code": "   "}, "invalid_tool_ref"),
+            (local, None),
+        ):
+            response = await client.post("/flows/api/v1/flows/validate", json={
+                "nodes": {"main": {"node_type": "llm_node", "prompt": "Hi", "tools": [tool]}},
+                "edges": [{"from_node": "main", "to_node": None}], "entry": "main", "variables": {},
+            })
+            assert response.status_code == 200, response.text
+            data = parse_json_object(response.text)
+            errors = [require_json_object(entry) for entry in require_json_array(data["errors"])]
+            failures = [(e["node_id"], e["code"]) for e in errors if e["severity"] == "error"]
+            assert failures == ([] if error is None else [("main", error)]), data
+            assert data["valid"] is (error is None)
 
     @pytest.mark.asyncio
     async def test_validate_inline_tool_skipped(self, client, app):

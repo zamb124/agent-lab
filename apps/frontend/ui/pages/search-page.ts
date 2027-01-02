@@ -8,7 +8,7 @@ import '@platform/lib/components/platform-hover-card.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { markdownToHtml } from '@platform/lib/utils/markdown.js';
-import { applyInlineCitations } from '@platform/lib/flow-ui/utils/citations.js';
+import { applyInlineCitations } from '../_helpers/public-search-citations.js';
 import {
     setPendingPublicSearchRunFiles,
     takePendingPublicSearchFiles,
@@ -457,6 +457,10 @@ export class PublicSearchPage extends PlatformPage {
                 return [this.t('search_page.error_service_title'), this.t('search_page.error_service_text')];
             case 'search_runtime_unavailable':
                 return [this.t('search_page.error_runtime_title'), this.t('search_page.error_runtime_text')];
+            case 'search_check_result':
+                return [this.t('search_page.check_title'), this.t('search_page.check_text')];
+            case 'search_check_expired':
+                return [this.t('search_page.check_expired_title'), this.t('search_page.check_expired_text')];
             case 'search_stream_incomplete':
                 return [this.t('search_page.error_stream_title'), this.t('search_page.error_stream_text')];
             case 'search_quota_exhausted':
@@ -469,7 +473,13 @@ export class PublicSearchPage extends PlatformPage {
     }
 
     _retrySearch() {
-        this._openTurn(this._search.state.stream, false);
+        const { busy, error_kind, stream } = this._search.state;
+        if (busy || !error_kind || error_kind === 'search_check_expired') return;
+        if (error_kind === 'search_check_result') {
+            void this._search.run({ run_id: stream.run_id, check: true });
+            return;
+        }
+        this._openTurn(stream, false);
     }
 
     _loginFromQuota() {
@@ -480,27 +490,25 @@ export class PublicSearchPage extends PlatformPage {
         const { error_kind: kind, error_detail: detail } = this._search.state;
         const [title, text] = this._searchErrorCopy(kind);
         const isQuotaExhausted = kind === 'search_quota_exhausted';
+        const pending = kind === 'search_check_result';
+        const action = isQuotaExhausted ? this.t('search_page.quota_exhausted_login')
+            : pending ? this.t('search_page.check_result') : this.t('search_page.error_retry');
         return html`
-            <section class="answer-panel" role="alert" data-state="error">
+            <section class="answer-panel" role=${pending ? 'status' : 'alert'} data-state=${pending ? 'pending' : 'error'}>
                 <div class="answer-error">
                     <div class="answer-error-main">
                         <span class="answer-error-icon">
-                            <platform-icon name="notification-warning" size="18"></platform-icon>
+                            <platform-icon name=${pending ? 'clock' : 'notification-warning'} size="18" aria-hidden="true"></platform-icon>
                         </span>
                         <div class="answer-error-copy">
                             <h2 class="answer-error-title">${title}</h2>
                             <p class="answer-error-text">${text}</p>
-                            ${isQuotaExhausted
-                                ? html`
-                                    <button class="answer-error-action" type="button" @click=${this._loginFromQuota}>
-                                        ${this.t('search_page.quota_exhausted_login')}
-                                    </button>
-                                `
-                                : html`
-                                    <button class="answer-error-action" type="button" @click=${this._retrySearch}>
-                                        ${this.t('search_page.error_retry')}
-                                    </button>
-                                `}
+                            ${kind === 'search_check_expired' ? nothing : html`
+                                <button class="answer-error-action" type="button"
+                                        @click=${isQuotaExhausted ? this._loginFromQuota : this._retrySearch}>
+                                    ${action}
+                                </button>
+                            `}
                         </div>
                     </div>
                     ${!isQuotaExhausted && detail !== ''

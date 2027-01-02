@@ -1,16 +1,17 @@
 """Resolve credentials or a local placement and reserve an authorized inference operation."""
 
 import hmac
-from hashlib import sha256
+from typing import NamedTuple
 from urllib.parse import quote, urlencode
 from uuid import UUID
 
-from linnex_native import inference_digest, trusted_router_url
+from linnex_native import inference_digest, rerank_scope, trusted_router_url
 
 from core.ai.company_settings.schema import CompanyAIProviders
 from core.ai.inference_contracts import (
     KINDS,
     Intent,
+    Method,
     dimension_probe,
     json_body,
 )
@@ -70,9 +71,7 @@ def _connection_headers(values: JsonObject) -> JsonObject:
     return headers
 
 
-def _speech_connection(intent: Intent, providers: CompanyAIProviders) -> tuple[str, str, JsonObject]:
-    if intent.purpose != "execute" or intent.target_generation is not None:
-        raise RouterAccessDenied
+def _speech_connection(intent: UnitTarget, providers: CompanyAIProviders) -> tuple[str, str, JsonObject]:
     speech = get_settings().voice
     if intent.method == "audio/transcriptions":
         capability = AICapability.VOICE_STT
@@ -109,8 +108,8 @@ def _attribution(llm: LLMConfig, provider: str, headers: JsonObject) -> None:
             _ = headers.setdefault("x-title", cfg_router.site_name.strip())
 
 
-async def _external_path(
-    access: RouterApplicationAccess, intent: Intent, target: JsonObject, *, catalog: bool = False,
+async def external_path(
+    access: RouterApplicationAccess, intent: Intent | UnitTarget, target: JsonObject, *, catalog: bool = False,
 ) -> tuple[ConnectionPlan, ProviderEgress]:
     endpoint = target.pop("endpoint")
     if not isinstance(endpoint, str):
@@ -122,7 +121,7 @@ async def _external_path(
     approved = access.proxy.proxies if access.proxy.enabled else []
     catalog_provider = intent.provider if catalog else None
     plan = await access.control.egress.plan(
-        endpoint, network, approved, catalog_provider=catalog_provider, prebind=True,
+        endpoint, network, approved, catalog_provider=catalog_provider, prebind=True, publishing=isinstance(intent, UnitTarget),
     )
     path = plan.path
     target["destination"] = {"endpoint": endpoint, "egress": plan.egress}
@@ -134,12 +133,12 @@ async def _external_path(
         target["connect_backup"] = plan.connect_backup
     # The executor already has the only permitted alternate. Do not issue a second admission.
     path.can_replace = False
-    if intent.purpose != "execute":
+    if isinstance(intent, UnitTarget) or intent.purpose != "execute":
         access.verify_transport(endpoint, plan, catalog_provider=catalog_provider if network == "proxy" else None)
     return plan, network
 
 
-async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -> JsonObject:
+async def catalog_target(access: RouterApplicationAccess, intent: Intent | UnitTarget) -> JsonObject:
     """Only a named catalog section may select a GET. All connection details belong to control."""
     provider, section = intent.provider, intent.model
     llm = access.llm
@@ -187,11 +186,11 @@ async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -
         target["catalog_profile"] = "bothub_pricing"
     elif provider in ROUTER_CATALOG_METHODS:
         target["catalog_profile"] = provider
-    _ = await _external_path(access, intent, target, catalog=True)
+    _ = await external_path(access, intent, target, catalog=True)
     return target
 
 
-def _probe_connection(intent: Intent) -> JsonObject:
+def probe_target(intent: Intent | UnitTarget) -> JsonObject:
     """Catalog probes are fixed system requests and never use company credentials."""
     if intent.provider not in EMBEDDING_PROVIDER_SLUGS or intent.byok or intent.method != "embeddings":
         raise RouterAccessDenied
@@ -215,15 +214,28 @@ def _probe_connection(intent: Intent) -> JsonObject:
             "endpoint": endpoint, "authorization": _bearer(key), "model": intent.model, "headers": headers}
 
 
+async def balance_target(
+    access: RouterApplicationAccess, intent: Intent | UnitTarget, connection: BalanceConnection, profile: str,
+) -> JsonObject:
+    target: JsonObject = {
+        "endpoint": connection.endpoint, "query": "", "headers": {"authorization": _bearer(connection.key)},
+        "catalog_profile": profile,
+    }
+    if not trusted_router_url(connection.endpoint):
+        raise RouterAccessDenied
+    _ = await external_path(access, intent, target)
+    return target
+
+
 def _bearer(key: str | None) -> str:
     if not key or not key.isascii() or not key.isprintable() or any(c.isspace() for c in key):
         raise RouterAccessDenied
     return f"Bearer {key}"
 
 
-def _text_connection(intent: Intent, providers: CompanyAIProviders) -> tuple[str, str, JsonObject]:
+def _text_connection(intent: UnitTarget, providers: CompanyAIProviders) -> tuple[str, str, JsonObject]:
     """Resolve against the authoritative company profile. Never accept a destination from the request."""
-    if intent.method not in ("embeddings", "rerank") or intent.purpose not in ("execute", "cache"):
+    if intent.method not in ("embeddings", "rerank"):
         raise RouterAccessDenied
     capability = AICapability.EMBEDDING if intent.method == "embeddings" else AICapability.RERANK
     selected = resolve_ai_model(capability, providers=providers)
@@ -255,6 +267,29 @@ def _text_connection(intent: Intent, providers: CompanyAIProviders) -> tuple[str
     if not intent.byok and not key:
         key = resolve_provider_api_key_for_openai_compatible_calls(platform.llm, intent.provider)
     return endpoint, _bearer(key), headers
+
+
+class UnitTarget(NamedTuple):
+    company: str
+    method: Method
+    provider: str
+    model: str
+    byok: bool
+
+
+def unit_connection(intent: UnitTarget, providers: CompanyAIProviders, project: str) -> tuple[str, JsonObject]:
+    """The control adapter and the publisher must derive the same cache and connection revision."""
+    if intent.method in ("audio/transcriptions", "audio/speech"):
+        endpoint, authorization, headers = _speech_connection(intent, providers)
+    else:
+        endpoint, authorization, headers = _text_connection(intent, providers)
+    identity = json_body({"endpoint": endpoint, "provider": intent.provider, "model": intent.model,
+                          "headers": headers, "byok": intent.byok, "project": project, "company": intent.company})
+    generation = hmac.digest(authorization.encode(), identity, "sha256").hex()
+    external: JsonObject = {"headers": headers, "endpoint": endpoint, "authorization": authorization,
+                "adapter": "openrouter" if intent.provider == "openrouter" else "openai_compatible",
+                "model": intent.model}
+    return generation, external
 
 
 async def admit_inference(access: RouterApplicationAccess, token: str, call: JsonObject) -> JsonObject:
@@ -307,13 +342,7 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
             connection = balance_connection(access.llm, intent.provider)
             if not isinstance(connection, BalanceConnection) or intent.model != connection.revision:
                 raise RouterAccessDenied
-        target: JsonObject = {
-            "endpoint": connection.endpoint, "query": "", "headers": {"authorization": _bearer(connection.key)},
-            "catalog_profile": profile,
-        }
-        if not trusted_router_url(connection.endpoint):
-            raise RouterAccessDenied
-        _ = await _external_path(access, intent, target)
+        target = await balance_target(access, intent, connection, profile)
         return {"attempt": intent.attempt, "catalog": target}
     if intent.purpose not in ("execute", "cache") and (
         intent.company != SYSTEM_COMPANY_ID or intent.principal != intent.purpose
@@ -326,13 +355,13 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
             raise RouterAccessDenied
         if intent.provider == PROVIDER_INFERENCE:
             raise RouterAccessDenied
-        return {"attempt": intent.attempt, "catalog": await _catalog_connection(access, intent)}
+        return {"attempt": intent.attempt, "catalog": await catalog_target(access, intent)}
     if intent.purpose == "probe":
         if (intent.provider == PROVIDER_INFERENCE or intent.units is not None or intent.target_generation is not None
                 or intent.digest != inference_digest("application/json", json_body(dimension_probe(intent.model)))):
             raise RouterAccessDenied
-        probe = _probe_connection(intent)
-        _ = await _external_path(access, intent, probe)
+        probe = probe_target(intent)
+        _ = await external_path(access, intent, probe)
         return {"attempt": intent.attempt, "external": probe}
     grants = None
     if intent.purpose in ("execute", "cache"):
@@ -352,16 +381,14 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         if company is None:
             raise RouterAccessDenied
         profile = CompanyAIProviders.from_metadata(company.metadata)
-        if intent.method in ("audio/transcriptions", "audio/speech"):
-            endpoint, authorization, headers = _speech_connection(intent, profile)
-        else:
-            endpoint, authorization, headers = _text_connection(intent, profile)
-        identity = json_body({"endpoint": endpoint, "provider": intent.provider, "model": intent.model,
-                              "headers": headers, "byok": intent.byok, "project": project, "company": intent.company})
-        generation = revision = hmac.digest(authorization.encode(), identity, "sha256").hex()
-        external = {"headers": headers, "endpoint": endpoint, "authorization": authorization, "units": intent.units,
-                    "adapter": "openrouter" if intent.provider == "openrouter" else "openai_compatible",
-                    "model": intent.model}
+        if (intent.purpose not in ("execute", "cache")
+                or (intent.method in ("audio/transcriptions", "audio/speech") and intent.purpose != "execute")):
+            raise RouterAccessDenied
+        target_spec = UnitTarget(intent.company, intent.method, intent.provider, intent.model, intent.byok)
+        generation, external = unit_connection(target_spec, profile, project)
+        revision = generation
+        external["units"] = intent.units
+        endpoint = str(external["endpoint"])
     elif intent.byok:
         raise RouterAccessDenied
     else:
@@ -376,16 +403,13 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         await grants.verify()
         if intent.expired() or intent.method != "rerank" or intent.digest != inference_digest("application/json", json_body({"model": intent.model})):
             raise RouterAccessDenied
-        scope = sha256(json_body({
-            "company": intent.company, "project": project, "model": intent.model,
-            "generation": generation, "revision": revision,
-        })).hexdigest()
+        scope = rerank_scope(intent.company, project, intent.model, generation, revision)
         return {"attempt": intent.attempt, "cache": {"generation": generation, "scope": scope}}
     if pinned and intent.target_generation is not None and intent.target_generation != generation:
         raise RouterAccessDenied
     grant: JsonObject = {"attempt": intent.attempt}
     if external is not None:
-        transport, mode = await _external_path(access, intent, external)
+        transport, mode = await external_path(access, intent, external)
         path = transport.path
         grant["external"] = external
     else:

@@ -19,7 +19,7 @@ import {
     createForm,
 } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-import { changedOfficeEntry } from '../documents.types.js';
+import { changedOfficeEntry } from '@platform/lib/events/office-entry.js';
 
 export const catalogsResource = createResourceCollection({
     name: 'office/catalogs',

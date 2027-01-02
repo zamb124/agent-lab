@@ -30,6 +30,16 @@ describe('Wiki UTC ordering', () => {
         expect(slice.reducer(next, update(page))).to.equal(next);
     });
 
+    it('never inserts another workspace or an unseen page from a company broadcast', () => {
+        const initial = list(page);
+        const foreign = { ...newer, namespace: 'other' };
+        for (const event of [
+            update(foreign), update({ ...newer, wiki_page_id: 'unseen' }),
+            createEvent('wiki/page/moved', { page: foreign, previous_namespace: 'default' }, { source: 'ws' }),
+            createEvent('wiki/page/created', { page: foreign }, { source: 'ws' }),
+        ]) expect(slice.reducer(initial, event)).to.equal(initial);
+    });
+
     it('rejects non-UTC timestamps in lists, updates and single-row sorts', () => {
         for (const updated_at of ['2026-10-25T01:30:00', '2026-10-25T03:30:00+02:00', '2026-10-25T01:30:00+00:00']) {
             const invalid = { ...page, updated_at };

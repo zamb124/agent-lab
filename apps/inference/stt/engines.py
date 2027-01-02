@@ -28,6 +28,7 @@ import wave
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import (
     ClassVar,
     Generic,
@@ -53,8 +54,8 @@ from transformers import (
     pipeline,
 )
 from transformers.dynamic_module_utils import get_class_from_dynamic_module  # pyright: ignore[reportUnknownVariableType] — стабы transformers не типизируют dynamic_module_utils
-from transformers.utils.hub import cached_file  # pyright: ignore[reportUnknownVariableType] — стабы transformers не типизируют utils.hub
 
+from apps.inference.artifacts import model_snapshot
 from apps.inference.catalog import ModelCatalog
 from apps.inference.scheduler import check_cancelled
 from apps.inference.shared import require_cuda_when_selected
@@ -327,29 +328,17 @@ class _GigaAMAdapter(_BaseSTTAdapter[GigaAMModel]):
             # oneDNN cannot construct the RNNT decoder LSTM on macOS arm64.
             # Configure once at load time. Toggling global flags per request races with other workers.
             torch.backends.mkldnn.enabled = False
+        # The model resolves tokenizer.model against config.name_or_path.
+        # Use the same verified snapshot for the tokenizer, config, code and weights.
+        directory = model_snapshot(hf_model_id, revision, offline=True)
         config: PreTrainedConfig = AutoConfig.from_pretrained(  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType] — remote-конфиг не типизирован
-            hf_model_id,
-            revision=revision,
-            trust_remote_code=True,
-            token=self._cfg.hf_token,
+            directory, trust_remote_code=True, local_files_only=True,
         )
         model_cls = get_class_from_dynamic_module(
-            "modeling_gigaam.GigaAMModel",
-            hf_model_id,
-            revision=revision,
-            token=self._cfg.hf_token,
+            "modeling_gigaam.GigaAMModel", directory, local_files_only=True,
         )
         model = cast(GigaAMModel, model_cls(config))
-        weights_path = cached_file(
-            hf_model_id,
-            "pytorch_model.bin",
-            revision=revision,
-            token=self._cfg.hf_token,
-        )
-        if weights_path is None:
-            raise RuntimeError(
-                f"inference STT: {hf_model_id}@{revision}: pytorch_model.bin missing in repository"
-            )
+        weights_path = Path(directory) / "pytorch_model.bin"
         state_dict: Mapping[str, torch.Tensor] = torch.load(  # pyright: ignore[reportAny] — torch.load возвращает Any
             weights_path, map_location="cpu", weights_only=True, mmap=True
         )

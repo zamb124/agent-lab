@@ -3,6 +3,8 @@
  */
 
 import { menuItem, menuList } from '@platform/lib/styles/shared/action-menu.styles.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 
@@ -97,6 +99,7 @@ export class WorktrackerBoardPicker extends PlatformElement {
                 color: var(--text-tertiary);
             }
         `,
+        changeStyles,
     ];
 
     constructor() {
@@ -150,15 +153,27 @@ export class WorktrackerBoardPicker extends PlatformElement {
         this.emit('create-board');
     }
 
+    private readonly company = this.select(s => s.auth.activeCompanyId);
+    private readonly changes = new ChangedEntries(this);
+
+    override updated() {
+        this.changes.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`[data-entry="${CSS.escape(id)}"]`));
+    }
+
     override render() {
         const activeBoard = this._activeBoard();
         const label = activeBoard && typeof activeBoard.name === 'string'
             ? activeBoard.name
             : this.t('board_picker.placeholder');
         const boards = Array.isArray(this.boards) ? this.boards : [];
+        if (!this.loading) {
+            this.changes.observe(String(this.company.value), boards, row => row.board_id ?? '', row => row.name ?? '');
+        }
 
         return html`
-            <button type="button" class="trigger" @click=${(e: Event) => this._toggleOpen(e)} ?disabled=${this.loading}>
+            <button type="button" class="trigger"
+                ?data-remote-change=${boards.some(board => this.changes.has(board.board_id ?? ''))}
+                @click=${(e: Event) => this._toggleOpen(e)} ?disabled=${this.loading}>
                 <platform-icon name="list-check" size="18"></platform-icon>
                 <span class="trigger-name">${label}</span>
                 <platform-icon class="chevron" name="chevron-down" size="16"></platform-icon>
@@ -171,6 +186,8 @@ export class WorktrackerBoardPicker extends PlatformElement {
                         <button
                             type="button"
                             class="item ${board.board_id === this.activeBoardId ? 'active' : ''}"
+                            data-entry=${board.board_id}
+                            ?data-remote-change=${this.changes.has(board.board_id ?? '')}
                             @click=${(e: Event) => this._selectBoard(board.board_id === undefined || board.board_id === null ? '' : String(board.board_id), e)}
                         >
                             <platform-icon name="list-check" size="16"></platform-icon>

@@ -16,6 +16,39 @@ class RouterTurnPublication:
     model_id: str | None
 
     @staticmethod
+    async def publish_local(release: str, policy: JsonObject | None) -> bool:
+        """A single replica policy per release, independent of tenant or caller count."""
+        if policy is None:
+            rows = await execute_raw(
+                "DELETE FROM router_local_policies WHERE release=$1 RETURNING release", [release], using="shared",
+            )
+        else:
+            rows = await execute_raw(
+                """
+                INSERT INTO router_local_policies AS current (release,policy)
+                VALUES ($1,$2::text::jsonb)
+                ON CONFLICT (release) DO UPDATE SET policy=excluded.policy, publication_id=gen_random_uuid()
+                 WHERE current.policy IS DISTINCT FROM excluded.policy
+                RETURNING release
+                """, [release, json.dumps(policy)], using="shared",
+            )
+        return bool(rows)
+
+    @staticmethod
+    async def pending_units_by_company_id_asc(release: str, after: str, limit: int) -> list[str]:
+        rows = await execute_raw(
+            """
+            SELECT c.company_id FROM companies c
+             LEFT JOIN router_turn_publications p ON p.company_id=c.company_id
+               AND p.release=$1 AND p.target_id=':units'
+             WHERE c.status='active' AND c.company_id>$2
+               AND (p.stamp IS NULL OR p.stamp IS DISTINCT FROM router_catalog_dependencies(c.company_id,'{}'))
+             ORDER BY c.company_id LIMIT $3
+            """, [release, after, limit], using="shared",
+        )
+        return [str(require_json_object(row)["company_id"]) for row in rows]
+
+    @staticmethod
     async def free_model_version(provider: str, model: str) -> str | None:
         rows = await execute_raw(
             """SELECT router_free_model_version(m) AS version FROM ai_models m

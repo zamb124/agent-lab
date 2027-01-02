@@ -8,12 +8,13 @@
 import { createAsyncOp, createCursorList, createForm, createResourceCollection, reloadLastList, rerunLastRequest } from '@platform/lib/events/index.js';
 import { isPlatformEventType } from '@platform/lib/events/payload.js';
 import type { ResourceCollectionFactory, ResourceCollectionSlice } from '@platform/lib/events/factories/resource-collection.js';
-import type { StockMove, StockMoveLine, StockQuant, StockTransfer, StockWave } from '@platform/lib/events/wire/stock.gen.js';
+import type { StockMove, StockMoveLine, StockQuant, StockWave } from '@platform/lib/events/wire/stock.gen.js';
 
 export const stockProductsResource = createResourceCollection({
     name: 'stock/products',
     baseUrl: '/stock/api/v1/products',
     idField: 'product_id',
+    latestListOnly: true,
     operations: ['list'],
     transport: 'ws',
     wsTimeoutMs: 8_000,
@@ -76,14 +77,10 @@ export const stockTransfersResource = createResourceCollection({
     transport: 'ws',
     wsTimeoutMs: 8_000,
     listQuery: (payload) => ({ limit: 500, ...payload }),
-    extraReducer: (state, event) => {
-        if (!isPlatformEventType(event, 'stock/transfer/done')) return state;
-        const index = state.items.findIndex((row) => row && row.transfer_id === event.payload.transfer_id);
-        if (index === -1) return state;
-        const items = state.items.map((row, position): StockTransfer => (
-            position === index ? { ...row, state: 'done' } : row
-        ));
-        return { ...state, items };
+    latestListOnly: true,
+    extraEffect(event, ctx): boolean {
+        return (isPlatformEventType(event, 'stock/transfer/changed') || isPlatformEventType(event, 'stock/transfer/done'))
+            && reloadLastList(ctx, stockTransfersResource);
     },
 });
 
@@ -202,9 +199,13 @@ export const stockWaveReleaseOp = createAsyncOp({
 
 export const stockDecisionsListOp = createAsyncOp({
     name: 'stock/decisions_list',
+    latestResultOnly: true,
     readOnly: true,
     silent: true,
     commandType: 'stock/decisions/list_requested',
+    extraEffect(event, ctx): boolean {
+        return isPlatformEventType(event, 'stock/decision/changed') && rerunLastRequest(ctx, stockDecisionsListOp);
+    },
     transport: 'ws',
     wsTimeoutMs: 8_000,
     restMirror: { method: 'POST', path: '/stock/api/v1/decisions/list' },

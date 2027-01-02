@@ -12,12 +12,16 @@ from playwright.async_api import Page, expect
 from apps.frontend.di import FrontendDi
 from core.data_tables.import_tabular import parse_tabular_bytes
 from core.types import parse_json_object, require_json_array
+from tests.office.access_helpers import patch_access_members
 from tests.ui.e2e.office_e2e_helpers import (
     office_e2e_expect_editor_loaded,
     office_e2e_namespace_headers,
     office_e2e_open_with_namespace,
 )
-from tests.ui.harness import AppUI
+from tests.ui.e2e.sync_e2e_helpers import sync_e2e_activate_namespace_for_next_load
+from tests.ui.e2e_worker import ui_e2e_company_id
+from tests.ui.harness import AppUI, ui_wait_ws_open
+from tests.ui.personas import UiTestUser
 
 _SQLITE_MAGIC = b"SQLite format 3"
 
@@ -28,6 +32,8 @@ _SQLITE_MAGIC = b"SQLite format 3"
 async def test_office_data_table_host_edit_delete_and_tabular_export(
     office_ui: AppUI,
     ui_page_system: Page,
+    ui_page_system_member: Page,
+    ui_user_system_member: UiTestUser,
     tmp_path: Path,
     unique_id: str,
     office_client_http: AsyncClient,
@@ -76,17 +82,42 @@ async def test_office_data_table_host_edit_delete_and_tabular_export(
     await expect(host.get_by_role("button", name="Скачать CSV")).to_be_visible()
     await expect(host.get_by_role("button", name="Скачать Excel")).to_be_visible()
     await expect(host.get_by_role("button", name="Скачать", exact=True)).to_have_count(0)
+    peer = ui_page_system_member
+    assert ui_user_system_member.user_id
+    access = f"/documents/api/v1/documents/{file_id}/access"
+    _ = await patch_access_members(office_client_http, headers, resource_path=access,
+                                   members=[{"user_id": ui_user_system_member.user_id, "relation": "viewer"}])
+    await sync_e2e_activate_namespace_for_next_load(peer, namespace, company_id=ui_e2e_company_id())
+    _ = await peer.goto(ui_page_system.url, wait_until="domcontentloaded")
+    await ui_wait_ws_open(peer)
+    peer_grid = peer.locator("platform-data-table-host")
+    peer_cell = peer_grid.locator("tbody td").nth(1)
+    await expect(peer_cell).to_have_text("Ada", timeout=20_000)
+    await expect(peer_grid.locator("td.cell-editable")).to_have_count(0)
+    await expect(peer_grid.get_by_role("button", name="Новая строка")).to_have_count(0)
+    await expect(peer_cell).not_to_have_attribute("data-remote-change", "")
     title_cell = host.locator("td.cell-editable").first
     async with ui_page_system.expect_response(
         lambda response: (
             "/rows/" in response.url and response.request.method == "PATCH" and response.ok
         )
-    ):
+    ) as ui_page_system_response:
         await title_cell.click()
         editor = host.locator("input[data-canon='inline-edit']")
         await expect(editor).to_be_visible(timeout=5000)
         await editor.fill("Grace")
         await editor.press("Enter")
+    assert (await ui_page_system_response.value).request.headers.get("x-platform-namespace") == namespace
+    await expect(peer_cell).to_have_text("Grace", timeout=15_000)
+    await expect(peer_cell).to_have_attribute("data-remote-change", "")
+    await expect(peer_cell).to_be_in_viewport()
+    await expect(peer_grid.locator("tbody td").nth(2)).not_to_have_attribute("data-remote-change", "")
+    _ = await peer.screenshot(path=tmp_path / "graph-table-peer.png", animations="disabled")
+    _ = await peer.reload()
+    await expect(peer_cell).to_have_text("Grace", timeout=15_000)
+    await expect(peer_cell).not_to_have_attribute("data-remote-change", "")
+    _ = await peer.screenshot(path=tmp_path / "graph-table-peer-saved.png", animations="disabled")
+    _ = await patch_access_members(office_client_http, headers, resource_path=access, members=[])
     page_after_edit = await office_client_http.get(
         f"/documents/api/v1/data-tables/{file_id}/tables/leads/rows",
         headers=headers,

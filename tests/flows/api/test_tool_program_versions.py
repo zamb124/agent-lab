@@ -4,6 +4,7 @@ import pytest
 from httpx2 import AsyncClient, Response
 
 from apps.flows.di import FlowsDi
+from apps.flows.src.models import FlowConfig
 from apps.flows.src.tools.code_tool import CodeTool
 from apps.flows.src.tools.programs import tool_source
 from core.types import (
@@ -42,6 +43,21 @@ def _flow(flow_id: str, tool: JsonValue) -> JsonObject:
     }
 
 
+async def test_version_storage_rejects_a_code_node_with_only_a_catalog_name(unique_id: str) -> None:
+    flow_id = f"incomplete_{unique_id}"
+    raw: JsonObject = {"node_type": "code", "tool_id": "ask_user"}
+    for in_branch in (False, True):
+        payload = _flow(flow_id, "ask_user")
+        if in_branch:
+            payload["branches"] = {"other": {"name": "Other", "nodes": {"main": raw}}}
+        else:
+            payload["nodes"] = {"main": raw}
+        flow = FlowConfig.model_validate(payload)
+        with pytest.raises(ValueError, match="main: tool 'ask_user' requires an embedded program"):
+            _ = await FlowConfig.create_version(flow)
+        assert await FlowConfig.current_for_flow(flow_id) is None
+
+
 async def test_platform_selection_is_complete_and_local_on_first_save(
     client: AsyncClient, unique_id: str, auth_headers_system: dict[str, str],
 ) -> None:
@@ -58,6 +74,11 @@ async def test_platform_selection_is_complete_and_local_on_first_save(
         assert program["language"] == "python" and program["entrypoint"] == "run"
         assert "question" in _field(program, "parameters_schema", "properties")
         assert not {"builtin", "tool_row_id", "company_id", "sdk_operation", "program_id"} & program.keys()
+        rejected = await client.put(url, headers=headers, json=_flow(flow_id, {**program, "code": "  "}))
+        assert rejected.status_code == 400, rejected.text
+        unchanged = _body(await client.get(url, headers=headers))
+        assert unchanged["version"] == _body(fetched)["version"]
+        assert _program(_field(unchanged, "nodes", "main")) == program
         program.update(tool_id="my_question", description="Local", program_id="a" * 64)
         updated = await client.put(url, headers=headers, json=_flow(flow_id, program))
         assert updated.status_code == 200, updated.text
@@ -98,10 +119,12 @@ async def test_two_graphs_keep_independent_programs_after_catalog_removal(
             removed = await client.delete(url, headers=headers)
             assert removed.status_code == 200, removed.text
         publications: list[str] = []
+        snapshots: list[JsonObject] = []
         for i, graph in enumerate(graphs):
             fetched = await client.get(f"/flows/api/v1/flows/{graph}", headers=headers)
             assert fetched.status_code == 200, fetched.text
-            program = _program(_field(_body(fetched), "nodes", "main"))
+            snapshots.append(_body(fetched))
+            program = _program(_field(snapshots[i], "nodes", "main"))
             assert program["code"] == versions[i] and program["description"] == graph
             publication = program["program_id"]
             assert isinstance(publication, str) and len(publication) == 64
@@ -126,6 +149,19 @@ async def test_two_graphs_keep_independent_programs_after_catalog_removal(
         assert await execute(graphs[1], local) == 17
         library = await client.get("/flows/api/v1/tools/ask_user", headers=headers)
         assert _body(library)["code"] == tool_source("ask_user")
+
+        # Restoring a historical graph cannot reselect a deleted template or reuse the latest pin.
+        graph_url = f"/flows/api/v1/flows/{graphs[1]}"
+        rollback_version = snapshots[1]["version"]
+        rolled_back = _body(await client.post(f"{graph_url}/versions/{rollback_version}/rollback", headers=headers))
+        assert rolled_back["version"] == rollback_version
+        restored = _body(await client.get(graph_url, headers=headers))
+        assert restored["version"] == rollback_version
+        original = _program(_field(restored, "nodes", "main"))
+        assert original == _program(_field(snapshots[1], "nodes", "main"))
+        assert await execute(graphs[1], original) == 23
+        untouched = _body(await client.get(f"/flows/api/v1/flows/{graphs[0]}", headers=headers))
+        assert _program(_field(untouched, "nodes", "main")) == _program(_field(snapshots[0], "nodes", "main"))
     finally:
         for graph in graphs:
             _ = await client.delete(f"/flows/api/v1/flows/{graph}", headers=headers)
@@ -221,7 +257,10 @@ async def test_dynamic_tool_calls_use_only_the_saved_programs(
             "picker_category": "dependency", "q": target,
         }))
         assert [require_json_object(row)["tool_id"] for row in require_json_array(options["items"])] == [target]
-        _ = _body(await client.post(graphs, headers=headers, json=_flow(flow_id, parent)))
+        payload = _flow(flow_id, parent)
+        payload["nodes"] = {**_field(payload, "nodes"), "code_copy": {"node_type": "code", "tool_id": parent}}
+        payload["edges"] = [{"from_node": "main", "to_node": "code_copy"}, {"from_node": "code_copy", "to_node": None}]
+        _ = _body(await client.post(graphs, headers=headers, json=payload))
         for key in (target, parent):
             deleted = await client.delete(library + key, headers=headers)
             assert deleted.status_code == 200, deleted.text
@@ -230,6 +269,11 @@ async def test_dynamic_tool_calls_use_only_the_saved_programs(
         program = _program(_field(saved, "nodes", "main"))
         assert program["code"] == source
         assert _program(program)["code"] == original
+        code_node = _field(saved, "nodes", "code_copy")
+        assert code_node["code"] == source
+        assert code_node["tools"] == program["tools"]
+        assert "program_id" not in _program(code_node)
+        assert code_node["program_id"]
         tool = await di.tool_registry.materialize(program)
         state = workflow_state(flow_id=flow_id, unique_id=unique_id, user_id=signed_tool_actor)
         assert await tool.run({}, state) == 17
@@ -257,3 +301,35 @@ async def test_dynamic_tool_calls_use_only_the_saved_programs(
         _ = await client.delete(graphs + flow_id, headers=headers)
         for key in (target, parent):
             _ = await client.delete(library + key, headers=headers)
+
+
+async def test_catalog_lists_and_detail_share_the_same_executable_template(
+    client: AsyncClient, unique_id: str, auth_headers_system: dict[str, str],
+) -> None:
+    url = "/flows/api/v1/tools/"
+    name = f"copy_wiki_{unique_id}"
+    headers = auth_headers_system
+
+    async def get(path: str) -> JsonObject:
+        return _body(await client.get(url + path, headers=headers))
+
+    template = await get("wiki_create_page")
+    alias = _body(await client.post(url, headers=headers, json={
+        "tool_id": name, "code": template["code"], "entrypoint": "run",
+        "parameters_schema": template["parameters_schema"],
+    }))
+    try:
+        assert alias["effects"] == template["effects"] == ["create"]
+        assert alias["confirmation_floor"] == template["confirmation_floor"] == "preview"
+        assert alias == await get(name)
+        assert [alias] == (await get(f"all?picker_category=code&q={name}"))["items"]
+        page = await get("?limit=2000")
+        rows = [require_json_object(row) for row in require_json_array(page["items"])]
+        by_id = {str(row["tool_id"]): row for row in rows}
+        assert len(rows) == len(by_id)
+        assert by_id[name] == alias
+        assert by_id["wiki_create_page"] == template
+        assert by_id["ask_user"]["code"] == tool_source("ask_user")
+        assert not {"sandbox_codegen", "load_agent_skill", "read_agent_skill_reference"} & by_id.keys()
+    finally:
+        _ = await client.delete(url + name, headers=headers)

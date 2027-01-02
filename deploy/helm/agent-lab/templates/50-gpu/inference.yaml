@@ -25,13 +25,19 @@ spec:
       app: inference
   policyTypes: [Ingress]
   ingress:
+    {{- $readers := ternary (list) (list "router") .Values.router.retireShared }}
+    {{- if ne .Values.router.local "shared" }}
+    {{- $readers = append $readers "router-local" }}
+    {{- end }}
+    {{- range $reader := $readers }}
     - from:
         - podSelector:
             matchLabels:
-              app: router
+              app: {{ $reader }}
       ports:
         - protocol: TCP
           port: 8014
+    {{- end }}
     - from:
         - podSelector:
             matchLabels:

@@ -39,13 +39,19 @@ PREFIX = "/internal/inference/v1"
 ROUTER_READY_DELAYS = tuple(min(1 << attempt, 5) for attempt in range(11))
 
 
-def router_root() -> str:
-    return get_settings().server.get_service_url("router").rstrip("/") + PREFIX
+def router_root(provider: str = PROVIDER_INFERENCE, *, purpose: Purpose = "execute") -> str:
+    # A warming replica must use the same headless service as its preflight.
+    pool = "turns"
+    if provider == PROVIDER_INFERENCE:
+        pool = "shared" if purpose == "warmup" else "local"
+    return get_settings().server.router_endpoint(pool) + PREFIX
 
 
-async def wait_for_router(*, retry_delays: tuple[float, ...] = ROUTER_READY_DELAYS) -> None:
+async def wait_for_router(
+    *, retry_delays: tuple[float, ...] = ROUTER_READY_DELAYS, warmup: bool = True,
+) -> None:
     """Retry only readiness. A failed model request may already have executed."""
-    url = get_settings().server.get_service_url("router").rstrip("/") + "/ready/inference"
+    url = get_settings().server.router_endpoint("shared" if warmup else "local") + "/ready/inference"
     last_error: httpx2.TransportError | None = None
     async with get_httpx_client(timeout=3, strategy=ProxyStrategy.DIRECT_ONLY) as client:
         async with asyncio.timeout(60):
@@ -96,7 +102,7 @@ async def invoke(
     model = payload.get("model")
     if not isinstance(model, str) or not model.strip():
         raise ValueError("Explicit model required")
-    url = f"{router_root()}/{method}"
+    url = f"{router_root(provider, purpose=purpose)}/{method}"
     if audio is None:
         content_type = "application/json"
         body = json_body(payload)

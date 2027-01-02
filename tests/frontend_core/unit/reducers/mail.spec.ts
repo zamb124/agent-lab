@@ -428,18 +428,30 @@ describe('mailReducer', () => {
     it('MESSAGE_MOVED / MESSAGE_REMOVED drop uid from list', () => {
         const seeded = {
             ...initialMailState,
+            activeMailboxBindingId: 'mine', folder: 'INBOX', selectedUid: '1',
             messages: Object.freeze([{ uid: '1' }, { uid: '2' }]),
         };
+        const scope = {mailbox_binding_id: 'mine', folder: 'INBOX'};
+        for (const type of [MAIL_EVENTS.MESSAGE_MOVED, MAIL_EVENTS.MESSAGE_REMOVED]) {
+            for (const other of [{}, {...scope, folder: 'Trash'}, {...scope, mailbox_binding_id: 'other'}]) {
+                expect(mailReducer(seeded, ev(type, {...other, uid: '1'}))).toBe(seeded);
+            }
+        }
         const moved = mailReducer(
             seeded,
-            ev(MAIL_EVENTS.MESSAGE_MOVED, { uid: '1', destination_folder: 'Trash' }),
+            ev(MAIL_EVENTS.MESSAGE_MOVED, { ...scope, uid: '1', destination_folder: 'Trash' }),
         );
         expect(moved.messages.map((item) => item.uid)).toEqual(['2']);
         const removed = mailReducer(
             seeded,
-            ev(MAIL_EVENTS.MESSAGE_REMOVED, { uid: '2' }),
+            ev(MAIL_EVENTS.MESSAGE_REMOVED, { ...scope, uid: 2 }),
         );
         expect(removed.messages.map((item) => item.uid)).toEqual(['1']);
+        expect(moved.selectedUid).toBeNull();
+        expect(removed.selectedUid).toBe('1');
+        const other = mailReducer(seeded, ev(MAIL_EVENTS.MESSAGE_UPSERTED,
+            {...scope, folder: 'Drafts', uid: 2, flagged: true}));
+        expect(other.messages).toEqual(seeded.messages);
     });
 
     it('MESSAGE_SEND_SUCCEEDED / MESSAGE_SEND_FAILED clear compose error path', () => {

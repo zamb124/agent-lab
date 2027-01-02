@@ -9,12 +9,35 @@ from pydantic import BaseModel, Field
 from apps.networkle.models.api import EntityResponse
 from apps.networkle.models.networkle_entity import NetworkleEntity
 from apps.networkle.models.task import NetworkleTask
-from core.events import publish_domain_event, register_platform_event
+from core.events import publish_domain_event, publish_event_to_company, register_platform_event
 from core.types import JsonObject
 
 NETWORKLE_ENTITY_CREATED = "networkle/entity/created"
 NETWORKLE_ENTITY_UPDATED = "networkle/entity/updated"
 NETWORKLE_ENTITY_DELETED = "networkle/entity/deleted"
+
+
+NETWORKLE_CATALOG_CHANGED = "networkle/catalog/changed"
+
+
+CatalogCollection = Literal["entities", "relationships", "suggests"]
+
+
+class NetworkleCatalogChanged(BaseModel):
+    collection: CatalogCollection
+
+
+register_platform_event(
+    NETWORKLE_CATALOG_CHANGED,
+    NetworkleCatalogChanged,
+    description="Обновить открытый список карточек, связей или предложений с правами текущего пользователя.",
+)
+
+
+async def publish_catalog_changed(company_id: str, collection: CatalogCollection) -> None:
+    # Private entity names and edges stay in the permission-checked reads.
+    payload = NetworkleCatalogChanged(collection=collection)
+    await publish_event_to_company(company_id, NETWORKLE_CATALOG_CHANGED, payload.model_dump(mode="json"))
 
 
 class NetworkleEntityEventPayload(BaseModel):
@@ -65,6 +88,7 @@ async def publish_networkle_entity_event(event_type: str, entity: NetworkleEntit
         company_id=entity.company_id,
         actor_user_id=entity.user_id,
     )
+    await publish_catalog_changed(entity.company_id, "entities")
 
 
 NETWORKLE_NOTE_UPDATED = "networkle/note/updated"

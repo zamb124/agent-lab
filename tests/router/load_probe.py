@@ -36,8 +36,8 @@ def router_metrics(snapshot: str) -> dict[str, str]:
     }
 
 
-def _stage_means(previous: str, current: str) -> dict[str, float]:
-    """Delta of matching sum/count pairs. Includes each series' single warmup."""
+def stage_means(previous: str, current: str) -> dict[str, float]:
+    """Delta of matching sum/count pairs. Includes all work strictly between the two snapshots."""
     before, after = router_metrics(previous), router_metrics(current)
     means: dict[str, float] = {}
     for metric, value in after.items():
@@ -153,7 +153,7 @@ async def main() -> None:
                         snapshot = await metrics.get(metrics_url)
                         assert snapshot.status_code == 200
                         sample["cumulative_metrics"] = snapshot.text
-                        sample["stage_mean_ms"] = _stage_means(previous, snapshot.text)
+                        sample["stage_mean_ms"] = stage_means(previous, snapshot.text)
                         previous = snapshot.text
                     report.append({"round": offset + 1, "router": via_router, **sample})
     print(json.dumps({

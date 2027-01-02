@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Annotated, ClassVar, Self
 from uuid import uuid4
@@ -32,6 +33,9 @@ from core.types import JsonObject, require_json_object
 from core.utils.time import utcnow
 
 _DELIVERY_INTERVAL = timedelta(seconds=30)
+
+
+type TurnCheck = Callable[[], Awaitable[None]]
 
 
 class FlowRun(StrictBaseModel):
@@ -122,6 +126,7 @@ class FlowDispatch(PlatformModel):
     async def accept_turn(
         cls, run: FlowRun, *,
         execution_branch_id: str | None = None,
+        before_accept: TurnCheck | None = None,
     ) -> tuple[Task, int | None, Self | None]:
         """Одна транзакция для Task, истории, курсора ответа и поручения воркеру."""
         if run.message is None:
@@ -135,6 +140,8 @@ class FlowDispatch(PlatformModel):
         owner = run.initiator_user_id if run.initiator_user_id is not None else run.context.user.user_id
         incoming = resolve_ingress_input_message(message, run.content, run.task_id)
         async with atomic(using="flows"):
+            if before_accept is not None:
+                await before_accept()
             row = await A2ATaskProjection.objects.filter(task_id=run.task_id).for_update().get_or_none()
             if row is None:
                 if incoming is None:

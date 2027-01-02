@@ -25,7 +25,7 @@ import { transcriptionAction, transcriptionActionStyles } from '@platform/lib/co
 
 import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
 import { inlineIconAction } from '@platform/lib/styles/shared/button.styles.js';
-import { changedValue } from '@platform/lib/styles/shared/records.styles.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { codeBlock } from '@platform/lib/styles/shared/code.styles.js';
 import { supportStatusKey } from '../_helpers/sync-id-resolvers.js';
 import { formatPlatformDateTime, formatPlatformTime } from '@platform/lib/utils/format-platform-date.js';
@@ -110,6 +110,7 @@ export class SyncMessageBubble extends PlatformElement {
     static override properties: PropertyDeclarations = {
         message: { type: Object },
         peerRead: {attribute: false},
+        arrival: {attribute: false},
         insideThread: {attribute: false},
         myUserId: { type: String, attribute: 'my-user-id' },
         channelType: { type: String, attribute: 'channel-type' },
@@ -118,13 +119,14 @@ export class SyncMessageBubble extends PlatformElement {
     };
     declare message: Record<string, unknown> | null;
     declare myUserId: string;
+    declare arrival?: boolean;
     declare insideThread: boolean;
     declare peerRead: ReadPosition | undefined;
     declare channelType: string;
     declare position: string;
     declare members: Record<string, unknown>[];
 
-    static override styles: CSSResultGroup = css`
+    static override styles: CSSResultGroup = [changeStyles, css`
         ${transcriptionActionStyles}
         :host {
             display: block;
@@ -306,9 +308,8 @@ export class SyncMessageBubble extends PlatformElement {
             font-size: var(--text-base);
             line-height: 1.45;
         }
-        :host([data-own]) [data-remote-change] { --change-accent: var(--text-on-accent); }
-        [data-remote-change] {
-            ${changedValue}
+        :host([data-own]) .bubble [data-remote-change] { --change-accent: var(--text-on-accent); }
+        .bubble [data-remote-change] {
             padding-inline: var(--space-1);
         }
         .restore-change {
@@ -699,7 +700,7 @@ export class SyncMessageBubble extends PlatformElement {
         .quick-reactions button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--accent); }
         .quick-reactions button:hover { transform: scale(1.25); background: var(--glass-tint-medium); }
         ${messageMediaStyles}
-    `;
+    `];
     private _store: ControllerFor<'sync/messages_store'>;
     private _restoreText?: OpController;
     private _react: OpController;
@@ -1274,21 +1275,22 @@ export class SyncMessageBubble extends PlatformElement {
         return html`<div class="reaction-error" role="alert">${this.t('message_bubble.reaction_failed', { error })}</div>`;
     }
 
-    private questionReplies(threadId: string, value: unknown) {
+    private replies(threadId: string, value: unknown, changed = false) {
         const activity = isActivity(value) && value.thread_id === threadId ? value : null;
         const count = activity?.reply_count;
         const form = count && new Intl.PluralRules(this.platformLocale).select(count);
+        const open = this.t(this.message?.support_thread_id ? 'support.replies' : 'context_menu.action_open_thread');
         const title = count ? this.t(form === 'one' ? 'support.reply_one' : form === 'few'
-            ? 'support.reply_few' : 'support.reply_other', {count}) : this.t('support.replies');
+            ? 'support.reply_few' : 'support.reply_other', {count}) : open;
         const unread = activity?.unread_count;
         const mentioned = activity?.mention_count;
         const last = activity ? this.t('support.last_reply', {
             time: formatPlatformDateTime(activity.sent_at, this.platformLocale),
         }) : '';
-        const action = this.t(mentioned ? 'support.go_mention' : unread ? 'support.go_reply' : 'support.replies');
+        const action = mentioned ? this.t('support.go_mention') : unread ? this.t('support.go_reply') : open;
         const label = [action, count && title, last, unread && this.t('support.unread_replies', {count: unread}),
             mentioned && this.t('support.mentioned_you')].filter(Boolean).join(' · ');
-        return html`<button class="question-replies" type="button" aria-label=${label}
+        return html`<button class="question-replies" type="button" ?data-remote-change=${changed} aria-label=${label}
             @pointerdown=${(event: PointerEvent) => event.stopPropagation()}
             @click=${(event: Event) => {
                 event.stopPropagation();
@@ -1418,6 +1420,7 @@ export class SyncMessageBubble extends PlatformElement {
             && slice.selectedMessageIds.includes(messageId);
         const question = !selectionMode && !this.insideThread && typeof this.message.support_thread_id === 'string'
             ? this.message.support_thread_id : null;
+        const discussion = typeof this.message.reply_thread_id === 'string' ? this.message.reply_thread_id : '';
         const status = question ? this.t(supportStatusKey(this.message.support_state)) : null;
         const showSenderName = !isOwn && (this.position === 'first' || this.position === 'single');
         const person = isOwn ? null : chatPerson(sender);
@@ -1434,7 +1437,7 @@ export class SyncMessageBubble extends PlatformElement {
             >
                 ${selectionMode ? html`<span class="check"><input type="checkbox" aria-label=${this.t('context_menu.select')} .checked=${!!selected} /></span>` : ''}
                 ${!isOwn ? html`<div class="avatar-slot">${this._renderAvatar(person)}</div>` : ''}
-                <div class="bubble-stack">
+                <div class="bubble-stack" ?data-remote-change=${this.arrival}>
                     <div class="bubble">
                         ${showSenderName && senderName ? html`<div class="sender${senderIsGuest ? ' guest' : ''}" @click=${this._onSenderClick}>${senderName}${
                             person?.is_flow_employee && this.channelType !== 'direct' ? employeeBadge(key => this.t(key)) : nothing
@@ -1447,7 +1450,9 @@ export class SyncMessageBubble extends PlatformElement {
                         ${this.message.thread_anchor ? html`<em>${this.t('support.withdrawn')}</em>
                             ${status ? this._renderTailRow(status) : nothing}`
                             : this._renderBlocks(relevant, selectionMode, status)}
-                        ${question ? this.questionReplies(question, this.message.thread_activity) : nothing}
+                        ${question ? this.replies(question, this.message.thread_activity)
+                            : changeHighlight(messageId, discussion, changed => discussion && !selectionMode && !this.insideThread
+                                ? this.replies(discussion, null, changed) : html``)}
                         ${this.message.thread_anchor ? nothing : html`<span class="quick-reactions">
                             ${EMOJI_QUICK.map((e) => html`<button type="button"
                                 aria-pressed=${String(this.message && myReaction(this.message, this.myUserId) === e)}

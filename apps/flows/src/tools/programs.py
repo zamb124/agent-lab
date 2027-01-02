@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from copy import deepcopy
 from functools import lru_cache
 
+from apps.flows.src.models.enums import CodeMode
 from apps.flows.src.models.tool_reference import ToolReference
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.tools.builtin_catalog import builtin_tools
@@ -72,7 +73,10 @@ async def select_tools(names: Collection[str]) -> dict[str, ToolReference]:
     selected = {name: tool_template(catalog[name]) for name in names if name in catalog}
     company_names = sorted(set(names).difference(selected))
     if company_names:
-        selected.update(await ToolReference.found_unique_by_tool_ids(company_names))
+        for name, ref in (await ToolReference.found_unique_by_tool_ids(company_names)).items():
+            if ref.code_mode != CodeMode.MCP_TOOL and (not ref.code or not ref.code.strip()):
+                continue
+            selected[name] = ref
     return selected
 
 
@@ -80,20 +84,39 @@ async def copy_tool(tool_id: str) -> ToolReference | None:
     return (await select_tools([tool_id])).get(tool_id)
 
 
-async def snapshot_tool(item: JsonObject) -> JsonObject:
+def copy_program_to_node(node: JsonObject, template: ToolReference) -> None:
+    """A code node owns the chosen source and SDK bindings, including non-Python entrypoints."""
+    if not template.code or not template.code.strip():
+        raise ValueError(f"Tool {template.tool_id!r} has no code for this node")
+    document = template.document()
+    node["code"] = template.code
+    node["language"] = template.language
+    _ = node.pop("program_id", None)
+    if template.entrypoint:
+        node["entrypoint"] = template.entrypoint
+    for key in (
+        "tools", "parameters_schema", "output_schema", "description", "input_mapping", "output_mapping",
+        "state_mapping", "resources",
+    ):
+        if node.get(key) is None and key in document:
+            node[key] = document[key]
+
+
+async def snapshot_tool(
+    item: JsonObject, *, selections: Mapping[str, ToolReference] | None = None,
+) -> JsonObject:
     """An explicit source always wins, even when its local name matches an SDK operation."""
     if item.get("code_mode") == "mcp_tool" or item.get("node_type") not in (None, "code"):
         return item
     tool_id = item.get("tool_id")
     if not isinstance(tool_id, str) or not tool_id:
         raise ValueError("tool_id is required")
-    if item.get("code") is not None:
-        if not isinstance(item["code"], str) or not item["code"].strip():
-            raise ValueError(f"Tool {tool_id!r} has an empty program")
-    else:
-        ref = await copy_tool(tool_id)
+    if ToolReference.selection_id(item) is not None:
+        ref = await copy_tool(tool_id) if selections is None else selections.get(tool_id)
         if ref is None:
             raise ValueError(f"Tool {tool_id!r} not found in library")
         item = ref.with_overrides(item)
+    else:
+        item = ToolReference.local_fields(item)
     _ = ToolReference.model_validate(item).effective_parameters_schema()
     return item

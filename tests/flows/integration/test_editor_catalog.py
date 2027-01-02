@@ -31,8 +31,7 @@ async def test_editor_catalog_updates_verified_defaults_and_preserves_company_ed
         for name in ("node_helper", "flows"):
             prompt = root / f"lara/prompts/{name}.md"
             _ = prompt.write_text("Installed prompt", encoding="utf-8")
-        # Старая версия содержит авторский inline-инструмент. Встроенный ask_user
-        # всегда хранится как контракт без исполняемого кода.
+        # Архивная ветка содержит и выбранные шаблоны, и авторский исходник.
         bundle = root / "lara/flow.json"
         document = parse_json_object(bundle.read_text(encoding="utf-8"))
         branches = document["branches"]
@@ -91,6 +90,18 @@ async def test_editor_catalog_updates_verified_defaults_and_preserves_company_ed
         assert actual and actual.branches == canonical.branches and actual.name == archived.name
         assert actual.nodes == canonical.nodes
         assert await AgentSkill.require_by_agent_skill_id("warehouse-operations")
+        editor = await AgentSkill.require_by_agent_skill_id("flows-editor")
+        original = editor.tool_refs[0].code
+        assert original
+        editor.tool_refs[0].code = source
+        _ = await editor.save()
+        with pytest.raises(ValueError, match="Company-specific skill flows-editor"):
+            _ = await sync(di, [tmp_path], company_id, True)
+        protected = await AgentSkill.require_by_agent_skill_id("flows-editor")
+        assert protected.tool_refs[0].code == source
+        assert protected.tool_refs[0].tool_id == editor.tool_refs[0].tool_id
+        protected.tool_refs[0].code = original
+        _ = await protected.save()
         custom = await AgentSkill.require_by_agent_skill_id("code-node")
         restored = custom.references[0].file_id
         assert restored and await di.files_service.get_optional(restored)

@@ -17,7 +17,6 @@ from pydantic import Field
 
 from apps.office.config import get_office_settings
 from apps.office.di import Di
-from apps.office.events import publish_entry_changed
 from apps.office.models.api import (
     OfficeCatalogCreateRequest,
     OfficeCatalogDetailResponse,
@@ -88,6 +87,7 @@ from core.config import get_settings
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
 from core.documents.catalog import DocumentCatalog
+from core.documents.events import publish_entry_changed
 from core.documents.placement import DocumentEnsureRequest, DocumentEnsureResult, DocumentPlacement
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
 from core.files.file_ref import stored_file_ref
@@ -1783,7 +1783,7 @@ async def _apply_document_bytes_mutation(
             content_type=meta.content_type or "application/octet-stream",
             expected_checksum=meta.checksum,
         )
-        await publish_entry_changed(scope, "document", row.file_id)
+        await publish_entry_changed(scope, "document", row.file_id, content_readers=di.authz_service)
         return OfficeDocumentMutationResponse(
             file_id=row.file_id,
             checksum=updated.checksum,

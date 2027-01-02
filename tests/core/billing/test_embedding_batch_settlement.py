@@ -7,6 +7,7 @@ from core.ai.embedding_client import AIEmbeddingClient
 from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability
 from core.ai.runtime import create_embedding_client_from_ai_model
+from core.config import get_settings
 from core.context import reset_context, set_context
 from core.errors.boundary import PlatformUnavailableError
 from core.models.context_models import Context
@@ -25,7 +26,7 @@ async def test_partial_batch_only_settles_confirmed_inputs(
     app = FastAPI()
     requests: list[list[str]] = []
 
-    @app.post("/embeddings")
+    @app.post("/internal/inference/v1/embeddings")
     async def embeddings(request: Request) -> JsonObject:
         items = require_json_array(parse_json_object(await request.body())["input"])
         batch: list[str] = []
@@ -44,7 +45,7 @@ async def test_partial_batch_only_settles_confirmed_inputs(
     texts = [str(i) for i in range(batch_size * 2 + 1)]
     try:
         with emulator_server.serve(app) as base_url:
-            monkeypatch.setattr("core.ai.inference.router_root", lambda: base_url)
+            monkeypatch.setattr(get_settings().server, "router_turns_url", base_url)
             client = create_embedding_client_from_ai_model(
                 ResolvedAIModel(
                     capability=AICapability.EMBEDDING,

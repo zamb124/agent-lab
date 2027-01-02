@@ -1,6 +1,8 @@
 //! Only Router can mint a replica permit. Nothing from admission becomes a bearer
 //! token: identity, method, purpose and payer come from the original signed call.
-use super::{DENIED, DRAINING, Failure, NO_ROUTE, Shared, UNAUTHORIZED, control::bearer};
+use super::{
+    DENIED, DRAINING, Failure, NO_ROUTE, Outcome, Receipt, Shared, UNAUTHORIZED, control::bearer,
+};
 use axum::http::HeaderMap;
 use linnex_capabilities::{Issuer, Verifier};
 use serde::Deserialize;
@@ -20,8 +22,7 @@ impl Turn {
     pub fn free_provider(&self) -> Option<&str> {
         let route = &self.0["route"];
         let provider = route["provider"].as_str()?;
-        (route["free_pool"] == true && provider != "inference" && !provider.is_empty())
-            .then_some(provider)
+        (route["free_pool"] == true && !provider.is_empty()).then_some(provider)
     }
 
     pub fn verify(
@@ -58,6 +59,18 @@ struct Artifact<'a> {
     revision: &'a str,
 }
 
+pub(super) fn unit_method(method: &str) -> bool {
+    matches!(
+        method,
+        "embeddings"
+            | "rerank"
+            | "audio/transcriptions"
+            | "audio/speech"
+            | "audio/vad"
+            | "audio/vad/stream"
+    )
+}
+
 pub(super) fn now() -> Result<u64, Failure> {
     Ok(SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -69,12 +82,12 @@ pub(super) fn now() -> Result<u64, Failure> {
 /// belong to this exact intent before a receipt can be created or finalized.
 pub(super) async fn admit(
     g: &Shared,
-    context: &super::RequestContext,
+    context: super::RequestContext,
     headers: &HeaderMap,
     method: &str,
     digest: &str,
     body: &[u8],
-) -> Result<(Value, Option<String>), Failure> {
+) -> Result<(Value, Option<String>, Option<Receipt>), Failure> {
     if g.drain.stopping.is_cancelled() {
         return Err(DRAINING);
     }
@@ -112,7 +125,7 @@ pub(super) async fn admit(
         }
         let grant = json!({"attempt":attempt});
         let permit = permits()?.maintenance(intent, warmup.is_some(), method)?;
-        return Ok((grant, Some(permit)));
+        return Ok((grant, Some(permit), None));
     }
     let signed_id = uuid::Uuid::parse_str(attempt).map_err(|_| UNAUTHORIZED)?;
     if intent["purpose"] == "execute" {
@@ -122,18 +135,43 @@ pub(super) async fn admit(
             return Err(NO_ROUTE);
         }
     }
-    let grant = g
-        .control(
-            "inference",
-            Some(headers),
-            &json!({"method":method,"digest":digest}),
+    let (grant, direct) = if !local
+        && g.control.is_none()
+        && matches!(
+            intent["purpose"].as_str(),
+            Some("balance" | "free_limits" | "discovery" | "probe")
+        ) {
+        let _timer = g.metrics.inference_admissions.start_timer();
+        let reader = g.identity.as_ref().ok_or(NO_ROUTE)?;
+        (reader.inspect_provider(&intent, &g.metrics).await?, None)
+    } else if unit_method(method)
+        && (local || g.control.is_none())
+        && let Some(reader) = g.identity.as_ref()
+        && reader.published_turn()
+    {
+        let _timer = g.metrics.inference_admissions.start_timer();
+        let store = g.recovery.as_ref().ok_or(NO_ROUTE)?;
+        reader
+            .admit_units(&intent, signed_id, store, &g.metrics)
+            .await?
+    } else {
+        (
+            g.control(
+                "inference",
+                Some(headers),
+                &json!({"method":method,"digest":digest}),
+            )
+            .await?,
+            None,
         )
-        .await?;
-    if intent["exp"].as_u64().ok_or(NO_ROUTE)? <= now()? || intent["attempt"] != grant["attempt"] {
+    };
+    let purpose = intent["purpose"].as_str().ok_or(NO_ROUTE)?;
+    let expired = intent["exp"].as_u64().ok_or(NO_ROUTE)? <= now()?;
+    if intent["attempt"] != grant["attempt"] || (expired && purpose != "execute") {
         return Err(NO_ROUTE);
     }
     let fields = grant.as_object().ok_or(NO_ROUTE)?.len();
-    let purpose = intent["purpose"].as_str().ok_or(NO_ROUTE)?;
+    let mut receipt = None;
     match purpose {
         "discovery" | "balance" | "free_limits" => {
             let balance = purpose != "discovery";
@@ -147,10 +185,10 @@ pub(super) async fn admit(
             {
                 return Err(NO_ROUTE);
             }
-            return Ok((grant, None));
+            return Ok((grant, None, None));
         }
         "cache" if method == "rerank" && fields == 2 && grant["cache"].is_object() => {
-            return Ok((grant, None));
+            return Ok((grant, None, None));
         }
         "probe" if method == "embeddings" && fields == 2 => {}
         "execute"
@@ -160,24 +198,43 @@ pub(super) async fn admit(
         {
             let id = uuid::Uuid::parse_str(grant["operation_id"].as_str().ok_or(NO_ROUTE)?)
                 .map_err(|_| NO_ROUTE)?;
-            if id != signed_id {
+            if id != signed_id || !grant[if local { "local" } else { "external" }].is_object() {
                 return Err(NO_ROUTE);
             }
+            // Only after binding both identifiers can we release this exact hold.
+            // Admission may have committed just before the signed request expired.
+            let mut active = Receipt::start(g.clone(), context, id.to_string(), false);
+            active.direct = direct;
+            if expired {
+                active.finish(Outcome::Rejected).await?;
+                return Err(NO_ROUTE);
+            }
+            receipt = Some(active);
         }
         _ => return Err(NO_ROUTE),
     }
-    if local {
-        let permit = permits()?.inference(intent, method, &grant["local"])?;
-        return Ok((grant, Some(permit)));
-    }
     let target = &grant["external"];
-    if target["model"] != intent["model"]
+    let result = if local {
+        permits()
+            .and_then(|p| p.inference(intent, method, &grant["local"]))
+            .map(Some)
+    } else if target["model"] != intent["model"]
         || target["units"] != intent["units"]
         || target["probe"].is_string() != (purpose == "probe")
     {
-        return Err(NO_ROUTE);
+        Err(NO_ROUTE)
+    } else {
+        Ok(None)
+    };
+    match result {
+        Ok(permit) => Ok((grant, permit, receipt)),
+        Err(error) => {
+            if let Some(active) = receipt {
+                active.finish(Outcome::Rejected).await?;
+            }
+            Err(error)
+        }
     }
-    Ok((grant, None))
 }
 
 impl Permits {

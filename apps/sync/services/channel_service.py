@@ -12,6 +12,7 @@ from apps.sync.events import (
     channel_requirement,
     event_channel_created,
     event_channel_member_added,
+    event_channel_notifications_updated,
     event_channel_read_updated,
     event_channel_typing,
     event_channel_updated,
@@ -518,6 +519,11 @@ class SyncChannelService:
             channel_id, user_id, company_id=scope.tenant_company_id
         )
         await SyncChannelMember.update_notifications_muted(channel_id, user_id, notifications_muted)
+        await publish_events([
+            event_channel_notifications_updated(
+                channel_id, user_id=user_id, company_id=scope.tenant_company_id, notifications_muted=notifications_muted,
+            ),
+        ])
         summaries = await SyncMessage.channel_lane_summaries_by_channel_id_asc_and_sent_at_desc(
             channel_ids=[channel.channel_id],
             viewer_user_id=user_id,

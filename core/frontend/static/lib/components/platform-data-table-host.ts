@@ -6,8 +6,12 @@ import { utcInstant } from '../utils/instant.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
+import { ChangedEntries, changeHighlight } from '../platform-element/change-highlight.js';
+import { changeStyles } from '../styles/shared/records.styles.js';
+import { changedOfficeEntry } from '../events/office-entry.js';
 import { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
+import { companyNamespaceHeader } from '../utils/platform-namespace-header.js';
 import type { DocumentClient } from '../utils/document-client.js';
 import { httpRequest } from '../events/http.js';
 import type { HttpRequestSpec } from '../events/http.js';
@@ -193,11 +197,18 @@ export class PlatformDataTableHost extends PlatformElement {
     private _bootstrappedFileId: string;
     private _filterTimer: number | null;
     private _rowsRequest = 0;
+    private readonly changes = new ChangedEntries(this);
+    private readonly columnsChanged = new ChangedEntries(this);
+    private readonly activeCompany = this.select(s => s.auth.user?.company_id);
+    private refreshPending = false;
+    private refreshing = false;
+    private schemaRequest = 0;
     private _ignoreBlurCommit: boolean;
     private _editDraft: string;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        changeStyles,
         css`
             :host {
                 display: flex;
@@ -432,7 +443,37 @@ export class PlatformDataTableHost extends PlatformElement {
         this._editDraft = '';
     }
 
+    override connectedCallback(): void {
+        super.connectedCallback();
+        this.useEvent('office/entry/changed', event => {
+            const entry = changedOfficeEntry(event, this.activeCompany.value);
+            if (entry?.kind !== 'document' || entry.entry_id !== this.fileId) return;
+            this.refreshPending = true;
+            this.requestUpdate();
+        });
+    }
+
+    private async refreshIfIdle() {
+        if (!this.refreshPending || this.refreshing || this.suspended || this._editing || this._loading || !this._schema) return;
+        this.refreshPending = false;
+        this.refreshing = true;
+        const id = this.fileId;
+        try {
+            await this.refreshSchema();
+            if (!this.isConnected || id !== this.fileId || this.suspended) return;
+            if (this._editing) this.refreshPending = true;
+            else if (this.viewMode === 'data') await this._requestRows(null, true);
+        } catch (error) {
+            if (id === this.fileId) this._formError = error instanceof Error ? error.message : String(error);
+        } finally {
+            this.refreshing = false;
+            if (this.refreshPending && this.isConnected) this.requestUpdate();
+        }
+    }
+
     override disconnectedCallback(): void {
+        this.schemaRequest++;
+        this.refreshPending = false;
         this._rowsRequest++;
         if (this._filterTimer !== null) {
             window.clearTimeout(this._filterTimer);
@@ -442,7 +483,8 @@ export class PlatformDataTableHost extends PlatformElement {
     }
 
     _isView(): boolean {
-        return this.interaction === 'view';
+        const capabilities = isPlainRecord(this.openConfig) ? this.openConfig.capabilities : null;
+        return this.interaction === 'view' || (isPlainRecord(capabilities) && capabilities.edit === false);
     }
 
     _text(key: string, vars?: Record<string, string | number> | null): string {
@@ -495,6 +537,12 @@ export class PlatformDataTableHost extends PlatformElement {
         if (this.suspended) {
             return;
         }
+        if (changed.has('fileId')) {
+            this.schemaRequest++;
+            this.refreshPending = false;
+            this.changes.clear();
+            this.columnsChanged.clear();
+        }
         const payloadChanged = changed.has('openConfig') && this.openConfig;
         if (payloadChanged) {
             this._bootstrapFromPayload();
@@ -523,6 +571,11 @@ export class PlatformDataTableHost extends PlatformElement {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
+        void this.refreshIfIdle();
+        if (!this.suspended && !this._editing) {
+            this.columnsChanged.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`th[data-column="${CSS.escape(id)}"]`));
+            this.changes.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`tr[data-row="${CSS.escape(id)}"]`));
+        }
         if (!this.suspended && changed.has('_editing') && this._editing) {
             const editing = this._editing;
             const previous = changed.get('_editing');
@@ -641,11 +694,13 @@ export class PlatformDataTableHost extends PlatformElement {
             request.body = options.body;
         }
         if (this.documents) return this.documents.request(url, request);
-        return httpRequest(request);
+        return httpRequest({ ...request, headers: companyNamespaceHeader(this.activeCompany.value) });
     }
 
     async refreshSchema(): Promise<void> {
+        const generation = ++this.schemaRequest;
         const snapshot = await this._fetchJson(this._mutateUrl());
+        if (generation !== this.schemaRequest) return;
         const snap = requireRecord(snapshot, 'snapshot');
         if (!isSchemaSnapshot(snap.schema_snapshot)) {
             throw new Error('platform-data-table-host: snapshot.schema_snapshot required');
@@ -664,7 +719,7 @@ export class PlatformDataTableHost extends PlatformElement {
         await this._requestRows(this._nextCursor);
     }
 
-    private async _requestRows(cursor: string | null): Promise<void> {
+    private async _requestRows(cursor: string | null, incoming = false): Promise<void> {
         const request = ++this._rowsRequest;
         const table = this.tableName;
         if (!table) {
@@ -681,11 +736,26 @@ export class PlatformDataTableHost extends PlatformElement {
             const url = `${this._rowsUrl()}/${encodeURIComponent(table)}/rows?${this._pageQuery(extra)}`;
             const result = await this._fetchJson(url);
             if (request !== this._rowsRequest || this.tableName !== table) return;
-            const page = rowsPage(result);
+            let page = rowsPage(result);
+            // Preserve the currently loaded window when another writer changes the file.
+            while (incoming && page.hasMore && page.nextCursor && page.items.length < this._rows.length) {
+                const more = this._pageQuery('cursor=' + encodeURIComponent(page.nextCursor));
+                const next = rowsPage(await this._fetchJson(`${this._rowsUrl()}/${encodeURIComponent(table)}/rows?${more}`));
+                if (request !== this._rowsRequest || this.tableName !== table) return;
+                if (!next.items.length || page.nextCursor === next.nextCursor) break;
+                page = {...next, items: page.items.concat(next.items)};
+            }
+            if (incoming && this._editing) {
+                this.refreshPending = true;
+                return;
+            }
+            if (cursor !== null) this.changes.clear();
             if (cursor === null && this._editing && !page.items.some(row => row.row_id === this._editing?.rowId)) {
                 this._cancelEdit();
             }
             this._rows = cursor === null ? page.items : [...this._rows, ...page.items];
+            this.changes.observe(JSON.stringify([this.fileId, table, this._columnFilters, this.pageSize]), this._rows,
+                row => String(row.row_id), row => JSON.stringify(row.values));
             this._nextCursor = page.nextCursor;
             this._hasMore = page.hasMore;
         } catch (exc) {
@@ -1451,16 +1521,19 @@ export class PlatformDataTableHost extends PlatformElement {
             return html`<div class="status">${this._text('data_table_empty')}</div>`;
         }
         const columns = table.columns;
+        this.columnsChanged.observe(JSON.stringify([this.fileId, this.tableName]), columns, col => col.name,
+            col => JSON.stringify([col.column_type, col.not_null]));
         const editable = !this._isView();
         const editing = this._editing;
         return html`
+            ${this.changes.removedCount ? this.changes.removalNotice(this.t('list_removed', null, 'platform')) : nothing}
             <div class="grid-wrap" @scroll=${this._onGridScroll}>
                 <table>
                     <thead>
                         <tr>
                             <th class="sys">row_id</th>
                             ${columns.map((column) => html`
-                                <th>
+                                <th data-column=${column.name} ?data-remote-change=${this.columnsChanged.has(column.name)}>
                                     <div class="col-head">
                                         <span class="col-title">${column.name}</span>
                                         <input
@@ -1480,7 +1553,7 @@ export class PlatformDataTableHost extends PlatformElement {
                     </thead>
                     <tbody>
                         ${repeat(this._rows, row => row.row_id ?? row, row => html`
-                            <tr>
+                            <tr data-row=${row.row_id} ?data-remote-change=${this.changes.has(String(row.row_id))}>
                                 <td class="sys">${row.row_id}</td>
                                 ${columns.map((column) => {
                                     const isEditing = editable
@@ -1502,6 +1575,8 @@ export class PlatformDataTableHost extends PlatformElement {
                                     }
                                     const empty = display === '';
                                     return html`<td
+                                        ?data-remote-change=${changeHighlight(JSON.stringify(
+                                            [this.fileId, this.tableName, row.row_id, column.name]), String(display))}
                                         class=${editable ? 'cell-editable' : ''}
                                         tabindex=${editable ? '0' : nothing}
                                         @click=${editable ? () => this._beginEdit(requireRowId(row.row_id), column.name, { selectAll: true }) : undefined}

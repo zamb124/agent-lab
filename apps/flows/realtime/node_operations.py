@@ -8,7 +8,7 @@ from apps.flows.di import Di
 from apps.flows.realtime.operations import (
     inline_program_tools,
     require_company_member,
-    require_view_tool,
+    select_visible_tools,
 )
 from apps.flows.src.models.enums import CodeMode
 from apps.flows.src.models.node_config import (
@@ -18,7 +18,6 @@ from apps.flows.src.models.node_config import (
     NodeListPayload,
 )
 from apps.flows.src.models.tool_reference import ToolReference
-from apps.flows.src.tools.programs import select_tools
 from core.logging import get_logger
 from core.models.identity_models import User
 from core.pagination import OffsetPage
@@ -33,28 +32,25 @@ logger = get_logger(__name__)
 
 async def _embed_node_tools(node: NodeConfig, di: Di, *, allow_self: bool = False) -> None:
     """Only unresolved selections consult the library. Node links remain graph edges."""
-    pending = [
+    pending = {
         ref.tool_id for ref in node.tools
         if isinstance(ref, ToolReference) and ref.code is None and ref.code_mode != CodeMode.MCP_TOOL
-    ]
-    library = await select_tools(pending) if pending else {}
+    }
+    library = await select_visible_tools(pending, di)
+    links = pending.difference(library)
+    if allow_self:
+        links.discard(node.node_id)
+    if links and (missing := links.difference(await NodeConfig.by_node_ids(sorted(links)))):
+        raise_invalid(ValueError(f"Tool '{min(missing)}' not found"))
     for index, ref in enumerate(node.tools):
         if not isinstance(ref, ToolReference) or ref.code_mode == CodeMode.MCP_TOOL:
             continue
-        template = library.get(ref.tool_id)
-        if ref.code is None:
-            if template:
-                _ = await require_view_tool(di, ref.tool_id)
-            elif (allow_self and ref.tool_id == node.node_id) or await NodeConfig.get(
-                NodeConfig.node_row_id_for_active_company(ref.tool_id)
-            ):
-                continue
-            else:
-                raise_invalid(ValueError(f"Tool '{ref.tool_id}' not found"))
+        if ref.code is None and ref.tool_id not in library:
+            continue
         try:
             doc = ref.selection_payload()
-            if template and ref.code is None:
-                doc = template.with_overrides(doc)
+            if ref.code is None:
+                doc = library[ref.tool_id].with_overrides(doc)
             program = ToolReference.model_validate(doc)
             _ = program.effective_parameters_schema()
         except ValueError as exc:

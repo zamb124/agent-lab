@@ -249,7 +249,7 @@ async def stream_once(
     )
     async with get_httpx_client(timeout=route.timeout, strategy=ProxyStrategy.DIRECT_ONLY) as http_client:
         async with http_client.stream(
-            "POST", f"{flow_attempt.turn.url}/chat/completions", headers=headers, content=encoded, follow_redirects=False,
+            "POST", flow_attempt.turn.chat_url(route.provider), headers=headers, content=encoded, follow_redirects=False,
         ) as http_response:
             if http_response.status_code != 200:
                 _ = await http_response.aread()

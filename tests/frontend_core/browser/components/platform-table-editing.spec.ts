@@ -1,6 +1,7 @@
 import { fixture, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { ensureTokensLoaded, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
 import { sendKeys } from '@web/test-runner-commands';
 import '@platform/lib/components/platform-data-table-host.js';
 
@@ -49,6 +50,65 @@ describe('platform table-editing', function () {
         expect(root.activeElement).to.equal(qs(root, 'tbody tr:last-child td.cell-editable'));
         expect(root.activeElement?.textContent?.trim()).to.equal('row-1');
         expect(requests).to.have.length(1);
+    });
+
+    it('refreshes only the addressed table and defers the update while typing', async () => {
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.AUTH_USER_LOADED, {user: {user_id: 'u1', name: 'Tester', company_id: 'c1',
+            raw: {user_id: 'u1', emails: ['tester@example.com']}}}, {source: 'system'});
+        const requests: string[] = [];
+        let items = rows;
+        const documents = {request: async (url: string) => {
+            requests.push(url);
+            return url === '/update' ? openConfig.data_table : {items};
+        }};
+        const el = await fixture<TestEl>(html`<platform-data-table-host .fileId=${'sales'}
+            .openConfig=${openConfig} .documents=${documents}></platform-data-table-host>`);
+        const root = shadow(el);
+        await waitUntil(() => !!root.querySelector('td.cell-editable'));
+        const notify = (entry_id = 'sales', company_id = 'c1', namespace = 'default') =>
+            bus.dispatch('office/entry/changed', {entry_id, company_id, namespace, kind: 'document'});
+        notify('other');
+        notify('sales', 'another');
+        notify('sales', 'c1', 'other');
+        await elementUpdated(el);
+        expect(requests).to.have.length(1);
+        qs(root, 'td.cell-editable').click();
+        await elementUpdated(el);
+        const input = qs<HTMLInputElement>(root, 'td.cell-editing input');
+        input.value = 'draft';
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+        items = [{row_id: 1, values: {name: 'new'}}];
+        notify();
+        notify();
+        await elementUpdated(el);
+        expect(requests).to.have.length(1);
+        expect(input.value).to.equal('draft');
+        expect(root.activeElement).to.equal(input);
+        await sendKeys({press: 'Escape'});
+        await waitUntil(() => qs(root, 'td.cell-editable').textContent.trim() === 'new');
+        expect(requests).to.have.length(3);
+        expect(qsa(root, 'tr[data-remote-change]')).to.have.length(1);
+        expect(qs(root, '[data-list-removal]').textContent).to.contain('1');
+        notify();
+        await waitUntil(() => requests.length === 5);
+        await elementUpdated(el);
+        expect(qsa(root, 'td[data-remote-change]')).to.have.length(1);
+    });
+
+    it('keeps read-only tables navigable without edit or delete controls', async () => {
+        const config = {...openConfig, capabilities: {view: true, edit: false}};
+        const documents = {request: async () => ({items: rows})};
+        const el = await fixture<TestEl>(html`<platform-data-table-host
+            .openConfig=${config} .documents=${documents}></platform-data-table-host>`);
+        const root = shadow(el);
+        await waitUntil(() => !!root.querySelector('tbody td'));
+        expect(qs(root, 'tbody').textContent).to.contain('row-1');
+        expect(qsa(root, '.cell-editable, .row-actions, [data-remote-change]')).to.have.length(0);
+        expect(qsa(root, 'input.col-filter')).to.have.length(4);
+        qs(root, 'tbody td:nth-child(2)').click();
+        await elementUpdated(el);
+        expect(root.querySelector('input[data-canon=inline-edit]')).to.equal(null);
     });
 
     it('ignores a superseded response even when both requests target the same table', async () => {

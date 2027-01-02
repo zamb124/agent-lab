@@ -446,14 +446,19 @@ export function conversationTurn(task: FlowUiTask, settings: FlowUIConversationS
     };
 }
 
+export function sessionFileKey(file: AnyRecord): string {
+    if (typeof file.file_id === 'string' && file.file_id) return file.file_id;
+    return typeof file.url === 'string' ? file.url : '';
+}
+
 /** Уникальные FileRef сессии: вложения пользователя и файлы из проекции ``state.files``. */
 export function sessionFiles(store: FlowUiStoreLike): AnyRecord[] {
     const byKey = new Map<string, AnyRecord>();
     const put = (ref: unknown) => {
         if (!isPlainRecord(ref)) return;
         const record = ref;
-        const key = typeof record.file_id === 'string' && record.file_id !== '' ? record.file_id : record.url;
-        if (typeof key !== 'string' || key === '') return;
+        const key = sessionFileKey(record);
+        if (!key) return;
         const previous = byKey.get(key);
         byKey.set(key, { ...(previous === undefined ? {} : previous), ...record });
     };

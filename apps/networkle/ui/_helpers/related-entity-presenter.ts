@@ -2,6 +2,8 @@
  * Единые правила тона, иконки и подписи для карточек связанных сущностей (NETWORKLE).
  */
 
+import { css, html, nothing } from 'lit';
+import type { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { NOTE_ROOT_ENTITY_TYPE_ID } from './entity-type-ids.js';
 
@@ -20,6 +22,37 @@ export function fallbackEntityGlyph() {
 export function entityKind(entity: Record<string, unknown> | null | undefined): string {
     if (!entity || typeof entity.entity_type !== 'string') return '';
     return entity.entity_type;
+}
+
+export const journalStyles = css`
+            .journal { margin-block-start: var(--space-3); }
+            .journal summary {
+                cursor: pointer;
+                color: var(--text-secondary);
+                font-size: var(--text-sm);
+                padding: var(--space-2);
+            }
+`;
+
+export function assistantJournal(host: Pick<PlatformElement, 't'>, count: number, content: () => unknown, open = false) {
+    return count ? html`<details class="journal" ?open=${open}>
+        <summary>${host.t('neighbor_row.journal', { count })}</summary>
+        ${content()}
+    </details>` : nothing;
+}
+
+/** Journal entries stay accessible, but do not compete with user records for attention. */
+export function splitAssistantJournal<T>(items: readonly T[], entityOf: (item: T) => unknown) {
+    const primary: T[] = [];
+    const journal: T[] = [];
+    for (const item of items) {
+        const entity = entityRecord(entityOf(item));
+        const attrs = entityRecord(entity?.attributes);
+        const entry = attrs?.source === 'llm_context_window'
+            || (entity?.entity_type === 'fact' && attrs?.source === 'llm_turn_journal' && attrs.kind === 'experience');
+        (entry ? journal : primary).push(item);
+    }
+    return {primary, journal};
 }
 
 export function relatedTone(entity: Record<string, unknown> | null | undefined): string {

@@ -190,16 +190,15 @@ async def issue_public_search_session(
         raise WsCommandError("internal", "Search branch configuration is corrupt", error_code="internal")
 
     session_id = generate_embed_session_id()
-    remaining = None
+    remaining = reservation = None
     if platform_user is None:
         await enforce_public_session_issue_rate_limit(
             redis_client=di.redis_client, request=request, scope=f"public_search_{body.action}",
             client_hourly_limit=80 if body.action == "run" else 20,
         )
         if body.action == "run":
-            remaining = await reserve_public_search_run(
-                redis_client=di.redis_client, request=request, mode=body.mode,
-                session_id=session_id, run_id=body.run_id or session_id, ttl=body.expires_in_seconds,
+            reservation, remaining = await reserve_public_search_run(
+                request=request, mode=body.mode, run_id=body.run_id or session_id, ttl=body.expires_in_seconds,
             )
     token, expires_at = await issue_public_embed_session(
         di.authz_service,
@@ -212,6 +211,7 @@ async def issue_public_search_session(
         authenticated_user_id=platform_user.user_id if platform_user is not None else None,
         session_id=session_id,
         search_action=body.action,
+        search_reservation_id=reservation,
     )
     logger.info(
         "public_search_session_issued",

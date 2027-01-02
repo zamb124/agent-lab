@@ -232,11 +232,10 @@ describe('mailReducer: папки', () => {
             folders: [{ name: 'Inbox', unseen_count: 2 }],
             messages: [{ uid: 'u1', flagged: false }],
         };
-        const flagged = reduce(seeded, MAIL_EVENTS.MESSAGE_UPSERTED, {
-            mailbox_binding_id: 'b1',
-            uid: 'u1',
-            flagged: true,
-        });
+        const update = {mailbox_binding_id: 'b1', uid: 'u1', flagged: true};
+        const unscoped = reduce(seeded, MAIL_EVENTS.MESSAGE_UPSERTED, update);
+        expect(unscoped.messages).toEqual(seeded.messages);
+        const flagged = reduce(seeded, MAIL_EVENTS.MESSAGE_UPSERTED, {...update, folder: 'Inbox'});
         expect(flagged.messages[0]?.flagged).toBe(true);
         expect(flagged.folders[0]?.unseen_count).toBe(2);
     });

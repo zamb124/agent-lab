@@ -2,6 +2,7 @@
  * NetworkleTasksPage — first-class workspace задач namespace (WorkItem kind=networkle_activity).
  */
 
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
 import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
 import { dismissTaskPanel } from '@platform/lib/components/work-item-notes.js';
 import { html, css, nothing } from 'lit';
@@ -77,6 +78,7 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
         `,
     ];
 
+    private readonly changes = new ChangedEntries(this);
     private readonly _workItems = this.useResource('worktracker/work_items', { autoload: false });
     private readonly _routeTaskId = this.select(state => {
         const id = state.router.params?.workItemId;
@@ -188,6 +190,9 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
         }
 
         const { items, loading, error } = this._workItems;
+        this.changes.observeList(String(this._companyId.value), this._workItems.state, 'work_item_id',
+            ['title', 'state', 'priority', 'assignment']);
+        const highlights = new Set(items.filter(item => this.changes.has(item.work_item_id)).map(item => item.work_item_id));
         const selectedId = this._selectedId;
         const selectedItem = items.find(item => item.work_item_id === selectedId);
         const showPanel = Boolean(selectedItem);
@@ -231,6 +236,7 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
                                         ? html`
                                             <platform-work-item-board
                                                 .items=${items}
+                                                .highlights=${highlights}
                                                 selected-work-item-id=${selectedId}
                                                 @work-item-open=${(e: CustomEvent) => this._onOpen(e.detail)}
                                                 @work-item-changed=${() => this._reload()}
@@ -243,6 +249,7 @@ export class NetworkleTasksPage extends NetworkleNamespacePage {
                                                         <platform-work-item-row
                                                             data-no-default-nav
                                                             .item=${item}
+                                                            ?changed=${highlights.has(item.work_item_id)}
                                                             ?selected=${item.work_item_id === selectedId}
                                                             @work-item-open=${(e: CustomEvent) => this._onOpen(e.detail)}
                                                         ></platform-work-item-row>

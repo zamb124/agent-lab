@@ -1,7 +1,8 @@
 /** One cursor for the journal and ranked search. Note updates merge in the list resource.
  * Search and dictation seed the same note editor through networkle/note_compose.
  */
-import { inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles, inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { countBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
 import { recordRoute } from '../_helpers/entity-type-ids.js';
@@ -30,6 +31,9 @@ import '@platform/lib/components/platform-user-chip.js';
 import '@platform/lib/components/platform-voice-dictation.js';
 import '@platform/lib/components/layout/page-header.js';
 import {
+    assistantJournal,
+    journalStyles,
+    splitAssistantJournal,
     buildSummaryEntityLookupFromNoteBuckets,
     entityDisplayIconName,
     normalizeSummaryEntityLabelKey,
@@ -115,6 +119,8 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
 
     static override styles: CSSResultGroup = [
         NetworkleNamespacePage.styles,
+        journalStyles,
+        changeStyles,
         contextProgressStyles,
         analysisNoticeStyles,
         css`
@@ -523,6 +529,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
 
     private _dailyNotesUi: ControllerFor<'networkle/daily_notes_ui'>;
     private _noteCompose: ControllerFor<'networkle/note_compose'>;
+    private readonly changes = new ChangedEntries(this);
     private _notes: CursorListController;
     private _latestRange: OpController;
     private _dailySummary: OpController;
@@ -1317,7 +1324,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
             throw new Error('daily notes: note.entity_id required');
         }
         const stored = this._noteEntitiesByNoteId[noteId];
-        const related = Array.isArray(stored) ? stored : [];
+        const {primary: related} = splitAssistantJournal(Array.isArray(stored) ? stored : [], entity => entity);
         const isAnalyzing = this._isAnalyzingNote(note);
         const analyzeTask = this._analyzeTaskForNote(note.entity_id);
         const draft = this._hasAnalysisDraft(note);
@@ -1346,7 +1353,7 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         const date = this._notes.filters.q ? this._dayLabel(this._noteDay(note)) : '';
         const showPrice = !draft && !applied && !isAnalyzing && !analysisFailed;
         return html`
-            <article class=${date ? 'note-card search-match' : 'note-card'}>
+            <article ?data-remote-change=${this.changes.has(noteId)} class=${date ? 'note-card search-match' : 'note-card'}>
                 <div class="published-at">
                     <platform-icon name=${this._getNoteSubtypeIcon(note)} size="16"></platform-icon>
                     ${date || time}
@@ -1557,18 +1564,36 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
         `;
     }
 
+    override updated(changed: PropertyValues<this>) {
+        super.updated(changed);
+        this.changes.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`[data-note-id="${CSS.escape(id)}"]`)
+            ?.closest<HTMLElement>('.note-card'));
+    }
+
     override render(): TemplateResult {
         const notes = this._latestRangeBootstrapped && !this._notes.loading ? this._loadedNotes() : [];
-        const loading = this._latestRangeBootstrapped ? this._notes.loading : this._latestRange.busy;
+        const loading = this._latestRangeBootstrapped
+            ? this._notes.loading || !this._notes.state.lastRequestId
+            : !this._latestRange.error;
         const query = this._query.trim();
+        const {primary, journal} = splitAssistantJournal(notes, note => note);
         const filtered = Boolean(query || this._activeTag());
         const offerTitle = query && !this._hasDraft && !this._debounceTimer && this._notes.filters.q === query;
         const error = this._latestRangeBootstrapped ? this._notes.error : this._latestRange.error;
+        // A newly requested page is a new baseline. Only changes inside the loaded window are live.
+        const request = this._notes.state.lastRequestId;
+        if (!loading && !error && !this._notes.loadingMore && request) {
+            this.changes.observe(JSON.stringify([this._journalScope(), request]), primary,
+                note => String(note.entity_id),
+                note => JSON.stringify([note.name, note.description, note.note_date, note.tags,
+                    this._hasAnalysisDraft(note), this._hasAnalysisApplied(note)]));
+        }
         return html`
             ${this._renderPageHeader()}
             <div class="layout">
                 <section class="main-column" @keydown=${this._moveInJournal}>
                     ${this._renderFilters()}
+                    ${this.changes.removalNotice(this.t('list_removed', null, 'platform'))}
                     <div class="cards-scroll" aria-busy=${String(loading)}>
                         ${error ? html`
                             <platform-empty-state icon="warning" title=${this.t('toast.notes_list.failed')} hint=${error}>
@@ -1598,7 +1623,10 @@ export class NetworkleDailyNotesPage extends NetworkleNamespacePage {
                                     </platform-button>
                                 ` : nothing}
                             </platform-empty-state>
-                        ` : this._renderJournal(notes)}
+                        ` : query ? this._renderJournal(notes) : html`
+                            ${this._renderJournal(primary)}
+                            ${assistantJournal(this, journal.length, () => this._renderJournal(journal))}
+                        `}
                         ${this._notes.hasMore && !error ? html`
                             <div class="load-more">
                                 <platform-button variant="secondary" ?loading=${this._notes.loadingMore}

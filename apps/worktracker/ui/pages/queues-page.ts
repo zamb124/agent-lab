@@ -5,6 +5,8 @@
 import { cardFrame } from '@platform/lib/styles/shared/glass.styles.js';
 import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { iconTile } from '@platform/lib/styles/shared/icon-tile.styles.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { isSupportQueue } from '@platform/lib/utils/work-item-state.js';
@@ -119,6 +121,7 @@ export class WorktrackerQueuesPage extends PlatformPage {
             }
             .access-hint platform-icon { flex-shrink: 0; color: var(--accent); }
         `,
+        changeStyles,
     ];
 
     private readonly _queues = this.useResource('worktracker/work_queues', {autoload: true});
@@ -155,8 +158,15 @@ export class WorktrackerQueuesPage extends PlatformPage {
         this._showCreate = false;
     }
 
+    private readonly changes = new ChangedEntries(this);
+
+    override updated() {
+        this.changes.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`[data-entry="${CSS.escape(id)}"]`));
+    }
+
     override render() {
         const queues = this._queues.items;
+        this.changes.observeList(String(this.company.value), this._queues.state, 'work_queue_id', ['name', 'work_queue_slug']);
         return html`
             <page-header .title=${this.t('queues_page.title')}>
                 <platform-button slot="actions" icon="plus" variant="primary"
@@ -211,7 +221,9 @@ export class WorktrackerQueuesPage extends PlatformPage {
             : queues.length > 0 ? html`
                 <div class="queue-list">
                     ${queues.map(q => html`
-                        <button type="button" class="queue-row" @click=${() => this._openQueue(q.work_queue_id)}>
+                        <button type="button" class="queue-row" data-entry=${q.work_queue_id}
+                            ?data-remote-change=${this.changes.has(q.work_queue_id)}
+                            @click=${() => this._openQueue(q.work_queue_id)}>
                             <span class="queue-icon">
                                 <platform-icon name="layers" size="18"></platform-icon>
                             </span>

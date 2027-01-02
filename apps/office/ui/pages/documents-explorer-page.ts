@@ -9,7 +9,8 @@ import { html, nothing } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { OpController, ResourceController, ControllerFor } from '@platform/lib/base/use-resource.js';
 import type { EditorOrigin, OfficeDocumentItem } from '../events/documents.types.js';
-import { buildDocumentsListPayload, changedOfficeEntry, isOfficeDocumentItem } from '../events/documents.types.js';
+import { changedOfficeEntry } from '@platform/lib/events/office-entry.js';
+import { buildDocumentsListPayload, isOfficeDocumentItem } from '../events/documents.types.js';
 
 function documentFileId(doc: OfficeDocumentItem): string {
     const fileId = doc.file_id;
@@ -32,6 +33,7 @@ import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { buttonStyles } from '@platform/lib/styles/shared/button.styles.js';
 import { documentsExplorerStyles } from '../styles/documents-explorer.styles.js';
 import { CoreEvents } from '@platform/lib/events/contract.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import {
@@ -102,6 +104,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         PlatformPage.styles,
         buttonStyles,
         documentsExplorerStyles,
+        changeStyles,
     ];
 
     constructor() {
@@ -1255,6 +1258,11 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
     }
 
     private _renderEmptyNoDocuments() {
+        if (this._documents.state.explorerView === 'deleted') {
+            return this._deleted.error
+                ? html`<platform-empty-state icon="warning" title=${this.t('list.loadError')}></platform-empty-state>`
+                : html`<platform-empty-state icon="trash" title=${this.t('trash.empty')}></platform-empty-state>`;
+        }
         return html`
             <div class="dropzone-panel ${this._dragOver ? 'drag-over' : ''}">
                 <div class="dropzone-icon"><platform-icon name="cloud" size="64"></platform-icon></div>
@@ -1341,6 +1349,11 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         const noCatalogs = !this._catalogs.loading && cats.length === 0;
         const state = this._documents.state;
         const docs = this._visibleDocuments();
+        const trash = state.explorerView === 'deleted';
+        if (trash && !this._deleted.busy && !this._deleted.error && this._deleted.lastResult !== null) {
+            this.changes.observe(JSON.stringify([this._companyId(), getActivePlatformNamespaceName(this._companyId())]),
+                docs, doc => doc.file_id, doc => doc.title ?? '');
+        }
         const actionsDisabled = this._actionsDisabled();
         // Spinner только при первой загрузке пустого списка — soft-refresh не прячет таблицу.
         const selectedDoc = docs.find(doc => doc.file_id === state.selectedFileId) ?? null;
@@ -1355,7 +1368,7 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
         const showContentResults = this._showContentResults();
         const semanticSearchAvailable = this._semanticSearchAvailable();
         const docsLoading = state.explorerView === 'deleted'
-            ? (this._deleted.busy && docs.length === 0)
+            ? ((this._deleted.busy || (!this._deleted.error && this._deleted.lastResult === null)) && docs.length === 0)
             : (this._documents.busy && docs.length === 0 && childCatalogs.length === 0);
         const showEmpty = !showContentResults && !docsLoading && docs.length === 0 && childCatalogs.length === 0;
         const subcatalogCount = detailsCatalog ? this._subcatalogCount(detailsCatalog.catalog_id as string) : 0;
@@ -1416,9 +1429,10 @@ export class OfficeDocumentsExplorerPage extends PlatformPage {
                             </office-file-toolbar>
                         </div>
                         <div class="main-content">
+                            ${trash ? this.changes.removalNotice(this.t('list_removed', null, 'platform')) : nothing}
                             ${this._renderBulkBar(selectedCount)}
                             <div class="content-row">
-                                <div @scroll=${this.rememberScroll} class="files-area ${showEmpty ? 'dropzone-empty' : ''}">
+                                <div @scroll=${this.rememberScroll} aria-busy=${String(docsLoading)} class="files-area ${showEmpty ? 'dropzone-empty' : ''}">
                                     ${showContentResults ? html`
                                         <office-catalog-semantic-search-results
                                             .items=${this._contentSearchItems()}

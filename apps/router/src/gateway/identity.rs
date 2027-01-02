@@ -20,6 +20,13 @@ use tokio_postgres::{
 
 mod turn;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Publication {
+    Applications,
+    Turns,
+    Local,
+}
+
 pub(super) enum Witness {
     Application(Authority),
     Turn(Box<turn::TurnWitness>),
@@ -111,12 +118,15 @@ impl Identity {
         }
         let keys = super::publication::PublicationKeys::configured()?;
         let mut privileges = ACCESS.to_owned();
-        if keys.is_some() {
+        if keys.is_some() || !control {
             if catalog_revision.is_none() {
                 return Err(invalid);
             }
             privileges.push_str(" AND has_function_privilege('public.router_turn_lookup(text,text)','EXECUTE')
                                   AND has_function_privilege('public.router_admit_turn(text,text,text)','EXECUTE')
+                                  AND has_function_privilege('public.router_admit_units(text,text,text)','EXECUTE')
+                                  AND has_function_privilege('public.router_local_probe(text)','EXECUTE')
+                                  AND NOT has_function_privilege('public.router_local_turn(text,jsonb)','EXECUTE')
                                   AND NOT has_function_privilege('public.router_turn_context(text,jsonb,boolean)','EXECUTE')
                                   AND NOT has_function_privilege('public.router_reserve_published(text,bigint,jsonb,public.companies,text,text,text,boolean,jsonb,numeric,text)','EXECUTE')");
             privileges.push_str(" AND has_function_privilege('public.router_admit_published(text,text,text,bigint,text)','EXECUTE')");
@@ -203,11 +213,7 @@ impl Identity {
     ) -> Result<Option<Row>, Failure> {
         let read = async {
             let session = lane.acquire(&self.database).await?;
-            session
-                .client
-                .query_typed_opt(sql, params)
-                .await
-                .map_err(|_| ())
+            session.query_optional(sql, params).await
         };
         match timeout(LIMIT, read).await {
             Ok(Ok(row)) => Ok(row),
@@ -226,20 +232,33 @@ impl Identity {
 
     /// Verify a real, current publication without reading a tenant secret or
     /// initiating a model call. No cached success survives revocation.
-    pub(super) async fn publication_ready(&self, turns: bool) -> Result<(), Failure> {
-        let keys = self.keys.as_ref().ok_or(UNAVAILABLE)?;
+    pub(super) async fn publication_ready(&self, publication: Publication) -> Result<(), Failure> {
         let revision = self.catalog_revision.as_deref().ok_or(UNAVAILABLE)?;
-        let probe = if turns {
-            "SELECT public.router_turn_probe($1)"
-        } else {
-            "SELECT public.router_publication_probe($1)"
+        let probe = match publication {
+            Publication::Local => "SELECT public.router_local_probe($1)",
+            Publication::Turns => "SELECT public.router_turn_probe($1)",
+            Publication::Applications => "SELECT public.router_publication_probe($1)",
         };
-        let row = self
-            .read(probe, &[(&revision, Type::TEXT)])
-            .await?
-            .ok_or(UNAVAILABLE)?;
+        let params = [(&revision as &(dyn ToSql + Sync), Type::TEXT)];
+        let (row, ()) = tokio::try_join!(self.read(probe, &params), async {
+            self.claims
+                .prepare(&self.database)
+                .await
+                .map_err(|_| UNAVAILABLE)
+        },)?;
+        let row = row.ok_or(UNAVAILABLE)?;
+        if publication == Publication::Local {
+            return match row.try_get::<_, bool>(0) {
+                Ok(true) if self.published_turn() => Ok(()),
+                _ => Err(UNAVAILABLE),
+            };
+        }
+        let keys = self.keys.as_ref().ok_or(UNAVAILABLE)?;
         let proof: &str = row.try_get(0).map_err(|_| UNAVAILABLE)?;
-        let opened = keys.open(proof, &["router-readiness-v1", revision])?;
+        let opened = keys.open(
+            proof,
+            linnex_capabilities::PublicationScope::Readiness { release: revision },
+        )?;
         if opened != json!({"ready": true}) {
             return Err(UNAVAILABLE);
         }

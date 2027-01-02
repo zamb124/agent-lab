@@ -223,7 +223,7 @@ export class SyncMessageContextMenu extends PlatformElement {
         const t = this._currentTarget();
         if (!t) return;
         const message = this._currentMessage();
-        const threadId = message?.support_thread_id ?? message?.thread_id;
+        const threadId = message?.support_thread_id ?? message?.thread_id ?? (register ? null : message?.reply_thread_id);
         if (threadId) {
             this.dispatch('sync/threads/open_requested', { threadId });
         } else if (!register || message?.can_register_question) {

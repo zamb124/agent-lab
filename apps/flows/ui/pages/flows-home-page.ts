@@ -5,7 +5,7 @@
 import { responsiveColumns } from '@platform/lib/styles/shared/grid.styles.js';
 import { metricGrid } from '@platform/lib/styles/shared/metric.styles.js';
 import '../modals/flows-integrations-modal.js';
-import { rowMeta, rowTitle } from '@platform/lib/styles/shared/records.styles.js';
+import { changeStyles, rowMeta, rowTitle } from '@platform/lib/styles/shared/records.styles.js';
 import type { FlowResponse } from '@platform/lib/events/wire/flows.gen.js';
 import { resolveFlowCoverGradient } from '../_helpers/flow-cover-gradients.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -24,7 +24,7 @@ import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-help-hint.js';
 import { renderAccessDenied } from '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-metric-card.js';
-import { visibleFlows, catalogStatus, type CatalogStatus } from '../_helpers/flow-catalog.js';
+import { FlowChanges, visibleFlows, catalogStatus, type CatalogStatus } from '../_helpers/flow-catalog.js';
 import '../components/flows-catalog-list.js';
 import { asArray, asString, isPlainObject } from '../_helpers/flows-resolvers.js';
 import { AGENT_SKILL_ICON } from '../_helpers/agent-skill-map.js';
@@ -293,7 +293,10 @@ export class FlowsHomePage extends PlatformPage {
                 }
             }
         `,
+        changeStyles,
     ];
+    private readonly changes = new FlowChanges(this);
+    private readonly company = this.select(s => s.auth.user?.company_id);
     private _flows: ControllerFor<'flows/flows'>;
     private _sessions: ResourceController;
     private _resources: ResourceController;
@@ -525,7 +528,7 @@ export class FlowsHomePage extends PlatformPage {
         const id = flow.flow_id;
         const imageUrl = flow.store_card_image_url ?? null;
         return html`
-            <article class="flow-card catalog-card">
+            <article class="flow-card catalog-card" data-catalog-id=${id} ?data-remote-change=${this.changes.has(id)}>
                 <div class="card-heading">
                     ${renderCatalogCover({ name: flow.name, background: resolveFlowCoverGradient(id), imageUrl })}
                     <div class="card-info">
@@ -787,6 +790,7 @@ export class FlowsHomePage extends PlatformPage {
         }
         const stats = this._flowStats();
         const status = catalogStatus(this._flows, stats.flowCount);
+        this.changes.track(this.company.value, stats.flows, status);
         return html`
             <page-header full-bleed title=${this.t(this._isMobile ? 'bottom_nav.flows' : 'flows_home.page_title')}>
                 ${this._renderHeaderActions(status)}

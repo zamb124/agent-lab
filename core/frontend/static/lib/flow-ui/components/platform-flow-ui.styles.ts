@@ -98,7 +98,7 @@ export const platformFlowUIStyles = css`
         .viewport { container-type: inline-size; }
         flow-ui-page { flex: 1 1 0; min-height: 0; }
         .tool-review {
-            flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; max-height: 55%;
+            flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; max-height: clamp(55%, 380px, 80%);
             background: var(--flow-ui-card); border-radius: var(--flow-ui-radius-xl);
             border: 1px solid color-mix(in srgb, var(--flow-ui-accent) 28%, var(--flow-ui-border));
             margin: 4px 10px 12px; box-shadow: 0 5px 18px rgb(0 0 0 / 6%); overflow: hidden;

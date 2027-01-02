@@ -126,14 +126,19 @@ async def _listed_message_sender_brief(
     return user_brief(u)
 
 
-async def _attach_questions(messages: list[MessageRead], *, reader_id: str | None = None) -> None:
-    questions = await SyncThread.support_questions([item.message_id for item in messages])
+async def _attach_threads(messages: list[MessageRead], *, reader_id: str | None = None) -> None:
+    if not messages:
+        return
+    threads = await SyncThread.by_roots(messages[0].channel_id, [item.message_id for item in messages if not item.thread_id])
     activity = await SyncThreadRead.activity_by_priority_desc_sent_at_asc(
-        [thread.thread_id for thread in questions.values()], reader_id,
+        [thread.thread_id for thread in threads.values() if thread.is_support_question], reader_id,
     ) if reader_id else {}
     for item in messages:
-        thread = questions.get(item.message_id)
+        thread = threads.get(item.message_id)
         if thread is not None and thread.channel_id == item.channel_id:
+            if not thread.is_support_question:
+                item.reply_thread_id = thread.thread_id
+                continue
             item.support_thread_id = thread.thread_id
             item.thread_activity = activity.get(thread.thread_id)
             item.support_state = thread.support_state
@@ -392,7 +397,7 @@ async def message_read_from_db(
     sender = await sender_brief_for_message(m.sender_user_id, resolve_user=resolve_user)
     read = message_read_from_entity(m=m, contents=contents, sender=sender)
     if not m.thread_id:
-        await _attach_questions([read])
+        await _attach_threads([read])
     return read
 
 
@@ -804,8 +809,8 @@ class SyncMessageService:
 
         chronological = list(reversed(rows))
         items = await _history_items(chronological, user_id)
+        await _attach_threads(items, reader_id=user_id)
         if _scope.channel.channel_type == ChannelType.SUPPORT.value:
-            await _attach_questions(items, reader_id=user_id)
             if for_operator:
                 candidates = [m for m in items if not (m.support_thread_id or m.thread_id or m.call_id)]
                 authors = await eligible_support_authors(

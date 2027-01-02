@@ -31,6 +31,8 @@ import type { OpController, ResourceController, ControllerFor } from '@platform/
 import { html, css } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import {
@@ -59,6 +61,7 @@ export class SyncChatList extends PlatformElement {
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
+        changeStyles,
         sidebarNavItemStyles,
         sidebarSectionStyles,
         chatBadgeStyles,
@@ -259,6 +262,8 @@ export class SyncChatList extends PlatformElement {
     private _chatUi: ControllerFor<'sync/chat_ui'>;
     private _adhoc: OpController;
     private _callInvite: OpController;
+
+    private readonly changes = new ChangedEntries(this);
 
     constructor() {
         super();
@@ -487,7 +492,7 @@ export class SyncChatList extends PlatformElement {
         }
         const total = own.length + incoming.length;
         const rows = (items: typeof chats) => repeat(items, c => c.channel_id, c => html`
-            <sync-channel-row ?compact=${this.compact} .channel=${c}></sync-channel-row>
+            <sync-channel-row ?data-remote-change=${this.changes.has(c.channel_id)} ?compact=${this.compact} .channel=${c}></sync-channel-row>
         `);
         const visible = open || search;
         const folder = total || queue ? html`
@@ -550,6 +555,11 @@ export class SyncChatList extends PlatformElement {
     }
 
     override render(): TemplateResult {
+        const channels = this._channels;
+        if (channels.state.lastListQuery && !channels.loading && !channels.refreshing && !channels.error) {
+            this.changes.observe(JSON.stringify([this.activeCompany.value, this.viewer.value]), channels.items,
+                row => row.channel_id, row => JSON.stringify([row.name, row.unread_count, row.mention_unread_count]));
+        }
         return html`
             ${this.compact ? null : this.renderHeader()}
             ${this.renderChats()}

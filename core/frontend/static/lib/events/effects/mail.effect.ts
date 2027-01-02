@@ -71,6 +71,7 @@ export function resetMailAutoSyncCooldownForTests(): void {
 }
 
 interface MailStateView {
+    modals?: { stack: readonly { kind: string; closing?: boolean }[] };
     mail?: {
         activeMailboxBindingId?: string | null;
         folder?: string | null;
@@ -82,7 +83,6 @@ interface MailStateView {
         selectedThreadId?: string | null;
         bindings?: readonly Record<string, unknown>[];
         adminMode?: boolean;
-        compose?: Record<string, unknown>;
         needsSync?: boolean;
         syncInProgress?: boolean;
         pendingOpenUid?: string | null;
@@ -1188,32 +1188,25 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                 }
                 return;
             }
+            case MAIL_EVENTS.FOLDERS_CHANGED:
             case 'notify/mail/mail_new_message_received': {
                 const state = ctx.getState();
                 const mail = state.mail;
-                if (!mail || typeof mail.activeMailboxBindingId !== 'string') {
-                    return;
+                if (!mail?.activeMailboxBindingId || !mail.folder) return;
+                // Both events invalidate the local index. Neither contains the changed thread.
+                if (event.type === MAIL_EVENTS.FOLDERS_CHANGED) {
+                    if (!state.modals?.stack.some(item => item.kind === 'platform.mail' && !item.closing)
+                        || p.mailbox_binding_id !== mail.activeMailboxBindingId
+                        || !Array.isArray(p.folders) || !p.folders.includes(mail.folder)) return;
+                } else {
+                    const id = isPlainRecord(p.data) ? p.data.mailbox_binding_id : null;
+                    if (typeof id === 'string' && id && id !== mail.activeMailboxBindingId) return;
                 }
-                if (!mail.folder || typeof mail.folder !== 'string') {
-                    return;
-                }
-                const data = isPlainRecord(p.data) ? p.data : {};
-                const notifyBindingId = typeof data.mailbox_binding_id === 'string'
-                    ? data.mailbox_binding_id
-                    : '';
-                if (
-                    notifyBindingId.length > 0
-                    && notifyBindingId !== mail.activeMailboxBindingId
-                ) {
-                    return;
-                }
-                // Local list refresh only — folders come from cache / upsert patch.
+                const folder = { mailbox_binding_id: mail.activeMailboxBindingId, folder: mail.folder };
+                const q = mail.searchQuery?.trim();
                 ctx.dispatch(
-                    MAIL_EVENTS.MESSAGES_LOAD_REQUESTED,
-                    {
-                        mailbox_binding_id: mail.activeMailboxBindingId,
-                        folder: mail.folder,
-                    },
+                    q ? MAIL_EVENTS.MESSAGES_SEARCH_REQUESTED : MAIL_EVENTS.MESSAGES_LOAD_REQUESTED,
+                    q ? { ...folder, q } : folder,
                     { causation_id: event.id, source: 'ws' },
                 );
                 return;
@@ -1227,8 +1220,9 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                 const payload = p && typeof p === 'object'
                     ? p
                     : {};
+                if (payload.mailbox_binding_id !== mail.activeMailboxBindingId) return;
                 const selectedUid = mail.selectedUid;
-                const upsertUid = typeof payload.uid === 'string' ? payload.uid : '';
+                const upsertUid = typeof payload.uid === 'string' || typeof payload.uid === 'number' ? String(payload.uid) : '';
                 const upsertFolder = typeof payload.folder === 'string' ? payload.folder : '';
                 const upsertThreadId = typeof payload.thread_id === 'string'
                     ? payload.thread_id
@@ -1251,7 +1245,7 @@ export function createMailEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                 // UID уникален только в папке. Upsert другого письма треда
                 // (INBOX↔Sent) не должен подменять folder якоря selectedUid.
                 let anchorFolder = null;
-                if (selectedUid === upsertUid) {
+                if (selectedUid === upsertUid && mail.folder === upsertFolder) {
                     anchorFolder = upsertFolder;
                 } else if (
                     mail.selectedMessage

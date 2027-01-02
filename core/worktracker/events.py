@@ -40,6 +40,29 @@ WorkItemEventType = Literal[
 ]
 
 
+WORK_CATALOG_CHANGED = "worktracker/catalog/changed"
+
+
+class WorkCatalogChanged(BaseModel):
+    collection: Literal["boards", "work_queues"]
+
+
+register_platform_event(
+    WORK_CATALOG_CHANGED,
+    WorkCatalogChanged,
+    description="Обновить открытый список досок или очередей с правами текущего пользователя.",
+)
+
+
+async def publish_catalog_changed(company_id: str, collection: Literal["boards", "work_queues"]) -> None:
+    # The list endpoint enforces visibility. Never broadcast queue names or identifiers.
+    payload = WorkCatalogChanged(collection=collection)
+    await publish_event(PlatformEvent(
+        type=WORK_CATALOG_CHANGED, company_id=company_id,
+        payload=payload.model_dump(mode="json"), delivery=EventDelivery(company_id=company_id),
+    ))
+
+
 class WorkQueueAccessChanged(BaseModel):
     work_queue_id: str
     work_queue_slug: str

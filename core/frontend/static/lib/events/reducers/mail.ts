@@ -85,6 +85,7 @@ export const MAIL_EVENTS = Object.freeze({
     HEALTHCHECK_REQUESTED: 'mail/connection/healthcheck_requested',
     HEALTHCHECK_COMPLETED: 'mail/connection/healthcheck_completed',
     HEALTHCHECK_FAILED: 'mail/connection/healthcheck_failed',
+    FOLDERS_CHANGED: 'mail/folders/changed',
     MESSAGE_UPSERTED: 'mail/message/upserted',
     MESSAGE_MOVED: 'mail/message/moved',
     MESSAGE_REMOVED: 'mail/message/removed',
@@ -467,10 +468,15 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
         case MAIL_EVENTS.BINDINGS_LOAD_REQUESTED:
         case MAIL_EVENTS.FOLDERS_LOAD_REQUESTED:
         case MAIL_EVENTS.FOLDERS_ENSURE_REQUESTED:
-        case MAIL_EVENTS.MESSAGES_LOAD_REQUESTED:
         case MAIL_EVENTS.CONNECTION_LOAD_REQUESTED:
         case MAIL_EVENTS.COMPANY_BINDINGS_LOAD_REQUESTED:
             return { ...state, loading: true, errorMessage: null };
+        case MAIL_EVENTS.MESSAGES_SEARCH_REQUESTED:
+        case MAIL_EVENTS.MESSAGES_LOAD_REQUESTED:
+            return {
+                ...state, loading: true, errorMessage: null,
+                searchQuery: event.type === MAIL_EVENTS.MESSAGES_SEARCH_REQUESTED && typeof p.q === 'string' ? p.q.trim() : '',
+            };
         case MAIL_EVENTS.MESSAGE_LOAD_REQUESTED:
             return {
                 ...state,
@@ -971,11 +977,11 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
                 const without = state.messages.filter((item) => item.uid !== listItem.uid);
                 messages = Object.freeze([listItem, ...without]);
             } else if (
-                typeof payload.uid === 'string'
+                folder === state.folder && (typeof payload.uid === 'string' || typeof payload.uid === 'number')
                 && typeof payload.flagged === 'boolean'
             ) {
                 messages = Object.freeze(state.messages.map((item): MailMessageRecord => (
-                    item.uid === payload.uid
+                    item.uid === String(payload.uid)
                         ? messageWith(item, { flagged: payload.flagged === true })
                         : item
                 )));
@@ -992,11 +998,14 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
             };
         }
         case MAIL_EVENTS.MESSAGE_REMOVED:
+        case MAIL_EVENTS.MESSAGE_MOVED:
         case MAIL_EVENTS.MESSAGE_TRASH_COMPLETED:
         case MAIL_EVENTS.MESSAGE_ARCHIVE_COMPLETED:
         case MAIL_EVENTS.MESSAGE_DELETE_COMPLETED: {
             const payload = p;
-            const uid = typeof payload.uid === 'string' ? payload.uid : null;
+            if ((event.type === MAIL_EVENTS.MESSAGE_MOVED || event.type === MAIL_EVENTS.MESSAGE_REMOVED)
+                && (payload.mailbox_binding_id !== state.activeMailboxBindingId || payload.folder !== state.folder)) return state;
+            const uid = typeof payload.uid === 'number' || typeof payload.uid === 'string' ? String(payload.uid) : null;
             if (!uid) return state;
             const messages = state.messages.filter((item) => item.uid !== uid);
             const clearSelected = state.selectedUid === uid;
@@ -1009,15 +1018,6 @@ export function mailReducer(state: MailState = initialMailState, event: Platform
                     ? Object.freeze([])
                     : state.selectedThreadMessages,
                 selectedMessage: clearSelected ? null : state.selectedMessage,
-            };
-        }
-        case MAIL_EVENTS.MESSAGE_MOVED: {
-            const payload = p;
-            const uid = typeof payload.uid === 'string' ? payload.uid : null;
-            if (!uid) return state;
-            return {
-                ...state,
-                messages: Object.freeze(state.messages.filter((item) => item.uid !== uid)),
             };
         }
         case MAIL_EVENTS.MESSAGE_STAR_COMPLETED: {

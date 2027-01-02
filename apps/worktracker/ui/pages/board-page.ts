@@ -5,6 +5,8 @@
 import { html, css, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { requireWorkItemMoveRecords } from '@platform/lib/events/resources/work-items.resource.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { worktrackerKanbanStyles } from '../styles/worktracker-kanban.styles.js';
 import '@platform/lib/components/platform-icon.js';
@@ -92,6 +94,7 @@ export class WorktrackerBoardPage extends PlatformPage {
     declare _draggingColumnId: string;
     declare _columnInsertIndex: number;
     private _boards: ResourceController;
+    private readonly changes = new ChangedEntries(this);
     private _workItems: ResourceController;
     private _moveOp: OpController;
 
@@ -106,6 +109,7 @@ export class WorktrackerBoardPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         worktrackerKanbanStyles,
+        changeStyles,
         css`
             :host { display: flex; flex-direction: column; min-height: 0; flex: 1; width: 100%; }
             .column-insert {
@@ -226,6 +230,7 @@ export class WorktrackerBoardPage extends PlatformPage {
             this._boards.get(this._activeBoardId);
             this._workItems.load({ board_id: this._activeBoardId });
         }
+        this.changes.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(id)}"]`));
         const boards = boardRecords(this._boards.items);
         if (boards.length === 0) {
             return;
@@ -512,7 +517,8 @@ export class WorktrackerBoardPage extends PlatformPage {
                         const failure = moves.moveErrors[id];
                         return html`
                             <div
-                                class="card-wrap"
+                                class="card-wrap" data-card-id=${id}
+                                ?data-remote-change=${this.changes.has(id)}
                                 aria-busy=${moving ? 'true' : 'false'}
                                 draggable="true"
                                 @dragstart=${(e: DragEvent) => this._onDragStart(e, id)}
@@ -536,6 +542,12 @@ export class WorktrackerBoardPage extends PlatformPage {
     override render() {
         const board = this._activeBoard();
         const boards = this._boards.items;
+        const { lastListQuery, loading, refreshing, error } = this._workItems.state;
+        const query = lastListQuery?.payload;
+        if (!loading && !refreshing && !error && isJsonObject(query) && query.board_id === this._activeBoardId) {
+            this.changes.observe(this._activeBoardId, this._workItems.items, item => missingAsEmpty(item.work_item_id),
+                item => JSON.stringify([item.board_column_id, item.title, item.state, item.priority, item.assignment]));
+        }
         const hasBoard = board && Array.isArray(board.columns) && board.columns.length > 0;
 
         return html`
@@ -543,7 +555,7 @@ export class WorktrackerBoardPage extends PlatformPage {
                 <worktracker-board-picker slot="title"
                     .boards=${boards}
                     active-board-id=${this._activeBoardId}
-                    ?loading=${this._boards.loading}
+                    ?loading=${this._boards.loading || !this._boards.state.lastListQuery}
                     @board-select=${(e: CustomEvent<{ board_id?: unknown }>) => {
                         const detail = e.detail;
                         if (!detail || typeof detail.board_id !== 'string') {

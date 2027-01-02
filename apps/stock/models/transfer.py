@@ -47,7 +47,9 @@ from apps.stock.models.enums import (
     StockTransferState,
 )
 from apps.stock.models.events import (
+    STOCK_TRANSFER_CHANGED,
     STOCK_TRANSFER_DONE,
+    StockJournalChangedPayload,
     StockTransferDonePayload,
     company_event,
 )
@@ -417,6 +419,15 @@ class StockTransfer(PlatformModel):
 
     # --- Команды леджера: граница транзакции = полоса склада ---
 
+    def _changed_outcome(self, actor_user_id: str) -> LaneOutcome[Self]:
+        event = company_event(
+            STOCK_TRANSFER_CHANGED,
+            StockJournalChangedPayload(company_id=self.company_id),
+            company_id=self.company_id,
+            actor_user_id=actor_user_id,
+        )
+        return LaneOutcome(result=self, events=[event])
+
     @classmethod
     async def _run_in_warehouse_lane(
         cls,
@@ -584,7 +595,7 @@ class StockTransfer(PlatformModel):
                         created_at=now,
                     )
                 )
-            return LaneOutcome(result=transfer, events=[])
+            return transfer._changed_outcome(actor_user_id)
 
         return await run_in_lanes(
             [stock_warehouse_lane(company_id, warehouse_id)],
@@ -647,7 +658,7 @@ class StockTransfer(PlatformModel):
             _ = await cls.refresh_state(company_id, transfer_id)
             fresh = await cls.by_id_locked(company_id, transfer_id)
             assert fresh is not None
-            return LaneOutcome(result=fresh, events=[])
+            return fresh._changed_outcome(actor_user_id)
 
         return await cls._run_in_warehouse_lane(
             company_id=company_id,
@@ -709,7 +720,7 @@ class StockTransfer(PlatformModel):
             _ = await cls.refresh_state(company_id, transfer_id)
             fresh = await cls.by_id_locked(company_id, transfer_id)
             assert fresh is not None
-            return LaneOutcome(result=fresh, events=[])
+            return fresh._changed_outcome(actor_user_id)
 
         return await cls._run_in_warehouse_lane(
             company_id=company_id,
@@ -920,7 +931,7 @@ class StockTransfer(PlatformModel):
             _ = await cls.refresh_state(company_id, transfer_id)
             fresh = await cls.by_id_locked(company_id, transfer_id)
             assert fresh is not None
-            return LaneOutcome(result=fresh, events=[])
+            return fresh._changed_outcome(actor_user_id)
 
         return await cls._run_in_warehouse_lane(
             company_id=company_id,
@@ -967,7 +978,7 @@ class StockTransfer(PlatformModel):
             _ = await cls.refresh_state(company_id, transfer_id)
             fresh = await cls.by_id_locked(company_id, transfer_id)
             assert fresh is not None
-            return LaneOutcome(result=fresh, events=[])
+            return fresh._changed_outcome(actor_user_id)
 
         return await cls._run_in_warehouse_lane(
             company_id=company_id,

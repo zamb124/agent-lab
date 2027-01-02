@@ -50,12 +50,14 @@ from apps.flows.src.files import (
     format_a2a_files_content,
     transcribe_incoming_audio_files,
 )
+from apps.flows.src.files.audio_input import is_audio_item
 from apps.flows.src.files.ssrf_fetch import fetch_public_url_bytes
 from apps.flows.src.flow_ui.action import ui_action_from_message
 from apps.flows.src.flow_ui.errors import FlowUIShareDenied
 from apps.flows.src.flow_ui.projection import assert_fields_outside_redacted
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
 from apps.flows.src.models.flow_config import FlowConfig
+from apps.flows.src.models.flow_dispatch import TurnCheck
 from apps.flows.src.services.flow_ui_share_service import FlowUIShareService
 from apps.flows.src.services.handoff_orchestrator_service import HandoffOrchestratorService
 from apps.flows.src.services.hitl_conversation_service import HitlConversationService
@@ -101,6 +103,9 @@ from core.variables.service import VariablesService
 from core.worktracker.models import WorkItem, build_conversation_ref
 
 logger = get_logger(__name__)
+
+
+type TurnAdmission = Callable[[], Awaitable[TurnCheck | None]]
 
 
 def _task_needs_live_subscribe_tail(task: Task) -> bool:
@@ -524,7 +529,7 @@ class A2AChannel(BaseChannel):
         metadata: JsonObject | None,
         share_grant: FlowUIShareGrant | None,
         files: list[FileRef] | None,
-        admit: Callable[[], Awaitable[None]] | None,
+        admit: TurnAdmission | None,
     ) -> PreparedTaskParams:
         message = params.message
         content = get_message_text(message)
@@ -536,11 +541,14 @@ class A2AChannel(BaseChannel):
         # Public sessions can only reference existing uploads. Validate their
         # ownership before charging. Other callers can initiate an external fetch.
         visitor = self.context is not None and self.context.visitor_scope is not None
-        if admit is not None and not visitor:
-            await admit()
+        before_accept = await admit() if admit is not None and not visitor else None
         files_data, files_content_suffix = await self._persist_incoming_a2a_files(message)
         if admit is not None and visitor:
-            await admit()
+            before_accept = await admit()
+        if before_accept is not None and any(is_audio_item(file) for file in files_data):
+            # Audio starts metered work before the text task exists.
+            await before_accept()
+            before_accept = None
         if files_data:
             audio_transcript_suffix = await self._transcribe_incoming_audio(files_data)
             if audio_transcript_suffix:
@@ -548,7 +556,7 @@ class A2AChannel(BaseChannel):
         if files_content_suffix:
             content += files_content_suffix
 
-        return await self._prepare_task_params(
+        prepared = await self._prepare_task_params(
             content=content,
             message=message,
             metadata=metadata,
@@ -557,6 +565,8 @@ class A2AChannel(BaseChannel):
             share_grant=share_grant,
             client_tool_results=client_tool_results_msg,
         )
+        prepared.before_accept = before_accept
+        return prepared
 
     async def _register_push_from_send_configuration(
         self,
@@ -597,7 +607,7 @@ class A2AChannel(BaseChannel):
     async def _start_message(
         self, params: SendMessageRequest, metadata: JsonObject | None, grant: FlowUIShareGrant | None,
         *, files: list[FileRef] | None = None, schedule_task_id: str | None = None,
-        trial_version: str | None = None, admit: Callable[[], Awaitable[None]] | None = None,
+        trial_version: str | None = None, admit: TurnAdmission | None = None,
     ) -> tuple[Task, int | None]:
         """Кадр хода и позиция, с которой читать его обновления."""
         limit = _history_limit(params.configuration)
@@ -613,6 +623,8 @@ class A2AChannel(BaseChannel):
         if prepared.takeover_work_item_id is not None:
             if schedule_task_id is not None:
                 raise ValueError("Scheduled message cannot reply to an operator takeover")
+            if prepared.before_accept is not None:
+                await prepared.before_accept()
             parked = await self._handle_takeover_user_reply(prepared)
             return _limit_history(parked, limit), None
 
@@ -623,7 +635,7 @@ class A2AChannel(BaseChannel):
 
     async def on_message_send(
         self, params: SendMessageRequest, *, trial_version: str | None = None,
-        admit: Callable[[], Awaitable[None]] | None = None,
+        admit: TurnAdmission | None = None,
     ) -> Task:
         metadata = _message_metadata(params)
         grant = await self._authorize_message_or_permissions(params, metadata)
@@ -635,7 +647,7 @@ class A2AChannel(BaseChannel):
         return _limit_history(await self._projected_task(task.id), _history_limit(params.configuration))
 
     async def on_message_stream(
-        self, params: SendMessageRequest, *, admit: Callable[[], Awaitable[None]] | None = None,
+        self, params: SendMessageRequest, *, admit: TurnAdmission | None = None,
     ) -> AsyncGenerator[Message | Task | TaskStatusUpdateEvent | TaskArtifactUpdateEvent, None]:
         metadata = _message_metadata(params)
         grant = await self._authorize_message_or_permissions(params, metadata)

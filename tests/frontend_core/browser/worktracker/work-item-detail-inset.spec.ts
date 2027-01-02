@@ -2,7 +2,8 @@
  * Карточка задачи на острове без своего поля: отступ как у page-header.
  */
 
-import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
+import { fixture, fixtureCleanup, html, expect, nextFrame, waitUntil } from '../helpers/render.js';
+import { workItem } from '../../helpers/work-item.js';
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -34,8 +35,7 @@ const ITEM_ID = 'wi-1';
 const realRequest = platformWs.request;
 
 const ITEM = {
-    work_item_id: ITEM_ID,
-    title: TITLE,
+    ...workItem(ITEM_ID, TITLE),
     description: 'Срок и объём поставки',
     kind: 'generic',
     state: 'open',
@@ -113,9 +113,59 @@ describe('work item detail inset', function () {
     });
 
     afterEach(() => {
+        delete document.documentElement.dataset.theme;
         api.uninstall();
         platformWs.request = realRequest;
         fixtureCleanup();
+    });
+
+    for (const width of [1280, 390]) it(`highlights a service event without a tool or chat at ${width}px`, async () => {
+        await setViewport({width, height: 900});
+        const page = await fixture<TestEl>(html`
+            <worktracker-work-item-detail-page .workItemId=${ITEM_ID} style="display:block;height:100vh;">
+            </worktracker-work-item-detail-page>
+        `);
+        const panel = () => page.shadowRoot?.querySelector('work-item-detail-editor')?.shadowRoot
+            ?.querySelector('worktracker-detail-inspector')?.shadowRoot;
+        const mobile = width === 390;
+        await waitUntil(() => mobile ? !!page.shadowRoot?.querySelector('[icon="settings"]')
+            : !!panel()?.querySelector('.state-dot[data-state="open"]'));
+        const root = mobile ? page.shadowRoot! : panel()!;
+        const marks = () => [...root.querySelectorAll<HTMLElement>('[data-remote-change]')];
+        expect(marks()).to.have.length(0);
+        const update = {
+            work_item: {...ITEM, state: 'in_progress', updated_at: '2027-01-02T00:00:00Z',
+                assignment: {assignee_kind: 'queue', work_queue_id: 'Поддержка'}},
+        };
+        const bus = getPlatformBus();
+        bus.dispatch('worktracker/work_item/updated', update);
+        await waitUntil(() => marks().length === (mobile ? 1 : 2), 'visible change indicators');
+        const status = marks()[0]!;
+        if (mobile) {
+            expect(status.getAttribute('icon')).to.equal('settings');
+        } else {
+            expect(root.querySelector('.state-dot')?.getAttribute('data-state')).to.equal('in_progress');
+            expect(root.querySelector('worktracker-assignee-picker')?.getAttribute('queue-label')).to.equal('Поддержка');
+            const owner = marks()[1]!;
+            const bounds = status.getBoundingClientRect();
+            expect(owner.getBoundingClientRect().left).to.be.closeTo(bounds.left, 1);
+            expect(owner.getBoundingClientRect().width).to.be.closeTo(bounds.width, 1);
+        }
+        bus.dispatch('worktracker/work_item/updated', update);
+        await document.fonts.ready;
+        for (const theme of ['light', 'dark']) {
+            document.documentElement.dataset.theme = theme;
+            await nextFrame();
+            expect(marks()).to.have.length(mobile ? 1 : 2);
+            for (const field of marks()) {
+                const bounds = field.getBoundingClientRect();
+                expect(bounds.width).to.be.greaterThan(0);
+                expect(bounds.right).to.be.at.most(width + 1);
+                expect(bounds.bottom).to.be.at.most(900);
+                expect(getComputedStyle(field).backgroundColor).not.to.equal('rgba(0, 0, 0, 0)');
+            }
+            await executeServerCommand('review-screenshot', {path: `/tmp/task-fields-${width}-${theme}.png`});
+        }
     });
 
     it('задача стоит с тем же отступом, что и заголовок острова', async () => {

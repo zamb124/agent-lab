@@ -16,7 +16,9 @@ from apps.flows.src.state.cancellation import CancellationToken
 from core.clients.redis_client import RedisClient
 from core.context import require_context
 from core.files.file_ref import FileRef
+from core.search.guest_quota import SearchReservation
 from core.secrets.crypto import encrypt_secret
+from core.types import parse_json_object, require_json_object
 from core.utils.time import utcnow
 from tests.fixtures.agreements import business_workspace
 
@@ -62,9 +64,61 @@ async def test_concurrent_turn_has_one_delivery_and_one_consumer(unique_id: str)
     assert retry is None
     message.parts[0].text = "conflicting turn"
     with pytest.raises(ValueError, match="messageId"):
-        await send()
+        _ = await send()
     saved = await A2ATaskProjection.any_task_in_company(company_id=company_id, task_id=run.task_id)
     assert saved is not None and [item.parts[0].text for item in saved.history] == ["start"]
+
+
+async def test_search_claim_rolls_back_with_dispatch_and_only_one_task_can_win(unique_id: str) -> None:
+    _, original, message = _turn(unique_id)
+    _ = await FlowDispatch.accept_turn(original)
+    message.parts[0].text = "conflicting turn"
+    key, remaining = await SearchReservation.reserve(client=unique_id, mode="research", run_id="run", ttl=300)
+    assert remaining == 15 and key
+
+    class AlreadySpent(Exception):
+        pass
+
+    async def claim() -> None:
+        if not await SearchReservation.consume(key):
+            raise AlreadySpent
+
+    with pytest.raises(ValueError, match="messageId"):
+        _ = await FlowDispatch.accept_turn(original, before_accept=claim)
+    assert await SearchReservation.reserve(
+        client=unique_id, mode="research", run_id="run", ttl=300,
+    ) == (key, remaining)
+
+    async def submit(run: FlowRun) -> bool:
+        try:
+            _, _, accepted = await FlowDispatch.accept_turn(run, before_accept=claim)
+        except AlreadySpent:
+            assert not await A2ATaskProjection.objects.filter(task_id=run.task_id).exists()
+            return False
+        assert accepted is not None
+        return True
+
+    candidates = [_turn(f"{unique_id}-{index}")[1] for index in range(6)]
+    assert sum(await asyncio.gather(*(submit(run) for run in candidates))) == 1
+    assert await SearchReservation.reserve(
+        client=unique_id, mode="research", run_id="run", ttl=300,
+    ) == (None, -2)
+
+
+async def test_search_reservation_limits_and_expired_reference(unique_id: str) -> None:
+    async def reserve(run_id: str) -> tuple[str | None, int]:
+        return await SearchReservation.reserve(client=unique_id, mode="research", run_id=run_id, ttl=300)
+
+    attempts = await asyncio.gather(*(reserve(str(index)) for index in range(9)))
+    assert sorted(remaining for _, remaining in attempts) == [-1] * 5 + [0, 5, 10, 15]
+    slot, expired = next((index, key) for index, (key, _) in enumerate(attempts) if key)
+    _ = await SearchReservation.objects.filter(reservation_id=expired).update(
+        expires_at=utcnow() - timedelta(seconds=1), returning=False, using="flows",
+    )
+    renewed, remaining = await reserve(str(slot))
+    assert renewed and renewed != expired and remaining == 0
+    assert not await SearchReservation.consume(expired)
+    assert await SearchReservation.consume(renewed)
 
 
 async def test_relay_recovers_committed_turn_without_initial_publish(unique_id: str) -> None:
@@ -89,7 +143,7 @@ async def test_cancel_fences_queued_turn_and_internal_continuation(unique_id: st
     _, _, turn = await FlowDispatch.accept_turn(run)
     assert turn is not None
     continuation = await FlowDispatch.stage(run.model_copy(update={"message": None, "is_resume": True}))
-    await A2ATaskProjection.append_event(
+    _ = await A2ATaskProjection.append_event(
         company_id=company_id,
         event_identity=f"terminal:{run.task_id}:canceled",
         event=canceled_event(run.task_id, run.context_id),
@@ -109,13 +163,14 @@ async def test_claim_validates_full_command_before_consuming_it(unique_id: str) 
     run.context.auth_token = "test-only-transport"
     run.files = [FileRef(file_id=unique_id, original_name="a.txt", content_type="text/plain", file_size=4)]
     with pytest.raises(ValueError, match="accept_turn"):
-        await FlowDispatch.stage(run)
+        _ = await FlowDispatch.stage(run)
     assert not await FlowDispatch.objects.filter(task_id=run.task_id).exists()
     _, _, row = await FlowDispatch.accept_turn(run)
     assert row is not None
     assert row.command_encrypted and run.context.auth_token not in row.command_encrypted
-    broken = json.loads(run.model_dump_json())
-    saved_context = broken["context"]
+    broken = parse_json_object(run.model_dump_json())
+    saved_context = require_json_object(broken["context"])
+    broken["context"] = saved_context
     issued_at = saved_context.pop("issued_at")
     with pytest.raises(ValidationError, match="issued_at"):
         _ = FlowRun.model_validate_json(json.dumps(broken))
@@ -125,7 +180,7 @@ async def test_claim_validates_full_command_before_consuming_it(unique_id: str) 
         returning=False, using="flows", command_encrypted=encrypt_secret(json.dumps(broken)),
     )
     with pytest.raises(ValidationError, match="files"):
-        await FlowDispatch.claim(session_id=run.session_id, dispatch_id=row.dispatch_id)
+        _ = await FlowDispatch.claim(session_id=run.session_id, dispatch_id=row.dispatch_id)
     pending = await FlowDispatch.get(row.dispatch_id)
     assert pending is not None and pending.command_encrypted and pending.deliver_at
     _ = await FlowDispatch.objects.filter(dispatch_id=row.dispatch_id).update(
@@ -138,9 +193,10 @@ async def test_claim_validates_full_command_before_consuming_it(unique_id: str) 
     assert received.context.state is None and received.context.flow_config is None
 
 
+@pytest.mark.usefixtures("auth_headers_system")
 @pytest.mark.parametrize("restore", (False, True))
 async def test_mandate_revocation_fences_pending_and_running_turns(
-    frontend_client_http: AsyncClient, auth_headers: dict[str, str], auth_headers_system: dict[str, str],
+    frontend_client_http: AsyncClient, auth_headers: dict[str, str],
     platform_redis_client: RedisClient, unique_id: str, restore: bool,
 ) -> None:
     workspace = await business_workspace(frontend_client_http, auth_headers, unique_id)

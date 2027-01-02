@@ -9,7 +9,7 @@ import pytest
 from httpx2 import AsyncClient
 from openpyxl import load_workbook
 from PIL import Image
-from playwright.async_api import expect
+from playwright.async_api import Locator, Page, expect
 
 from apps.frontend.di import FrontendDi
 from apps.networkle.di import NetworkleDi
@@ -27,7 +27,6 @@ from apps.stock.models import (
 from core.catalog.models import CatalogUom
 from core.models.identity_models import Company, User
 from core.types import JsonObject, require_json_object
-from core.utils.time import utcnow
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.auth import Principal, service_client_asgi_auth_context
@@ -50,8 +49,10 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_dataflow_broken_payload,
     flows_open_editor,
 )
-from tests.ui.e2e.lara_e2e_helpers import LARA_CHAT, LaraChat
+from tests.ui.e2e.lara_e2e_helpers import LARA_CHAT, LaraChat, journal_today
 from tests.ui.e2e.lara_e2e_helpers import chat as chat
+from tests.ui.e2e.lara_e2e_helpers import open_journal as open_journal
+from tests.ui.e2e.stock_e2e_helpers import stock_e2e_nav, stock_e2e_open, stock_e2e_pick_warehouse
 from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_owner_user_id
 from tests.ui.harness import AppUI
 
@@ -90,11 +91,13 @@ async def decide(chat: LaraChat, kind: str, text: str, decision: str, tmp_path: 
 
 
 @pytest.mark.parametrize("decision", ["apply", "reject"])
-async def test_lara_review_note(chat: LaraChat, unique_id: str, decision: str, tmp_path: Path) -> None:
+async def test_lara_review_note(
+    chat: LaraChat, unique_id: str, decision: str, tmp_path: Path, open_journal: Page,
+) -> None:
     skills = ("networkle", "networkle-notes", "networkle-entities")
     title = f"Созвон {unique_id[:7]}"
     text = "Согласовали доставку в четверг."
-    day = utcnow().date().isoformat()
+    day = await journal_today(open_journal)
     dates: JsonObject = {"date_from": day, "date_to": day}
     result = await chat(
         skills, "Предложи заметку о доставке в четверг.", "Проверьте текст перед созданием заметки.",
@@ -102,6 +105,8 @@ async def test_lara_review_note(chat: LaraChat, unique_id: str, decision: str, t
         networkle_list_notes=dates,
     )
     assert title not in str(result["networkle_list_notes"]["items"])
+    card = open_journal.locator(".note-card").filter(has_text=title)
+    await expect(card).to_have_count(0)
     await decide(chat, "note", text, decision, tmp_path)
     after = await chat(
         skills, "Проверь список заметок за сегодня.", "Проверила текущий список заметок.", networkle_list_notes=dates,
@@ -110,8 +115,18 @@ async def test_lara_review_note(chat: LaraChat, unique_id: str, decision: str, t
     saved = [row for row in notes if row["name"] == title]
     if decision == "reject":
         assert not saved
+        await expect(card).to_have_count(0)
         return
     assert len(saved) == 1
+    await expect(card).to_have_attribute("data-remote-change", "", timeout=12_000)
+    await expect(card).to_contain_text(text)
+    await expect(card).to_be_in_viewport()
+    await expect(card).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    _ = await open_journal.screenshot(path=tmp_path / "graph-note-created.png", animations="disabled")
+    _ = await open_journal.reload()
+    await expect(card).to_contain_text(text)
+    assert await card.get_attribute("data-remote-change") is None
+    _ = await open_journal.screenshot(path=tmp_path / "graph-note-saved.png", animations="disabled")
     key: JsonObject = {"entity_id": saved[0]["entity_id"]}
     chat.targets["networkle_delete_entity"] = {"entity_id": title}
     removed = await chat(
@@ -119,17 +134,105 @@ async def test_lara_review_note(chat: LaraChat, unique_id: str, decision: str, t
         networkle_delete_entity=key, networkle_list_notes=dates,
     )
     assert title not in str(removed["networkle_list_notes"]["items"])
+    await expect(card).to_have_count(0, timeout=12_000)
+    notice = open_journal.locator("networkle-daily-notes-page [data-list-removal]")
+    await expect(notice).to_contain_text("Убрано из списка")
+    await expect(notice).to_be_in_viewport()
+    _ = await open_journal.screenshot(path=tmp_path / "graph-note-removed.png", animations="disabled")
+    _ = await open_journal.reload()
+    await expect(open_journal.locator(
+        '.cards-scroll[aria-busy="false"] :is(.note-card, platform-empty-state[icon="book-open"], details)',
+    ).first).to_be_visible(timeout=12_000)
+    await expect(card).to_have_count(0)
+    await expect(notice).to_have_count(0)
+    _ = await open_journal.screenshot(path=tmp_path / "graph-note-removed-saved.png", animations="disabled")
 
 
-async def test_lara_relations(chat: LaraChat, unique_id: str) -> None:
+async def test_lara_relations(chat: LaraChat, unique_id: str, networkle_ui: AppUI) -> None:
+    viewer = await chat.page.context.new_page()
+    saved = await chat.page.context.new_page()
+    links = await chat.page.context.new_page()
+    try:
+        await _relations_journey(chat, unique_id, networkle_ui, viewer, saved, links)
+    finally:
+        chat.before_accept = None
+        await links.close()
+        await saved.close()
+        await viewer.close()
+
+
+async def _relations_journey(
+    chat: LaraChat, unique_id: str, ui: AppUI, viewer: Page, saved: Page, links: Page,
+) -> None:
+    url = f"{ui.origin}/networkle/entities"
+    cards = ".list-results .entity-card-item, .list-results tbody tr"
+
+    def card(page: Page, name: str) -> Locator:
+        return page.locator(cards).filter(has=page.get_by_text(name, exact=True))
+
+    neighbors = ".tabs ~ .body > .card-section > networkle-related-neighbor-rows"
+    customer = f"Покупатель {unique_id}"
+    client = f"Клиент {unique_id}"
+
+    async def open_list(page: Page) -> None:
+        _ = await page.goto(url, wait_until="domcontentloaded")
+        await expect(page.locator("networkle-entities-page .list-results")).to_have_attribute("aria-busy", "false")
+
+    async def open_links(page: Page, entity_id: str) -> None:
+        _ = await page.goto(f"{url}/{entity_id}", wait_until="domcontentloaded")
+        await page.locator("networkle-entity-detail-page .tabs").get_by_text("Связи", exact=True).click()
+
+    async def snap(page: Page, step: str) -> None:
+        suffix = "-saved" if page is saved else ""
+        _ = await page.screenshot(path=chat.folder / f"graph-entities-{step}{suffix}.png", animations="disabled")
+
+    async def verify_card(step: str, name: str) -> None:
+        for page in (viewer, saved):
+            if page is saved:
+                await open_list(page)
+            row = card(page, name)
+            await expect(row).to_be_visible(timeout=12_000)
+            if page is viewer:
+                await expect(row).to_have_attribute("data-remote-change", "")
+                await expect(row).to_be_in_viewport()
+            else:
+                await expect(row).not_to_have_attribute("data-remote-change", "")
+            await snap(page, step)
+
+    await open_list(viewer)
     skills = ("networkle", "networkle-entities", "networkle-graph")
+    temporary = f"Поставщик {unique_id}"
+    created = await chat(
+        skills, f"Создай организацию «{temporary}».", "Карточка поставщика создана.",
+        networkle_create_entity={"entity_type": "organization", "name": temporary},
+    )
+    temporary_id = require_json_object(created["networkle_create_entity"]["entity"])["entity_id"]
+    await verify_card("supplier", temporary)
+    chat.targets["networkle_delete_entity"] = {"entity_id": temporary}
+    _ = await chat(
+        skills, f"Отмени создание «{temporary}».", "Карточка поставщика удалена.",
+        networkle_delete_entity={"entity_id": temporary_id},
+    )
+    for page in (viewer, saved):
+        notice = page.locator("networkle-entities-page .list-panel [data-list-removal]")
+        if page is saved:
+            await open_list(page)
+            await expect(notice).to_have_count(0)
+        else:
+            await expect(notice).to_be_in_viewport(timeout=12_000)
+        await expect(card(page, temporary)).to_have_count(0)
+        await snap(page, "supplier-removed")
+
     first = await chat(
         skills, "Создай карточку покупателя и найди типы связей.", "Покупатель добавлен, список связей доступен.",
         networkle_create_entity={"entity_type": "organization", "name": f"Покупатель {unique_id}", "attributes": {"partner": "A"}},
         networkle_list_relationship_types={},
     )
     left = require_json_object(first["networkle_create_entity"]["entity"])["entity_id"]
-    kind = tool_rows(first["networkle_list_relationship_types"]["items"])[0]["type_id"]
+    assert isinstance(left, str)
+    await verify_card("created", customer)
+    kind = next(row["type_id"] for row in tool_rows(first["networkle_list_relationship_types"]["items"])
+                if row["type_id"] == "related_to")
     ref: JsonObject = {"entity_id": left}
     title = f"Заказчик {unique_id}"
     second = await chat(
@@ -138,6 +241,24 @@ async def test_lara_relations(chat: LaraChat, unique_id: str) -> None:
         networkle_create_entity={"entity_type": "organization", "name": f"Клиент {unique_id}", "attributes": {"partner": "B"}},
     )
     assert require_json_object(second["networkle_get_entity"]["entity"])["name"] == title
+    await verify_card("updated", title)
+    for before, after, step in ((title, customer, "returned"), (customer, title, "repeated")):
+        chat.targets["networkle_update_entity"] = {"entity_id": before}
+        _ = await chat(
+            skills, f"Переименуй «{before}» в «{after}».", f"Теперь карточка называется «{after}».",
+            networkle_update_entity={**ref, "name": after},
+        )
+        await verify_card(step, after)
+    await open_links(links, left)
+    group = links.locator(neighbors)
+    await expect(group.locator(".related-empty")).to_be_visible()
+    journal = group.locator(".journal")
+    if await journal.count():
+        await expect(journal.locator(".related-card").first).not_to_be_visible()
+        await journal.locator("summary").click()
+        await expect(journal.locator(".related-card").first).to_be_visible()
+        await snap(links, "journal")
+        await journal.locator("summary").click()
     right = require_json_object(second["networkle_create_entity"]["entity"])["entity_id"]
     chat.targets = {
         "networkle_create_relationship": {"source_entity_id": title, "target_entity_id": f"Клиент {unique_id}"},
@@ -154,6 +275,30 @@ async def test_lara_relations(chat: LaraChat, unique_id: str) -> None:
     assert str(key) in str(linked["networkle_list_relationships"]["items"])
     assert str(right) in str(linked["networkle_entity_related"]["related"])
     assert all(str(record) in str(linked["networkle_shortest_path"]["path"]) for record in (left, right))
+    for page in (links, saved):
+        if page is saved:
+            await open_links(page, left)
+        related = page.locator(neighbors).locator(".related-card").filter(has_text=client)
+        await expect(related).to_be_visible(timeout=12_000)
+        if page is links:
+            await expect(related).to_have_attribute("data-remote-change", "")
+            await expect(related).to_be_in_viewport()
+        else:
+            await expect(related).not_to_have_attribute("data-remote-change", "")
+        await snap(page, "linked")
+
+    async def check_links(action: str) -> None:
+        if action == "networkle_delete_relationship":
+            await expect(links.locator(neighbors)).to_contain_text(client)
+        elif action == "networkle_merge_entities":
+            await expect(card(viewer, client)).to_be_visible()
+            await expect(links.locator(neighbors).locator("[data-list-removal]")).to_be_visible()
+            await snap(links, "unlinked")
+            await open_links(saved, str(left))
+            await expect(saved.locator(neighbors).locator(".related-empty")).to_be_visible()
+            await snap(saved, "unlinked")
+
+    chat.before_accept = check_links
     merged = await chat(
         skills, "Это дубликаты. Удали связь, объедини карточки, оставь первое название и второго партнёра.",
         "Карточки объединены, проверила результат.",
@@ -166,9 +311,30 @@ async def test_lara_relations(chat: LaraChat, unique_id: str) -> None:
     assert key and str(key) not in str(merged["networkle_list_relationships"]["items"])
     record = require_json_object(merged["networkle_get_entity"]["entity"])
     assert record["name"] == title and require_json_object(record["attributes"])["partner"] == "B"
+    await expect(viewer.locator("networkle-entities-page .list-panel [data-list-removal]")).to_be_visible()
+    for page in (viewer, saved):
+        if page is saved:
+            await open_list(page)
+        await expect(card(page, title)).to_be_visible()
+        await expect(card(page, client)).to_have_count(0)
+        await snap(page, "merged")
 
 
-async def test_lara_activity_task(chat: LaraChat, unique_id: str) -> None:
+async def test_lara_activity_task(chat: LaraChat, unique_id: str, networkle_ui: AppUI) -> None:
+    viewer = await chat.page.context.new_page()
+    saved = await chat.page.context.new_page()
+    try:
+        await _activity_journey(chat, unique_id, networkle_ui, viewer, saved)
+    finally:
+        await viewer.close()
+        await saved.close()
+
+
+async def _activity_journey(chat: LaraChat, unique_id: str, ui: AppUI, viewer: Page, saved: Page) -> None:
+    url = f"{ui.origin}/networkle/tasks"
+    row = "networkle-tasks-page platform-work-item-row .row"
+    _ = await viewer.goto(url, wait_until="domcontentloaded")
+    await expect(viewer.locator(f"{row}, networkle-tasks-page platform-empty-state[icon=checklist]").first).to_be_visible()
     skills = ("networkle", "networkle-entities", "work-items", "work-tracking")
     title = f"Согласовать заказ {unique_id}"
     created = await chat(
@@ -176,6 +342,18 @@ async def test_lara_activity_task(chat: LaraChat, unique_id: str) -> None:
         networkle_create_activity_task={"title": title, "description": "Сверить накладную"}, networkle_list_activity_tasks={},
     )
     task = created["networkle_create_activity_task"]
+    for page in (viewer, saved):
+        if page is saved:
+            _ = await saved.goto(url, wait_until="domcontentloaded")
+        record = page.locator(row).filter(has_text=title)
+        await expect(record).to_be_visible(timeout=12_000)
+        if page is viewer:
+            await expect(record).to_have_attribute("data-remote-change", "")
+            await expect(record).to_be_in_viewport()
+        else:
+            await expect(record).not_to_have_attribute("data-remote-change", "")
+        suffix = "-saved" if page is saved else ""
+        _ = await page.screenshot(path=chat.folder / f"graph-entities-activity{suffix}.png", animations="disabled")
     ref: JsonObject = {"work_item_id": task["work_item_id"]}
     closed = await chat(
         skills, "Сверь карточку с задачей в трекере и отметь согласование.", "Сверила задачу и закрыла её.",
@@ -198,7 +376,44 @@ async def test_lara_summaries(chat: LaraChat) -> None:
     assert require_json_object(result["networkle_period_summary"]["response"])["date_from"] == day
 
 
-async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -> None:
+async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi, stock_ui: AppUI) -> None:
+    viewer = await chat.page.context.new_page()
+    saved = await chat.page.context.new_page()
+    try:
+        await _receipt_journey(chat, unique_id, stock_di, stock_ui, viewer, saved)
+    finally:
+        chat.before_accept = None
+        await saved.close()
+        await viewer.close()
+
+
+async def _receipt_journey(
+    chat: LaraChat, unique_id: str, stock_di: StockDi, stock_ui: AppUI, viewer: Page, saved: Page,
+) -> None:
+    async def open_list(page: Page, section: str) -> None:
+        await stock_e2e_open(page, stock_ui)
+        tag = f"stock-{section}-page"
+        await stock_e2e_nav(page, f"stock_{section}", page_selector=tag)
+        await expect(page.locator(f"{tag} tbody, {tag} platform-empty-state[icon]").first).to_be_visible()
+
+    async def check_row(step: str, row_id: str, label: str) -> None:
+        section, attr = ("products", "data-product-id") if step == "product" else ("transfers", "data-id")
+        selector = f'stock-{section}-page tr[{attr}="{row_id}"]'
+        for page in (viewer, saved):
+            if page is saved:
+                await open_list(page, section)
+            row = page.locator(selector)
+            await expect(row).to_contain_text(label, timeout=12_000)
+            if page is viewer:
+                await expect(row).to_have_attribute("data-remote-change", "")
+                await expect(row).to_be_in_viewport()
+                await expect(row).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            else:
+                await expect(page.locator(f"stock-{section}-page tr[data-remote-change]")).to_have_count(0)
+                await row.scroll_into_view_if_needed()
+            suffix = "-saved" if page is saved else ""
+            _ = await page.screenshot(path=chat.folder / f"graph-stock-{step}{suffix}.png", animations="disabled")
+
     company = ui_e2e_company_id()
     _ = await stock_di.company_init_service.init_company_stock(company_id=company)
     warehouse = await stock_di.warehouse_service.create_warehouse(
@@ -224,6 +439,7 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
     chat.targets["stock_transfers_create"] = {
         "warehouse_id": warehouse.name, "operation_type_id": incoming.name, "moves": ("Карандаш", "Units"),
     }
+    await open_list(viewer, "products")
     added = await chat(
         skills, "Создай товар и проверь поиск по штрихкоду.", "Штрихкод ведёт на новый товар.",
         stock_products_create={"name": "Карандаш", "sku": sku, "barcodes": [sku],
@@ -231,7 +447,9 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
         stock_barcode_resolve={"barcode": sku},
     )
     product = added["stock_products_create"]["product_id"]
-    assert product and product == added["stock_barcode_resolve"]["entity_id"]
+    assert isinstance(product, str) and product == added["stock_barcode_resolve"]["entity_id"]
+    await check_row("product", product, sku)
+    await open_list(viewer, "transfers")
     location: JsonObject = {"warehouse_id": warehouse.warehouse_id}
     receipt: JsonObject = {
         **location, "operation_type_id": incoming.operation_type_id,
@@ -245,6 +463,7 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
     assert isinstance(pending_id, str)
     pending = await StockTransfer.by_id(company, pending_id)
     assert pending and pending.state == StockTransferState.DRAFT
+    await check_row("draft", pending_id, "Черновик")
     chat.targets["stock_transfers_cancel"] = {"transfer_id": pending.name}
     retry = await chat(
         skills, "Отмени пробную поставку и создай новую с тем же количеством.",
@@ -256,6 +475,16 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
     assert isinstance(transfer, str) and transfer != pending_id
     cancelled = await StockTransfer.by_id(company, pending_id)
     assert cancelled and cancelled.state == StockTransferState.CANCEL
+    await check_row("cancel", pending_id, "Отменено")
+    decisions = saved.locator("stock-decisions-page")
+
+    async def open_decisions() -> None:
+        await open_list(saved, "decisions")
+        await stock_e2e_pick_warehouse(decisions, warehouse.name)
+        await expect(decisions.locator(".records-table-scroll")).to_have_attribute("aria-busy", "false")
+        await expect(decisions.locator("tr[data-remote-change]")).to_have_count(0)
+
+    await open_decisions()
     (move,) = await StockMove.list_for_transfer_by_created_at_asc(company, transfer)
     current = await StockTransfer.by_id(company, transfer)
     assert current
@@ -271,10 +500,24 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
         if action == "stock_transfers_confirm":
             applied = await StockDecision.latest_for_transfer_by_created_at_desc(company, str(transfer))
             assert applied and applied.move_id == move.move_id and applied.chosen_location_id == move.location_dest_id
+            row = decisions.locator(f'tr[data-id="{applied.decision_id}"]')
+            await expect(row).to_contain_text("Применено", timeout=12_000)
+            await expect(row).to_contain_text("По правилам")
+            await expect(row.locator("[data-apply]")).to_have_count(0)
+            await expect(row).to_have_attribute("data-remote-change", "")
+            await expect(row).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            await expect(row).to_be_in_viewport()
+            _ = await saved.screenshot(path=chat.folder / "graph-stock-decision.png", animations="disabled")
+            await open_decisions()
+            await expect(row).to_contain_text("Применено")
+            assert await row.get_attribute("data-remote-change") is None
+            _ = await saved.screenshot(path=chat.folder / "graph-stock-decision-saved.png", animations="disabled")
         if action == "stock_transfers_assign":
             assert before.state == StockTransferState.CONFIRMED
+            await check_row("confirm", str(transfer), "Подтверждено")
         if action == "stock_transfers_validate":
             assert before.state == StockTransferState.ASSIGNED
+            await check_row("assign", str(transfer), "Зарезервировано")
 
     chat.before_accept = verify
     ref: JsonObject = {"transfer_id": transfer}
@@ -287,13 +530,14 @@ async def test_lara_receipt(chat: LaraChat, unique_id: str, stock_di: StockDi) -
     assert posted["stock_transfers_validate"]["state"] == "done"
     done = await StockTransfer.by_id(company, transfer)
     assert done and done.state == StockTransferState.DONE
-    saved = await chat(
+    await check_row("done", transfer, "Выполнено")
+    balance = await chat(
         skills, "Сверь остатки и стоимость по складу.", "На складе 3 карандаша общей стоимостью 21.",
         stock_valuation_product_value={**location, "product_id": product}, stock_warehouse_pulse=location,
     )
-    value = saved["stock_valuation_product_value"]
+    value = balance["stock_valuation_product_value"]
     assert Decimal(str(value["quantity"])) == 3 and Decimal(str(value["value"])) == 21
-    assert str(product) in str(saved["stock_warehouse_pulse"]["quants"])
+    assert str(product) in str(balance["stock_warehouse_pulse"]["quants"])
 
 
 async def test_lara_comparison(
@@ -322,18 +566,45 @@ async def test_lara_comparison(
 
 async def test_lara_diagram(chat: LaraChat, flows_client_http: AsyncClient, auth_headers_system: dict[str, str]) -> None:
     skills = ("documents-platform", "diagrams-viz")
+
+    async def preview(file_id: str, title: str, step: str, *, fresh: bool = True) -> None:
+        page = chat.page
+        card = page.locator(f'a.fu-file[data-file-id="{file_id}"]').first
+        await expect(card).to_contain_text(title)
+        if fresh:
+            result = page.locator("article.task").last.locator(".cards")
+            await expect(result).to_have_attribute("data-remote-change", "")
+            await expect(result).not_to_have_css("box-shadow", "none")
+            await expect(card).to_be_in_viewport()
+            _ = await page.locator(chat.selector).screenshot(path=chat.folder / f"graph-diagram-{step}-card.png", animations="disabled")
+            await chat.check_session_file(file_id, step)
+        await card.click()
+        diagram = page.locator("platform-file-viewer-modal platform-viz-host")
+        await expect(diagram.locator(".title")).to_have_text(title, timeout=15_000)
+        drawing = diagram.locator("platform-mermaid-host .diagram")
+        await expect(drawing.locator("svg")).to_be_visible(timeout=15_000)
+        await expect(drawing).to_contain_text("Order")
+        await expect(drawing).to_contain_text("Payment")
+        _ = await page.screenshot(path=chat.folder / f"graph-diagram-{step}.png", animations="disabled")
+        await page.keyboard.press("Escape")
+        await expect(diagram).to_have_count(0)
+
     created = await chat(
         skills, "Покажи схему от заказа до оплаты.", "Схема готова.",
         create_viz={"kind": "flowchart", "engine": "mermaid", "title": "Заказ", "source": "flowchart LR\n Order --> Payment"},
     )
     first = require_json_object(created["create_viz"]["file"])["file_id"]
     assert isinstance(first, str)
+    await preview(first, "Заказ", "created")
     assert tool_json((await download_flow_file(flows_client_http, auth_headers_system, first)).decode())["title"] == "Заказ"
     changed = await chat(
         skills, "Назови схему «Оплата».", "Переименовала схему.", update_viz={"file_id": first, "title": "Оплата"},
     )
     current = require_json_object(changed["update_viz"]["file"])["file_id"]
     assert changed["update_viz"]["previous_file_id"] == first
+    assert isinstance(current, str) and current != first
+    await preview(current, "Оплата", "updated")
+    await preview(first, "Заказ", "original", fresh=False)
     saved = await chat(
         skills, "Открой обновлённую схему и выгрузи JSON.", "Открыла схему и подготовила файл JSON.",
         viz_open_file={"file_id": current}, export_viz={"file_id": current, "format": "json"},
@@ -419,9 +690,22 @@ async def test_lara_office(
     data = await stored(document["file_id"])
     if word:
         assert docx_text(data).splitlines() == ["Заказ 42", "Оплачено"]
+        _ = await chat(
+            skills, "Верни в заголовок исходное поле шаблона, оставь отметку об оплате.",
+            "Поле шаблона восстановлено.",
+            documents_replace_text={**ref, "find": "Заказ 42", "replace": "Заказ {{ order }}"},
+        )
+        restored = await stored(document["file_id"])
+        assert docx_text(restored).splitlines() == ["Заказ {{ order }}", "Оплачено"]
     else:
         rows = tuple(load_workbook(BytesIO(data))["Sheet1"].values)
         assert (rows[0][0], rows[1][1], rows[2][2]) == ("Отчёт", "keep", 42)
+        _ = await chat(
+            skills, "Верни прежнее значение A1 и очисти C3.", "Значения восстановлены.",
+            documents_update_cells={**ref, "sheet": "Sheet1", "cells": {"A1": "OLD_CELL", "C3": None}},
+        )
+        restored_rows = tuple(load_workbook(BytesIO(await stored(document["file_id"])))["Sheet1"].values)
+        assert restored_rows == (("OLD_CELL", None), (None, "keep"))
 
 
 @pytest.mark.parametrize(("tool", "field", "expected"), [
@@ -508,7 +792,7 @@ async def test_lara_import_notes(
 
 async def test_lara_suggestions(
     chat: LaraChat, bank: str, networkle_di: NetworkleDi, networkle_client_http: AsyncClient,
-    auth_headers_system: dict[str, str],
+    auth_headers_system: dict[str, str], networkle_ui: AppUI,
 ) -> None:
     async def entity(kind: str, name: str) -> str:
         return await create_memory_entity(
@@ -531,12 +815,50 @@ async def test_lara_suggestions(
             ids.append(suggest.suggest_id)
     chat.targets["networkle_resolve_suggest"] = {"suggest_id": "10 дней → 12 дней"}
     chat.targets["networkle_dismiss_suggest"] = {"suggest_id": "10 дней → 14 дней"}
-    result = await chat(
-        ("networkle", "networkle-ops"), "Прими первое предложение по сроку и отклони второе.",
-        "Первое предложение принято, второе отклонено.",
-        networkle_resolve_suggest={"namespace": bank, "suggest_id": ids[0]},
-        networkle_dismiss_suggest={"namespace": bank, "suggest_id": ids[1]},
-    )
+    viewer = await chat.page.context.new_page()
+    saved = await chat.page.context.new_page()
+
+    async def show_all(page: Page) -> None:
+        _ = await page.goto(f"{networkle_ui.origin}/networkle/suggests", wait_until="domcontentloaded")
+        await page.locator("networkle-sidebar button.nav-item").filter(has_text=bank).click(timeout=10_000)
+        await expect(page.locator("networkle-suggests-page .namespace-line")).to_contain_text(bank)
+        await page.locator("networkle-suggests-page .filter-group").get_by_text("Все", exact=True).click()
+        await expect(page.locator(".suggest-card")).to_have_count(2)
+        await expect(page.locator(".suggest-card").filter(has_text="10 дней")).to_have_count(2)
+
+    async def verify(page: Page, step: str, statuses: tuple[str, str]) -> None:
+        for index, status in enumerate(statuses):
+            card = page.locator(f'.suggest-card[data-suggestion="{ids[index]}"]')
+            await expect(card.locator(".status-pill")).to_have_text(status)
+            if page is viewer and status != "Ожидает":
+                await expect(card).to_have_attribute("data-remote-change", "")
+                await expect(card).to_be_in_viewport()
+            else:
+                await expect(card).not_to_have_attribute("data-remote-change", "")
+        _ = await page.screenshot(path=chat.folder / f"graph-entities-{step}.png", animations="disabled")
+
+    async def check_status(action: str) -> None:
+        if action == "networkle_resolve_suggest":
+            await verify(viewer, "pending", ("Ожидает", "Ожидает"))
+        else:
+            await verify(viewer, "resolved", ("Применено", "Ожидает"))
+
+    try:
+        await show_all(viewer)
+        chat.before_accept = check_status
+        result = await chat(
+            ("networkle", "networkle-ops"), "Прими первое предложение по сроку и отклони второе.",
+            "Первое предложение принято, второе отклонено.",
+            networkle_resolve_suggest={"namespace": bank, "suggest_id": ids[0]},
+            networkle_dismiss_suggest={"namespace": bank, "suggest_id": ids[1]},
+        )
+        await verify(viewer, "dismissed", ("Применено", "Скрыто"))
+        await show_all(saved)
+        await verify(saved, "suggestions-saved", ("Применено", "Скрыто"))
+    finally:
+        chat.before_accept = None
+        await viewer.close()
+        await saved.close()
     with employee_context(owner, company, namespace=bank):
         for suggestion, expected in zip(result.values(), ("resolved", "dismissed"), strict=True):
             record = require_json_object(suggestion["suggest"])

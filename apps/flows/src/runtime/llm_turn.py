@@ -1,7 +1,7 @@
 """Bind every scheduled model call to the same workflow identity before delivery."""
 
 from apps.flows.src.state import ExecutionState
-from core.ai.router_flow import FlowPurpose, FlowTurn, router_api_url
+from core.ai.router_flow import FlowPurpose, FlowTurn, turn_endpoints
 from core.clients.llm import LLMClient, MockLLM
 from core.context import get_context
 from core.identity.embed_sessions import current_public_embed
@@ -44,7 +44,7 @@ def require_scheduled_turn(
         raise RuntimeError("A scheduled workflow and active company are required for Router")
     return FlowTurn(
         publication=current_public_embed(),
-        url=router_api_url(),
+        **turn_endpoints(),
         company_id=ctx.active_company.company_id, initiator=state.initiator_user_id or state.user_id,
         executor=state.user_id, flow_id=state.session_flow_id, branch_id=state.branch_id,
         session_id=state.session_id, task_id=task_id, context_id=context_id,

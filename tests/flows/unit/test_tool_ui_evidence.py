@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from scripts.gates.flows.tool_ui import reviewed_together, valid_capture
+from scripts.gates.flows.tool_ui import complete_cycle, reviewed_together, valid_capture
 
 
 def test_decision_cannot_borrow_another_turn_or_tool() -> None:
@@ -30,3 +30,20 @@ def test_screenshot_must_be_a_decodable_nonempty_png(tmp_path: Path) -> None:
     assert valid_capture(path)
     _ = path.write_bytes(path.read_bytes()[:64])
     assert not valid_capture(path)
+
+
+def test_cycle_requires_distinct_object_views_and_one_decision_pair() -> None:
+    frames = {
+        "browser": {"answer"}, "highlight": {"live"}, "undo": {"back"}, "reopened": {"saved"},
+        "decision": {"decision-reject-edit-test_case-1", "decision-accept-edit-test_case-1", "decision-declined-test_case-0"},
+    }
+    assert complete_cycle("edit", "test_case", frames, proposal=False)
+    assert not complete_cycle("edit", "test_other", frames, proposal=False)
+    for stage in frames:
+        assert not complete_cycle("edit", "test_case", {**frames, stage: set()}, proposal=False)
+    assert not complete_cycle("edit", "test_case", {**frames, "undo": {"live"}}, proposal=False)
+    assert not complete_cycle("edit", "test_case", {**frames, "configured": {"answer"}, "browser": set()}, proposal=False)
+    assert not complete_cycle("edit", "test_case", frames, proposal=True)
+    proposal = {**frames, "accepted": {"answer"}, "declined": {"reject"}}
+    assert complete_cycle("edit", "test_case", proposal, proposal=True)
+    assert not complete_cycle("edit", "test_case", {**proposal, "declined": {"answer"}}, proposal=True)

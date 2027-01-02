@@ -9,13 +9,14 @@ from tempfile import TemporaryDirectory
 
 from apps.flows.config import FlowSettings
 from apps.flows.di import FlowsDi
-from apps.flows.src.models.agent_skill import AgentSkill, parse_skill_md
+from apps.flows.src.models.agent_skill import AgentSkill
 from apps.flows.src.models.flow_config import BranchConfig, FlowConfig
 from apps.flows.src.services.flows_loader import FlowsLoader, read_bundle_flow_config
 from apps.flows.src.services.platform_assistant_skills import (
     LARA_PLATFORM_SKILL_ROOTS,
     PLATFORM_ASSISTANT_SEED_SKILL_IDS,
     install_platform_skill,
+    read_platform_skill,
 )
 from core.app.factory import prepare_service_settings
 from core.context import reset_context, set_context
@@ -63,9 +64,11 @@ def normalized(branch: BranchConfig) -> BranchConfig:
     return copy
 
 
-def editor_skill(root: Path, key: str) -> tuple[AgentSkill, dict[str, tuple[int, str]]]:
+async def editor_skill(root: Path, key: str) -> tuple[AgentSkill, dict[str, tuple[int, str]]]:
     directory = root / BUNDLES / "_seed/agent_skills" / key
-    skill = parse_skill_md((directory / "SKILL.md").read_text(encoding="utf-8"))
+    skill = read_platform_skill(directory)
+    # Compare complete programs using the same snapshot boundary as AgentSkill.pre_save.
+    _ = await AgentSkill.resolve_tool_refs(skill.tool_refs)
     return skill, {
         path.name: (path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
         for path in (directory / "references").glob("*.md")
@@ -127,20 +130,23 @@ async def sync(di: FlowsDi, roots: list[Path], company_id: str, apply: bool) -> 
                     raise ValueError(f"Missing checksum in {key}")
                 refs[ref.original_name] = record.file_size, record.checksum
             current_skill = installed.model_copy(update={"references": []})
-            desired, files = editor_skill(Path.cwd(), key)
+            desired, files = await editor_skill(Path.cwd(), key)
             if not missing and current_skill == desired and refs == files:
                 continue
             # Восстанавливаем отсутствующий файл только из той же поставки, что и весь навык.
-            if not any(
-                current_skill == skill
-                and refs.keys() | missing.keys() == manifest.keys()
-                and refs.items() <= manifest.items()
-                and all(
-                    size == manifest[name][0] and (digest is None or digest == manifest[name][1])
-                    for name, (size, digest) in missing.items()
-                )
-                for skill, manifest in (editor_skill(root, key) for root in [Path.cwd(), *roots])
-            ):
+            for root in [Path.cwd(), *roots]:
+                skill, manifest = (desired, files) if root == Path.cwd() else await editor_skill(root, key)
+                if (
+                    current_skill == skill
+                    and refs.keys() | missing.keys() == manifest.keys()
+                    and refs.items() <= manifest.items()
+                    and all(
+                        size == manifest[name][0] and (digest is None or digest == manifest[name][1])
+                        for name, (size, digest) in missing.items()
+                    )
+                ):
+                    break
+            else:
                 raise ValueError(f"Company-specific skill {key}")
             changes += 1
             if apply:

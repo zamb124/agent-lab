@@ -24,6 +24,7 @@ from apps.flows.src.models.tool_reference import ToolReference
 from apps.flows.src.models.urn import extract_resource_id
 from apps.flows.src.reflection import default_pass_fail_exits
 from apps.flows.src.state.node_files import validate_node_files_list
+from apps.flows.src.tools.programs import select_tools
 from core.logging import get_logger
 from core.types import JsonObject, JsonValue, parse_json_object
 
@@ -533,12 +534,54 @@ class FlowValidator:
 
         return reachable
 
+    async def _validate_tool_links(self, nodes: dict[str, JsonObject], result: FlowValidationResult) -> None:
+        """Check only new selections, in batches. A plain name can also select a node or a flow."""
+        programs: list[tuple[str, str]] = []
+        aliases: list[tuple[str, str]] = []
+        for node_id, config in nodes.items():
+            raw = config.get("tools")
+            tools = raw if isinstance(raw, list) else []
+            if config.get("node_type") == "llm_node":
+                self._validate_react_role_uniqueness(node_id, tools, result)
+            try:
+                if config.get("node_type") == "code" and (name := ToolReference.selection_id(config)) is not None:
+                    programs.append((node_id, name))
+                if any(not isinstance(tool, dict | str) or not tool for tool in tools):
+                    raise ValueError("A tool reference must be a non-empty name or an object")
+                for group, index, name in ToolReference.selections(tools):
+                    if not name:
+                        raise ValueError("A tool name must not be empty")
+                    target = aliases if isinstance(group[index], str) else programs
+                    target.append((node_id, name))
+            except ValueError as exc:
+                result.add_error(code="invalid_tool_ref", message=str(exc), node_id=node_id)
+
+        if not programs and not aliases:
+            return
+        try:
+            available = await select_tools({name for _, name in programs + aliases})
+        except ValueError as exc:
+            result.add_error(code="invalid_tool_ref", message=str(exc))
+            return
+        unresolved = {name for _, name in aliases if name not in available}
+        if unresolved and self._resolve_node_refs:
+            unresolved.difference_update(await NodeConfig.by_node_ids(sorted(unresolved)))
+        if unresolved:
+            unresolved.difference_update(await FlowConfig.found_current_by_flow_ids(sorted(unresolved)))
+        for node_id, name in programs:
+            if name not in available:
+                result.add_error(code="tool_not_found", message=f"Tool '{name}' not found", node_id=node_id)
+        for node_id, name in aliases:
+            if name in unresolved:
+                result.add_error(code="tool_not_found", message=f"Tool/Flow '{name}' not found", node_id=node_id)
+
     async def _validate_references(
         self,
         nodes: dict[str, JsonObject],
         result: FlowValidationResult,
     ) -> None:
         """Валидация ссылок на flows, tools, ноды."""
+        await self._validate_tool_links(nodes, result)
         for node_id, config in nodes.items():
             node_type = config.get("node_type")
             if not node_type:
@@ -558,62 +601,6 @@ class FlowValidator:
                         result.add_error(
                             code="node_not_found",
                             message=f"Нода '{ref_node_id}' не найдена",
-                            node_id=node_id,
-                        )
-
-            # tools в llm_node
-            raw_tools = config.get("tools", [])
-            tools = raw_tools if isinstance(raw_tools, list) else []
-
-            # Валидация уникальности reason/exit tools
-            if node_type == "llm_node":
-                self._validate_react_role_uniqueness(node_id, tools, result)
-            for tool_ref in tools:
-                if isinstance(tool_ref, dict):
-                    # Inline tool — пропускаем проверку
-                    continue
-                if not isinstance(tool_ref, str) or not tool_ref:
-                    result.add_error(
-                        code="invalid_tool_ref",
-                        message="Tool reference должен быть строкой tool_id или inline объектом tool",
-                        node_id=node_id,
-                    )
-                    continue
-
-                # Проверяем как tool, node или flow (flow может быть tool по ID)
-                tool_exists = False
-                tool = await ToolReference.get(ToolReference.row_id_for_active_company(tool_ref))
-                if tool:
-                    tool_exists = True
-
-                if not tool_exists and self._resolve_node_refs:
-                    node = await NodeConfig.get(NodeConfig.node_row_id_for_active_company(tool_ref))
-                    if node:
-                        tool_exists = True
-
-                if not tool_exists:
-                    flow_cfg = await FlowConfig.current_for_flow(tool_ref)
-                    if flow_cfg:
-                        tool_exists = True
-
-                if not tool_exists:
-                    result.add_error(
-                        code="tool_not_found",
-                        message=f"Tool/Flow '{tool_ref}' не найден",
-                        node_id=node_id,
-                    )
-
-            # tool_id для type: code
-            if node_type == "code":
-                tool_id = config.get("tool_id")
-                has_code = "code" in config
-
-                if isinstance(tool_id, str) and tool_id and not has_code:
-                    tool = await ToolReference.get(ToolReference.row_id_for_active_company(tool_id))
-                    if tool is None:
-                        result.add_error(
-                            code="tool_not_found",
-                            message=f"Tool '{tool_id}' не найден",
                             node_id=node_id,
                         )
 

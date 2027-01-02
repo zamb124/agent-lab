@@ -19,7 +19,7 @@ from apps.sync.models.calls import (
     CallsLinksUpdatePayload,
     CallsMediaPayload,
 )
-from apps.sync.models.channels import ChannelCreate
+from apps.sync.models.channels import ChannelCreate, ChannelsNotificationSettingsUpdatePayload
 from apps.sync.realtime.operations import (
     CallsAdminTransferPayload,
     CallsGetPayload,
@@ -36,7 +36,6 @@ from apps.sync.realtime.operations import (
     ChannelsListMembersPayload,
     ChannelsListPayload,
     ChannelsMarkReadPayload,
-    ChannelsNotificationSettingsUpdatePayload,
     ChannelsTypingPayload,
     ChannelsUpdatePayload,
     CompanyMembersListPayload,

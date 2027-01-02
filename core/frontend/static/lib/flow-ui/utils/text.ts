@@ -1,9 +1,4 @@
-/**
- * Тексты chrome Flow UI. Runtime автономен (embed на чужом origin) и не зависит от i18n-шины
- * платформы, поэтому словари RU/EN входят в сборку. Контент документа
- * (подписи, приветствие, placeholder) — данные автора, не проходят через этот модуль.
- */
-
+/** Встроенный виджет переводит свой интерфейс автономно. Текст автора остаётся без изменений. */
 import type { UnavailableReason } from '../../components/llm/model-choice.js';
 import { readStoredUiLocale } from '../../utils/i18n-initial-locale.js';
 import en from '../../../../../i18n/translations/en/flow_ui.json' with { type: 'json' };
@@ -36,25 +31,29 @@ export function catalogChoice<T extends { unavailableReason?: UnavailableReason 
 
 type ModelAvailability = { disabledReason?: string | undefined };
 
-export function availableFirst(a: ModelAvailability, b: ModelAvailability): number {
-    return Number(!!a.disabledReason) - Number(!!b.disabledReason);
-}
+export const availableFirst = (a: ModelAvailability, b: ModelAvailability): number =>
+    Number(!!a.disabledReason) - Number(!!b.disabledReason);
 
 export function catalogChoices<T extends { unavailableReason?: UnavailableReason }>(items: T[], locale: string) {
-    return items.map(item => catalogChoice(item, locale))
-        .sort(availableFirst);
+    return items.map(item => catalogChoice(item, locale)).sort(availableFirst);
 }
 
+const translated = (locale: string, key: string, fallback: string): string =>
+    Object.hasOwn(FLOW_UI_TEXT.ru, key) ? flowUIText(locale, key) : fallback;
+
 export function flowUISkillTitle(locale: string, id: string, fallback = id): string {
-    const key = 'skill_title_' + id.replaceAll('-', '_');
-    const name = Object.hasOwn(FLOW_UI_TEXT.ru, key) ? flowUIText(locale, key) : fallback;
+    const name = translated(locale, 'skill_title_' + id.replaceAll('-', '_'), fallback);
     return flowUIText(locale, 'assistant_skill', { name });
 }
 
 export function flowUIField(locale: string, field: string): string {
     if (field === 'code') return flowUIText(locale, 'decision_code');
-    const key = 'decision_field_' + field;
-    return Object.hasOwn(FLOW_UI_TEXT.ru, key) ? flowUIText(locale, key) : field.replaceAll('_', ' ');
+    return translated(locale, 'decision_field_' + field, field.replaceAll('_', ' '));
+}
+
+export function flowUIFieldValue(locale: string, field: string, value: string): string {
+    const group = field === 'item_state' || field === 'terminal_state' ? 'state' : field;
+    return translated(locale, `decision_value_${group}_${value}`, value);
 }
 
 export function flowUIToolTitle(locale: string, name: string): string {

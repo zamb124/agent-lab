@@ -18,7 +18,7 @@ async def check_models() -> None:
     }
     if not required:
         return
-    await wait_for_router()
+    await wait_for_router(warmup=False)
     async with asyncio.timeout(1800 if cfg.chat_models else 300):
         while True:
             response = await invoke("models", {"model": "catalog"}, timeout=15, purpose="discovery")

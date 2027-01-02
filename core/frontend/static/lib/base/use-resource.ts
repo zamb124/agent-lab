@@ -533,14 +533,14 @@ export class CursorListController<TItem = unknown> {
     get terminal(): string | null { return this.state.terminal; }
     get filters(): Readonly<Record<string, unknown>> { return this.state.filters; }
 
-    load(filters?: Record<string, unknown> | null): PlatformEvent | null {
+    load(filters?: Record<string, unknown> | null, limit?: number): PlatformEvent | null {
         const target = filters === undefined || filters === null ? this.filters : filters;
         if (typeof target !== 'object') {
             throw new Error(`CursorListController(${this.list.name}).load: filters must be object`);
         }
         return this.bus.dispatch(
             this.list.events.LOAD_REQUESTED,
-            { filters: target, append: false },
+            { filters: target, append: false, ...(limit === undefined ? {} : {limit}) },
             { source: 'local' },
         );
     }

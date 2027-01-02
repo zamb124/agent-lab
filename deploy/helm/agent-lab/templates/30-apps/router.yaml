@@ -1,8 +1,19 @@
-{{- $deployments := list "router" }}
+{{- $held := .Values.rolloutHold | default dict }}
+{{- $retired := .Values.router.retireShared }}
+{{- $redirect := or $retired (and .Values.router.dedicatedApplications (hasKey $held "router") (not (index $held "router"))) }}
+{{- $deployments := ternary (list) (list "router") $retired }}
 {{- if .Values.router.dedicatedApplications }}
 {{- $deployments = append $deployments "router-applications" }}
 {{- end }}
+{{- range $pool := list "turns" "local" }}
+{{- if ne (index $.Values.router $pool) "shared" }}
+{{- $deployments = append $deployments (printf "router-%s" $pool) }}
+{{- end }}
+{{- end }}
 {{- $services := $deployments }}
+{{- if $retired }}
+{{- $services = append $services "router" }}
+{{- end }}
 {{- if .Values.inference.enabled }}
 {{- $services = append $services "router-warmup" }}
 {{- end }}
@@ -12,21 +23,29 @@ kind: Service
 metadata:
   name: {{ $name }}
   namespace: {{ $.Values.namespace }}
+  {{- if eq $name "router" }}
+  annotations:
+    linnex.io/router-readers: {{ join " " $deployments | quote }}
+  {{- end }}
 spec:
   type: ClusterIP
   {{- if eq $name "router-warmup" }}
-  # The worker waits on /ready/inference even while /ready cannot reach control.
+  # Warm-up must be possible before the first live placement.
   publishNotReadyAddresses: true
   {{- end }}
   selector:
-    app: {{ ternary "router" $name (eq $name "router-warmup") }}
+    {{- if eq $name "router-warmup" }}
+    app: {{ ternary "router-local" "router" (and $redirect (eq $.Values.router.local "dedicated")) }}
+    {{- else }}
+    app: {{ ternary "router-applications" $name (and $redirect (eq $name "router")) }}
+    {{- end }}
   ports:
     - {name: http, port: 8030, targetPort: 8030}
 ---
 {{- end }}
-{{- $held := $.Values.rolloutHold | default dict }}
 {{- range $name := $deployments }}
-{{- $standalone := eq $name "router-applications" }}
+{{- $standalone := ne $name "router" }}
+{{- $probe := index (dict "router" "/ready" "router-applications" "/ready/applications" "router-turns" "/ready/turns" "router-local" "/ready/local") $name }}
 {{- with $ }}
 {{- if hasKey $held $name }}
 {{ index $held $name }}
@@ -43,10 +62,10 @@ spec:
   template:
     metadata:
       labels: {app: {{ $name }}}
-      {{- with (include "agentlab.secretRevision" (list $ "router")) }}
       annotations:
-        {{- . | nindent 8 }}
-      {{- end }}
+        {{- include "agentlab.secretRevision" (list $ "router") | nindent 8 }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8030"
     spec:
       {{- include "agentlab.podImagePullSecrets" . | nindent 6 }}
       {{- include "agentlab.nodeSchedule" (list . .Values.router.nodeName) | nindent 6 }}
@@ -61,6 +80,7 @@ spec:
             - {name: http, containerPort: 8030}
           env:
             - {name: ROUTER_LISTEN, value: "0.0.0.0:8030"}
+            {{- if ne $name "router-local" }}
             {{- include "agentlab.routerPublication" . | nindent 12 }}
             {{- with .Values.router.publicationSecretName }}
             - name: ROUTER_PUBLICATION_PREVIOUS_KEY
@@ -69,6 +89,7 @@ spec:
                   name: {{ . | quote }}
                   key: router-publication-previous-key
                   optional: true
+            {{- end }}
             {{- end }}
             {{- if not $standalone }}
             - name: ROUTER_CONTROL_URL
@@ -122,14 +143,14 @@ spec:
                   key: router-receipt-previous-private-key
                   optional: true
             {{- end }}
-            {{- if not $standalone }}
+            {{- if ne $name "router-applications" }}
             - name: ROUTER_INTENT_PUBLIC_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.platformSecretName }}
                   key: execution-token-public-key
             {{- end }}
-            {{- if and .Values.inference.enabled (not $standalone) }}
+            {{- if and .Values.inference.enabled (or (not $standalone) (eq $name "router-local")) }}
             - {name: ROUTER_INFERENCE_URL, value: "http://inference:8014"}
             - name: ROUTER_INFERENCE_TOKEN
               valueFrom:
@@ -153,7 +174,7 @@ spec:
                   key: router-warmup-public-key
             {{- end }}
           readinessProbe:
-            httpGet: {path: {{ ternary "/ready/applications" "/ready" $standalone }}, port: http}
+            httpGet: {path: {{ $probe }}, port: http}
           livenessProbe:
             httpGet: {path: /health, port: http}
           securityContext:

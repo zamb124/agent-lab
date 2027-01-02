@@ -16,7 +16,7 @@
  * Живые обновления:
  *   - смена пространства сбрасывает выделение, запрашивает типы и ленту.
  *   - cursor list / resource factories; domain `networkle/entity/*` — durable bus
- *     (delivery=None), не UI push: список обновляется после локальных мутаций.
+ *     (delivery=None). UI перечитывает доступные карточки по сигналу каталога.
  */
 
 import { cardStack } from '@platform/lib/styles/shared/glass.styles.js';
@@ -38,6 +38,8 @@ import '@platform/lib/components/platform-menu.js';
 import type { PlatformMenu, PlatformMenuItem } from '@platform/lib/components/platform-menu.js';
 import '@platform/lib/components/platform-popover.js';
 import { scoreBadge, scoreBar } from '../styles/networkle-shared.styles.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { styleMap } from 'lit/directives/style-map.js';
@@ -75,6 +77,7 @@ import type { EntityResponse } from '@platform/lib/events/wire/networkle.gen.js'
 import type { AuthUser } from '@platform/lib/events/reducers/auth.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { assistantJournal, journalStyles, splitAssistantJournal } from '../_helpers/related-entity-presenter.js';
 
 const MERGE_DRAG_MIME = 'application/x-networkle-entity-merge';
 const STATUS_FILTERS = ['active', 'archived'];
@@ -674,8 +677,11 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 .entity-card-item { padding: 14px; min-height: 0; gap: 8px; }
             }
         `,
+        journalStyles,
+        changeStyles,
     ];
 
+    private readonly changes = new ChangedEntries(this);
     private _entities: ControllerFor<'networkle/entities_list'>;
     private _entityTypes: ResourceController;
     private _bulkDelete: ControllerFor<'networkle/entity_bulk_delete'>;
@@ -738,7 +744,10 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
             this._clearListSelection();
             this._reloadAll();
         });
-        this.useEvent(CoreEvents.AUTH_COMPANY_SWITCHED, () => this._clearListSelection());
+        this.useEvent(CoreEvents.AUTH_COMPANY_SWITCHED, () => {
+            this.changes.clear();
+            this._clearListSelection();
+        });
         this.useEvent(CoreEvents.ROUTER_ROUTE_CHANGED, () => {
             this._applyEntityQueryFromLocation();
             if (this._routeKeySel.value === 'entities') {
@@ -746,6 +755,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
             }
         });
 
+        this.useEvent(this._entities.list.events.PAGE_LOADED, () => this.changes.clear());
         this.useEvent('networkle/entity_merge/succeeded', () => this._clearListSelection());
 
         this._applyEntityQueryFromLocation();
@@ -771,6 +781,9 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
+        if (!this.open) {
+            this.changes.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`[data-entity-id="${CSS.escape(id)}"]`));
+        }
         this._setupScrollObserver();
         if (changed.has('_currentEntityId') && this.open) {
             this.renderRoot.querySelector<HTMLElement>('.detail-panel')?.focus({ preventScroll: true });
@@ -1486,7 +1499,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
         const eid = requireEntityId(entity);
         const tags = Array.isArray(entity.tags) ? entity.tags.slice(0, 3) : [];
         return html`
-            <article
+            <article ?data-remote-change=${this.changes.has(eid)}
                 style=${styleMap({ '--entity-type-color': typeConfig.color })}
                 class="entity-card-item ${this._entityRowClasses(eid)}"
                 @dragover=${(e: DragEvent) => this._onMergeCardDragOver(e, eid)}
@@ -1541,7 +1554,7 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
         const typeConfig = this._entityTypeConfig(entity);
         const eid = requireEntityId(entity);
         return html`
-            <tr
+            <tr ?data-remote-change=${this.changes.has(eid)}
                 style=${styleMap({ '--entity-type-color': typeConfig.color })}
                 class=${this._entityRowClasses(eid)}
                 @dragover=${(e: DragEvent) => this._onMergeCardDragOver(e, eid)}
@@ -1573,6 +1586,11 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                 <td><span class="table-date">${this._formatDate(entity.created_at)}</span></td>
             </tr>
         `;
+    }
+
+    private renderGroup(items: readonly EntityResponse[]) {
+        return this._viewMode === 'table' ? this._renderEntitiesTable(items)
+            : html`<div class="cards-grid">${repeat(items, requireEntityId, entity => this._renderEntityCard(entity))}</div>`;
     }
 
     _renderEntitiesTable(items: readonly EntityResponse[]): TemplateResult {
@@ -1621,6 +1639,12 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
         const items = this._entities.items;
         const loading = this._entities.loading;
         const loadingMore = this._entities.loadingMore;
+        const {primary, journal} = splitAssistantJournal(items, item => item);
+        const {lastRequestId, error, filters} = this._entities.state;
+        if (lastRequestId && !loading && !loadingMore && !error) {
+            this.changes.observe(JSON.stringify([namespace, filters]), primary, requireEntityId,
+                row => JSON.stringify([row.name, row.description, row.tags, row.status]));
+        }
         const listActive = !this._isMobile || this._mobileTab === 'list';
         const cardActive = !this._isMobile || this._mobileTab === 'card';
         const desktopDetailOpen = !this._isMobile && Boolean(this._currentEntityId);
@@ -1651,17 +1675,13 @@ export class NetworkleEntitiesPage extends NetworkleNamespacePage {
                             <networkle-reflect-ask class="reflect-ask-panel" namespace=${namespace}></networkle-reflect-ask>
                         ` : nothing}
                         ${loading ? html`<div class="list-overlay"><platform-spinner size="lg"></platform-spinner></div>` : nothing}
+                        ${this.changes.removalNotice(this.t('list_removed', null, 'platform'))}
                         <div class="list-results" aria-busy=${String(loading)} ?inert=${loading}>
                             ${items.length === 0 && !loading
                                 ? this._renderEmpty()
                                 : html`
-                                    ${this._viewMode === 'table'
-                                        ? this._renderEntitiesTable(items)
-                                        : html`
-                                            <div class="cards-grid">
-                                                ${repeat(items, requireEntityId, entity => this._renderEntityCard(entity))}
-                                            </div>
-                                        `}
+                                    ${primary.length ? this.renderGroup(primary) : nothing}
+                                    ${assistantJournal(this, journal.length, () => this.renderGroup(journal), !primary.length || !!filters.q)}
                                     ${loadingMore
                                         ? html`<div class="loading-more"><platform-spinner></platform-spinner></div>`
                                         : nothing}

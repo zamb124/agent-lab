@@ -161,6 +161,13 @@ class SyncThread(PlatformModel):
         )
 
     @classmethod
+    async def by_roots(cls, channel_id: str, root_ids: list[str]) -> dict[str, Self]:
+        if not root_ids:
+            return {}
+        rows = await cls.objects.filter(channel_id=channel_id, root_message_id__in=root_ids).all()
+        return {row.root_message_id: row for row in rows}
+
+    @classmethod
     async def support_questions(cls, root_ids: list[str]) -> dict[str, Self]:
         if not root_ids:
             return {}

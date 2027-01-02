@@ -747,6 +747,14 @@ export interface StockItemsResponse_StockWave_ {
 }
 
 /**
+ * Refresh the authorized journal without exposing document data to company sockets.
+ */
+export interface StockJournalChangedPayload {
+    "company_id": string;
+    [key: string]: unknown;
+}
+
+/**
  * Пресет топологии склада: даркстор → стандартный → РЦ.
  */
 export type StockLayoutPreset = "simple" | "standard" | "distribution_center";
@@ -2900,6 +2908,7 @@ export interface StockEventMap {
     "stock/containers/move_failed": PlatformCommandEventPayload,
     "stock/containers/move_requested": PlatformCommandEventPayload,
     "stock/containers/move_succeeded": PlatformCommandEventPayload,
+    "stock/decision/changed": StockJournalChangedPayload,
     "stock/decisions/list_failed": PlatformCommandEventPayload,
     "stock/decisions/list_requested": PlatformCommandEventPayload,
     "stock/decisions/list_succeeded": PlatformCommandEventPayload,
@@ -3081,6 +3090,7 @@ export interface StockEventMap {
     "stock/storage_types/update_failed": PlatformCommandEventPayload,
     "stock/storage_types/update_requested": PlatformCommandEventPayload,
     "stock/storage_types/update_succeeded": PlatformCommandEventPayload,
+    "stock/transfer/changed": StockJournalChangedPayload,
     "stock/transfer/done": StockTransferDonePayload,
     "stock/transfers/assign_failed": PlatformCommandEventPayload,
     "stock/transfers/assign_requested": PlatformCommandEventPayload,

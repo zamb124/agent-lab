@@ -388,6 +388,14 @@ export interface VariableEntry {
 }
 
 /**
+ * WorkCatalogChanged
+ */
+export interface WorkCatalogChanged {
+    "collection": "boards" | "work_queues";
+    [key: string]: unknown;
+}
+
+/**
  * Каноническая единица работы. Таблица ``work_items``.
  */
 export interface WorkItem {
@@ -863,6 +871,7 @@ export interface WorktrackerEventMap {
     "worktracker/boards/update_failed": PlatformCommandEventPayload,
     "worktracker/boards/update_requested": PlatformCommandEventPayload,
     "worktracker/boards/update_succeeded": PlatformCommandEventPayload,
+    "worktracker/catalog/changed": WorkCatalogChanged,
     "worktracker/work_item/assigned": WorkItemAssignedEventPayload,
     "worktracker/work_item/comment_created": WorkItemCommentEventPayload,
     "worktracker/work_item/completed": WorkItemEventPayload,

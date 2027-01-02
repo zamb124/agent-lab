@@ -39,6 +39,7 @@ from apps.flows.src.durable_execution.models import WorkflowProjectionMismatchEr
 from apps.flows.src.flow_ui.errors import FlowUIShareDenied
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.bundle_registry import FlowBundleRegistry
+from apps.flows.src.models.flow_dispatch import TurnCheck
 from apps.flows.src.runtime.llm_resource_config import branch_allows_chat_model_selection
 from apps.flows.src.services.embed_target_resolver import EmbedTarget, resolve_embed_target
 from apps.flows.src.services.flow_memory_banks import scan_flow_memory_banks
@@ -75,7 +76,7 @@ from core.identity.embed_guest_turns import (
 )
 from core.logging import get_logger
 from core.middleware.auth.company_resolver import build_service_base_url
-from core.search.guest_quota import commit_search
+from core.search.guest_quota import SearchReservation
 from core.search.public import PUBLIC_SEARCH_SESSION_ISSUER
 from core.types import (
     JsonObject,
@@ -366,7 +367,7 @@ async def _admit_guest_turn(
     embed_target: EmbedTarget | None,
     token_data: TokenData,
     params_dict: JsonObject,
-) -> None:
+) -> TurnCheck | None:
     if embed_target is None or not embed_target.embed_id.strip():
         return
     max_n = embed_target.guest_max_user_messages
@@ -374,14 +375,20 @@ async def _admit_guest_turn(
         action = token_data.metadata.get("search_action")
         if action == "run":
             if token_data.metadata.get("search_anonymous") is True:
-                session_id = token_data.metadata.get(EMBED_SESSION_ID_METADATA_KEY)
-                try:
-                    if isinstance(session_id, str) and session_id and await commit_search(di.redis_client, session_id):
-                        return
-                except Exception:
-                    logger.exception("public_search_quota_commit_failed")
+                reservation = token_data.metadata.get("search_reservation_id")
+                if not isinstance(reservation, str) or not reservation:
                     raise _GuestTurnDenied(t("flows.embed_turn.search_unavailable"))
-                raise _GuestTurnDenied(t("flows.embed_turn.search_started"))
+
+                async def consume() -> None:
+                    try:
+                        if await SearchReservation.consume(reservation):
+                            return
+                    except Exception:
+                        logger.exception("public_search_quota_commit_failed")
+                        raise _GuestTurnDenied(t("flows.embed_turn.search_unavailable"))
+                    raise _GuestTurnDenied(t("flows.embed_turn.search_started"))
+
+                return consume
             max_n = 1
         elif action != "source":
             raise _GuestTurnDenied(t("flows.embed_turn.search_disabled"))
@@ -829,9 +836,9 @@ async def _json_rpc_handler_internal(
             if not params.HasField("message"):
                 raise ValueError("Invalid params: message is required")
 
-            async def admit() -> None:
+            async def admit() -> TurnCheck | None:
                 if isinstance(token_data, TokenData) and _is_embed_session_token(token_data):
-                    await _admit_guest_turn(
+                    return await _admit_guest_turn(
                         di=di, embed_target=embed_target, token_data=token_data, params_dict=params_dict,
                     )
 

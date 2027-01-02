@@ -4,6 +4,8 @@
 
 import { stockStateLabel } from '../_helpers/stock-names.js';
 import { html } from 'lit';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -18,6 +20,7 @@ export class StockTransfersPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
+        changeStyles,
     ];
 
     constructor() {
@@ -37,7 +40,16 @@ export class StockTransfersPage extends PlatformPage {
         }
     }
 
+    private readonly changes = new ChangedEntries(this);
+    private readonly company = this.select(s => s.auth.activeCompanyId);
+
+    override updated() {
+        this.changes.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`tr[data-id="${CSS.escape(id)}"]`));
+    }
+
     override render() {
+        this.changes.observeList(String(this.company.value), this._transfers.state, 'transfer_id',
+            ['name', 'state', 'scheduled_at']);
         const items = this._transfers.items;
         return html`
             <div class="wrap">
@@ -57,7 +69,7 @@ export class StockTransfersPage extends PlatformPage {
                                     </tr></thead>
                                     <tbody>
                                         ${items.map((row) => html`
-                                            <tr class="clickable" data-id=${row.transfer_id === undefined || row.transfer_id === null ? '' : String(row.transfer_id)} @click=${(event: Event) => this._open(event)}>
+                                            <tr ?data-remote-change=${this.changes.has(String(row.transfer_id))} class="clickable" data-id=${row.transfer_id === undefined || row.transfer_id === null ? '' : String(row.transfer_id)} @click=${(event: Event) => this._open(event)}>
                                                 <td data-label=${this.t('fields.name')}>${row.name}</td>
                                                 <td data-label=${this.t('fields.state')}>${stockStateLabel(this, row.state)}</td>
                                                 <td data-label=${this.t('fields.scheduled')}>${typeof row.scheduled_at === 'string' ? row.scheduled_at : ''}</td>

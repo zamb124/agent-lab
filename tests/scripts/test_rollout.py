@@ -26,8 +26,9 @@ def render(tag: str, held: dict[str, str], *, dedicated: bool = False) -> dict[s
     manifest = subprocess.check_output([
         "helm", "template", "agent-lab", str(CHART), "--is-upgrade",
         "-f", str(CHART / "values-prod.yaml"),
-        *(["--set", "router.dedicatedApplications=true,router.publicationSecretName=p,router.identitySecretName=i,"
-           "router.receiptSecretName=r,openfga.storeId=s,openfga.authorizationModelId=m"] if dedicated else []),
+        *(["--set", "router.dedicatedApplications=true,router.turns=standby,router.local=standby,inference.enabled=true",
+           "--set", "router.publicationSecretName=p,router.identitySecretName=i,router.receiptSecretName=r",
+           "--set", "openfga.storeId=s,openfga.authorizationModelId=m"] if dedicated else []),
         "--set-string", f"image.tag={tag}", "-f", "-",
     ], input=json.dumps({"rolloutHold": held}), text=True)
     items = workloads(manifest)
@@ -162,15 +163,18 @@ def test_payment_migration_resumes_public_checks_on_first_live_phase() -> None:
         assert public_checks(writers, held) == ("frontend", "realtime")
 
 
-def test_application_replicas_stay_live_until_the_new_publisher_is_ready() -> None:
+def test_router_readers_stay_live_until_the_new_publisher_is_ready() -> None:
     previous = render("0000001", {}, dedicated=True)
     target = render("0000002", {}, dedicated=True)
     paused = drain_writers(previous, target, {"frontend"})
-    reader = "router-applications"
-    assert paused[reader] == previous[reader]
-    for writers in (set(), {"frontend", "router"}):
+    readers = {"router-applications", "router-turns", "router-local"}
+    assert all(paused[reader] == previous[reader] for reader in readers)
+    for writers in (set[str](), {"frontend", "router"}):
         steps = list(phases(paused if writers else previous, target, writers))
-        assert steps[-1][0] == (reader,)
-        assert all(held[reader] == previous[reader].manifest for _, held in steps[:-1])
-        assert render("0000002", steps[-2][1], dedicated=True)[reader] == previous[reader]
-        assert render("0000002", steps[-1][1], dedicated=True)[reader] == target[reader]
+        assert set(steps[-1][0]) == readers
+        before = render("0000002", steps[-2][1], dedicated=True)
+        after = render("0000002", steps[-1][1], dedicated=True)
+        for reader in readers:
+            assert all(held[reader] == previous[reader].manifest for _, held in steps[:-1])
+            assert before[reader] == previous[reader]
+            assert after[reader] == target[reader]

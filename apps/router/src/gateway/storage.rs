@@ -6,8 +6,10 @@ use std::{
 };
 use tokio::sync::Mutex;
 use tokio_postgres::{
-    Client, Config,
+    Client, Config, Row,
     config::{Host, SslMode},
+    error::SqlState,
+    types::{ToSql, Type},
 };
 use tokio_postgres_rustls::MakeRustlsConnect;
 pub(super) const LIMIT: Duration = Duration::from_secs(2);
@@ -65,6 +67,15 @@ pub(super) struct ClaimLanes {
 }
 
 impl ClaimLanes {
+    /// Only the first socket is needed on an idle replica. The other lanes open
+    /// on contention. Opening a socket checks the role without starting a claim.
+    pub(super) async fn prepare(&self, store: &Database) -> Result<(), ()> {
+        tokio::time::timeout(LIMIT, self.connections[0].acquire(store))
+            .await
+            .map_err(|_| ())??;
+        Ok(())
+    }
+
     /// Hold the returned owner across the DB operation. Cancellation releases
     /// the assignment automatically, even if PostgreSQL has not replied.
     pub(super) fn select(&self, company: &str) -> Result<(&Connection, Arc<String>), ()> {
@@ -90,6 +101,32 @@ impl ClaimLanes {
 pub(super) struct Session {
     pub(super) client: Client,
     driver: tokio::task::JoinHandle<()>,
+}
+
+impl Session {
+    /// Each statement runs in its own implicit transaction. Retry only after
+    /// PostgreSQL explicitly aborts it on lock contention, within the caller's
+    /// original deadline. A lost acknowledgement must still go to recovery.
+    pub(super) async fn query_optional(
+        &self,
+        sql: &str,
+        params: &[(&(dyn ToSql + Sync), Type)],
+    ) -> Result<Option<Row>, ()> {
+        let first = self.client.query_typed_opt(sql, params).await;
+        if first.as_ref().is_err_and(|error| {
+            matches!(
+                error.code(),
+                Some(&SqlState::LOCK_NOT_AVAILABLE | &SqlState::T_R_DEADLOCK_DETECTED)
+            )
+        }) {
+            return self
+                .client
+                .query_typed_opt(sql, params)
+                .await
+                .map_err(|_| ());
+        }
+        first.map_err(|_| ())
+    }
 }
 
 impl Drop for Session {

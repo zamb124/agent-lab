@@ -24,10 +24,45 @@ describe('Боковые панели Flows', () => {
         resetPlatformState();
     });
 
+    it('показывает новые и изменённые файлы и сбрасывает акцент при смене диалога', async () => {
+        await setViewport({width: 390, height: 500});
+        const panel = await fixture<import('@platform/lib/flow-ui/components/flow-ui-files-panel.js').FlowUIFilesPanel>(
+            html`<flow-ui-files-panel style="--flow-ui-accent:#5354c6" .sessionKey=${'one'}></flow-ui-files-panel>`);
+        const root = shadow(panel);
+        const first = {file_id: 'a', original_name: 'Заказ.viz', checksum: 'v1'};
+        const other = {file_id: 'b', original_name: 'Оплата.viz'};
+        panel.files = [first];
+        await elementUpdated(panel);
+        const button = qs(root, '.trigger');
+        expect(button.hasAttribute('data-remote-change')).to.equal(true);
+        panel.sessionKey = 'two';
+        panel.files = [first, other];
+        await elementUpdated(panel);
+        expect(button.hasAttribute('data-remote-change')).to.equal(false);
+        button.click();
+        await elementUpdated(panel);
+        panel.updating = true;
+        panel.files = [other];
+        await elementUpdated(panel);
+        panel.updating = false;
+        panel.files = [other, {...first, url: 'rotated'}];
+        await elementUpdated(panel);
+        expect(root.querySelector('[data-remote-change]')).to.equal(null);
+        panel.files = [other, {...first, checksum: 'v2'}];
+        await elementUpdated(panel);
+        expect(qs(root, '.file-row[data-remote-change]').title).to.equal('Заказ.viz');
+        expect(root.querySelectorAll('.file-row[data-remote-change]')).to.have.length(1);
+        expect(qs(root, '.tray').scrollWidth).to.be.at.most(qs(root, '.tray').clientWidth);
+        panel.sessionKey = 'three';
+        await elementUpdated(panel);
+        expect(root.querySelector('.tray')).to.equal(null);
+        expect(button.hasAttribute('data-remote-change')).to.equal(false);
+    });
+
     it('открывает и сворачивает вложения с длинным названием в узком окне', async () => {
         await setViewport({ width: 390, height: 320 });
         const filename = 'Ведомость поставок на центральный склад за первый квартал.pdf';
-        const panel = await fixture<HTMLElement>(html`<flow-ui-files-panel .files=${[
+        const panel = await fixture<HTMLElement>(html`<flow-ui-files-panel style="font-family: var(--font-sans)" .files=${[
             { file_id: 'report', original_name: filename, file_size: 31500 },
             { file_id: 'photo', filename: 'Упаковка.jpg', file_size: 124000 },
         ]}></flow-ui-files-panel>`);
@@ -44,6 +79,9 @@ describe('Боковые панели Flows', () => {
         const tray = qs(root, '.tray');
         expect(tray.getBoundingClientRect().left).to.be.at.least(0);
         expect(tray.scrollWidth).to.equal(tray.clientWidth);
+        expect(tray.scrollHeight).to.equal(tray.clientHeight);
+        expect(tray.getBoundingClientRect().top).to.be.greaterThan(button.getBoundingClientRect().bottom);
+        expect(qs(root, '.file-row:last-child').getBoundingClientRect().bottom).to.be.at.most(tray.getBoundingClientRect().bottom);
         await executeServerCommand('review-screenshot', { path: '/tmp/linnex-flow-files.png' });
         button.click();
         await elementUpdated(panel);

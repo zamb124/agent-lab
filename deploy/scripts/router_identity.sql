@@ -9,6 +9,8 @@ GRANT EXECUTE ON FUNCTION public.router_admission_context(text,text,text[],text)
 GRANT EXECUTE ON FUNCTION public.router_claim_replacement(text,text,text,text,text,bigint,text,text) TO :"identity_role";
 GRANT EXECUTE ON FUNCTION public.router_admit_published(text,text,text,bigint,text) TO :"identity_role";
 GRANT EXECUTE ON FUNCTION public.router_turn_probe(text) TO :"identity_role";
+GRANT EXECUTE ON FUNCTION public.router_local_probe(text) TO :"identity_role";
 GRANT EXECUTE ON FUNCTION public.router_turn_lookup(text,text) TO :"identity_role";
 GRANT EXECUTE ON FUNCTION public.router_admit_turn(text,text,text) TO :"identity_role";
+GRANT EXECUTE ON FUNCTION public.router_admit_units(text,text,text) TO :"identity_role";
 COMMIT;

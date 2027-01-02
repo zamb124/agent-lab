@@ -1,4 +1,6 @@
 //! Only control requests can carry the service token. Bind every outcome to one operation.
+use super::identity::Publication;
+use super::plan::Execution;
 use super::{Failure, Gateway, NO_ROUTE, Shared, UNAUTHORIZED, UNAVAILABLE, recovery::Stored};
 use crate::{
     transport::{read_body, read_bounded},
@@ -86,9 +88,17 @@ impl Gateway {
         headers: Option<&HeaderMap>,
         data: &Value,
         turn: Option<&super::permit::Turn>,
-    ) -> Result<(Value, Option<super::plan::Expected>), Failure> {
+    ) -> Result<(Value, Option<Execution>), Failure> {
         if self.drain.stopping.is_cancelled() && matches!(method, "admit" | "inference") {
             return Err(super::DRAINING);
+        }
+        if self
+            .identity
+            .as_ref()
+            .is_some_and(super::identity::Identity::local_only)
+            && turn.and_then(super::permit::Turn::free_provider) != Some("inference")
+        {
+            return Err(NO_ROUTE);
         }
         let token = headers.map(bearer).transpose()?;
         // Start after local validation. Drop covers cancellation, timeout and body errors.
@@ -101,10 +111,13 @@ impl Gateway {
         };
         if let Some(turn) = turn
             && let Some(reader) = self.identity.as_ref()
-            && reader.published_turn(turn)
+            && reader.published_turn()
         {
             if method != "admit" {
                 return Err(super::DENIED);
+            }
+            if turn.free_provider() == Some("inference") && self.replica.is_none() {
+                return Err(NO_ROUTE);
             }
             let store = self.recovery.as_ref().ok_or(UNAVAILABLE)?;
             let (route, plan) = reader.admit_turn(turn, data, store, &self.metrics).await?;
@@ -127,10 +140,12 @@ impl Gateway {
                 )
                 .await?;
             let signed = match permission {
-                super::identity::Permission::Granted(route) => return Ok((route, decision)),
+                super::identity::Permission::Granted(route) => {
+                    return Ok((route, decision.map(Execution::Provider)));
+                }
                 super::identity::Permission::Signed(signed) => signed,
             };
-            expected = decision;
+            expected = decision.map(Execution::Provider);
             req = self
                 .control_request(method)?
                 .header(header::AUTHORIZATION, "Linnex-Identity")
@@ -260,6 +275,9 @@ impl Gateway {
                 payload["proxy_connect_failed"] = json!(true);
             }
             Some(crate::transport::ConnectionSample::DirectFailed) | None => {}
+        }
+        if let Some(grant) = &direct {
+            grant.normalize_usage(&mut payload);
         }
         let settlement = match (&self.recovery, &direct) {
             (Some(store), Some(grant)) => Some((store, grant.command(&payload)?)),
@@ -430,35 +448,61 @@ pub(super) fn retry_delay(value: &axum::http::HeaderValue) -> Option<i32> {
     (seconds <= 86400).then_some(seconds.max(1) as i32)
 }
 
-async fn storage_ready(g: &Gateway) -> Result<(), Failure> {
+fn accepting(g: &Gateway) -> Result<(), Failure> {
     if g.drain.stopping.is_cancelled() || g.recovery.as_ref().is_some_and(|store| !store.ready()) {
         return Err(UNAVAILABLE);
     }
+    Ok(())
+}
+
+async fn storage_ready(g: &Gateway) -> Result<(), Failure> {
+    accepting(g)?;
     if let Some(identity) = &g.identity {
         identity.ready().await?;
     }
     Ok(())
 }
 
-async fn published_ready(g: &Gateway, turns: bool) -> Result<StatusCode, Failure> {
+async fn published_ready(g: &Gateway, publication: Publication) -> Result<StatusCode, Failure> {
     let reader = g.identity.as_ref().ok_or(UNAVAILABLE)?;
-    if g.recovery.is_none() || (turns && g.callers.is_none()) {
+    let receipts = g.recovery.as_ref().ok_or(UNAVAILABLE)?;
+    if publication != Publication::Applications && g.callers.is_none() {
         return Err(UNAVAILABLE);
     }
-    tokio::try_join!(storage_ready(g), reader.publication_ready(turns))?;
+    tokio::try_join!(
+        storage_ready(g),
+        reader.publication_ready(publication),
+        async { receipts.prepare_delivery().await.map_err(|_| UNAVAILABLE) },
+    )?;
+    accepting(g)?;
     Ok(StatusCode::OK)
 }
 
 pub(super) async fn ready_applications(State(g): State<Shared>) -> Result<StatusCode, Failure> {
-    published_ready(&g, false).await
+    published_ready(&g, Publication::Applications).await
 }
 
 pub(super) async fn ready_turns(State(g): State<Shared>) -> Result<StatusCode, Failure> {
-    published_ready(&g, true).await
+    published_ready(&g, Publication::Turns).await
+}
+
+pub(super) async fn ready_local(State(g): State<Shared>) -> Result<StatusCode, Failure> {
+    tokio::try_join!(
+        published_ready(&g, Publication::Local),
+        super::inference::ready(State(g.clone()))
+    )?;
+    accepting(&g)?;
+    Ok(StatusCode::OK)
 }
 
 pub(super) async fn ready(State(g): State<Shared>) -> Result<StatusCode, Failure> {
     if g.control.is_none() {
+        if g.identity
+            .as_ref()
+            .is_some_and(super::identity::Identity::local_only)
+        {
+            return ready_local(State(g)).await;
+        }
         return ready_applications(State(g)).await;
     }
     storage_ready(&g).await?;
@@ -468,7 +512,8 @@ pub(super) async fn ready(State(g): State<Shared>) -> Result<StatusCode, Failure
         (None, None) => {}
         _ => return Err(UNAVAILABLE),
     }
-    if !g.drain.stopping.is_cancelled() && result["ready"] == true {
+    accepting(&g)?;
+    if result["ready"] == true {
         Ok(StatusCode::OK)
     } else {
         Err(UNAVAILABLE)

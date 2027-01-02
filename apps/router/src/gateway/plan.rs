@@ -39,6 +39,11 @@ pub(super) struct Plan<'a> {
     free: bool,
 }
 
+pub(super) enum Execution {
+    Provider(Expected),
+    Replica(SettlementGrant),
+}
+
 pub(super) struct Expected {
     authority: super::identity::Witness,
     origin: &'static str,
@@ -80,6 +85,20 @@ pub(super) struct Request<'a> {
 }
 
 impl<'a> Request<'a> {
+    pub(super) fn command(
+        &self,
+        data: &Value,
+        scope: &str,
+        grant: &SettlementGrant,
+        origin: &str,
+    ) -> Result<Value, Failure> {
+        Ok(json!({
+            "aliases":self.aliases, "attempt":self.selected, "method":self.method,
+            "request_digest":digest(&data["request_digest"])?, "operation_id":text(&data["operation_id"])?,
+            "scope_digest":scope, "settlement_digest":grant, "origin":origin,
+        }))
+    }
+
     pub(super) fn parse(release: &'a str, call: &'a Value) -> Result<Self, Failure> {
         let method = text(&call["endpoint"])?;
         let current = text(&call["model"])?;
@@ -268,17 +287,16 @@ impl<'a> Plan<'a> {
         }
         let mut grant = keys.open(
             text(&choice["execution"])?,
-            &[
-                "router-publication-v1",
+            linnex_capabilities::PublicationScope::Route {
                 company,
                 project,
-                owner,
-                self.release,
-                alias,
-                request.method,
-                target.target_id,
-                target.connection_revision,
-            ],
+                principal: owner,
+                release: self.release,
+                model: alias,
+                method: request.method,
+                target: target.target_id,
+                revision: target.connection_revision,
+            },
         )?;
         if request.method.starts_with("images/") && grant["adapter"] == "openrouter" {
             let parameters = choice
@@ -310,14 +328,16 @@ impl<'a> Plan<'a> {
         {
             return Err(UNAVAILABLE);
         }
-        let mut command = json!({
-            "aliases":request.aliases, "attempt":self.selected, "method":request.method,
-            "request_digest":digest(&data["request_digest"])?, "operation_id":operation,
-            "revision":subject.revision, "publication_id":self.publication_id,
-            "scope_digest":self.scope_digest,"connection_revision":target.connection_revision,
-            "selection_digest":self.selection_digest, "settlement_digest":direct,
-            "origin":format!("{:x}",Sha256::digest(origin.as_bytes()))
-        });
+        let mut command = request.command(
+            data,
+            &self.scope_digest,
+            direct,
+            &format!("{:x}", Sha256::digest(origin.as_bytes())),
+        )?;
+        command["revision"] = subject.revision.clone();
+        command["publication_id"] = json!(self.publication_id);
+        command["connection_revision"] = json!(target.connection_revision);
+        command["selection_digest"] = json!(self.selection_digest);
         if self.selected > 0 {
             command["previous_scope"] = json!(scope_digest(
                 company,

@@ -38,6 +38,7 @@ describe('Worktracker board move', () => {
         };
         bus.dispatch(workItemsResource.events.LIST_LOADED, { items: [card] });
         await elementUpdated(page);
+        expect(root.querySelector('[data-remote-change]')).to.be.null;
         const item = qs(root, 'worktracker-work-item-card');
         await elementUpdated(item);
         const trigger = qs(shadow(item), '.menu-trigger');
@@ -64,6 +65,7 @@ describe('Worktracker board move', () => {
             expect(requests).to.have.length(1);
             expect(root.querySelectorAll('worktracker-work-item-card')).to.have.length(1);
             expect(qs(column('Active'), '.card-wrap').getAttribute('aria-busy')).to.equal('true');
+            expect(root.querySelector('[data-remote-change]')).to.be.null;
             expect(column('Active').querySelector('[role="status"]')).to.exist;
             const first = requests[0];
             if (!first) throw new Error('Missing first request');
@@ -84,8 +86,14 @@ describe('Worktracker board move', () => {
                 work_item: { ...card, updated_at: '2026-12-01T00:00:02Z' },
             });
             await elementUpdated(page);
-            expect(column('Inbox').querySelector('.card-wrap')).to.exist;
-            expect(column('Active').querySelector('.card-wrap')).to.be.null;
+            const changed = qs(column('Inbox'), '.card-wrap[data-remote-change]');
+            expect(getComputedStyle(changed).boxShadow).not.to.equal('none');
+            bus.dispatch('worktracker/work_item/created', {
+                work_item: { ...card, work_item_id: 'w2', title: 'Second', board_column_id: 'Active' },
+            });
+            await elementUpdated(page);
+            expect(qs(column('Active'), '[data-remote-change]').getAttribute('data-card-id')).to.equal('w2');
+            expect(root.querySelectorAll('[data-remote-change]')).to.have.length(2);
         } finally {
             stop();
         }

@@ -7,7 +7,12 @@ from __future__ import annotations
 
 import pytest
 
-from apps.sync.models.channels import ChannelCreate, ChannelType, ChannelUpdate
+from apps.sync.models.channels import (
+    ChannelCreate,
+    ChannelsNotificationSettingsUpdatePayload,
+    ChannelType,
+    ChannelUpdate,
+)
 from apps.sync.models.git import GitProvider, GitResourceKind, GitResourceRefCreate
 from apps.sync.models.messages import (
     MessageContentModel,
@@ -21,6 +26,7 @@ from apps.sync.realtime.operations import (
     GitResourcesUpsertPayload,
     MessagesSendPayload,
     op_channels_create,
+    op_channels_notification_settings_update,
     op_channels_typing,
     op_channels_update,
     op_git_resources_upsert,
@@ -82,6 +88,21 @@ async def test_channel_update_only_publishes_shared_settings(
     assert set(settings) == {
         "channel_id", "name", "is_private", "avatar_url", "transcribe_voice_messages", "speech_to_chat_enabled",
     }
+
+
+@pytest.mark.asyncio
+async def test_notification_preference_only_reaches_current_member(
+    op_user: User, sync_di, op_context: None, redis_pubsub_listener, unique_id: str,
+) -> None:
+    channel_id = await _create_topic_channel(op_user, sync_di, unique_id, suffix="personal", name="Field team")
+    _ = await op_channels_notification_settings_update(
+        ChannelsNotificationSettingsUpdatePayload(channel_id=channel_id, notifications_muted=True),
+        user=op_user, di=sync_di,
+    )
+    events = await redis_pubsub_listener("sync/channel/notifications_updated", timeout=2.0)
+    (event,) = [row for row in events if row["payload"]["channel_id"] == channel_id]
+    assert event["payload"] == {"channel_id": channel_id, "notifications_muted": True}
+    assert event["delivery"]["user_ids"] == [op_user.user_id]
 
 
 @pytest.mark.asyncio

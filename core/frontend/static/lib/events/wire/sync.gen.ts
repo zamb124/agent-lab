@@ -699,6 +699,10 @@ export type ChannelType = "direct" | "group" | "topic" | "calendar_meeting" | "s
  */
 export interface ChannelUpdate {
     /**
+     * Имя, которое пользователь видит перед возвратом.
+     */
+    "expected_name"?: string | null | undefined;
+    /**
      * Новое имя канала.
      */
     "name"?: string | null | undefined;
@@ -776,8 +780,11 @@ export interface ChannelsMarkReadPayload {
  * ChannelsNotificationSettingsUpdatePayload
  */
 export interface ChannelsNotificationSettingsUpdatePayload {
-    "channel_id": string;
+    /**
+     * Не отправлять платформенные уведомления о новых сообщениях в этом канале.
+     */
     "notifications_muted": boolean;
+    "channel_id": string;
     [key: string]: unknown;
 }
 
@@ -1199,6 +1206,10 @@ export interface MessageCreatedEventPayload {
      */
     "can_register_question"?: boolean | undefined;
     /**
+     * Ветка обсуждения у исходного сообщения.
+     */
+    "reply_thread_id"?: string | null | undefined;
+    /**
      * Ветка вопроса в поддержке.
      */
     "support_thread_id"?: string | null | undefined;
@@ -1280,6 +1291,10 @@ export interface MessageDeletedEventPayload {
  */
 export interface MessageEdit {
     /**
+     * Версия сообщения перед возвратом.
+     */
+    "expected_edited_at"?: string | null | undefined;
+    /**
      * Новый набор блоков контента.
      */
     "contents": MessageContentModel[];
@@ -1311,6 +1326,10 @@ export interface MessageRead {
      * Оператор может принять этот вопрос из истории.
      */
     "can_register_question"?: boolean | undefined;
+    /**
+     * Ветка обсуждения у исходного сообщения.
+     */
+    "reply_thread_id"?: string | null | undefined;
     /**
      * Ветка вопроса в поддержке.
      */
@@ -1404,6 +1423,10 @@ export interface MessageUpdatedEventPayload {
      * Оператор может принять этот вопрос из истории.
      */
     "can_register_question"?: boolean | undefined;
+    /**
+     * Ветка обсуждения у исходного сообщения.
+     */
+    "reply_thread_id"?: string | null | undefined;
     /**
      * Ветка вопроса в поддержке.
      */
@@ -2405,6 +2428,7 @@ export interface SyncEventMap {
     "sync/calls/recordings_list_succeeded": PlatformCommandEventPayload,
     "sync/channel/created": ChannelRead,
     "sync/channel/member_added": SyncChannelMemberAddedPayload,
+    "sync/channel/notifications_updated": ChannelsNotificationSettingsUpdatePayload,
     "sync/channel/pins_changed": ChannelPinsChangedPayload,
     "sync/channel/read_updated": SyncChannelReadUpdatedPayload,
     "sync/channel/typing": SyncChannelTypingPayload,

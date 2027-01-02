@@ -2,7 +2,7 @@
  * flows-catalog-list — inline help in search toolbar (no external .catalog-help).
  */
 
-import { getPlatformBus } from '@platform/lib/events/index.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { fixture, html, expect } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { collectFactories } from '@platform/lib/events/factories/register.js';
@@ -22,6 +22,35 @@ describe('flows-catalog-list search toolbar', () => {
         const collected = collectFactories(CATALOG_FACTORIES);
         bootstrapTestBus({ slices: collected.slices, effects: [] });
     });
+
+    for (const mode of ['sidebar', 'picker']) {
+        it(`highlights changed and added agents only within the active company in ${mode}`, async () => {
+            const bus = getPlatformBus();
+            const selectCompany = (company_id: string) => bus.dispatch(CoreEvents.AUTH_USER_LOADED,
+                {user: {user_id: 'u1', name: 'Tester', company_id,
+                    raw: {user_id: 'u1', emails: ['tester@example.com']}}}, {source: 'system'});
+            selectCompany('one');
+            const el = await fixture<TestEl>(html`<flows-catalog-list mode=${mode}></flows-catalog-list>`);
+            const root = shadow(el);
+            const first = {flow_id: 'delivery', name: 'Delivery', version: 'v1', branches: {}};
+            const second = {...first, flow_id: 'stock', name: 'Stock'};
+            const marks = () => qsa(root, '[data-remote-change]').map(node => node.getAttribute('data-catalog-id'));
+            bus.dispatch('flows/flows/list_loaded', {items: [first, second], total: 2});
+            await el.updateComplete;
+            bus.dispatch('flows/flows/list_loaded', {items: [second, first], total: 2});
+            await el.updateComplete;
+            expect(marks()).to.deep.equal([]);
+            bus.dispatch('flows/flows/item_loaded', {item: {...first, version: 'v2', description: 'Updated'}});
+            await el.updateComplete;
+            expect(marks()).to.deep.equal(['delivery']);
+            bus.dispatch('flows/flows/item_loaded', {item: {...first, flow_id: 'new'}});
+            await el.updateComplete;
+            expect(marks()).to.deep.equal(['delivery', 'new']);
+            selectCompany('two');
+            await el.updateComplete;
+            expect(marks()).to.deep.equal([]);
+        });
+    }
 
     it('clears cards and the index only for an explicit access denial, then reloads', async () => {
         const el = await fixture<TestEl>(html`<flows-catalog-list mode="sidebar"></flows-catalog-list>`);

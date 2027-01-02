@@ -14,7 +14,7 @@ import { compactIconAction } from '@platform/lib/styles/shared/button.styles.js'
 import { toolbarAction } from '../styles/wiki-shared.styles.js';
 import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
 import { WIKI_COMMENT_EVENTS } from '../events/resources/page-extras.resource.js';
-import { changedValue, inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
+import { changeStyles, inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { html, css, nothing } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import type { PropertyValues } from 'lit';
@@ -99,6 +99,7 @@ export class WikiPagePanel extends PlatformElement {
     };
 
     static override styles = [
+        changeStyles,
         PlatformElement.styles,
         css`
             :host {
@@ -177,7 +178,6 @@ export class WikiPagePanel extends PlatformElement {
             }
 
             .comment[data-remote-change] {
-                ${changedValue}
                 padding-inline: var(--space-2);
             }
             .comment-resolved {
@@ -605,6 +605,7 @@ export class WikiPagePanel extends PlatformElement {
                 comment => JSON.stringify([comment.body_markdown, comment.resolved_at]));
         }
         return html`
+            ${this.changes.removalNotice(this.t('list_removed', null, 'platform'))}
             ${comments.length === 0
                 ? html`<div class="muted">${this.t('page.comments_empty')}</div>`
                 : comments.map((comment) => html`

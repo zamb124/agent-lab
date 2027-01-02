@@ -7,7 +7,6 @@ import pytest
 from httpx2 import AsyncClient
 from pydantic import ValidationError
 
-from apps.networkle.di import NetworkleDi
 from apps.flows.di import FlowsDi
 from apps.flows.realtime.operations import (
     graph_nodes_payload,
@@ -22,6 +21,7 @@ from apps.flows.src.runtime.agent_skill_runtime import (
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import LlmNode
 from apps.flows.src.services.assistant_template import build_assistant_flow
+from apps.flows.src.services.flow_skill_catalog import skill_operation
 from apps.flows.src.services.flow_validator import FlowValidator
 from apps.flows.src.services.platform_assistant_skills import (
     LARA_PLATFORM_SKILL_ROOTS,
@@ -29,12 +29,14 @@ from apps.flows.src.services.platform_assistant_skills import (
 )
 from apps.flows.src.services.tool_preview import build_tool_preview
 from apps.flows.src.tools.authz_gate import check_tool_permission, permission_groups
+from apps.flows.src.tools.programs import tool_template
 from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.flows.tools.files.files import delete_file
 from apps.flows.tools.flows.agent_skill_tools import load_agent_skill
 from apps.flows.tools.google_docs.google_docs import gdocs_share_document
 from apps.flows.tools.stock.stock_tools import stock_transfers_validate
+from apps.networkle.di import NetworkleDi
 from core.authz.ids import PLATFORM_ADMIN_GROUP
 from core.authz.models import AuthzObject
 from core.context import reset_context, set_context
@@ -94,6 +96,20 @@ def test_platform_skills_have_installable_dependencies_and_real_tools() -> None:
             assert {ref.tool_id for ref in skill.tool_refs} <= builtin, name
             installed.add(name)
         assert set(LARA_PLATFORM_SKILL_ROOTS) <= installed
+    finally:
+        reset_context(token)
+
+
+def test_skill_catalog_recognizes_exact_programs_without_trusting_their_names() -> None:
+    token = set_context(company_context("skills_template", "template"))
+    try:
+        for name, tool in builtin_tools().items():
+            ref = tool_template(tool)
+            assert skill_operation(ref) == name
+            if ref.code is not None:
+                assert skill_operation(ref.model_copy(update={"tool_id": "alias"})) == name
+                assert skill_operation(ref.model_copy(update={"code": ref.code + " "})) is None
+                assert skill_operation(ref.model_copy(update={"entrypoint": "different"})) is None
     finally:
         reset_context(token)
 

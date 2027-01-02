@@ -1,9 +1,12 @@
 import { html, nothing } from 'lit';
 import { isPlainRecord } from '../../events/payload.js';
 import { flowUIGlyph } from '../utils/glyph.js';
-import { flowUIField, flowUIText, flowUIToolTitle } from '../utils/text.js';
+import { flowUIField, flowUIFieldValue, flowUIText, flowUIToolTitle } from '../utils/text.js';
 import type { FlowUIClient } from '../runtime/flow-ui-client.js';
 import { keyed } from 'lit/directives/keyed.js';
+
+const formatFields = new Set(['content_mode', 'value_input_option', 'insert_data_option']);
+const layoutFields = new Set(['pdf_max_image_width_pt', 'docx_image_width_inches', 'docx_language']);
 
 const reviewHints = new Map([
     ['documents_permanent_delete', 'review_permanent'], ['networkle_merge_entities', 'review_merge_hint'],
@@ -23,6 +26,36 @@ function display(value: unknown, locale: string, names?: Record<string, unknown>
             ? display(item, locale, names) : flowUIField(locale, field) + ' · ' + display(item, locale, names, field)).join('\n') || '{}';
     }
     return String(value);
+}
+
+function reviewLabels(tool: string, fields: [string, unknown][], targets: Record<string, unknown>, locale: string) {
+    if (tool !== 'networkle_merge_entities' && tool !== 'tables_create' && tool !== 'tables_schema') return targets;
+    const labels = {...targets};
+    for (const [key, choices] of fields) {
+        if (tool !== 'networkle_merge_entities') {
+            if (key === 'scope' && typeof choices === 'string') labels[key] = flowUIFieldValue(locale, key, choices);
+            if (key === 'columns' && Array.isArray(choices)) {
+                const types: Record<string, string> = {};
+                for (const column of choices) {
+                    if (!isPlainRecord(column) || typeof column.column_type !== 'string') continue;
+                    types['column_type:' + column.column_type] = flowUIFieldValue(locale, 'column_type', column.column_type);
+                }
+                if (Object.keys(types).length) labels[key] = types;
+            }
+            continue;
+        }
+        if ((key !== 'scalar_choices' && key !== 'attribute_choices') || !isPlainRecord(choices)) continue;
+        const names: Record<string, string> = {};
+        for (const [field, side] of Object.entries(choices)) {
+            if (side !== 'source' && side !== 'survivor') continue;
+            const ref = side + '_entity_id';
+            const name = targets[ref];
+            names[field + ':' + side] = typeof name === 'string' && name.trim() && targets.source_entity_id !== targets.survivor_entity_id
+                ? name : flowUIField(locale, ref);
+        }
+        if (Object.keys(names).length) labels[key] = names;
+    }
+    return labels;
 }
 
 export function renderToolReview(client: FlowUIClient, locale: string) {
@@ -45,23 +78,29 @@ export function renderToolReview(client: FlowUIClient, locale: string) {
         <div class="review-body" tabindex="0">
             ${calls.map(({ arguments: args }, index) => {
                 const fields = args && isPlainRecord(args.fields) ? Object.entries(args.fields) : [];
-                const targets = isPlainRecord(args?.targets) ? args.targets : {};
+                const captions = isPlainRecord(args?.targets) ? args.targets : {};
+                const tool = String(args?.tool);
+                const targets = reviewLabels(tool, fields, captions, locale);
                 const named = (key: string) => isPlainRecord(targets[key]) || typeof targets[key] === 'string' && targets[key].trim() !== '';
+                const raw = fields.some(([key, value]) => key === 'content_mode' && value === 'raw');
                 const rank = (key: string) => named(key) ? -2
-                    : ['to_addresses', 'original_name', 'title', 'name'].includes(key) ? -1
+                    : raw && layoutFields.has(key) ? 2
+                    : ['to_addresses', 'original_name', 'title', 'name', 'start_index', 'range', 'ranges'].includes(key) ? -1
                     : ['preview_digest', 'idempotency_key'].includes(key) ? 2 : key.endsWith('_id') ? 1 : 0;
                 fields.sort(([left], [right]) => rank(left) - rank(right));
-                const tool = String(args?.tool);
                 const hint = reviewHints.get(tool);
                 const renderFields = (details: boolean) => html`<dl>${fields
                     .filter(([key, value]) => value != null && value !== '' && (named(key) || (rank(key) === 2) === details))
                     .map(([key, value]) => {
                         const target = named(key) && !details;
                         const names = targets[key];
+                        const sharingRole = key === 'role' && (tool === 'gdocs_share_document' || tool === 'sheets_share');
+                        const label = typeof value === 'string' && (formatFields.has(key) || tool.startsWith('work_item_') || sharingRole)
+                            ? flowUIFieldValue(locale, key, value) : display(value, locale);
                         return html`<dt>${flowUIField(locale, key)}</dt><dd>${details
                             ? html`<bdi>${display(value, locale)}</bdi>`
                             : target ? html`<mark data-target=${key}><bdi>${isPlainRecord(names) ? display(value, locale, names) : names}</bdi></mark>`
-                                : html`<mark>${display(value, locale)}</mark>`}</dd>`;
+                                : html`<mark>${label}</mark>`}</dd>`;
                     })}</dl>`;
                 return html`<div data-review=${tool}>
                     <strong role="status">${flowUIGlyph('info', 16)}${flowUIToolTitle(locale, tool)}</strong>

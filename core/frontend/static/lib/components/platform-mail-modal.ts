@@ -32,6 +32,8 @@ import { registerModalKind } from '../utils/modal-registry.js';
 import type { SelectController } from '../events/select-controller.js';
 import type { PlatformEvent } from '../events/contract.js';
 import { isPlainRecord } from '../events/payload.js';
+import { ChangedEntries } from '../platform-element/change-highlight.js';
+import { changeStyles } from '../styles/shared/records.styles.js';
 import type { MailMessageLike, MailThread } from '../utils/mail-threads.js';
 import {
     type MailState,
@@ -346,6 +348,7 @@ export class PlatformMailModal extends PlatformModal {
     declare _editingMailboxBindingId: string | null;
     declare _editDraft: MailEditDraft | null;
     declare _cidMaps: Record<string, Record<string, string>>;
+    private readonly threadChanges = new ChangedEntries(this);
     _mailSelect: SelectController<MailState>;
     _calendarSelect: SelectController<CalendarState>;
     _authSelect: SelectController<AuthState>;
@@ -1729,6 +1732,7 @@ export class PlatformMailModal extends PlatformModal {
                 }
             }
         `,
+        changeStyles,
     ];
 
     constructor() {
@@ -1886,6 +1890,9 @@ export class PlatformMailModal extends PlatformModal {
         super.updated(changed);
         if (this.open) {
             this._hydrateCidMaps();
+            this.threadChanges.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(
+                `[data-thread-id="${CSS.escape(id)}"]`,
+            ));
         }
     }
 
@@ -3749,6 +3756,7 @@ export class PlatformMailModal extends PlatformModal {
                                 return html`
                                     <button
                                         aria-current=${mail.folder === folder.name ? 'page' : nothing}
+                                        data-folder=${folder.name}
                                         class="folder-btn surface-action ${mail.folder === folder.name ? 'active' : ''} ${this._dragFolderIndex === index ? 'dragging' : ''}"
                                         type="button"
                                         draggable="true"
@@ -3882,6 +3890,14 @@ export class PlatformMailModal extends PlatformModal {
             ? this._folderLabel(currentFolder)
             : (mail.folder ? mail.folder : this.t('folder_inbox'));
         const threads = this._filteredThreads(mail);
+        if (!mail.loading && mail.activeMailboxBindingId && mail.folder) {
+            this.threadChanges.observe(
+                JSON.stringify([mail.activeMailboxBindingId, mail.folder, this._listQuery.trim()]),
+                threads, thread => thread.threadId, thread => JSON.stringify(thread.messages.map(
+                    message => [message.uid, message.unread, message.flagged, message.subject, message.snippet],
+                )),
+            );
+        }
         const unreadInList = threads.reduce((sum, thread) => sum + thread.unreadCount, 0);
         const listMeta = unreadInList > 0
             ? `${this.t(messagesCountKey(threads.length), { count: threads.length })} · ${this.t(unreadCountKey(unreadInList), { count: unreadInList })}`
@@ -3926,6 +3942,7 @@ export class PlatformMailModal extends PlatformModal {
                     />
                 </div>
                 <div class="mail-list-body">
+                    ${this.threadChanges.removalNotice(this.t('threads_left_list'))}
                     ${mail.needsSync && !mail.loading
                         ? html`<div class="empty">${this.t('needs_sync_hint')}</div>`
                         : nothing}
@@ -3964,7 +3981,8 @@ export class PlatformMailModal extends PlatformModal {
                         const previewItems = this._previewItemsForThread(thread, mail);
                         const count = previewItems.length;
                         return html`
-                            <div class="thread-row-wrap">
+                            <div class="thread-row-wrap" data-thread-id=${thread.threadId}
+                                ?data-remote-change=${this.threadChanges.has(thread.threadId)}>
                                 <div
                                     class="msg-row ${active ? 'active' : ''} ${unread ? 'unread' : ''}"
                                 >

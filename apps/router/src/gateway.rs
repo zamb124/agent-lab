@@ -69,7 +69,9 @@ impl Config {
         if env::var_os("ROUTER_CONTROL_URL").is_none()
             && env::var_os("ROUTER_CONTROL_TOKEN").is_none()
         {
-            if env::var_os("ROUTER_PUBLICATION_KEY").is_none() {
+            if env::var_os("ROUTER_PUBLICATION_KEY").is_none()
+                && env::var_os("ROUTER_INFERENCE_URL").is_none()
+            {
                 return Err("Missing Router admission authority".into());
             }
             return Ok(Self {
@@ -151,7 +153,7 @@ pub fn router(config: &Config, drain: &Drain) -> Result<Router, Box<dyn std::err
         recovery: recovery::Recovery::configured(config.control.is_some())?,
         control: config.control.clone(),
     });
-    if env::var_os("ROUTER_PUBLICATION_KEY").is_some()
+    if (config.control.is_none() || env::var_os("ROUTER_PUBLICATION_KEY").is_some())
         && (gateway.recovery.is_none() || gateway.identity.is_none())
     {
         return Err("Published invocation requires identity and receipt roles".into());
@@ -169,6 +171,7 @@ pub fn router(config: &Config, drain: &Drain) -> Result<Router, Box<dyn std::err
         .route("/ready", get(ready))
         .route("/ready/applications", get(control::ready_applications))
         .route("/ready/turns", get(control::ready_turns))
+        .route("/ready/local", get(control::ready_local))
         .route("/ready/inference", get(inference::ready))
         .route("/metrics", get(metrics))
         .route("/v1/models", get(models))
@@ -367,13 +370,14 @@ async fn dispatch(
     // receipt to an actual Free operation before we can use the local writer.
     let mut free = None;
     if g.control.is_some()
-        && !turn.as_ref().is_some_and(|t| {
-            g.identity
-                .as_ref()
-                .is_some_and(|reader| reader.published_turn(t))
-        })
+        && !g
+            .identity
+            .as_ref()
+            .is_some_and(identity::Identity::published_turn)
         && let (Some(provider), Some(store)) = (
-            turn.as_ref().and_then(permit::Turn::free_provider),
+            turn.as_ref()
+                .and_then(permit::Turn::free_provider)
+                .filter(|p| *p != "inference"),
             g.recovery.as_ref(),
         )
     {
@@ -425,15 +429,21 @@ async fn dispatch(
             receipt.direct = Some(grant);
         }
         let local_chat = admission.get("local").is_some() && call.get("inference_digest").is_some();
-        let bound = if let Some(plan) = expected {
-            plan.bind(admission, &shape, path, &mut data, &mut receipt)
-        } else if local_chat {
-            g.replica
-                .as_ref()
-                .and_then(|replica| replica.chat_route(turn.as_ref()?, &call, &admission))
-                .map(|route| (route, None))
-        } else {
-            Route::bind(admission, &shape, path, &mut data).map(|route| (route, None))
+        let bound = match expected {
+            Some(plan::Execution::Provider(plan)) => {
+                plan.bind(admission, &shape, path, &mut data, &mut receipt)
+            }
+            decision if local_chat => {
+                if let Some(plan::Execution::Replica(grant)) = decision {
+                    receipt.direct = Some(grant);
+                }
+                g.replica
+                    .as_ref()
+                    .and_then(|replica| replica.chat_route(turn.as_ref()?, &call, &admission))
+                    .map(|route| (route, None))
+            }
+            Some(plan::Execution::Replica(_)) => return Err(UNAVAILABLE),
+            None => Route::bind(admission, &shape, path, &mut data).map(|route| (route, None)),
         };
         let Some((route, backup)) = bound else {
             receipt.finish(Outcome::Rejected).await?;

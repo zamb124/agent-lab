@@ -9,10 +9,12 @@
  * stock-putaway-rules-page, stock-reorder-rules-page, stock-routes-page.
  */
 
-import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
+import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { readInstantMilliseconds } from '@platform/lib/utils/instant.js';
-import { html } from 'lit';
+import { html, nothing } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import type { FactoryNameOfKind } from '@platform/lib/events/factory-registry.js';
@@ -50,6 +52,7 @@ interface EntityConfig {
     titleKey: string;
     subtitleKey?: string;
     listOp?: FactoryNameOfKind<'async-op'>;
+    trackChanges?: boolean;
     listResource?: FactoryNameOfKind<'resource-collection'>;
     createOp?: FactoryNameOfKind<'async-op'>;
     updateOp?: FactoryNameOfKind<'async-op'>;
@@ -76,8 +79,11 @@ abstract class StockSettingsPageBase extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
+        changeStyles,
     ];
 
+    private changes?: ChangedEntries;
+    private readonly company = this.select(state => state.auth.activeCompanyId);
     protected abstract config: EntityConfig;
     protected _list!: OpController | null;
     private _createOp!: OpController | null;
@@ -91,6 +97,7 @@ abstract class StockSettingsPageBase extends PlatformPage {
     }
 
     protected init() {
+        if (this.config.trackChanges) this.changes = new ChangedEntries(this);
         this._list = this.config.listOp !== undefined ? this.useOp(this.config.listOp) : null;
         this._createOp = this.config.createOp !== undefined ? this.useOp(this.config.createOp) : null;
         this._updateOp = this.config.updateOp !== undefined ? this.useOp(this.config.updateOp) : null;
@@ -127,6 +134,7 @@ abstract class StockSettingsPageBase extends PlatformPage {
 
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
+        this.changes?.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`tr[data-id="${CSS.escape(id)}"]`));
         if (this.config.warehouseRequired !== true || this._warehouseId !== '') return;
         const first = this._warehouses.items.filter(isPlainRecord)[0];
         if (first === undefined || typeof first.warehouse_id !== 'string') return;
@@ -166,7 +174,7 @@ abstract class StockSettingsPageBase extends PlatformPage {
 
     protected _renderTable(columns: Column[], items: PlainRow[], hint = ''): TemplateResult {
         return html`
-            <div class="records-table-scroll">
+            <div class="records-table-scroll" aria-busy=${String(!!this._list?.busy)}>
                 ${items.length === 0
                     ? html`<platform-empty-state icon="layers" title=${this.t('settings.empty')} .hint=${hint}></platform-empty-state>`
                     : html`
@@ -174,7 +182,9 @@ abstract class StockSettingsPageBase extends PlatformPage {
                             ${columns.map((c) => html`<th class=${c.num === true ? 'num' : ''}>${c.labelKey !== '' ? this.t(c.labelKey) : ''}</th>`)}
                         </tr></thead><tbody>
                             ${items.map((row) => html`
-                                <tr class=${this.config.onRowClick !== undefined ? 'clickable' : ''}
+                                <tr data-id=${this.changes ? String(row[this.config.idField]) : nothing}
+                                    ?data-remote-change=${this.changes?.has(String(row[this.config.idField]))}
+                                    class=${this.config.onRowClick !== undefined ? 'clickable' : ''}
                                     @click=${() => this.config.onRowClick?.(row)}>
                                     ${columns.map((c) => html`<td
                                         class=${c.labelKey === '' ? 'record-controls' : c.num === true ? 'num' : ''}
@@ -221,6 +231,12 @@ abstract class StockSettingsPageBase extends PlatformPage {
 
     override render() {
         const items = this.items();
+        const list = this._list;
+        if (this.changes && list?.state.lastRequest && !list.busy && !list.error && list.lastResult) {
+            const scope = JSON.stringify([this.company.value, list.state.lastRequest.payload]);
+            this.changes.observe(scope, items, row => String(row[this.config.idField]),
+                row => JSON.stringify(this.config.columns.map(column => row[column.key])));
+        }
         const subtitle = this.config.subtitleKey === undefined ? '' : this.t(this.config.subtitleKey);
         return html`
             <div class="wrap">
@@ -1068,12 +1084,11 @@ export class StockDecisionsPage extends StockSettingsPageBase {
     protected config: EntityConfig = {
         titleKey: 'decisions.title',
         subtitleKey: 'decisions.subtitle',
-        listOp: 'stock/decisions_list',
+        listOp: 'stock/decisions_list', trackChanges: true,
         idField: 'decision_id', warehouseFilter: true, warehouseRequired: true,
         columns: [
-            { key: 'created_at', labelKey: 'decisions.created', render: (row) => txt(row, 'created_at').slice(0, 16).replace('T', ' ') },
-            { key: 'reflex_point', labelKey: 'decisions.point' },
-            { key: 'mode', labelKey: 'decisions.mode' },
+            { key: 'created_at', labelKey: 'decisions.created', render: (row) => formatPlatformDateTime(row.created_at, this.platformLocale) },
+            { key: 'mode', labelKey: 'decisions.mode', render: row => this.t(`settings.putaway_mode_${row.mode}`) },
             {
                 key: 'status', labelKey: 'decisions.status',
                 render: (row) => {
@@ -1147,8 +1162,7 @@ export class StockDecisionsPage extends StockSettingsPageBase {
                 <platform-button variant="primary" density="compact" data-apply
                     ?disabled=${this._applyOp?.busy === true}
                     @click=${() => {
-                        this._applyOp?.run({ move_id: row.move_id, location_id: this._applyChoice[id] ?? candidates[0] })
-                            .then(() => this.reload());
+                        void this._applyOp?.run({ move_id: row.move_id, location_id: this._applyChoice[id] ?? candidates[0] });
                     }}>
                     ${this.t('decisions.apply')}
                 </platform-button>

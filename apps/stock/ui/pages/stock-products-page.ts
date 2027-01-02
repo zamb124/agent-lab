@@ -9,6 +9,8 @@
 import { mutedBadge } from '@platform/lib/styles/shared/badge.styles.js';
 import { thumbnail } from '@platform/lib/styles/shared/thumbnail.styles.js';
 import { html, css, nothing } from 'lit';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -31,6 +33,7 @@ export class StockProductsPage extends PlatformPage {
     static override styles = [
         PlatformPage.styles,
         stockPageStyles,
+        changeStyles,
         css`
             tbody tr { cursor: pointer; }
             tbody tr.off td { opacity: 0.45; }
@@ -93,7 +96,16 @@ export class StockProductsPage extends PlatformPage {
             : html`<div class="pimg-ph"><platform-icon name="package" size="14"></platform-icon></div>`;
     }
 
+    private readonly changes = new ChangedEntries(this);
+    private readonly company = this.select(s => s.auth.activeCompanyId);
+
+    override updated() {
+        this.changes.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`tr[data-product-id="${CSS.escape(id)}"]`));
+    }
+
     override render() {
+        this.changes.observeList(String(this.company.value), this._products.state, 'product_id',
+            ['name', 'sku', 'barcodes', 'valuation_method', 'standard_price', 'tracking', 'is_archived', 'is_active']);
         const items = this._products.items;
         return html`
             <div class="wrap">
@@ -119,7 +131,7 @@ export class StockProductsPage extends PlatformPage {
                             </tr></thead>
                             <tbody>
                                 ${items.map((row) => html`
-                                    <tr class=${row.is_archived || row.is_active === false ? 'off' : ''}
+                                    <tr ?data-remote-change=${this.changes.has(String(row.product_id))} class=${row.is_archived || row.is_active === false ? 'off' : ''}
                                         data-product-id=${isPlainRecord(row) ? String(row.product_id ?? '') : ''}
                                         @click=${() => this._openEdit(row)}>
                                         <td class="record-controls">${this._productImage(row)}</td>

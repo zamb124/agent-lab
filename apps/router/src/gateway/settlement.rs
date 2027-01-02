@@ -16,7 +16,16 @@ pub(super) struct SettlementGrant {
 enum Terms {
     Byok,
     Free(String),
-    Managed { held: BigDecimal, tariff: Value },
+    Units {
+        origin: &'static str,
+        quantity: u64,
+        rate: BigDecimal,
+        held: BigDecimal,
+    },
+    Managed {
+        held: BigDecimal,
+        tariff: Value,
+    },
 }
 
 fn quote(usage: &Value, tariff: &Value) -> Option<BigDecimal> {
@@ -110,10 +119,48 @@ impl SettlementGrant {
                 return Err(UNAVAILABLE);
             }
             Terms::Free(provider.to_owned())
+        } else if tariff["source"] == "inference" {
+            let quantity = tariff["units"].as_u64().ok_or(UNAVAILABLE)?;
+            let rate = linnex_billing_core::amount(tariff["unit_rub"].as_str().ok_or(UNAVAILABLE)?)
+                .map_err(|_| UNAVAILABLE)?;
+            let byok = matches!(
+                tariff["resource"].as_str(),
+                Some("external:byok" | "cloud_ru:byok")
+            );
+            if !super::permit::unit_method(&self.endpoint)
+                || (byok && rate != 0)
+                || rate < 0
+                || linnex_billing_core::unit_charge(&rate, quantity) != held
+            {
+                return Err(UNAVAILABLE);
+            }
+            Terms::Units {
+                origin: if byok { "company" } else { "platform" },
+                quantity,
+                rate,
+                held,
+            }
         } else {
             Terms::Managed { held, tariff }
         };
         Ok(())
+    }
+
+    pub(super) fn replica(&self) -> bool {
+        matches!(&self.terms, Terms::Free(provider) if provider == "inference")
+    }
+
+    // A private replica reports tokens, never a provider bill. Make its pinned
+    // zero tariff explicit for the common receipt writer. Preserve unexpected
+    // charges for reconciliation and never infer zero for an external model.
+    pub(super) fn normalize_usage(&self, payload: &mut Value) {
+        if self.replica()
+            && let Some(usage) = payload.get_mut("usage").and_then(Value::as_object_mut)
+            && usage.get("prompt_tokens").is_some_and(Value::is_u64)
+            && usage.get("cost").is_none_or(Value::is_null)
+        {
+            usage.insert("cost".to_owned(), Value::from(0));
+        }
     }
 
     pub(super) fn binding(&self) -> String {
@@ -130,6 +177,11 @@ impl SettlementGrant {
                     return Err(UNAVAILABLE);
                 }
                 Evidence::ProviderPause(delay.as_u64().ok_or(UNAVAILABLE)?)
+            } else if let Some(units) = payload.get("inference_units") {
+                if !usage.is_null() || !matches!(self.terms, Terms::Units { .. }) {
+                    return Err(UNAVAILABLE);
+                }
+                Evidence::Units(units.as_u64().ok_or(UNAVAILABLE)?)
             } else if usage.is_null() {
                 Evidence::Missing
             } else if usage.get("prompt_tokens").is_some() {
@@ -146,6 +198,19 @@ impl SettlementGrant {
         let (origin, held, tariff) = match &self.terms {
             Terms::Byok => ("company", 0.into(), Tariff::Byok),
             Terms::Free(provider) => ("platform", 0.into(), Tariff::Free(provider)),
+            Terms::Units {
+                origin,
+                quantity,
+                rate,
+                held,
+            } => (
+                *origin,
+                held.clone(),
+                Tariff::Units {
+                    quantity: *quantity,
+                    rate: rate.clone(),
+                },
+            ),
             Terms::Managed { held, tariff } => (
                 "platform",
                 held.clone(),
@@ -192,6 +257,83 @@ mod tests {
             SettlementGrant::issue(&signer, "different", "chat/completions"),
         ] {
             assert_ne!(grant.binding(), foreign.binding());
+        }
+    }
+
+    #[test]
+    fn only_a_pinned_replica_can_supply_an_implicit_zero_price() {
+        let signer = Issuer::from_seed(&[7; 32]).unwrap();
+        let mut grant = SettlementGrant::issue(&signer, "id", "chat/completions");
+        for mut usage in [
+            json!({"prompt_tokens": 4}),
+            json!({"prompt_tokens": 4, "cost": null}),
+        ] {
+            let mut payload = json!({"outcome": "completed", "usage": usage});
+            grant.free("vendor");
+            grant.normalize_usage(&mut payload);
+            assert_eq!(payload["usage"], usage);
+            grant.free("inference");
+            grant.normalize_usage(&mut payload);
+            usage["cost"] = json!(0);
+            assert_eq!(payload["usage"], usage);
+            assert_eq!(grant.command(&payload).ok().unwrap().state, "settled");
+        }
+        for usage in [
+            Value::Null,
+            json!({}),
+            json!({"prompt_tokens": 4, "cost": 1}),
+        ] {
+            let mut payload = json!({"outcome":"completed","usage":usage});
+            grant.normalize_usage(&mut payload);
+            assert_eq!(payload["usage"], usage);
+        }
+    }
+
+    #[test]
+    fn retrieval_replay_requires_the_original_unit_count_and_zero_price() {
+        let signer = Issuer::from_seed(&[7; 32]).unwrap();
+        let mut grant = SettlementGrant::issue(&signer, "id", "rerank");
+        for (rate, held) in [("0.1", "0"), ("0", "1")] {
+            assert!(
+                grant
+                    .priced(
+                        &json!({"held":held,
+                "tariff":{"source":"inference","units":7,"unit_rub":rate}})
+                        .to_string()
+                    )
+                    .is_err()
+            );
+        }
+        let price = r#"{"held":"0","tariff":{"source":"inference","units":7,"unit_rub":"0"}}"#;
+        assert!(grant.priced(price).is_ok());
+        let mut other = SettlementGrant::issue(&signer, "id", "chat/completions");
+        assert!(other.priced(price).is_err());
+        for (units, state) in [(7, "settled"), (8, "reconciliation"), (0, "reconciliation")] {
+            let payload = json!({"outcome":"completed","usage":null,"inference_units":units});
+            let cmd = grant.command(&payload).ok().unwrap();
+            assert!(cmd.charge.is_none());
+            assert_eq!(cmd.state, state);
+            assert!(other.command(&payload).is_err());
+        }
+    }
+
+    #[test]
+    fn speech_cannot_exceed_or_reprice_the_signed_units() {
+        let signer = Issuer::from_seed(&[7; 32]).unwrap();
+        let mut grant = SettlementGrant::issue(&signer, "id", "audio/speech");
+        let mut price =
+            json!({"held":"0.4","tariff":{"source":"inference","units":3,"unit_rub":"0.1"}});
+        assert!(grant.priced(&price.to_string()).is_err());
+        price["held"] = json!("0.30");
+        assert!(grant.priced(&price.to_string()).is_ok());
+        let mut payload = json!({"outcome":"completed","usage":null,"inference_units":3});
+        let cmd = grant.command(&payload).ok().unwrap();
+        assert_eq!(cmd.charge.as_deref(), Some("0.3"));
+        for incorrect in [2, 4] {
+            payload["inference_units"] = json!(incorrect);
+            let mismatch = grant.command(&payload).ok().unwrap();
+            assert!(mismatch.charge.is_none());
+            assert_eq!(mismatch.state, "reconciliation");
         }
     }
 

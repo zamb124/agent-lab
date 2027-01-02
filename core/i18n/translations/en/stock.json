@@ -569,9 +569,8 @@
   },
   "decisions": {
     "title": "Putaway decisions",
-    "subtitle": "Reflex location choices journal — confirm suggested bins",
+    "subtitle": "Review selected bins or confirm a suggested location.",
     "created": "Created",
-    "point": "Point",
     "mode": "Mode",
     "status": "Status",
     "status_suggested": "Suggested",

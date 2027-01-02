@@ -165,6 +165,14 @@
 {{- end }}
 - name: SERVER__ROUTER_SERVICE_URL
   value: http://router:8030
+{{- if eq .Values.router.turns "dedicated" }}
+- name: SERVER__ROUTER_TURNS_URL
+  value: http://router-turns:8030
+{{- end }}
+{{- if eq .Values.router.local "dedicated" }}
+- name: SERVER__ROUTER_LOCAL_URL
+  value: http://router-local:8030
+{{- end }}
 - name: SERVER__PLATFORM_PUBLIC_BASE_URL
   value: https://{{ required "publicBaseHost is required" .Values.publicBaseHost }}
 - name: AUTH__JWT_SECRET_KEY
@@ -877,7 +885,11 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
 {{- $epoch := required "router.catalogGeneration is required" .Values.router.catalogGeneration -}}
 {{- $publisher := include "agentlab.secretRevision" (list . "frontend") -}}
 {{- $reader := include "agentlab.secretRevision" (list . "router") -}}
-{{- list .Release.Namespace .Release.Name (include "agentlab.imageTag" .) $epoch $publisher $reader .Values.router.publicationSecretName | toJson | sha256sum -}}
+{{- $inputs := list .Release.Namespace .Release.Name (include "agentlab.imageTag" .) $epoch $publisher $reader .Values.router.publicationSecretName -}}
+{{- with .Values.router.grantsSecretName -}}
+{{- $inputs = append $inputs . -}}
+{{- end -}}
+{{- $inputs | toJson | sha256sum -}}
 {{- end -}}
 
 {{- define "agentlab.routerPublication" -}}
@@ -894,7 +906,21 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
 {{- if .Values.router.applicationOnly }}
 {{- fail "Replace router.applicationOnly with router.dedicatedApplications and use the router-applications Service" }}
 {{- end }}
-{{- if and .Values.router.dedicatedApplications (not .Values.router.publicationSecretName) }}
-{{- fail "Application-only Router requires a publication secret" }}
+{{- range $pool := list "turns" "local" }}
+{{- if not (has (index $.Values.router $pool) (list "shared" "standby" "dedicated")) }}
+{{- fail (printf "router.%s must be shared, standby or dedicated" $pool) }}
+{{- end }}
+{{- end }}
+{{- if .Values.router.retireShared }}
+{{- if not (and .Values.router.dedicatedApplications (eq .Values.router.turns "dedicated") (or (not .Values.inference.enabled) (eq .Values.router.local "dedicated"))) }}
+{{- fail "Retiring the common Router requires dedicated readers for applications, signed turns and any enabled local models" }}
+{{- end }}
+{{- end }}
+{{- $local := ne .Values.router.local "shared" }}
+{{- if and $local (not .Values.inference.enabled) }}
+{{- fail "Local Router requires Inference" }}
+{{- end }}
+{{- if and (or $local .Values.router.dedicatedApplications (ne .Values.router.turns "shared")) (not .Values.router.publicationSecretName) }}
+{{- fail "Standalone Router requires a publication secret" }}
 {{- end }}
 {{- end }}

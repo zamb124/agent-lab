@@ -19,6 +19,7 @@ from typing import Iterable, cast
 
 import yaml
 
+from scripts.gates.ai.router_calls import turn_error
 from scripts.gates.kit import REPO_ROOT
 
 PYTHON_STRICT_PATHS: tuple[str, ...] = (
@@ -512,20 +513,8 @@ def state_roundtrip_violations(path: Path, tree: ast.Module) -> Iterable[Violati
 def router_turn_violations(path: Path, tree: ast.Module) -> Iterable[Violation]:
     """Catch missing explicit Router context at Flows chat and streaming call sites."""
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
-            continue
-        if node.func.attr not in {"chat", "stream"}:
-            continue
-        match node.func.value:
-            case ast.Name(id="llm" | "llm_client") | ast.Attribute(attr="llm" | "llm_client"):
-                pass
-            case ast.Call(func=ast.Attribute(attr="client_from_ai_model" | "client_from_call_config")):
-                pass
-            case _:
-                continue
-        turn = next((kw.value for kw in node.keywords if kw.arg == "flow_turn"), None)
-        if turn is None or isinstance(turn, ast.Constant):
-            yield Violation(path, node.lineno, "Передайте подписанный ход Router через flow_turn.")
+        if isinstance(node, ast.Call) and (issue := turn_error(node)):
+            yield Violation(path, node.lineno, issue)
 
 
 def _scan_flow_dispatch() -> Iterable[Violation]:

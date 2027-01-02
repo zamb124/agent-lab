@@ -9,7 +9,10 @@ use std::sync::LazyLock;
 
 fn basename(title: &str) -> String {
     static UNSAFE: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"[^a-zA-Z0-9._ -]+").unwrap());
+        LazyLock::new(|| regex::Regex::new(r"[^\p{L}\p{N}._ -]+").unwrap());
+    if title.contains(['/', '\\']) {
+        return "visualization".into();
+    }
     let name = UNSAFE.replace_all(title.trim(), "_");
     let base = name.trim_matches([' ', '.', '_']);
     let base = if base.to_ascii_lowercase().ends_with(".viz") {
@@ -20,7 +23,11 @@ fn basename(title: &str) -> String {
     if base.is_empty() {
         "visualization".into()
     } else {
-        base.into()
+        let mut end = base.len().min(220);
+        while !base.is_char_boundary(end) {
+            end -= 1;
+        }
+        base[..end].trim_end().into()
     }
 }
 
@@ -119,11 +126,16 @@ impl Gateway {
                     json!({"original_name":name,"content":content,"content_mode":"raw"}),
                 )
             } else {
+                let generated = doc["title"]
+                    .as_str()
+                    .map(|title| format!("{}.viz", basename(title)));
                 patch(&mut doc, &args);
                 let title = field(&doc, "title")?;
                 let original = if id == "update_viz" {
                     result["previous_file_id"] = file["file_id"].take();
-                    file["original_name"].as_str()
+                    file["original_name"]
+                        .as_str()
+                        .filter(|name| Some(*name) != generated.as_deref())
                 } else {
                     args["original_name"].as_str()
                 };
@@ -187,5 +199,7 @@ mod tests {
         assert_eq!(doc["spec"], json!({"source":"new"}));
         assert_eq!(basename("../.имя"), "visualization");
         assert_eq!(basename(" diagram.VIZ "), "diagram");
+        assert_eq!(basename(" Заказ и оплата "), "Заказ и оплата");
+        assert!(basename(&"Данные".repeat(90)).len() <= 220);
     }
 }

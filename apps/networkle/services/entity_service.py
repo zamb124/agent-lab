@@ -37,6 +37,7 @@ from apps.networkle.events import (
     NETWORKLE_ENTITY_CREATED,
     NETWORKLE_ENTITY_DELETED,
     NETWORKLE_ENTITY_UPDATED,
+    publish_catalog_changed,
     publish_networkle_entity_event,
 )
 from apps.networkle.models.access_request import AccessRequest
@@ -1647,6 +1648,7 @@ class EntityService:
         out = await NetworkleEntity.get(survivor_id)
         if out is None:
             raise ValueError("Survivor entity not found after merge")
+        await publish_catalog_changed(company_id, "entities")
         return (out, source_id)
 
     async def update_entity(

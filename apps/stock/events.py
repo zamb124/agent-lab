@@ -13,14 +13,17 @@ from __future__ import annotations
 
 from apps.stock.models.events import (
     STOCK_CONTAINER_MOVED,
+    STOCK_DECISION_CHANGED,
     STOCK_MOVE_DONE,
     STOCK_MOVE_LINE_ASSIGNED,
     STOCK_MOVE_LINE_EXCEPTION,
     STOCK_QUANT_CHANGED,
+    STOCK_TRANSFER_CHANGED,
     STOCK_TRANSFER_DONE,
     STOCK_VALUATION_CHANGED,
     STOCK_WAVE_RELEASED,
     StockContainerMovedPayload,
+    StockJournalChangedPayload,
     StockMoveDonePayload,
     StockMoveLineAssignedPayload,
     StockMoveLineExceptionPayload,
@@ -36,6 +39,16 @@ register_platform_event(
     STOCK_MOVE_DONE,
     StockMoveDonePayload,
     description="Движение склада завершено (done): quant и слои оценки записаны.",
+)
+register_platform_event(
+    STOCK_DECISION_CHANGED,
+    StockJournalChangedPayload,
+    description="Обновить журнал решений о размещении.",
+)
+register_platform_event(
+    STOCK_TRANSFER_CHANGED,
+    StockJournalChangedPayload,
+    description="Обновить журнал складских документов после изменения накладной.",
 )
 register_platform_event(
     STOCK_TRANSFER_DONE,
@@ -77,11 +90,14 @@ __all__ = [
     "STOCK_CONTAINER_MOVED",
     "STOCK_MOVE_DONE",
     "STOCK_QUANT_CHANGED",
+    "STOCK_DECISION_CHANGED",
+    "STOCK_TRANSFER_CHANGED",
     "STOCK_TRANSFER_DONE",
     "STOCK_VALUATION_CHANGED",
     "StockContainerMovedPayload",
     "StockMoveDonePayload",
     "StockQuantChangedPayload",
+    "StockJournalChangedPayload",
     "StockTransferDonePayload",
     "StockValuationChangedPayload",
     "company_event",

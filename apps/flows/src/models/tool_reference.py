@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from enum import Enum
 from typing import ClassVar, Literal, Protocol, Self, override
 
@@ -260,11 +260,18 @@ class ToolReference(CompanyScopedModel):
         _ = self.require_mcp_contract()
         return self
 
+    _storage_fields: ClassVar[frozenset[str]] = frozenset({"program_id", "company_id", "tool_row_id"})
+
+    @classmethod
+    def local_fields(cls, item: JsonObject) -> JsonObject:
+        """Drop storage identities at a program boundary, preserving user data inside params and schemas."""
+        return {key: value for key, value in item.items() if key not in cls._storage_fields}
+
     def document(self) -> JsonObject:
         """A local value has neither the library's row identity nor its publication."""
         return require_json_object(
             self.model_dump(
-                mode="json", exclude={"company_id", "tool_row_id", "program_id"} | (set() if self.tools else {"tools"}),
+                mode="json", exclude=set(self._storage_fields) | (set() if self.tools else {"tools"}),
                 exclude_none=True
             ), "tool",
         )
@@ -280,41 +287,51 @@ class ToolReference(CompanyScopedModel):
             raise ValueError(f"Empty tool program {self.tool_id!r}")
         return doc
 
+    @staticmethod
+    def selection_id(item: JsonValue) -> str | None:
+        """Only a selection without source may read the catalog. An edit never falls back to it."""
+        if isinstance(item, str):
+            return item
+        if not isinstance(item, dict) or item.get("node_type") not in (None, "code"):
+            return None
+        if item.get("prompt") or item.get("code_mode") == CodeMode.MCP_TOOL.value:
+            return None
+        name = item.get("tool_id")
+        source = item.get("code")
+        if source is not None:
+            if not isinstance(source, str) or not source.strip():
+                raise ValueError(f"Tool {name!r} has an empty program")
+            return None
+        return name if isinstance(name, str) and name else None
+
     @classmethod
-    async def embed_selections(cls, items: list[JsonValue]) -> set[str]:
+    def selections(cls, entries: list[JsonValue]) -> Iterator[tuple[list[JsonValue], int, str]]:
+        """Visit dependencies before their parent so overrides include the resolved children."""
+        for index, entry in enumerate(entries):
+            if isinstance(entry, dict) and isinstance(children := entry.get("tools"), list):
+                yield from cls.selections(children)
+            if (name := cls.selection_id(entry)) is not None:
+                yield entries, index, name
+
+    @classmethod
+    async def embed_selections(cls, *groups: list[JsonValue]) -> set[str]:
         """Embed missing selections, returning the exact set of library reads for authorization."""
-        pending: list[tuple[list[JsonValue], int, str, JsonObject]] = []
-
-        def collect(entries: list[JsonValue]) -> None:
-            for index, entry in enumerate(entries):
-                if isinstance(entry, str):
-                    pending.append((entries, index, entry, {}))
-                elif isinstance(entry, dict):
-                    children = entry.get("tools")
-                    if isinstance(children, list):
-                        collect(children)
-                    name = entry.get("tool_id")
-                    if (
-                        isinstance(name, str) and entry.get("code") is None
-                        and entry.get("node_type") in (None, "code") and not entry.get("prompt")
-                        and entry.get("code_mode") != CodeMode.MCP_TOOL.value
-                    ):
-                        pending.append((entries, index, name, entry))
-
-        collect(items)
+        pending = [item for entries in groups for item in cls.selections(entries)]
         if not pending:
             return set()
-        selected = await _library.select_tools({name for _, _, name, _ in pending})
-        for container, index, name, overrides in pending:
-            if name not in selected:
-                raise ValueError(f"Unknown tool selection {name!r}")
-            container[index] = selected[name].with_overrides(overrides)
+        names = {name for _, _, name in pending}
+        selected = await _library.select_tools(names)
+        if missing := names.difference(selected):
+            raise ValueError(f"Unknown tool selection {min(missing)!r}")
+        for container, index, name in pending:
+            entry = container[index]
+            container[index] = selected[name].with_overrides(entry if isinstance(entry, dict) else {})
         return set(selected)
 
     def with_overrides(self, overrides: JsonObject) -> JsonObject:
         doc = self.document()
         for key, value in overrides.items():
-            if value is not None and key not in {"program_id", "company_id", "tool_row_id"}:
+            if value is not None and key not in self._storage_fields:
                 doc[key] = copy.deepcopy(value)
         return doc
 
@@ -387,11 +404,15 @@ class ToolReference(CompanyScopedModel):
         mcp: ToolIndexMcpFilter,
         exclude_tool_ids: Collection[str] | None,
     ):
-        query = cls.objects.filter(_mcp_tools() | Q(code__isnull=False))
-        if mcp == "only":
-            query = query.filter(_mcp_tools())
-        elif mcp == "exclude":
-            query = query.filter(~_mcp_tools())
+        external = Q(code_mode=CodeMode.MCP_TOOL)
+        program = Q(code_mode=CodeMode.INLINE_CODE) & Q(code__isnull=False) & ~Q(code="")
+        match mcp:
+            case "only":
+                query = cls.objects.filter(external)
+            case "exclude":
+                query = cls.objects.filter(program)
+            case "all":
+                query = cls.objects.filter(external | program)
         if exclude_tool_ids:
             query = query.exclude(tool_id__in=list(exclude_tool_ids))
         return query.order_by("tool_id")
@@ -404,35 +425,9 @@ class ToolReference(CompanyScopedModel):
         exclude_tool_ids: Collection[str] | None = None,
     ) -> list[ToolListIndexItem]:
         """Элементы индекса tools, ORDER BY tool_id ASC. Предела нет. mcp=all и пустой exclude_tool_ids не фильтруют."""
-        rows = await cls._indexed(mcp=mcp, exclude_tool_ids=exclude_tool_ids).all()
-        return [
-            ToolListIndexItem(
-                tool_id=row.tool_id,
-                title=row.title,
-                description=row.description,
-                tags=list(row.tags),
-                code_mode=row.code_mode,
-                mcp_server_id=row.mcp_server_id,
-            )
-            for row in rows
-        ]
-
-    @classmethod
-    async def count_index(
-        cls,
-        *,
-        mcp: ToolIndexMcpFilter = "all",
-        exclude_tool_ids: Collection[str] | None = None,
-    ) -> int:
-        return await cls._indexed(mcp=mcp, exclude_tool_ids=exclude_tool_ids).count()
-
-
-def _mcp_tools():
-    return (
-        Q(code_mode=CodeMode.MCP_TOOL)
-        | Q(tool_id__startswith="mcp:")
-        | (Q(mcp_server_id__isnull=False) & ~Q(mcp_server_id=""))
-    )
+        query = cls._indexed(mcp=mcp, exclude_tool_ids=exclude_tool_ids)
+        rows = await query.values(*ToolListIndexItem.model_fields).all()
+        return [ToolListIndexItem.model_validate(row) for row in rows]
 
 
 class ToolListIndexItem(StrictBaseModel):
@@ -443,23 +438,6 @@ class ToolListIndexItem(StrictBaseModel):
     tool_id: str
     title: str | None = None
     description: str | None = None
-    tags: list[str] = Field(default_factory=list)
-    code_mode: CodeMode = CodeMode.INLINE_CODE
-    mcp_server_id: str | None = None
-
-    @field_validator("tags", mode="before")
-    @classmethod
-    def tags_none_to_list(cls, value: JsonValue) -> JsonValue:
-        if value is None:
-            return []
-        return value
-
-    @field_validator("code_mode", mode="before")
-    @classmethod
-    def code_mode_none_to_inline(cls, value: JsonValue) -> JsonValue | CodeMode:
-        if value is None or value == "":
-            return CodeMode.INLINE_CODE
-        return value
 
 
 class PickerCategory(str, Enum):

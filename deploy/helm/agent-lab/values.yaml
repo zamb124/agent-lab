@@ -940,8 +940,16 @@ router:
   identitySecretName: ""
   # Shared only by the catalog publisher and Router. Empty keeps the control path.
   publicationSecretName: ""
-  # Separate ClusterIP for two readers. Internal Flows and Inference keep the mixed Router.
+  # Immutable revision of named routes and guest delegates. Only the publisher reads these three lists.
+  grantsSecretName: ""
+  # Independent readers for application keys and signed external requests.
   dedicatedApplications: false
+  # Only after all active pools have been switched. Requires router-offer-key in the publication Secret.
+  retireShared: false
+  # shared uses the common Router, standby only deploys readers, dedicated also switches callers.
+  turns: shared
+  # Local model readers do not receive provider credentials or the publication key.
+  local: shared
   # Bump when replacing external secrets or changing grants without a new image.
   catalogGeneration: "1"
   repository: linnex.cr.cloud.ru/agent-lab-router

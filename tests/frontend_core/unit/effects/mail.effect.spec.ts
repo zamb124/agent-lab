@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createMailEffect, resetMailAutoSyncCooldownForTests } from '@platform/lib/events/effects/mail.effect.js';
-import { MAIL_EVENTS } from '@platform/lib/events/reducers/mail.js';
+import { MAIL_EVENTS, initialMailState, mailReducer } from '@platform/lib/events/reducers/mail.js';
 import { installFetchMock } from '../../helpers/mock-fetch.js';
 import { buildCtx, type DispatchedRecord } from '../../helpers/bus-fixtures.js';
 import { dig, prop } from '../../helpers/prop.js';
@@ -294,6 +294,30 @@ describe('mailEffect', () => {
             buildCtx(() => ({ mail: {} }), dispatched),
         );
         expect(dig(dispatched.find((d) => d.type === MAIL_EVENTS.HEALTHCHECK_COMPLETED), 'payload', 'health', 'imap_ok')).toBe(true);
+    });
+
+    it('invalidates only the open folder and keeps the active query', async () => {
+        const dispatched: DispatchedRecord[] = [];
+        const folder = { mailbox_binding_id: 'b1', folder: 'INBOX' };
+        const change = { mailbox_binding_id: 'b1', folders: ['INBOX'] };
+        const stack = [{ kind: 'platform.mail', closing: false }];
+        let mail = mailReducer({ ...initialMailState, activeMailboxBindingId: 'b1', folder: 'INBOX' },
+            ev(MAIL_EVENTS.MESSAGES_SEARCH_REQUESTED, { ...folder, q: '  invoice ' }));
+        const ctx = buildCtx(() => ({ mail, modals: { stack } }), dispatched);
+        const effect = createMailEffect({ baseUrl: '/svc' });
+        await effect(ev(MAIL_EVENTS.FOLDERS_CHANGED, { ...change, folders: ['Sent'] }), ctx);
+        await effect(ev(MAIL_EVENTS.FOLDERS_CHANGED, { ...change, mailbox_binding_id: 'b2' }), ctx);
+        expect(dispatched).toEqual([]);
+        await effect(ev(MAIL_EVENTS.FOLDERS_CHANGED, change), ctx);
+        expect(dispatched).toMatchObject([{ type: MAIL_EVENTS.MESSAGES_SEARCH_REQUESTED, payload: { ...folder, q: 'invoice' } }]);
+        mail = mailReducer(mail, ev(MAIL_EVENTS.MESSAGES_LOAD_REQUESTED, folder));
+        await effect(ev(MAIL_EVENTS.FOLDERS_CHANGED, change), ctx);
+        expect(dispatched[1]).toMatchObject({ type: MAIL_EVENTS.MESSAGES_LOAD_REQUESTED, payload: folder });
+        stack[0]!.closing = true;
+        await effect(ev(MAIL_EVENTS.FOLDERS_CHANGED, change), ctx);
+        stack.pop();
+        await effect(ev(MAIL_EVENTS.FOLDERS_CHANGED, change), ctx);
+        expect(dispatched).toHaveLength(2);
     });
 
     it('notify/mail/mail_new_message_received reloads list without IMAP folders', async () => {

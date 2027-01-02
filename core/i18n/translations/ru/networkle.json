@@ -272,6 +272,7 @@
     "reset": "Сбросить фильтры"
   },
   "neighbor_row": {
+    "journal": "Журнал ассистента · {{count}}",
     "link_confidence": "Уверенность в связи — {{percent}}%",
     "semantic_match": "Соответствие поиску — {{percent}}%",
     "outgoing_from_object": "Исходящая →",

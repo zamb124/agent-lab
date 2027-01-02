@@ -1,8 +1,9 @@
 """Match each visible action to its own persisted result in the current Lara turn."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 import pytest
 from playwright.async_api import Page, expect
@@ -147,6 +148,33 @@ class LaraChat:
     before_accept: Callable[[str], Awaitable[None]] | None = None
     targets: dict[str, dict[str, str | tuple[str, ...]]] = field(default_factory=dict)
 
+    def record_cycle(self, tool: str, changed: str, returned: str, reopened: str) -> None:
+        """Attach the verified object views to this test, separately from chat decisions."""
+        assert len({changed, returned, reopened}) == 3
+        for stage, stem in (("highlight", changed), ("undo", returned), ("reopened", reopened)):
+            assert (self.folder / f"{stem}.png").is_file(), (tool, stage, stem)
+            observe(self.request, stage, tool, stem)
+
+    async def check_session_file(self, file_id: str, step: str) -> None:
+        panel = self.page.locator(self.selector).locator("flow-ui-files-panel")
+        trigger = panel.locator("button.trigger")
+        await expect(trigger).to_have_attribute("data-remote-change", "", timeout=10_000)
+        await trigger.click()
+        row = panel.locator(f'button.file-row[data-file-id="{file_id}"]')
+        await expect(row).to_have_attribute("data-remote-change", "")
+        await expect(row).not_to_have_css("box-shadow", "none")
+        await expect(row).to_be_in_viewport()
+        await expect(panel.locator(".file-row[data-remote-change]")).to_have_count(1)
+        tray = await panel.locator(".tray").bounding_box()
+        host = await self.page.locator(self.selector).bounding_box()
+        assert tray and host and tray["x"] >= host["x"] - 1
+        assert tray["x"] + tray["width"] <= host["x"] + host["width"] + 1
+        _ = await self.page.locator(self.selector).screenshot(
+            path=self.folder / f"graph-files-{step}.png", animations="disabled",
+        )
+        await trigger.press("Escape")
+        await expect(panel.locator(".tray")).to_have_count(0)
+
     async def decline(
         self, skills: tuple[str, ...], prompt: str, commands: dict[str, JsonObject], names: list[str],
     ) -> None:
@@ -229,3 +257,21 @@ async def colleague(frontend_di: FrontendDi, unique_id: str) -> str:
         frontend_di, unique_id=f"{unique_id}-reader", company_id=ui_e2e_company_id(), roles=["member"],
     )
     return member.user_id
+
+
+async def journal_today(page: Page) -> str:
+    """Match the journal's calendar day even when the server is still on yesterday in UTC."""
+    return cast(str, await page.evaluate("() => new Date().toLocaleDateString('sv-SE')"))
+
+
+@pytest.fixture
+async def open_journal(chat: LaraChat, networkle_ui: AppUI) -> AsyncIterator[Page]:
+    page = await chat.page.context.new_page()
+    try:
+        _ = await page.goto(f"{networkle_ui.origin}/networkle/notes", wait_until="domcontentloaded")
+        await expect(page.locator("networkle-daily-notes-page .cards-scroll")).to_have_attribute(
+            "aria-busy", "false", timeout=30_000,
+        )
+        yield page
+    finally:
+        await page.close()

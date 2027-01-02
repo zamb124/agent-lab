@@ -31,7 +31,9 @@ export const workQueuesResource = createResourceCollection<WorkQueue>({
             const queues = workQueuesResource.selectors.slice(state);
             return !queues.loading && !queues.refreshing && reloadLastList(ctx, workQueuesResource);
         }
-        return isPlatformEventType(event, 'worktracker/work_queue/access_changed') && reloadLastList(ctx, workQueuesResource);
+        return (isPlatformEventType(event, 'worktracker/work_queue/access_changed')
+            || (isPlatformEventType(event, 'worktracker/catalog/changed') && event.payload.collection === 'work_queues'))
+            && reloadLastList(ctx, workQueuesResource);
     },
     toastKeys: {
         create: 'worktracker:toast.queue_created',

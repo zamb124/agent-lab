@@ -50,6 +50,7 @@ from tests.ui.e2e.office_e2e_helpers import (
     office_e2e_select_nav_view,
     office_e2e_set_view_mode,
 )
+from tests.ui.e2e.platform_menu import open_user_menu
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_api_add_channel_member,
     sync_api_create_group_channel,
@@ -59,11 +60,12 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_activate_namespace_for_next_load,
     sync_e2e_open,
     sync_sidebar_channel_nav,
+    sync_sidebar_channel_row,
 )
 from tests.ui.e2e.wiki_e2e_helpers import wiki_e2e_open_page
-from tests.ui.e2e.worktracker_e2e_helpers import worktracker_open_task_page
+from tests.ui.e2e.worktracker_e2e_helpers import worktracker_open, worktracker_open_task_page
 from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_owner_user_id
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_wait_ws_open
 from tests.ui.personas import UiTestUser
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(240),
@@ -184,6 +186,76 @@ async def test_lara_permissions(chat: LaraChat, colleague: str, wiki_client_http
     assert "Регламент" in str(restored["wiki_get_markdown"]["markdown"])
 
 
+async def test_lara_board_catalog(chat: LaraChat, unique_id: str, worktracker_ui: AppUI) -> None:
+    await _catalog_journey(chat, unique_id, worktracker_ui, board=True)
+
+
+async def test_lara_queue_catalog(chat: LaraChat, unique_id: str, worktracker_ui: AppUI) -> None:
+    await _catalog_journey(chat, unique_id, worktracker_ui, board=False)
+
+
+async def _catalog_journey(chat: LaraChat, unique_id: str, ui: AppUI, *, board: bool) -> None:
+    kind = "board" if board else "queue"
+    subject = "доску" if board else "очередь"
+    skills = ("worktracker-platform", "work-boards" if board else "work-queues", "work-tracking")
+    path = "/worktracker/board" if board else "/worktracker/queues"
+    create, update = f"work_{kind}_create", f"work_{kind}_update"
+    key = "board_id" if board else "work_queue_id"
+    initial, renamed = f"Отгрузки {unique_id}", f"Логистика {unique_id}"
+    row = "worktracker-board-picker .item[data-entry]" if board else ".queue-row"
+    viewer = await chat.page.context.new_page()
+    saved = await chat.page.context.new_page()
+
+    async def open_list(page: Page) -> None:
+        await worktracker_open(page, ui, path)
+        if board:
+            await page.locator("worktracker-board-picker .trigger").click()
+            await expect(page.locator("worktracker-board-picker .menu")).to_be_visible()
+        else:
+            await expect(page.locator(".queue-list, platform-empty-state[icon=layers]").first).to_be_visible()
+
+    async def verify(step: str, name: str) -> None:
+        current = viewer.locator(row).filter(has_text=name)
+        await expect(current).to_be_visible(timeout=12_000)
+        await expect(current).to_have_attribute("data-remote-change", "")
+        await expect(current).to_be_in_viewport()
+        await expect(current).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        stem = f"graph-catalog-{kind}-{step}"
+        _ = await viewer.screenshot(path=chat.folder / f"{stem}.png", animations="disabled")
+        await open_list(saved)
+        restored = saved.locator(row).filter(has_text=name)
+        await expect(restored).to_be_visible()
+        await restored.scroll_into_view_if_needed()
+        await expect(saved.locator(f"{row}[data-remote-change]")).to_have_count(0)
+        _ = await saved.screenshot(path=chat.folder / f"{stem}-saved.png", animations="disabled")
+
+    async def unchanged(action: str) -> None:
+        if action == create:
+            await expect(viewer.locator(row).filter(has_text=initial)).to_have_count(0)
+        else:
+            await expect(viewer.locator(row).filter(has_text=previous)).to_be_visible()
+
+    chat.before_accept = unchanged
+    previous = initial
+    try:
+        await open_list(viewer)
+        params: JsonObject = {"name": initial, "namespace" if board else "work_queue_slug": f"ship_{unique_id}"}
+        result = await chat(skills, f"Создай {subject} «{initial}».", "Готово.", **{create: params})
+        await verify("created", initial)
+        for step, name in (("renamed", renamed), ("returned", initial)):
+            chat.targets[update] = {key: previous}
+            payload: JsonObject = {key: result[create][key], "name": name}
+            _ = await chat(skills, f"Переименуй {subject} «{previous}» в «{name}».", f"Новое название — {name}.",
+                           **{update: payload})
+            await verify(step, name)
+            await expect(viewer.locator(row).filter(has_text=previous)).to_have_count(0)
+            previous = name
+    finally:
+        chat.before_accept = None
+        await saved.close()
+        await viewer.close()
+
+
 async def test_lara_boards(chat: LaraChat, unique_id: str) -> None:
     skills = ("worktracker-platform", "work-boards", "work-items", "work-tracking")
     title = f"Логистика {unique_id}"
@@ -198,7 +270,8 @@ async def test_lara_boards(chat: LaraChat, unique_id: str) -> None:
         skills, "Назови доску «Доставка». Добавь мне задачу проверить склад.",
         "Изменила название и добавила задачу.",
         work_board_update={**ref, "name": "Доставка"}, work_board_get=ref,
-        work_item_create={**ref, "title": "Проверить склад", "namespace": board["namespace"], "assignee_type": "self"},
+        work_item_create={**ref, "title": "Проверить склад", "namespace": board["namespace"],
+                          "assignee_type": "user", "assignee_user_id": ui_e2e_owner_user_id()},
     )
     assert changed["work_board_get"]["name"] == "Доставка"
     assert changed["work_item_create"]["board_id"] == ref["board_id"]
@@ -210,6 +283,72 @@ async def test_lara_boards(chat: LaraChat, unique_id: str) -> None:
         work_item_list={**item, "exclude_terminal": True},
     )
     assert done["work_item_complete"]["newly_terminal"] is True and done["work_item_list"]["items"] == []
+
+
+async def test_lara_board_cards(chat: LaraChat, unique_id: str, worktracker_ui: AppUI) -> None:
+    skills = ("worktracker-platform", "work-boards", "work-items", "work-tracking")
+    title = "Сверить накладную"
+    created = await chat(
+        skills, "Создай доску проверки.", "Доска создана.",
+        work_board_create={"name": "Проверка", "namespace": f"check-{unique_id}"},
+    )
+    board = created["work_board_create"]
+    path = f"/worktracker/board?board_id={board['board_id']}"
+    viewer = await chat.page.context.new_page()
+    saved = await chat.page.context.new_page()
+    cards = viewer.locator(".card-wrap").filter(has_text=title)
+    owner = ui_e2e_owner_user_id()
+    assignee = ""
+
+    async def unchanged(action: str) -> None:
+        nonlocal assignee
+        if action == "work_item_create":
+            subject = chat.page.locator('.tool-review mark[data-target="assignee_user_id"]')
+            await expect(subject).to_be_visible()
+            assignee = (await subject.inner_text()).strip()
+            assert assignee and assignee != owner
+            await expect(cards).to_have_count(0)
+        elif action == "work_item_complete":
+            await expect(viewer.locator(".column").filter(has_text="To do").locator(".card-wrap")).to_contain_text(title)
+
+    async def verify(step: str, column: str) -> None:
+        await worktracker_open(saved, worktracker_ui, path)
+        for page in (viewer, saved):
+            card = page.locator(".column").filter(has_text=column).locator(".card-wrap").filter(has_text=title)
+            await expect(card).to_be_visible(timeout=12_000)
+            await expect(card).to_be_in_viewport()
+            await expect(card.locator(f'platform-user-chip[user-id="{owner}"]')).to_contain_text(assignee)
+            if page is viewer:
+                await expect(card).to_have_attribute("data-remote-change", "")
+                await expect(card).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+            else:
+                await expect(page.locator(".card-wrap[data-remote-change]")).to_have_count(0)
+            suffix = "-saved" if page is saved else ""
+            _ = await page.screenshot(path=chat.folder / f"graph-board-{step}{suffix}.png", animations="disabled")
+
+    try:
+        await worktracker_open(viewer, worktracker_ui, path)
+        await expect(viewer.locator(".column-head").filter(has_text="To do")).to_be_visible()
+        chat.before_accept = unchanged
+        added = await chat(
+            skills, "Добавь задачу сверить накладную и назначь мне.", "Задача создана.",
+            work_item_create={"board_id": board["board_id"], "namespace": board["namespace"],
+                              "title": title, "assignee_type": "user", "assignee_user_id": owner},
+        )
+        key = str(added["work_item_create"]["work_item_id"])
+        await verify("created", "To do")
+        chat.targets["work_item_complete"] = {"work_item_id": title}
+        done = await chat(
+            skills, "Заверши проверку накладной.", "Проверка завершена.",
+            work_item_complete={"work_item_id": key, "resolution_text": "Проверено"},
+        )
+        assert done["work_item_complete"]["newly_terminal"] is True
+        await verify("completed", "Done")
+        await expect(cards).to_have_count(1)
+    finally:
+        chat.before_accept = None
+        await saved.close()
+        await viewer.close()
 
 
 async def test_lara_assignment(chat: LaraChat, unique_id: str, colleague: str) -> None:
@@ -277,12 +416,14 @@ async def test_lara_task_lifecycle(chat: LaraChat, unique_id: str, worktracker_u
     saved = await chat.page.context.new_page()
     owner = ui_e2e_owner_user_id()
     current = ("open", "")
-    status = ".status-control"
+    status = "worktracker-inspector-row:has(.status-control)"
     picker = "worktracker-assignee-picker"
 
     async def verify(page: Page, state: str, user: str) -> None:
         panel = page.locator("worktracker-detail-inspector:visible").first
         await expect(panel.locator(".state-dot")).to_have_attribute("data-state", state, timeout=12_000)
+        caption = {"open": "To do", "in_progress": "In progress", "cancelled": "Отменена"}[state]
+        await expect(panel.locator(status).get_by_role("combobox")).to_have_value(caption)
         await expect(panel.locator(picker)).to_have_attribute("user-id", user)
         if not user:
             await expect(panel.locator(picker)).to_contain_text("Заявки")
@@ -299,6 +440,10 @@ async def test_lara_task_lifecycle(chat: LaraChat, unique_id: str, worktracker_u
         result = await chat(skills, prompt, reply, **{action: {"work_item_id": key, **args}})
         assert action in result
         await verify(viewer, state, user)
+        if current[0] != state and current[1] != user:
+            await expect(viewer.locator("worktracker-detail-inspector:visible").first.locator(status)).to_have_attribute(
+                "data-remote-change", "",
+            )
         field = picker if current[1] != user else status
         changed = viewer.locator("worktracker-detail-inspector:visible").first.locator(field)
         await expect(changed).to_have_attribute("data-remote-change", "")
@@ -315,7 +460,9 @@ async def test_lara_task_lifecycle(chat: LaraChat, unique_id: str, worktracker_u
         _ = await worktracker_open_task_page(viewer, worktracker_ui, key)
         await verify(viewer, *current)
         chat.before_accept = unchanged
-        await perform("work_item_claim", "Возьми заявку.", "Заявка взята.", "claimed", "open", owner, {})
+        await perform("work_item_claim", "Возьми заявку.", "Заявка взята.", "claimed", "in_progress", owner, {})
+        await perform("work_item_move", "Верни исходный статус.", "Заявка открыта.", "reset", "open", owner,
+                      {"item_state": "open"})
         await perform("work_item_assign", "Верни заявку в очередь.", "Заявка в очереди.", "returned", "open", "", backlog)
         await perform("work_item_assign", "Назначь меня.", "Вы исполнитель.", "assigned", "open", owner,
                       {"assignee_type": "user", "assignee_user_id": owner})
@@ -466,6 +613,243 @@ async def test_lara_sync_live(
     assert remaining and [r["user_id"] for r in remaining.reactions] == [ui_user_system_member.user_id]
     persisted = await SyncChannel.by_channel_id(ui_e2e_company_id(), channel)
     assert persisted and persisted.name == team
+
+
+async def test_lara_sync_arrivals(chat: LaraChat, sync_ui: AppUI, unique_id: str) -> None:
+    skills = ("sync-platform", "sync-channels", "sync-messaging")
+    title = f"Экспедиция {unique_id[:7]}"
+    text = "Отправляемся в четверг."
+    viewer = await chat.page.context.new_page()
+    saved = await chat.page.context.new_page()
+    row = sync_sidebar_channel_row(viewer, title)
+    bubble = viewer.locator("sync-message-bubble").filter(has_text=text)
+    notice = viewer.locator("sync-message-list [data-list-removal]")
+
+    async def unchanged(action: str) -> None:
+        if action == "sync_create_channel":
+            await expect(row).to_have_count(0)
+        elif action == "sync_send_message":
+            await expect(bubble).to_have_count(0)
+        elif action == "sync_delete_message":
+            await expect(bubble).to_be_visible()
+            await expect(notice).to_have_count(0)
+
+    async def capture(step: str, page: Page = viewer) -> None:
+        _ = await page.screenshot(path=chat.folder / f"graph-sync-arrival-{step}.png", animations="disabled")
+
+    async def reopen() -> None:
+        await sync_e2e_open(sync_ui, saved)
+        fresh = sync_sidebar_channel_row(saved, title)
+        await expect(fresh).to_be_visible(timeout=12_000)
+        assert await fresh.get_attribute("data-remote-change") is None
+        await sync_sidebar_channel_nav(saved, title).click()
+        await expect(saved.locator("sync-message-list .scroll")).to_be_visible()
+
+    try:
+        await sync_e2e_open(sync_ui, viewer)
+        chat.before_accept = unchanged
+        result = await chat(
+            skills, "Создай закрытый канал экспедиции.", "Канал создан.",
+            sync_create_channel={"type": "topic", "name": title, "namespace": "default", "is_private": True},
+        )
+        key = str(result["sync_create_channel"]["channel_id"])
+        await expect(row).to_have_attribute("data-remote-change", "", timeout=12_000)
+        await expect(row).not_to_have_css("box-shadow", "none")
+        await expect(row).to_be_in_viewport()
+        await capture("channel")
+        await sync_sidebar_channel_nav(viewer, title).click()
+        await expect(viewer.locator("sync-message-list .scroll")).to_be_visible()
+        await reopen()
+        await capture("channel-saved", saved)
+        chat.targets["sync_send_message"] = {"channel_id": title}
+        sent = await chat(
+            skills, "Сообщи об отправлении в четверг.", "Сообщение отправлено.",
+            sync_send_message={"channel_id": key, "text": text},
+        )
+        message = str(sent["sync_send_message"]["message_id"])
+        await expect(bubble).to_have_attribute("data-id", message)
+        stack = bubble.locator(".bubble-stack")
+        await expect(stack).to_have_attribute("data-remote-change", "")
+        await expect(stack).not_to_have_css("box-shadow", "none")
+        await expect(stack).to_be_in_viewport()
+        await capture("sent")
+        await reopen()
+        await expect(saved.locator(f'sync-message-bubble[data-id="{message}"]')).to_contain_text(text)
+        await expect(saved.locator("sync-message-list [data-remote-change]")).to_have_count(0)
+        await capture("sent-saved", saved)
+        chat.targets["sync_delete_message"] = {"message_id": text}
+        _ = await chat(
+            skills, "Удали объявление об отправлении.", "Сообщение удалено.",
+            sync_delete_message={"channel_id": key, "message_id": message},
+        )
+        await expect(bubble).to_have_count(0)
+        await expect(notice).to_contain_text("Убрано из списка")
+        await expect(notice).to_be_in_viewport()
+        await capture("removed")
+        await reopen()
+        await expect(saved.locator("sync-message-list platform-empty-state")).to_be_visible()
+        await expect(saved.locator("sync-message-list [data-remote-change]")).to_have_count(0)
+        await capture("removed-saved", saved)
+    finally:
+        chat.before_accept = None
+        await viewer.close()
+        await saved.close()
+
+
+async def test_lara_sync_preferences(
+    chat: LaraChat, sync_ui: AppUI, unique_id: str, auth_token_system: str, auth_token_system_user2: str,
+    ui_page_system_member: Page, ui_user_system_member: UiTestUser,
+) -> None:
+    skills = ("sync-platform", "sync-channels", "sync-messaging")
+    title = f"Маршрут {unique_id[:7]}"
+    text = "Проверьте маршрут"
+    key = await sync_api_create_group_channel(sync_ui.origin, auth_token_system, title)
+    assert ui_user_system_member.user_id
+    await sync_api_add_channel_member(sync_ui.origin, auth_token_system, key, ui_user_system_member.user_id)
+    viewer = await chat.page.context.new_page()
+    saved = await chat.page.context.new_page()
+    peer = ui_page_system_member
+    row = sync_sidebar_channel_row(viewer, title)
+    setting = "sync-chat-header .notification-state"
+    badge = row.locator(".badge")
+    receipt = peer.locator("sync-message-bubble").filter(has_text=text).locator('.meta [role="img"]')
+    muted = False
+
+    async def open_channel(page: Page) -> None:
+        await sync_e2e_open(sync_ui, page)
+        await sync_sidebar_channel_nav(page, title).click(timeout=15_000)
+        await expect(page.locator("sync-chat-header .title")).to_have_text(title)
+
+    async def capture(step: str, page: Page) -> None:
+        _ = await page.screenshot(path=chat.folder / f"graph-sync-pref-{step}.png", animations="disabled")
+
+    async def unchanged(action: str) -> None:
+        if action == "sync_channel_notification_settings":
+            await expect(viewer.locator(setting)).to_have_count(int(muted))
+            current = await SyncChannelMember.find_membership(key, ui_e2e_owner_user_id())
+            assert current and current.notifications_muted == muted
+        elif action == "sync_mark_channel_read":
+            await expect(badge).to_have_text("1")
+        elif action == "sync_mark_message_read":
+            await expect(receipt.locator('platform-icon[name="check"]')).to_have_count(1)
+
+    try:
+        await open_channel(peer)
+        await sync_e2e_open(sync_ui, viewer)
+        await expect(row).to_be_visible(timeout=12_000)
+        await sync_api_post_plain_message(sync_ui.origin, auth_token_system_user2, key, text)
+        message = await sync_api_find_message_id_with_text(sync_ui.origin, auth_token_system, key, text)
+        await expect(badge).to_have_text("1")
+        await capture("unread", viewer)
+        chat.before_accept = unchanged
+        _ = await chat(
+            skills, "Отметь сообщение о маршруте прочитанным.", "Сообщение отмечено.",
+            sync_mark_message_read={"channel_id": key, "message_id": message},
+        )
+        await expect(receipt.locator('platform-icon[name="check-double"]')).to_have_count(1)
+        await expect(receipt).to_have_attribute("data-remote-change", "")
+        await expect(receipt).not_to_have_css("box-shadow", "none")
+        await capture("receipt", peer)
+        await sync_e2e_open(sync_ui, viewer)
+        await expect(badge).to_have_text("1")
+        assert await row.get_attribute("data-remote-change") is None
+        _ = await chat(
+            skills, "Отметь канал прочитанным.", "В канале нет непрочитанных сообщений.",
+            sync_mark_channel_read={"channel_id": key},
+        )
+        await expect(badge).to_have_count(0)
+        await expect(row).to_have_attribute("data-remote-change", "")
+        await expect(row).not_to_have_css("box-shadow", "none")
+        await capture("read", viewer)
+        await sync_e2e_open(sync_ui, saved)
+        fresh = sync_sidebar_channel_row(saved, title)
+        await expect(fresh).to_be_visible()
+        await expect(fresh.locator(".badge")).to_have_count(0)
+        assert await fresh.get_attribute("data-remote-change") is None
+        current = await SyncChannelMember.find_membership(key, ui_e2e_owner_user_id())
+        assert current and current.last_read_message_id == message
+        await capture("read-saved", saved)
+        await sync_sidebar_channel_nav(viewer, title).click()
+        await expect(viewer.locator("sync-chat-header .title")).to_have_text(title)
+        for target, step, label in ((True, "muted", "отключены"), (False, "enabled", "включены")):
+            _ = await chat(
+                skills, "Выключи уведомления." if target else "Верни уведомления.", f"Уведомления {label}.",
+                sync_channel_notification_settings={"channel_id": key, "notifications_muted": target},
+            )
+            state = viewer.locator(setting)
+            await expect(state).to_have_attribute("aria-label", f"Уведомления {label}")
+            await expect(state).to_have_attribute("data-remote-change", "")
+            await expect(state).not_to_have_css("box-shadow", "none")
+            await expect(state).to_be_in_viewport()
+            await expect(peer.locator(setting)).to_have_count(0)
+            await capture(step, viewer)
+            await open_channel(saved)
+            await expect(saved.locator(setting)).to_have_count(int(target))
+            await expect(saved.locator(setting + "[data-remote-change]")).to_have_count(0)
+            await capture(step + "-saved", saved)
+            muted = target
+    finally:
+        chat.before_accept = None
+        await viewer.close()
+        await saved.close()
+
+
+async def test_lara_thread_link(
+    chat: LaraChat, sync_ui: AppUI, unique_id: str, auth_token_system: str,
+    ui_page_system_member: Page, ui_user_system_member: UiTestUser,
+) -> None:
+    team = f"Экспедиция {unique_id[:7]}"
+    text = "Когда забираем снаряжение?"
+    channel = await sync_api_create_group_channel(sync_ui.origin, auth_token_system, team)
+    assert ui_user_system_member.user_id
+    await sync_api_add_channel_member(sync_ui.origin, auth_token_system, channel, ui_user_system_member.user_id)
+    await sync_api_post_plain_message(sync_ui.origin, auth_token_system, channel, "Возьмите воду")
+    await sync_api_post_plain_message(sync_ui.origin, auth_token_system, channel, text)
+    key = await sync_api_find_message_id_with_text(sync_ui.origin, auth_token_system, channel, text)
+    peer = ui_page_system_member
+    await sync_e2e_open(sync_ui, peer)
+    await sync_sidebar_channel_nav(peer, team).click(timeout=15_000)
+    row = peer.locator(f'sync-message-bubble[data-id="{key}"]')
+    await expect(row).to_contain_text(text)
+    action = row.locator("button.question-replies")
+    drawer = peer.locator("sync-thread-drawer")
+
+    async def unchanged(tool: str) -> None:
+        assert tool == "sync_create_thread"
+        await expect(action).to_have_count(0)
+        await expect(drawer).not_to_have_attribute("open", "")
+
+    skills = ("sync-platform", "sync-messaging", "sync-threads")
+    chat.before_accept = unchanged
+    chat.targets["sync_create_thread"] = {"root_message_id": text}
+    result = await chat(
+        skills, "Создай ветку под вопросом о снаряжении.", "Создала ветку «Снаряжение».",
+        sync_create_thread={"channel_id": channel, "root_message_id": key, "title": "Снаряжение"},
+    )
+    thread = result["sync_create_thread"]["thread_id"]
+    await expect(action).to_have_attribute("data-remote-change", "", timeout=12_000)
+    await expect(action).to_be_in_viewport()
+    await expect(action).not_to_have_css("box-shadow", "none")
+    await expect(drawer).not_to_have_attribute("open", "")
+    await expect(peer.locator("sync-message-bubble").filter(has_text="Возьмите воду").locator("button.question-replies")).to_have_count(0)
+    _ = await peer.screenshot(path=chat.folder / "graph-sync-branch-created.png", animations="disabled")
+    chat.before_accept = None
+    chat.targets["sync_send_message"] = {"thread_id": "Снаряжение"}
+    reply = "Забираем у входа в 10."
+    _ = await chat(
+        skills, "Ответь в новой ветке про время выдачи.", "Ответ отправлен в ветку.",
+        sync_send_message={"channel_id": channel, "thread_id": thread, "text": reply},
+    )
+    for step in ("opened", "saved"):
+        if step == "saved":
+            _ = await peer.reload()
+            await expect(action).to_be_visible(timeout=15_000)
+            assert await action.get_attribute("data-remote-change") is None
+        await action.click()
+        await expect(drawer).to_have_attribute("open", "")
+        await expect(drawer.locator("sync-message-bubble")).to_contain_text(reply)
+        _ = await peer.screenshot(path=chat.folder / f"graph-sync-branch-{step}.png", animations="disabled")
+        await drawer.locator(".close").click()
 
 
 async def test_lara_messaging(
@@ -689,6 +1073,10 @@ async def test_lara_explorer_live(
         await office_e2e_delete_document(archive, duplicate)
         await shown(trash, copied, duplicate, "restore-back")
         await reopen("", copied, duplicate, "restore-back-saved")
+        chat.record_cycle("documents_move", "graph-doc-move", "graph-doc-move-back", "graph-doc-move-back-saved")
+        chat.record_cycle("documents_rename", "graph-doc-rename", "graph-doc-rename-back", "graph-doc-rename-back-saved")
+        chat.record_cycle("documents_delete", "graph-doc-trash", "graph-doc-restore", "graph-doc-restore-saved")
+        chat.record_cycle("documents_restore", "graph-doc-restore", "graph-doc-restore-back", "graph-doc-restore-back-saved")
         await reopen(left, original, title, "original")
         await office_e2e_delete_document(saved, title)
         await expect(entry(owner, original)).to_have_count(0)
@@ -748,12 +1136,37 @@ async def test_lara_archive(chat: LaraChat, unique_id: str, office_ui: AppUI) ->
     )
     assert str(key) in str(trashed["documents_list_deleted"])
     chat.targets["documents_permanent_delete"] = {"file_id": title}
-    # The helper rejects permanent deletion first. Read the trash again before approval.
+    trash = await chat.page.context.new_page()
+    await office_e2e_open(office_ui, trash)
+    await office_e2e_select_nav_view(trash, "Удалённые", "Deleted")
+    row = trash.locator(f'.files-area [item-key="{key}"]')
+    notice = trash.locator("[data-list-removal]")
+
+    async def unchanged(_action: str) -> None:
+        await expect(row).to_contain_text(title)
+        await expect(notice).to_have_count(0)
+        _ = await trash.screenshot(path=chat.folder / "graph-doc-permanent-before.png", animations="disabled")
+
+    chat.before_accept = unchanged
     confirmed = await chat(
         _CATALOG, "Проверь корзину и удали навсегда только тестовую копию.", "Удалила копию.",
         documents_list_deleted={}, documents_permanent_delete=copy,
     )
+    chat.before_accept = None
     assert str(key) in str(confirmed["documents_list_deleted"])
+    await expect(row).to_have_count(0, timeout=12_000)
+    await expect(notice).to_contain_text("Убрано из списка")
+    await expect(notice).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    await expect(notice).to_be_in_viewport()
+    _ = await trash.screenshot(path=chat.folder / "graph-doc-permanent.png", animations="disabled")
+    _ = await trash.reload()
+    await office_e2e_select_nav_view(trash, "Удалённые", "Deleted")
+    await expect(trash.locator(".files-area")).to_have_attribute("aria-busy", "false")
+    await expect(trash.locator('.files-area platform-empty-state[icon="trash"], .files-area [item-key]').first).to_be_visible()
+    await expect(row).to_have_count(0)
+    await expect(notice).to_have_count(0)
+    _ = await trash.screenshot(path=chat.folder / "graph-doc-permanent-saved.png", animations="disabled")
+    await trash.close()
     removed = await chat(
         _CATALOG, "Проверь корзину и оригинал.", "Копии в корзине нет. Оригинал на месте.",
         documents_list_deleted={}, documents_list_catalog=folder,
@@ -847,7 +1260,7 @@ async def test_lara_files(
     ref: JsonObject = {"file_id": key}
 
     async def verify(action: str) -> None:
-        previous = {"replace_file": "Оплата", "edit_file": "Оплата завтра", "delete_file": "Оплата сегодня"}
+        previous = {"replace_file": "Оплата", "edit_file": "Оплата завтра", "delete_file": "Оплата"}
         assert (await download_flow_file(flows_client_http, auth_headers_system, key)).decode() == previous[action]
 
     chat.before_accept = verify
@@ -858,6 +1271,20 @@ async def test_lara_files(
         edit_file={**ref, "search_text": "завтра", "replacement_text": "сегодня"}, read_file={"refs": [ref]},
     )
     assert edited["edit_file"]["replacements"] == 1 and "Оплата сегодня" in str(edited["read_file"])
+    chat.before_accept = None
+    tomorrow = await chat(
+        skills, "Верни срок на завтра.", "Снова указана оплата завтра.",
+        edit_file={**ref, "search_text": "сегодня", "replacement_text": "завтра"}, read_file={"refs": [ref]},
+    )
+    assert tomorrow["edit_file"]["replacements"] == 1 and "Оплата завтра" in str(tomorrow["read_file"])
+    assert (await download_flow_file(flows_client_http, auth_headers_system, key)).decode() == "Оплата завтра"
+    original = await chat(
+        skills, "Верни исходный текст памятки без срока.", "Вернула исходный текст «Оплата».",
+        replace_file={**ref, "content": "Оплата"}, read_file={"refs": [ref]},
+    )
+    assert "Оплата" in str(original["read_file"])
+    assert (await download_flow_file(flows_client_http, auth_headers_system, key)).decode() == "Оплата"
+    chat.before_accept = verify
     removed = await chat(
         skills, "Удали тестовую памятку.", "Тестовый файл удалён.", delete_file=ref,
     )
@@ -930,6 +1357,23 @@ async def test_lara_google_docs(chat: LaraChat, service_clients: ServiceClients)
     assert str(saved["gdocs_read_document"]["text"]).strip() == "Выезд вечером"
     assert saved["gdocs_share_document"]["document_id"] == doc["document_id"]
     await _check_reader(service_clients, str(doc["document_id"]), granted=True)
+    again = await chat(
+        skills, "Верни удалённый плюс в начало.", "В начале снова плюс.",
+        gdocs_insert_text={**doc, "index": 1, "text": "+"}, gdocs_read_document=doc,
+    )
+    assert str(again["gdocs_read_document"]["text"]).strip() == "+Выезд вечером"
+    morning = await chat(
+        skills, "Верни время выезда на утро и убери плюс.", "В документе снова «Выезд утром».",
+        gdocs_find_replace={**doc, "find": "вечером", "replace": "утром"},
+        gdocs_delete_range={**doc, "start_index": 1, "end_index": 2}, gdocs_read_document=doc,
+    )
+    assert str(morning["gdocs_read_document"]["text"]).strip() == "Выезд утром"
+    empty = await chat(
+        skills, "Убери добавленную фразу и проверь документ.", "Добавленный текст убран.",
+        gdocs_delete_range={**doc, "start_index": 1, "end_index": 1 + len("Выезд утром")}, gdocs_read_document=doc,
+    )
+    assert str(empty["gdocs_read_document"]["text"]).strip() == ""
+    await _check_reader(service_clients, str(doc["document_id"]), granted=True)
 
 
 @pytest.mark.usefixtures("workspace")
@@ -943,7 +1387,6 @@ async def test_lara_google_sheets(chat: LaraChat, service_clients: ServiceClient
                       "clear_values", "batch_clear_values", "rename_sheet", "delete_sheet"):
         chat.targets["sheets_" + operation] = {"spreadsheet_id": "Поставки"}
     chat.targets["sheets_rename_sheet"]["sheet_id"] = "Черновик"
-    chat.targets["sheets_delete_sheet"]["sheet_id"] = "Итоги"
 
     async def before_share(action: str) -> None:
         if action == "sheets_share":
@@ -971,19 +1414,52 @@ async def test_lara_google_sheets(chat: LaraChat, service_clients: ServiceClient
     assert edited["sheets_rename_sheet"]["title"] == "Итоги"
     assert "Итоги" in str(edited["sheets_list_sheets"]) and "Черновик" not in str(edited["sheets_list_sheets"])
     values = edited["sheets_get_values"]["values"]
-    assert "Город" in str(values) and "Сумма" in str(values) and "Омск" in str(values)
+    assert isinstance(values, list) and len(values) == 2 and values[0] == ["Город", "Сумма"]
+    shipment = values[1]
+    assert isinstance(shipment, list) and len(shipment) == 2 and shipment[0] == "Омск" and float(str(shipment[1])) == 12
     cleared = await chat(
-        skills, "Очисти заголовки и удали лист итогов. Сверь изменения.",
-        "Заголовки и лист итогов удалены.",
+        skills, "Очисти оба заголовка и проверь строку поставки.", "Заголовки очищены, поставка на месте.",
         sheets_clear_values={**ref, "range": "Sheet1!A1"}, sheets_batch_clear_values={**ref, "ranges": ["Sheet1!B1"]},
         sheets_batch_get_values={**ref, "ranges": ["Sheet1!A1", "Sheet1!B1"]},
-        sheets_delete_sheet=key, sheets_list_sheets=ref,
+        sheets_get_values={**ref, "range": "Sheet1!A2:B2"},
     )
     assert "Город" not in str(cleared["sheets_batch_get_values"]) and "Сумма" not in str(cleared["sheets_batch_get_values"])
-    assert "Итоги" not in str(cleared["sheets_list_sheets"])
+    assert cleared["sheets_get_values"]["values"] == [shipment]
+    chat.targets["sheets_rename_sheet"]["sheet_id"] = "Итоги"
+    restored = await chat(
+        skills, "Верни оба заголовка и название «Черновик».", "Восстановила заголовки и название листа.",
+        sheets_rename_sheet={**key, "title": "Черновик"},
+        sheets_update_values={**ref, "range": "Sheet1!A1", "values": [["Город"]]},
+        sheets_batch_update_values={**ref, "data": [{"range": "Sheet1!B1", "values": [["Сумма"]]}]},
+        sheets_get_values={**ref, "range": "Sheet1!A1:B2"}, sheets_list_sheets=ref,
+    )
+    assert restored["sheets_get_values"]["values"] == values
+    assert "Черновик" in str(restored["sheets_list_sheets"]) and "Итоги" not in str(restored["sheets_list_sheets"])
+    chat.targets["sheets_delete_sheet"]["sheet_id"] = "Черновик"
+    removed = await chat(
+        skills, "Убери только добавленную поставку, сохрани заголовки и удали лист «Черновик».",
+        "Остались заголовки. Черновик удалён.",
+        sheets_clear_values={**ref, "range": "Sheet1!A2:B2"}, sheets_get_values={**ref, "range": "Sheet1!A1:B2"},
+        sheets_delete_sheet=key, sheets_list_sheets=ref,
+    )
+    assert removed["sheets_get_values"]["values"] == [["Город", "Сумма"], ["", ""]]
+    assert "Черновик" not in str(removed["sheets_list_sheets"])
+    await _check_reader(service_clients, str(ref["spreadsheet_id"]), granted=True)
 
 
-async def test_lara_mail(chat: LaraChat, di: FlowsDi, unique_id: str, colleague: str) -> None:
+async def test_lara_mail(
+    chat: LaraChat, di: FlowsDi, unique_id: str, colleague: str, frontend_ui: AppUI,
+) -> None:
+    viewer = await chat.page.context.new_page()
+    try:
+        await _mail_journey(chat, di, unique_id, colleague, frontend_ui, viewer)
+    finally:
+        await viewer.close()
+
+
+async def _mail_journey(
+    chat: LaraChat, di: FlowsDi, unique_id: str, colleague: str, frontend_ui: AppUI, viewer: Page,
+) -> None:
     company = await Company.get(ui_e2e_company_id())
     owner = await User.get(ui_e2e_owner_user_id())
     assert company is not None and owner is not None
@@ -1013,6 +1489,29 @@ async def test_lara_mail(chat: LaraChat, di: FlowsDi, unique_id: str, colleague:
     assert default and default.is_default
     msg = next(row for row in tool_rows(listing["mail_list_messages"]["items"]) if row["subject"] == subject)
     message: JsonObject = {**ref, "folder": "INBOX", "uid": str(msg["uid"])}
+    modal = viewer.locator("platform-mail-modal")
+    row = modal.locator(".thread-row-wrap").filter(has_text=subject)
+    draft = modal.locator(".thread-row-wrap").filter(has_text=f"reply-{unique_id}")
+
+    async def open_mail() -> None:
+        _ = await viewer.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
+        await ui_wait_ws_open(viewer)
+        menu = await open_user_menu(viewer)
+        await menu.locator("[data-menu-action='mail']").click()
+        await expect(modal).to_be_visible(timeout=20_000)
+        await expect(modal.locator('.folder-btn.active[data-folder="INBOX"]')).to_be_visible(timeout=20_000)
+
+    async def folder(name: str) -> None:
+        await modal.locator(f'.folder-btn[data-folder="{name}"]').click()
+        await expect(modal.locator(f'.folder-btn.active[data-folder="{name}"]')).to_be_visible()
+        await expect(modal.locator(".mail-list .pane-loading")).to_have_count(0)
+
+    async def snap(stage: str) -> None:
+        _ = await viewer.screenshot(path=chat.folder / f"graph-mail-{stage}.png", animations="disabled")
+
+    await open_mail()
+    await expect(row.locator(".msg-row.unread")).to_be_visible(timeout=20_000)
+    await expect(row).not_to_have_attribute("data-remote-change", "")
     for action in ("mail_set_flags", "mail_move_message"):
         chat.targets[action] = {"mailbox_binding_id": address, "uid": subject}
     result = await chat(
@@ -1027,6 +1526,26 @@ async def test_lara_mail(chat: LaraChat, di: FlowsDi, unique_id: str, colleague:
         binding.mailbox_binding_id, folder="INBOX", uid=int(str(msg["uid"])),
     )
     assert stored and stored.unread is False
+    await expect(row.locator(".msg-row:not(.unread)")).to_be_visible(timeout=15_000)
+    await expect(row).to_have_attribute("data-remote-change", "")
+    await expect(row).to_be_in_viewport()
+    await snap("read")
+    await open_mail()
+    await expect(row.locator(".msg-row:not(.unread)")).to_be_visible(timeout=15_000)
+    await expect(row).not_to_have_attribute("data-remote-change", "")
+    await snap("read-saved")
+    _ = await chat(
+        skills, "Верни отметку непрочитанного письма.", "Письмо снова непрочитано.",
+        mail_set_flags={**message, "seen": False},
+    )
+    await expect(row.locator(".msg-row.unread")).to_be_visible(timeout=15_000)
+    await expect(row).to_have_attribute("data-remote-change", "")
+    await snap("unread")
+    await open_mail()
+    await expect(row.locator(".msg-row.unread")).to_be_visible(timeout=15_000)
+    await snap("unread-saved")
+    await folder("Drafts")
+    await expect(draft).to_have_count(0)
     out = f"reply-{unique_id}"
 
     async def verify(action: str) -> None:
@@ -1045,6 +1564,15 @@ async def test_lara_mail(chat: LaraChat, di: FlowsDi, unique_id: str, colleague:
         mail_save_draft=mail, mail_send=mail,
     )
     assert len(await imap_uids(address, account.password, folder="INBOX", subject=out, timeout=10)) == 1
+    await expect(draft).to_have_attribute("data-remote-change", "", timeout=15_000)
+    await expect(draft).to_be_in_viewport()
+    await snap("draft")
+    await open_mail()
+    await folder("Drafts")
+    await expect(draft).to_be_visible(timeout=15_000)
+    await snap("draft-saved")
+    await folder("INBOX")
+    await expect(row).to_be_visible()
     incoming = f"arrival-{unique_id}"
     await smtp_deliver(to_address=address, from_address="inbound@external.example", subject=incoming, body="Поставка")
     assert await imap_uids(address, account.password, folder="INBOX", subject=incoming, timeout=10)
@@ -1053,6 +1581,18 @@ async def test_lara_mail(chat: LaraChat, di: FlowsDi, unique_id: str, colleague:
         mail_move_message={**message, "destination_folder": "Trash"}, mail_sync_now=ref,
     )
     assert moved["mail_sync_now"]["accepted"] is True
+    await expect(row).to_have_count(0, timeout=15_000)
+    await expect(modal.locator("[data-list-removal]")).to_be_visible()
+    await snap("moved")
+    trash_ids = await imap_uids(address, account.password, folder="Trash", subject=subject, timeout=10)
+    assert len(trash_ids) == 1
+    cached = await StoredMailMessage.by_binding_folder_uid(
+        binding.mailbox_binding_id, folder="Trash", uid=int(trash_ids[0]),
+    )
+    assert cached and cached.subject == subject, moved["mail_move_message"].get("destination_uid")
+    await folder("Trash")
+    await expect(row).to_be_visible(timeout=15_000)
+    await snap("moved-saved")
     async with asyncio.timeout(45):
         while True:
             inbox = await StoredMailMessage.list_for_folder_by_date_at_and_uid_desc(
@@ -1062,8 +1602,22 @@ async def test_lara_mail(chat: LaraChat, di: FlowsDi, unique_id: str, colleague:
                 break
             await asyncio.sleep(0.25)
     assert sum(row.subject == incoming for row in inbox) == 1
-    assert await imap_uids(address, account.password, folder="Trash", subject=subject, timeout=10)
     assert not await imap_uids(address, account.password, folder="INBOX", subject=subject)
+    chat.before_accept = None
+    await folder("INBOX")
+    await expect(row).to_have_count(0)
+    _ = await chat(
+        skills, "Верни письмо о ведомости из корзины во входящие.", "Письмо снова во входящих.",
+        mail_move_message={**ref, "folder": "Trash", "uid": trash_ids[0].decode(), "destination_folder": "INBOX"},
+    )
+    await expect(row).to_have_attribute("data-remote-change", "", timeout=15_000)
+    await snap("returned")
+    await open_mail()
+    await expect(row).to_be_visible(timeout=15_000)
+    await expect(row).not_to_have_attribute("data-remote-change", "")
+    await snap("returned-saved")
+    assert len(await imap_uids(address, account.password, folder="INBOX", subject=subject)) == 1
+    assert not await imap_uids(address, account.password, folder="Trash", subject=subject)
     with employee_context(owner, company):
         group = await account.service.bind_mailbox(
             MailboxBindingCreatePayload(kind=MailboxBindingKind.ROLE, local_part=f"group{unique_id}", provision=False),

@@ -1,10 +1,10 @@
-import { escapeHtml } from '../../utils/escape-html.js';
+import { escapeHtml } from '@platform/lib/utils/escape-html.js';
 
 const _CITATION_SKIP_OPEN = /^<(a|code|pre)\b/i;
 const _CITATION_SKIP_CLOSE = /^<\/(a|code|pre)\s*>/i;
 const _CITATION_TOKEN = /\[(\d{1,2})\]([.,!?;:…]*)/g;
 
-export interface CitationRef {
+interface CitationRef {
     url: string;
     label: string;
 }

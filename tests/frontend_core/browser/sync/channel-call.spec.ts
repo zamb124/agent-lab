@@ -95,6 +95,23 @@ describe('Sync conversation and meeting', () => {
         expect(batches).to.deep.equal([{message_ids: ['first']}, {message_ids: ['first']}]);
     });
 
+    it('keeps a discussion link through duplicate events, edits and stale history without changing other roots', async () => {
+        const channel = 'discussion';
+        const bus = getPlatformBus();
+        const first = {channel_id: channel, message_id: 'first', sent_at: '2026-11-28T12:00:00Z',
+            sender: {user_id: 'peer'}, contents: [], reply_thread_id: null};
+        const items = [first, {...first, message_id: 'second'}];
+        await seedHistory(channel, {items});
+        const link = {channel_id: channel, root_message_id: 'first', thread_id: 'branch'};
+        bus.dispatch('sync/thread/created', link);
+        bus.dispatch('sync/thread/created', link);
+        await waitUntil(() => messages()[channel]?.items[0]?.reply_thread_id === 'branch');
+        bus.dispatch('sync/message/updated', first);
+        await seedHistory(channel, {items});
+        expect(messages()[channel]?.items.map(row => row.reply_thread_id)).to.deep.equal(['branch', null]);
+        expect(messages()[channel]?.items[0]?.support_thread_id).to.equal(undefined);
+    });
+
     it('keeps the newest question state when events arrive before the root or a stale history snapshot', async () => {
         const bus = getPlatformBus();
         const channel = 'early';
@@ -231,12 +248,14 @@ describe('Sync conversation and meeting', () => {
         };
         const list = shadow(qs(root, '.body-main sync-message-list'));
         const bubble = shadow(qs(list, 'sync-message-bubble[data-id="seen"]'));
+        await waitUntil(() => !!bubble.querySelector('.question-replies[data-remote-change]'));
+        expect(qs(bubble, '.question-replies').textContent?.trim()).not.to.equal('');
         qs(bubble, '.row').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
         const menu = shadow(qs(root, 'sync-message-context-menu'));
         await waitUntil(() => !!menu.querySelector('platform-menu'));
         qs(shadow(qs(menu, 'platform-menu')), '[data-menu-item="thread"]').click();
         await waitUntil(() => drawer.hasAttribute('open'));
-        expect(submitted).to.deep.equal([{body: {root_message_id: 'seen', register_question: false}}]);
+        expect(submitted).to.deep.equal([]);
         await waitUntil(() => fixture.requests.includes('sync/messages/list_thread_requested'));
         bus.dispatch('sync/threads/created', {item: other});
         await elementUpdated(drawer);

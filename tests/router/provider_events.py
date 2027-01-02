@@ -4,6 +4,8 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 
+import httpx2
+from aiohttp import web
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
@@ -348,3 +350,27 @@ def install_chat_provider(app: FastAPI, sends: list[str]) -> None:
                 "usage": usage,
             }
         )
+
+
+def install_paused_stream(
+    app: web.Application, upstream: httpx2.AsyncClient, origin: str, release: asyncio.Event,
+) -> None:
+    """Pause only after the actual upstream sent a first frame, before the final accounting frame."""
+    async def stream_reply(request: web.Request) -> web.StreamResponse:
+        assert "x-linnex-service" not in request.headers
+        reply = await upstream.post(
+            origin + request.path, content=await request.read(),
+            headers={"authorization": request.headers["authorization"], "content-type": "application/json"},
+        )
+        first, separator, rest = reply.content.partition(b"\r\n\r\n")
+        assert separator and b"[DONE]" in rest
+        stream = web.StreamResponse(headers={"content-type": "text/event-stream"})
+        _ = await stream.prepare(request)
+        await stream.write(first + separator)
+        _ = await release.wait()
+        # SIGKILL tests intentionally drop the downstream after the first event.
+        if request.transport is not None and not request.transport.is_closing():
+            await stream.write(rest)
+        return stream
+
+    _ = app.router.add_post("/v1/chat/completions", stream_reply)

@@ -38,9 +38,37 @@ pub fn inference_digest(content_type: &str, body: &[u8]) -> String {
     digest.finish()
 }
 
+/// One cache namespace per tenant, project and exact deployed model.
+pub fn rerank_scope(
+    company: &str,
+    project: &str,
+    model: &str,
+    generation: &str,
+    revision: &str,
+) -> String {
+    let mut digest = Fingerprint::new(b"router-rerank-scope-v1");
+    for field in [company, project, model, generation, revision] {
+        digest.add(field.as_bytes());
+    }
+    digest.finish()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rerank_namespaces_are_independent() {
+        let scope = rerank_scope("a", "bc", "model", "g", "r");
+        for changed in [
+            rerank_scope("ab", "c", "model", "g", "r"),
+            rerank_scope("a", "bc", "other", "g", "r"),
+            rerank_scope("a", "bc", "model", "new", "r"),
+            rerank_scope("a", "bc", "model", "g", "updated"),
+        ] {
+            assert_ne!(scope, changed);
+        }
+    }
 
     #[test]
     fn framing_separates_fields_and_purposes() {

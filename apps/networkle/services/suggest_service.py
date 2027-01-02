@@ -2,6 +2,7 @@ import uuid
 from collections import Counter
 from datetime import date, datetime
 
+from apps.networkle.events import publish_catalog_changed
 from apps.networkle.models.entity_type import EntityType
 from apps.networkle.models.networkle_entity import NetworkleEntity
 from apps.networkle.models.relationship import Relationship
@@ -385,7 +386,9 @@ class SuggestService:
             created_at=now,
             updated_at=now,
         )
-        return await NetworkleSuggest.create(suggest)
+        saved = await NetworkleSuggest.create(suggest)
+        await publish_catalog_changed(company_id, "suggests")
+        return saved
 
     def _company_id(self) -> str:
         return require_active_company().company_id
@@ -397,6 +400,7 @@ class SuggestService:
             raise ValueError("Failed to update suggest status")
         suggest.status = status
         suggest.updated_at = updated_at
+        await publish_catalog_changed(suggest.company_id, "suggests")
         return suggest
 
     async def _latest_for_targets(

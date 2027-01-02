@@ -1,5 +1,8 @@
 """Authenticated account GETs exercise the compiled Router and isolated supplier."""
 
+import json
+from datetime import timedelta
+
 import pytest
 from fastapi import FastAPI, Request
 from oxyde import atomic
@@ -29,16 +32,36 @@ from core.config.models import (
 )
 from core.config.router_egress import RouterEgressPolicy
 from core.db.advisory_lock import session_advisory_lock
+from core.models.router_free_observation import RouterFreeObservation
+from core.models.router_operation import RouterOperation
 from core.provider_balances import BalanceSource, BlockedBalanceSource
 from core.request_scope import CompanyScope
 from core.types import JsonObject
 from tests.fixtures.auth import seed_principal
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.platform_redis_stores import FreeCatalog
+from tests.router.client import CatalogReader
+
+
+async def test_slow_provider_probe_cannot_restore_an_old_allowance(unique_id: str) -> None:
+    revision = "test-" + unique_id
+    now = await RouterOperation.free_observation_time()
+    previous = now - timedelta(seconds=1)
+    proof = json.dumps({"blocked": True, "limit": 1, "remaining": 1, "observed_at": previous.isoformat()})
+    try:
+        await RouterFreeObservation.record_free_limits(revision, previous, proof)
+        assert json.loads(await RouterFreeObservation.read_free_limits(revision) or "null") == json.loads(proof)
+        await RouterFreeObservation.record_free_limits(revision, now, None)
+        await RouterFreeObservation.record_free_limits(revision, previous, proof)
+        assert await RouterFreeObservation.read_free_limits(revision) is None
+        row = await RouterFreeObservation.get(revision)
+        assert row and row.observed_at == now and row.proof is None
+    finally:
+        _ = await RouterFreeObservation.delete_by_id(revision)
 
 
 async def test_openrouter_automatic_free_requires_every_key_and_live_price(
-    catalog_router: BaseSettings, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch,
+    catalog_reader: CatalogReader, catalog_router: BaseSettings, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch,
     platform_free_cache_key: str, platform_redis_client: RedisClient, free_catalog: FreeCatalog, unique_id: str,
 ) -> None:
     """Signed read via real gateway, catalog publication, selection, admission and opt-out."""
@@ -79,6 +102,7 @@ async def test_openrouter_automatic_free_requires_every_key_and_live_price(
             llm.openrouter = OpenRouterProviderConfig(
                 base_url=origin + "/v1", api_key="first", api_keys=["second"], billing_api_key="must-not-leave",
             )
+            await catalog_reader(origin, "system")
             one = free_limit_connections(llm)[0]
             refused = await invoke("balance", {"model": one.revision}, timeout=5, purpose="free_limits", provider=provider, byok=True)
             assert refused.status_code == 403 and not calls
@@ -135,7 +159,7 @@ async def test_openrouter_automatic_free_requires_every_key_and_live_price(
 
 
 async def test_balance_grants_are_account_bound_and_project_only_amounts(
-    catalog_router: BaseSettings, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch,
+    catalog_reader: CatalogReader, catalog_router: BaseSettings, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     supplier = FastAPI()
     calls: list[str] = []
@@ -178,6 +202,7 @@ async def test_balance_grants_are_account_bound_and_project_only_amounts(
     with emulator_server.serve(supplier) as origin:
         for provider in BALANCE_ENDPOINTS:
             monkeypatch.setitem(BALANCE_ENDPOINTS, provider, f"{origin}/{provider}")
+        await catalog_reader(origin, "system")
         sources = ai_sources(llm, catalog_router.proxy)
         for provider, amount, unit in (
             ("openrouter", "0.2", "USD"), ("deepinfra", "6.75", "USD"),
@@ -195,6 +220,7 @@ async def test_balance_grants_are_account_bound_and_project_only_amounts(
             assert result.estimated == (provider in ("deepinfra", "mistral"))
             assert result.period_budget == (provider == "mistral")
         llm.openrouter.billing_api_key = "rotated"
+        await catalog_reader(origin, "system")
         original_source = sources["openrouter"]
         assert isinstance(original_source, BalanceSource)
         assert (await original_source.read()).status_code == 403
@@ -204,7 +230,7 @@ async def test_balance_grants_are_account_bound_and_project_only_amounts(
 
 
 async def test_byok_rechecks_admin_and_current_key(
-    catalog_router: BaseSettings, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch,
+    catalog_reader: CatalogReader, catalog_router: BaseSettings, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch,
     frontend_di: FrontendDi, unique_id: str,
 ) -> None:
     owner = await seed_principal(frontend_di, unique_id=unique_id)
@@ -228,6 +254,7 @@ async def test_byok_rechecks_admin_and_current_key(
 
     with emulator_server.serve(supplier) as origin:
         monkeypatch.setitem(BALANCE_ENDPOINTS, "openrouter", f"{origin}/credits")
+        await catalog_reader(origin, owner.company_id)
         for user, expected in (("not-a-member", 403), (owner.user_id, 200)):
             scope = CompanyScope(company_id=owner.company_id, user_id=user)
             restricted = company_ai_accounts(profile, scope, ProxyConfig())

@@ -85,7 +85,13 @@ async def run():
     await db.init(shared=url)
     try:
         problems = await BalanceEntry.discrepancies_by_company_id_asc()
-        if sys.argv[2] == "poster":
+        if sys.argv[2] == "router_seed":
+            from scripts.testing.router_restore import seed
+            await seed()
+        elif sys.argv[2] == "router_verify":
+            from scripts.testing.router_restore import verify
+            await verify()
+        elif sys.argv[2] == "poster":
             from scripts.testing.payment_role_probe import exercise
             await exercise()
         elif sys.argv[2] == "historical_refund":
@@ -162,6 +168,8 @@ migrate migrations/shared upgrade
 migrate migrations/shared repeat
 [[ $(sql -c "SELECT count(*) FROM balance_entries WHERE position=0 AND balance_after=50.00000000000001 AND spent_after=0.00005") == 1 ]]
 sql < scripts/testing/payment_roles.sql
+sql -c 'CREATE ROLE router_restore_receipts NOLOGIN'
+sql -v receipt_role=router_restore_receipts < deploy/scripts/router_receipts.sql
 sql < scripts/db/payment_readiness.sql
 docker exec -u postgres "$node" pg_basebackup -U platform_user -c fast -X stream -D /tmp/base
 docker exec -u postgres "$node" pg_verifybackup /tmp/base
@@ -209,8 +217,9 @@ SELECT gen_random_uuid()::text,company_id,1,'tinkoff','probe:card','payer',100.0
        balance+100.01,current_month_spent,billing_period_start,now()
 FROM companies;
 COMMIT;
-SELECT pg_create_restore_point('after_card');
 SQL
+audit router_seed
+sql -c "SELECT pg_create_restore_point('after_card')"
 audit ok
 segment=$(sql -c 'SELECT pg_walfile_name(pg_switch_wal())')
 for ((attempt=0;attempt<90;attempt++)); do
@@ -227,6 +236,7 @@ start=$SECONDS
 [[ $(sql -c 'SELECT pg_is_in_recovery()') == t ]]
 [[ $(sql -c 'SELECT pg_promote(true,30)') == t ]]
 ready
+audit router_verify
 audit ok
 preflight ''
 [[ $(sql -c "SELECT count(*) FROM external_payment_claims WHERE transaction_id='probe:card'") == 1 ]]
@@ -249,8 +259,9 @@ docker exec -i "$node" bash -ec '
 ready
 elapsed=$((SECONDS-start))
 migrate migrations/shared repeat
+audit router_verify
 [[ $(sql -c "SELECT count(*) FROM companies WHERE balance=150.01000000000001 AND balance_version=1") == 1 ]]
-[[ $(sql -c 'SELECT count(*) FROM balance_postings HAVING SUM(amount)=0') == 4 ]]
+[[ $(sql -c 'SELECT count(*) FROM balance_postings HAVING SUM(amount)=0') == 10 ]]
 [[ $(sql -c "SELECT count(*) FROM external_payment_claims WHERE transaction_id='probe:card'") == 1 ]]
 preflight ''
 audit ok
@@ -262,7 +273,7 @@ expect_rejection() {
         exit 1
     fi
 }
-[[ $(sql -c 'SET ROLE payment_reader; SELECT count(*) FROM balance_postings') == 4 ]]
+[[ $(sql -c 'SET ROLE payment_reader; SELECT count(*) FROM balance_postings') == 10 ]]
 expect_rejection 'permission denied' 'SET ROLE payment_reader; SELECT * FROM payment_transactions'
 expect_rejection 'permission denied' 'SET ROLE payment_reader; DELETE FROM balance_entries'
 expect_rejection 'permission denied' 'SET ROLE payment_poster; DELETE FROM balance_entries'
@@ -303,7 +314,7 @@ INSERT INTO balance_entries
     (entry_id,company_id,position,kind,reference,actor_id,delta,balance_after,spent_after,period_start,created_at)
 SELECT gen_random_uuid()::text,company_id,2,'refund','probe:card','bank',-100.01,
        balance-100.01,current_month_spent,billing_period_start,now()
-FROM companies;
+FROM companies WHERE company_id='probe';
 SET CONSTRAINTS ALL IMMEDIATE;
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM companies WHERE balance=50.00000000000001 AND balance_version=2)
@@ -330,7 +341,7 @@ preflight 'missing_bank_claim|1'
 sql -c "INSERT INTO external_payment_claims(claim_id,payment_provider,external_payment_id,transaction_id)
     VALUES ('tinkoff:112233','tinkoff','112233','probe:card');
     ALTER TABLE companies DISABLE TRIGGER billing_guard;
-    UPDATE companies SET balance=balance-0.01;
+    UPDATE companies SET balance=balance-0.01 WHERE company_id='probe';
     ALTER TABLE companies ENABLE TRIGGER billing_guard"
 audit wrong_projection
 echo "Physical restore passed. Replacement ready in ${elapsed}s, missing committed payments at archive point: 0."

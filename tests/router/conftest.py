@@ -3,7 +3,7 @@
 import asyncio
 from base64 import b64encode
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from hashlib import file_digest
 from pathlib import Path
 from uuid import uuid4
@@ -12,10 +12,14 @@ import pytest
 from asyncpg.exceptions import InsufficientPrivilegeError
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import SecretStr
 from starlette.datastructures import UploadFile
 
+from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterCall, RouterControl
 from core.ai.router_publication import RoutePublisher
+from core.ai.router_routes import RouterDeployment
+from core.authz import AuthzService
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.router import (
     RouterBinding,
@@ -23,6 +27,7 @@ from core.billing.router import (
     RouterDelivery,
     RouterProjectQuotaExceeded,
 )
+from core.config import BaseSettings, ProxyConfig, get_settings
 from core.config.models import InferenceInfraConfig, InferenceTextModelEntry
 from core.db.postgres_service_databases import open_postgres_connection
 from core.http.router_egress import NetworkPath
@@ -40,7 +45,13 @@ from tests.fixtures.test_database_env import (
     router_identity_env,
 )
 from tests.router.application import CONTROL
-from tests.router.client import Router, published_identity, running_router
+from tests.router.client import (
+    CatalogReader,
+    Router,
+    inference_router,
+    published_identity,
+    running_router,
+)
 from tests.router.media import PNG, REFERENCE_PNG, WAV
 from tests.router.provider_events import (
     gemini_events,
@@ -456,6 +467,45 @@ async def receipt_dsn(setup_database_before_tests: None, shared_setup: SharedSet
         yield dsn
 
 
+@pytest.fixture(params=["control", "published"])
+async def inference_dsn(
+    request: pytest.FixtureRequest, setup_database_before_tests: None, shared_setup: SharedSetup,
+) -> AsyncIterator[str | None]:
+    _ = setup_database_before_tests
+    if getattr(request, "param", None) == "control":
+        yield None
+        return
+    async with _receipt_login(shared_setup) as dsn:
+        yield dsn
+
+
+@pytest.fixture
+async def catalog_reader(
+    router_executable: Path, authz_service: AuthzService, control: RouterControl, catalog_router: BaseSettings,
+    inference_dsn: str | None, monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[CatalogReader]:
+    """Publish after configuring the supplier. Rotation starts another immutable reader generation."""
+    async with AsyncExitStack() as stack:
+        async def activate(origin: str, tenant: str) -> None:
+            if inference_dsn is None:
+                return
+            deployment = RouterDeployment(
+                service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference",
+            )
+            access = RouterApplicationAccess(authz_service, control, deployment, catalog_router.llm, ProxyConfig())
+            reader, _ = await stack.enter_async_context(
+                inference_router(router_executable, origin, access, inference_dsn, tenant=tenant)
+            )
+            server = get_settings().server
+            # Send malformed local catalog queries to the isolated reader too.
+            # It must reject them before trying to reach a replica or the control service.
+            monkeypatch.setattr(server, "router_local_url", reader.removesuffix("/v1"))
+            monkeypatch.setattr(server, "router_turns_url", reader.removesuffix("/v1"))
+            monkeypatch.setattr(server, "router_service_url", "http://127.0.0.1:1")
+
+        yield activate
+
+
 @asynccontextmanager
 async def _receipt_login(shared_setup: SharedSetup) -> AsyncGenerator[str]:
     # Claims are intentionally global. Other test workers have different control servers.
@@ -540,14 +590,18 @@ async def admission_gateway(
 ) -> AsyncIterator[tuple[str, RoutePublisher | None]]:
     """Exercise the same transport assertions with and without a control address."""
     _ = setup_database_before_tests
-    if getattr(request, "param", None) == "control":
+    mode = getattr(request, "param", None)
+    if mode == "control":
         async with _application_gateway(router_executable, emulator_server, frontend_app, release=publication_release) as url:
             yield url, None
         return
     env, publisher = published_identity(publication_release)
     async with (
         _receipt_login(shared_setup) as dsn,
-        running_router(router_executable, None, identity=env, receipt_dsn=dsn) as (url, _),
+        running_router(
+            router_executable, None, identity=env, receipt_dsn=dsn,
+            isolate_to=emulator_server.origin if mode == "isolated" else None,
+        ) as (url, _),
     ):
         yield url, publisher
 

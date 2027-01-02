@@ -2,8 +2,10 @@ mod authz;
 mod billing;
 mod http;
 use linnex_billing_core::{Counts, Error, admission, amount, quote, uncached, usd_charge};
+use linnex_capabilities::PublicationScope;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
 use std::collections::HashMap;
 
 pyo3::create_exception!(linnex_native, MissingCacheEvidence, PyValueError);
@@ -195,11 +197,65 @@ fn verify_signed_payload<'py>(
     py: Python<'py>,
     public: &[u8],
     token: &str,
-) -> PyResult<Bound<'py, pyo3::types::PyBytes>> {
+) -> PyResult<Bound<'py, PyBytes>> {
     let payload = linnex_capabilities::Verifier::from_raw(public)
         .and_then(|verifier| verifier.verify(token))
         .map_err(|_| PyValueError::new_err("Invalid execution token signature"))?;
-    Ok(pyo3::types::PyBytes::new(py, &payload))
+    Ok(PyBytes::new(py, &payload))
+}
+
+fn publication_bytes<'py>(
+    py: Python<'py>,
+    scope: PublicationScope<'_>,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let encoded = scope
+        .encode()
+        .map_err(|_| PyValueError::new_err("Invalid Router publication context"))?;
+    Ok(PyBytes::new(py, &encoded))
+}
+
+#[pyfunction]
+fn router_readiness_aad<'py>(py: Python<'py>, release: &str) -> PyResult<Bound<'py, PyBytes>> {
+    publication_bytes(py, PublicationScope::Readiness { release })
+}
+
+#[pyfunction(signature = (*, company, project, principal, release, model, method, target, revision))]
+#[allow(clippy::too_many_arguments)]
+fn router_publication_aad<'py>(
+    py: Python<'py>,
+    company: &str,
+    project: &str,
+    principal: &str,
+    release: &str,
+    model: &str,
+    method: &str,
+    target: &str,
+    revision: &str,
+) -> PyResult<Bound<'py, PyBytes>> {
+    publication_bytes(
+        py,
+        PublicationScope::Route {
+            company,
+            project,
+            principal,
+            release,
+            model,
+            method,
+            target,
+            revision,
+        },
+    )
+}
+
+#[pyfunction]
+fn rerank_scope(
+    company: &str,
+    project: &str,
+    model: &str,
+    generation: &str,
+    revision: &str,
+) -> String {
+    linnex_capabilities::rerank_scope(company, project, model, generation, revision)
 }
 
 #[pyfunction]
@@ -227,6 +283,9 @@ fn linnex_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(verify_signed_payload, m)?)?;
     m.add_function(wrap_pyfunction!(sign_payload, m)?)?;
     m.add_function(wrap_pyfunction!(turn_body_digest, m)?)?;
+    m.add_function(wrap_pyfunction!(router_readiness_aad, m)?)?;
+    m.add_function(wrap_pyfunction!(router_publication_aad, m)?)?;
+    m.add_function(wrap_pyfunction!(rerank_scope, m)?)?;
     m.add_function(wrap_pyfunction!(inference_digest, m)?)?;
     m.add(
         "MissingCacheEvidence",

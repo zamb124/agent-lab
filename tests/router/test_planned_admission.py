@@ -6,16 +6,20 @@ import hashlib
 import secrets
 from asyncio import gather, sleep, timeout
 from collections.abc import Sequence
+from contextlib import AsyncExitStack
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
-from httpx2 import AsyncClient
+from httpx2 import AsyncClient, TransportError
+from linnex_native import router_publication_aad, router_readiness_aad
 from openai import APIStatusError, AsyncOpenAI, InternalServerError, PermissionDeniedError
 from pydantic import SecretStr
 
 from apps.frontend.di import FrontendDi
-from core.ai.router_access import AdmissionTiming, RouterApplicationAccess
+from core.ai import router_publication
+from core.ai.router_access import AdmissionTiming
 from core.ai.router_control import RouterCall, RouterControl
 from core.ai.router_identity import ApplicationIdentity
 from core.ai.router_publication import RoutePublisher
@@ -30,44 +34,31 @@ from core.models.router_operation import RouterOperation
 from core.secrets.signing import derive_execution_token_keypair_from_secret
 from core.types import JsonObject, parse_json_object, require_json_object
 from core.utils.time import utcnow
-from scripts.testing.router_console import project_pair
 from tests.fixtures.auth import Principal, seed_principal
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.financial import post_test_movement
 from tests.fixtures.router_gateway import serve_router_control
 from tests.fixtures.router_identity import active_router_key
+from tests.fixtures.tcp_proxy import TcpProxy
 from tests.fixtures.test_database_env import TEST_DATABASE_ENV, router_identity_env
 from tests.router.application import (
     KEYS,
-    application_access,
-    attach_chat_provider,
     policy,
+    publish_application,
     seed_application_key,
 )
-from tests.router.client import Router, running_router, sdk
+from tests.router.client import (
+    Router,
+    published_identity,
+    running_router,
+    sdk,
+    wait_publication_ready,
+    waiting_transaction,
+)
 from tests.router.egress import ProxyPeer, setup_proxy
+from tests.router.linux import kill_router
 
 pytestmark = pytest.mark.usefixtures("openai_chat_deployment")
-
-
-async def _publish(
-    principal: Principal, di: FrontendDi, control: RouterControl, origin: str, mode: str,
-    release: str, http: AsyncClient, patch: pytest.MonkeyPatch,
-) -> tuple[RouterApplicationAccess, ApiKeyRecord, str]:
-    own, paid = project_pair(principal.company_id, principal.user_id, origin + "/v1")
-    if mode == "byok":
-        await attach_chat_provider(http, principal.headers, own)
-        target = own
-    else:
-        _ = await post_test_movement(principal.company_id, 10)
-        await BillingResourcePrice.replace_catalog(principal.company_id, {"llm": {"*": 0.001}})
-        target = paid
-    access = application_access(target, di, control)
-    access.catalog_revision = release
-    patch.setattr(di.router_http, "access", access)
-    key, secret = await seed_application_key(principal.headers, {**policy(mode), "project_id": target.project_id})
-    await access.publish_catalog(key.key_id)
-    return access, key, secret
 
 
 @pytest.mark.parametrize("mode", ["managed", "byok"])
@@ -77,7 +68,7 @@ async def test_two_gateways_share_one_admission(
     router_executable: Path, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch, mode: str,
 ) -> None:
     origin, sends, _ = router_control_url
-    access, key, secret = await _publish(
+    access, key, secret = await publish_application(
         auth_principal, frontend_di, control, origin, mode, publication_release, frontend_client, monkeypatch,
     )
     planned_url, access.publisher = admission_gateway
@@ -161,7 +152,7 @@ async def test_identity_read_returns_only_requested_bindings(
     router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch, planned_url: str,
 ) -> None:
     origin, sends, _ = router_control_url
-    access, _, _ = await _publish(
+    access, _, _ = await publish_application(
         auth_principal, frontend_di, control, origin, "byok", publication_release, frontend_client, monkeypatch,
     )
     target, = access.deployment.routes
@@ -216,7 +207,7 @@ async def test_change_during_reservation_rolls_back_key_and_funds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     origin, sends, _ = router_control_url
-    access, key, secret = await _publish(
+    access, key, secret = await publish_application(
         auth_principal, frontend_di, control, origin, "managed", publication_release, frontend_client, monkeypatch,
     )
     dsn = TEST_DATABASE_ENV["DATABASE__SHARED_URL"].replace("postgresql+asyncpg://", "postgresql://")
@@ -270,7 +261,7 @@ async def test_deployment_change_between_planning_and_reserve(
     change: str,
 ) -> None:
     origin, sends, _ = router_control_url
-    access, key, secret = await _publish(
+    access, key, secret = await publish_application(
         auth_principal, frontend_di, control, origin, "byok", publication_release, frontend_client, monkeypatch,
     )
     plan = control.egress.plan
@@ -315,7 +306,7 @@ async def test_mismatched_response_releases_reservation_before_send(
     application_url: str,
 ) -> None:
     origin, sends, _ = router_control_url
-    access, _, secret = await _publish(
+    access, _, secret = await publish_application(
         auth_principal, frontend_di, control, origin, "managed", publication_release, frontend_client, monkeypatch,
     )
     admit = access.admit
@@ -359,7 +350,7 @@ async def test_no_control_required_to_deny_unapproved_fallback(
 ) -> None:
     origin, sends, _ = router_control_url
     revision, url = offline_catalog
-    _, key, secret = await _publish(
+    _, key, secret = await publish_application(
         auth_principal, frontend_di, control, origin, "byok", revision, frontend_client, monkeypatch,
     )
     async with sdk(url, secret) as client:
@@ -379,7 +370,7 @@ async def test_cold_replicas_without_control_credentials(
     receipt_dsn: str, monkeypatch: pytest.MonkeyPatch, mode: str,
 ) -> None:
     origin, sends, _ = router_control_url
-    access, key, secret = await _publish(
+    access, key, secret = await publish_application(
         auth_principal, frontend_di, control, origin, mode, publication_release, frontend_client, monkeypatch,
     )
     before = await Company.get(auth_principal.company_id)
@@ -528,7 +519,9 @@ async def test_cold_replicas_without_control_credentials(
     assert after.balance_version == before.balance_version + 2 * int(mode == "managed")
 
 
+@pytest.mark.parametrize("expire_first_lock", [False, True])
 async def test_another_company_can_commit_during_an_admission_lock(
+    expire_first_lock: bool,
     frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, control: RouterControl,
     publication_release: str, router_control_url: Router, router_executable: Path,
     receipt_dsn: str, monkeypatch: pytest.MonkeyPatch,
@@ -539,7 +532,7 @@ async def test_another_company_can_commit_during_an_admission_lock(
     env = {**router_identity_env(), "ROUTER_CATALOG_REVISION": publication_release, "ROUTER_PUBLICATION_KEY": material}
     tokens: list[str] = []
     for owner, mode in ((auth_principal, "managed"), (other, "byok")):
-        access, key, secret = await _publish(
+        access, key, secret = await publish_application(
             owner, frontend_di, control, origin, mode, publication_release, frontend_client, monkeypatch,
         )
         access.publisher = RoutePublisher(SecretStr(material))
@@ -564,9 +557,10 @@ async def test_another_company_can_commit_during_an_admission_lock(
                 async with writer.transaction():
                     _ = await writer.execute("SELECT FROM companies WHERE company_id=$1 FOR UPDATE", auth_principal.company_id)
                     blocked = group.create_task(submit(tokens[0]))
-                    async with timeout(3):
-                        while not await writer.fetchval(waiting):
-                            await sleep(0.005)
+                    original = await waiting_transaction(writer)
+                    if expire_first_lock:
+                        _ = await waiting_transaction(writer, after=original)
+                        assert not blocked.done() and not sends
                     completed = await submit(tokens[1])
                     assert not blocked.done() and await writer.fetchval(waiting)
                     assert sends == ["Bearer client-key"]
@@ -576,6 +570,13 @@ async def test_another_company_can_commit_during_an_admission_lock(
                 assert operation and operation.state == "settled" and operation.company_id == expected.company_id
     finally:
         await writer.close()
+
+
+async def _redirect(proxy: TcpProxy, target: str) -> str:
+    address = urlsplit(target)
+    assert address.hostname in {"localhost", "127.0.0.1"} and address.port
+    _ = await proxy.start(address.hostname, address.port)
+    return address._replace(netloc=address.netloc.rsplit(":", 1)[0] + f":{proxy.port}").geturl()
 
 
 @pytest.mark.parametrize("balance_lost", [False, True])
@@ -591,7 +592,7 @@ async def test_published_debit_recovers_after_kill(
 
     async def stalled(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         connected.set()
-        await reply.wait()
+        _ = await reply.wait()
         await peer.serve(reader, writer)
 
     material = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
@@ -609,7 +610,9 @@ async def test_published_debit_recovers_after_kill(
         writer = await open_postgres_connection(TEST_DATABASE_ENV["DATABASE__SHARED_URL"], command_timeout=8)
         try:
             async with (
-                running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn) as (url, process),
+                running_router(
+                    router_executable, None, identity=env, receipt_dsn=receipt_dsn, isolate_to=proxy,
+                ) as (url, process),
                 AsyncClient(base_url=url, trust_env=False, timeout=15) as client,
                 writer.transaction(),
             ):
@@ -617,14 +620,14 @@ async def test_published_debit_recovers_after_kill(
                     "authorization": f"Bearer {secret}", "idempotency-key": "crash",
                 }, json={"model": "test/chat", "messages": [{"role": "user", "content": "private question"}]}))
                 try:
-                    await asyncio.wait_for(connected.wait(), timeout=6)
-                    await writer.execute("SELECT FROM companies WHERE company_id=$1 FOR UPDATE", key.company_id)
+                    _ = await asyncio.wait_for(connected.wait(), timeout=6)
+                    _ = await writer.execute("SELECT FROM companies WHERE company_id=$1 FOR UPDATE", key.company_id)
                     reply.set()
                     response = await task
                 finally:
                     reply.set()
                     if not task.done():
-                        task.cancel()
+                        _ = task.cancel()
                         _ = await gather(task, return_exceptions=True)
                 assert response.status_code == 502
                 operation_id = response.headers["x-request-id"]
@@ -632,21 +635,41 @@ async def test_published_debit_recovers_after_kill(
                 assert pending and pending.pending_receipt and pending.receipt_proof
                 assert pending.usage_id is None and pending.held_rub == 1
                 assert all(v not in pending.pending_receipt for v in (proxy, secret, material, "private question"))
-                process.kill()
-                _ = await process.wait()
+                await kill_router(process)
         finally:
             await writer.close()
         if balance_lost:
             before = await post_test_movement(key.company_id, -before.balance)
             assert before.balance == 0
         _ = await RouterOperation.objects.filter(operation_id=operation_id).update(receipt_retry_at=utcnow())
+        # Interrupt a second worker after the lease commits but before the finish SQL reaches PG.
+        # Let the lease expire on the database clock. Neither replacement may process it early.
+        bridge = TcpProxy()
+        try:
+            intercepted_dsn = await _redirect(bridge, receipt_dsn)
+            bridge.hold_next_stream(b"router_finish_published($", at="before-request")
+            async with running_router(
+                router_executable, None, identity=env, receipt_dsn=intercepted_dsn, rotated=rotated, isolate_to=proxy,
+            ) as (_, worker):
+                _ = await asyncio.wait_for(bridge.intercepted.wait(), timeout=8)
+                leased = await RouterOperation.get(operation_id)
+                assert leased and leased.receipt_retry_at and leased.receipt_retry_at > utcnow()
+                assert leased.receipt_attempts == pending.receipt_attempts + 1
+                assert leased.pending_receipt == pending.pending_receipt and leased.receipt_proof == pending.receipt_proof
+                assert not leased.usage_id and leased.held_rub == 1
+                await kill_router(worker)
+        finally:
+            await bridge.close()
         async with (
-            running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn, rotated=rotated),
-            running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn, rotated=rotated),
-            timeout(12),
+            running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn, rotated=rotated, isolate_to=proxy),
+            running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn, rotated=rotated, isolate_to=proxy),
+            timeout(40),
         ):
             while not (settled := await RouterOperation.get(operation_id)) or settled.pending_receipt:
-                await sleep(0.05)
+                if settled and utcnow() < leased.receipt_retry_at:
+                    assert settled.receipt_attempts == leased.receipt_attempts and not settled.usage_id
+                await sleep(0.1)
+            assert settled.updated_at >= leased.receipt_retry_at
             assert settled.receipt_wire_digest == hashlib.sha256(pending.pending_receipt.encode()).hexdigest()
             if balance_lost:
                 assert settled.state == "reconciliation" and settled.usage_id is None
@@ -657,3 +680,168 @@ async def test_published_debit_recovers_after_kill(
         after = await Company.get(key.company_id)
         assert after and after.balance == before.balance - (0 if balance_lost else Decimal("0.002"))
         assert after.balance_version == before.balance_version + int(not balance_lost) and len(peer.requests) == 1
+
+
+@pytest.mark.parametrize("failure", [
+    "openfga", "postgres", "admission_ack", "settlement_ack", "kill_before_reserve",
+    "kill_after_reserve", "kill_before_settlement", "kill_after_settlement",
+])
+async def test_live_dependency_reconnect(
+    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, control: RouterControl,
+    publication_release: str, router_control_url: Router, router_executable: Path,
+    receipt_dsn: str, monkeypatch: pytest.MonkeyPatch, failure: str,
+) -> None:
+    """Only the isolated replica loses its link. Observe the actual commit through a separate connection."""
+    origin, sends, _ = router_control_url
+    access, key, secret = await publish_application(
+        auth_principal, frontend_di, control, origin, "managed", publication_release, frontend_client, monkeypatch,
+    )
+    env, access.publisher = published_identity(publication_release)
+    await access.publish_catalog(key.key_id)
+    before = await Company.get(key.company_id)
+    assert before
+    receipt = failure in {"settlement_ack", "kill_before_settlement", "kill_after_settlement"}
+    committed = receipt and failure != "kill_before_settlement"
+    before_reserve = failure == "kill_before_reserve"
+    target = "OPENFGA__API_URL" if failure == "openfga" else "ROUTER_IDENTITY_DSN"
+    proxy = TcpProxy()
+    redirected = await _redirect(proxy, receipt_dsn if receipt else env[target])
+    if receipt:
+        receipt_dsn = redirected
+    else:
+        env[target] = redirected
+    headers = {"Authorization": f"Bearer {secret}", "Idempotency-Key": "reconnect"}
+    body = {"model": "test/chat", "messages": [{"role": "user", "content": "token-price"}]}
+    activity = RouterOperation.objects.filter(principal_id=key.key_id)
+    def replica():
+        return running_router(router_executable, None, identity=env, receipt_dsn=receipt_dsn, isolate_to=origin)
+
+    try:
+        async with AsyncExitStack() as stack, AsyncClient(trust_env=False, timeout=15) as http:
+            url, process = await stack.enter_async_context(replica())
+            ready = url.removesuffix("/v1") + "/ready/applications"
+            await wait_publication_ready(http, url, "applications")
+            endpoint = url + "/chat/completions"
+            if failure in ("postgres", "openfga"):
+                assert proxy.connected.is_set()
+                proxy.break_network()
+                failed = await http.post(endpoint, headers=headers, json=body)
+                assert failed.status_code == 503
+                assert not sends and not await activity.all()
+                assert (await http.get(ready)).status_code == 503
+                proxy.heal_network()
+                await wait_publication_ready(http, url, "applications")
+                assert (await http.post(endpoint, headers=headers, json=body)).status_code == 200
+            else:
+                marker = b"router_finish_published($" if receipt else b"router_admit_published($"
+                proxy.hold_next_stream(marker, at="before-request" if failure.startswith("kill_before_") else "before-reply")
+                request = asyncio.create_task(http.post(endpoint, headers=headers, json=body))
+                try:
+                    async with timeout(8):
+                        _ = await proxy.intercepted.wait()
+                        while True:
+                            rows = await activity.all()
+                            if before_reserve or (rows and rows[0].state == ("settled" if committed else "admitted")):
+                                break
+                            await sleep(0.01)
+                    assert not request.done() and len(rows) == int(not before_reserve)
+                    assert len(sends) == int(receipt)
+                    if failure.startswith("kill_"):
+                        await kill_router(process)
+                        with pytest.raises(TransportError):
+                            _ = await request
+                        proxy.break_network()
+                        proxy.heal_network()
+                        assert proxy.matched_requests == 1
+                        replacement, _ = await stack.enter_async_context(replica())
+                        await wait_publication_ready(http, replacement, "applications")
+                        endpoint = replacement + "/chat/completions"
+                        if before_reserve:
+                            assert not await activity.all()
+                            assert (await http.post(endpoint, headers=headers, json=body)).status_code == 200
+                    else:
+                        proxy.break_network()
+                        proxy.heal_network()
+                        reply = await request
+                        assert reply.status_code == (200 if receipt else 503)
+                        assert proxy.matched_requests == 1
+                finally:
+                    if not request.done():
+                        _ = request.cancel()
+                        _ = await gather(request, return_exceptions=True)
+            duplicate = await http.post(endpoint, headers=headers, json=body)
+            assert duplicate.status_code == 409
+            assert duplicate.json()["error"]["code"] == "operation_already_admitted"
+    finally:
+        await proxy.close()
+    [operation] = await activity.all()
+    after = await Company.get(key.company_id)
+    assert after and operation.pending_receipt is None
+    if failure in {"admission_ack", "kill_after_reserve", "kill_before_settlement"}:
+        assert operation.state == "admitted" and operation.held_rub > 0
+        assert operation.receipt is None and operation.usage_id is None and operation.charged_rub is None
+        assert sends == (["Bearer provider-key"] if receipt else [])
+        assert (after.balance, after.balance_version) == (before.balance, before.balance_version)
+    else:
+        assert sends == ["Bearer provider-key"]
+        assert operation.state == "settled" and operation.receipt and operation.usage_id
+        charge = Decimal("0.105")
+        assert operation.held_rub == 0 and operation.charged_rub == charge
+        assert after.balance == before.balance - charge
+        assert after.balance_version == before.balance_version + 1
+
+
+async def test_publication_version_skew(
+    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, control: RouterControl,
+    publication_release: str, router_control_url: Router, router_executable: Path,
+    receipt_dsn: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A valid readiness proof cannot authorize an incompatible provider binding."""
+    origin, sends, _ = router_control_url
+    access, key, secret = await publish_application(
+        auth_principal, frontend_di, control, origin, "managed", publication_release, frontend_client, monkeypatch,
+    )
+    env, access.publisher = published_identity(publication_release)
+    before = await Company.get(key.company_id)
+    assert before
+    activity = RouterOperation.objects.filter(principal_id=key.key_id)
+    headers = {"Authorization": f"Bearer {secret}", "Idempotency-Key": "publication-skew"}
+    body = {"model": "test/chat", "messages": [{"role": "user", "content": "token-price"}]}
+
+    def future_route(**values: str) -> bytes:
+        return router_publication_aad(**values).replace(b"router-publication-v1", b"router-publication-v2", 1)
+
+    def future_proof(release: str) -> bytes:
+        return router_readiness_aad(release).replace(b"router-readiness-v1", b"router-readiness-v2", 1)
+
+    async with (
+        running_router(
+            router_executable, None, identity=env, receipt_dsn=receipt_dsn, isolate_to=origin,
+        ) as (url, _),
+        AsyncClient(trust_env=False, timeout=15) as http,
+    ):
+        ready = url.removesuffix("/v1") + "/ready/applications"
+        endpoint = url + "/chat/completions"
+        for mixed in (False, True):
+            with monkeypatch.context() as skew:
+                skew.setattr(router_publication, "router_publication_aad", future_route)
+                if not mixed:
+                    skew.setattr(router_publication, "router_readiness_aad", future_proof)
+                await access.publish_catalog(key.key_id)
+            assert (await http.get(ready)).status_code == (200 if mixed else 503)
+            assert (await http.post(endpoint, headers=headers, json=body)).status_code == 503
+            assert not sends and not await activity.all()
+            unchanged = await Company.get(key.company_id)
+            assert unchanged and unchanged.balance_version == before.balance_version
+        await access.publish_catalog(key.key_id)
+        assert (await http.get(ready)).status_code == 200
+        assert (await http.post(endpoint, headers=headers, json=body)).status_code == 200
+        await access.publish_catalog(key.key_id)
+        assert (await http.post(endpoint, headers=headers, json=body)).status_code == 409
+        assert sends == ["Bearer provider-key"]
+        [operation] = await activity.all()
+        charge = Decimal("0.105")
+        assert operation.state == "settled" and operation.charged_rub == charge
+        after = await Company.get(key.company_id)
+        assert after and after.balance_version == before.balance_version + 1
+        assert after.balance == before.balance - charge

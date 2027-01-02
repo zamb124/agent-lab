@@ -3,7 +3,8 @@
  */
 
 import { html, css, nothing, type PropertyValues } from 'lit';
-import { changedValue } from '../styles/shared/records.styles.js';
+import { ChangedEntries } from '../platform-element/change-highlight.js';
+import { changeStyles } from '../styles/shared/records.styles.js';
 import { PlatformElement } from '../platform-element/index.js';
 
 import {keyed} from 'lit/directives/keyed.js';
@@ -50,6 +51,7 @@ export class WorktrackerActivityThread extends PlatformElement {
     };
 
     static override styles = [
+        changeStyles,
         PlatformElement.styles,
         css`
             .wt-activity {
@@ -92,7 +94,6 @@ export class WorktrackerActivityThread extends PlatformElement {
                 margin-bottom: var(--space-1);
             }
             .wt-comment-text[data-remote-change] {
-                ${changedValue}
                 padding-inline: var(--space-2);
                 width: fit-content;
                 max-width: 100%;
@@ -147,7 +148,7 @@ export class WorktrackerActivityThread extends PlatformElement {
     private readonly company = this.select(state => state.auth.activeCompanyId);
     private current = '';
     private revision = 0;
-    private latestComment = '';
+    private readonly changes = new ChangedEntries(this);
 
     constructor() {
         super();
@@ -167,7 +168,7 @@ export class WorktrackerActivityThread extends PlatformElement {
                 const incoming = !this.busy && !this.comments.some(row => row.comment_id === comment.comment_id);
                 this.merge([comment]);
                 if (incoming && this.comments.at(-1)?.comment_id === comment.comment_id) {
-                    this.latestComment = comment.comment_id;
+                    this.changes.mark(comment.comment_id);
                 }
             }
         });
@@ -192,13 +193,18 @@ export class WorktrackerActivityThread extends PlatformElement {
         super.willUpdate(changed);
         if (this.current === this.identity) return;
         this.current = this.identity;
-        this.latestComment = '';
+        this.changes.clear();
         this.comments = [];
         this.commentDraft = '';
         this.commentFiles = [];
         this.busy = false;
         this.failure = '';
         if (this.workItemId) void this.reload();
+    }
+
+    protected override updated(changed: PropertyValues<this>) {
+        super.updated(changed);
+        this.changes.revealOnce(id => this.renderRoot.querySelector<HTMLElement>(`[data-comment-id="${CSS.escape(id)}"]`));
     }
 
     override disconnectedCallback() {
@@ -297,7 +303,8 @@ export class WorktrackerActivityThread extends PlatformElement {
                             <div class="wt-comment-body">
                                 ${createdAt ? html`<div class="wt-comment-meta">${createdAt}</div>` : nothing}
                                 <div class="wt-comment-text"
-                                    ?data-remote-change=${this.latestComment === comment.comment_id}
+                                    data-comment-id=${comment.comment_id}
+                                    ?data-remote-change=${this.changes.has(comment.comment_id)}
                                 >${comment.text}</div>
                                 ${files.length > 0 ? html`
                                     <div class="wt-comment-files">

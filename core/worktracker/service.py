@@ -38,6 +38,7 @@ from core.worktracker.events import (
     WORK_ITEM_UPDATED,
     WorkItemEventType,
     operator_requirement,
+    publish_catalog_changed,
     publish_queue_access_changed,
     publish_work_item_assigned,
     publish_work_item_events,
@@ -365,14 +366,14 @@ class WorkItemService:
             item.due_date, item.response_alert_at = response.alarms(queue.response_policy)
             item.reply_intent = None
             if current and current.waiting_for_customer and item.state == WorkItemState.BLOCKED:
-                item.state = WorkItemState.IN_PROGRESS if item.assignment.claimed_by_user_id else WorkItemState.OPEN
+                await self._set_state(item, WorkItemState.IN_PROGRESS if item.assignment.claimed_by_user_id else WorkItemState.OPEN)
             if receipt and receipt.decision and not response.waiting_since:
                 if receipt.decision.action == "wait":
                     response.waiting_for_customer = True
-                    item.state = WorkItemState.BLOCKED
+                    await self._set_state(item, WorkItemState.BLOCKED)
                 else:
                     response.resolved_by_reply = True
-                    self._mark_terminal(item, WorkItemState.DONE)
+                    await self._mark_terminal(item, WorkItemState.DONE)
                     event = WORK_ITEM_COMPLETED
             item.updated_at = utcnow()
             _ = await WorkItem.set(item)
@@ -400,7 +401,7 @@ class WorkItemService:
                     ):
                         continue
                     item.assignment = QueueAssignment(work_queue_id=queue_id)
-                    item.state = WorkItemState.OPEN
+                    await self._set_state(item, WorkItemState.OPEN)
                     item.updated_at = utcnow()
                     _ = await WorkItem.set(item)
                 await self._publish(item, WORK_ITEM_UPDATED)
@@ -435,7 +436,7 @@ class WorkItemService:
                     duty = {assignee}
                 elif assignee:
                     item.assignment.claimed_by_user_id = None
-                    item.state = WorkItemState.OPEN
+                    await self._set_state(item, WorkItemState.OPEN)
                 overdue = due is not None and due <= now
                 escalate = overdue or not duty
                 if escalate:
@@ -613,7 +614,7 @@ class WorkItemService:
                         raise ValueError("Cannot assign a question to its requester")
                     if not await self._can_operate(item, successor):
                         raise ValueError("Only active operators can take over")
-                item.state = WorkItemState.IN_PROGRESS if successor else WorkItemState.OPEN
+                await self._set_state(item, WorkItemState.IN_PROGRESS if successor else WorkItemState.OPEN)
             elif isinstance(assignment, QueueAssignment) and assignment.work_queue_id in WorkQueue.RESERVED.values():
                 raise ValueError("This queue only accepts registered support questions")
             item.assignment = assignment
@@ -641,14 +642,13 @@ class WorkItemService:
                 raise ValueError(
                     f"WorkItem {work_item_id!r} is in terminal state {item.state.value!r}"
                 )
-            target_state = state
+            self._assert_transition(item.state)
             if board_column_id is not None:
                 column = await self._require_column(company_id, item.board_id, board_column_id)
                 item.board_column_id = board_column_id
-                target_state = column.state
-            if target_state is not None:
-                self._assert_transition(item.state)
-                item.state = target_state
+                item.state = column.state
+            elif state is not None:
+                await self._set_state(item, state)
             item.updated_at = utcnow()
             _ = await WorkItem.set(item)
         saved = item
@@ -689,7 +689,7 @@ class WorkItemService:
                 claimed_by_user_id=user_id,
             )
             if item.state == WorkItemState.OPEN:
-                item.state = WorkItemState.IN_PROGRESS
+                await self._set_state(item, WorkItemState.IN_PROGRESS)
             item.updated_at = utcnow()
             _ = await WorkItem.set(item)
         saved = item
@@ -697,8 +697,19 @@ class WorkItemService:
         return saved
 
     @staticmethod
-    def _mark_terminal(item: WorkItem, state: WorkItemState) -> None:
+    async def _set_state(item: WorkItem, state: WorkItemState) -> None:
         item.state = state
+        if not item.board_id:
+            return
+        board = await Board.require_in_company(item.company_id, item.board_id)
+        # Preserve a specific lane among several with the same state. Boards may
+        # intentionally omit a state (e.g. cancelled). Keep the last lane then.
+        matches = [column for column in board.columns if column.state == state]
+        if matches and not any(column.board_column_id == item.board_column_id for column in matches):
+            item.board_column_id = min(matches, key=lambda column: column.position).board_column_id
+
+    async def _mark_terminal(self, item: WorkItem, state: WorkItemState) -> None:
+        await self._set_state(item, state)
         if item.response:
             item.response.waiting_for_customer = False
             item.response_alert_at = None
@@ -754,7 +765,7 @@ class WorkItemService:
                     )
             if confirmation and item.response:
                 item.response.confirmed_by_requester = True
-            self._mark_terminal(item, terminal_state)
+            await self._mark_terminal(item, terminal_state)
             if resolution is not None:
                 item.resolution = resolution
             item.updated_at = utcnow()
@@ -985,6 +996,7 @@ class WorkItemService:
             if raced is not None:
                 raise ValueError(f"Queue with slug {slug!r} already exists") from exc
             raise
+        await publish_catalog_changed(company_id, "work_queues")
         return saved
 
     @staticmethod
@@ -1009,6 +1021,7 @@ class WorkItemService:
             raise ValueError("This queue is managed by the platform")
         await self._queue_access.sync_queue_deleted(work_queue_id)
         _ = await WorkQueue.delete_for_company(company_id, work_queue_id)
+        await publish_catalog_changed(company_id, "work_queues")
 
     async def update_queue(
         self,
@@ -1039,6 +1052,7 @@ class WorkItemService:
             _ = await WorkQueue.set(queue)
             if changed:
                 await WorkItem.reschedule_queue(company_id, work_queue_id, queue.updated_at)
+        await publish_catalog_changed(company_id, "work_queues")
         return queue
 
     async def get_queue_by_slug(self, company_id: str, slug: str) -> WorkQueue:
@@ -1171,7 +1185,9 @@ class WorkItemService:
             created_at=now,
             updated_at=now,
         )
-        return await Board.create(board)
+        saved = await Board.create(board)
+        await publish_catalog_changed(company_id, "boards")
+        return saved
 
     async def update_board(
         self,
@@ -1188,6 +1204,7 @@ class WorkItemService:
             board.columns = columns
         board.updated_at = utcnow()
         _ = await Board.set(board)
+        await publish_catalog_changed(company_id, "boards")
         return board
 
     async def list_boards(self, company_id: str, *, namespace: str | None = None) -> list[Board]:

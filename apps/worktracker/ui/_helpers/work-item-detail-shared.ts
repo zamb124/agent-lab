@@ -2,6 +2,7 @@
  * Общие хелперы для UI деталей WorkItem.
  */
 
+import { workItemAssigneeUserId } from '@platform/lib/utils/work-item-display.js';
 import { isOwnQuestion, isTerminalWorkItemState } from '@platform/lib/utils/work-item-state.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 
@@ -19,6 +20,13 @@ export interface WorkItemLike {
     kind?: string;
     interaction_policy?: { mode?: string; can_complete?: boolean; [key: string]: unknown };
     [key: string]: unknown;
+}
+
+export function workItemPropertyValues(item: WorkItemLike) {
+    const assigneeId = workItemAssigneeUserId(item);
+    const status = JSON.stringify([item.state, item.board_column_id]);
+    const assignment = JSON.stringify([item.assignment?.work_queue_id, assigneeId]);
+    return { status, assignment, assigneeId };
 }
 
 export const WORK_ITEM_STATES = [

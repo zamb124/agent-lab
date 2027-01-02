@@ -6,6 +6,7 @@
  * (`scripts/gates/backend/platform_events.py`).
  */
 
+export const NETWORKLE_CATALOG_CHANGED = 'networkle/catalog/changed';
 export const NETWORKLE_NOTE_UPDATED = 'networkle/note/updated';
 export const NETWORKLE_TASK_UPDATED = 'networkle/task/updated';
 export const NETWORKLE_DAILY_SUMMARY_UPDATED = 'networkle/daily_summary/updated';

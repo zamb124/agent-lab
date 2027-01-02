@@ -16,30 +16,17 @@ import { SessionCatalog } from './session-page.js';
 import { PendingDecisions } from './pending-decisions.js';
 import { isPlainRecord } from '../../events/payload.js';
 import {
-    type A2aFileSource, type A2aUiActionInput, type A2aUserMessage, buildClientToolResultsMessage,
-    a2aEndpointUrl,
-    buildCancelTaskBody,
-    type A2aRpcBody,
-    buildSendMessageBody,
-    buildSubscribeTaskBody,
-    buildUserMessage,
-    createProtocolId,
-    flowsRegistryUrl,
-    flowUIShareCollectionUrl,
-    interfaceUrl,
-    normalizeFlowUIBranchId,
+    type A2aFileSource, type A2aRpcBody, type A2aUiActionInput, type A2aUserMessage,
+    a2aEndpointUrl, flowsRegistryUrl, flowUIShareCollectionUrl, interfaceUrl,
+    buildCancelTaskBody, buildSendMessageBody, buildSubscribeTaskBody,
+    buildClientToolResultsMessage, buildUserMessage, createProtocolId, normalizeFlowUIBranchId,
 } from '../../a2a/a2a-codec.js';
 import { clientToolsInterruptOf, REVIEW_TOOL, type ClientToolsHandler, type ClientToolsInterruptWire } from '../../a2a/client-tools.js';
 import type { ClientToolResultItem, LLMSelection } from '../../a2a/contract.gen.js';
 import {
-    A2aRejection,
-    A2aTransportError,
-    consumeA2AStream,
-    flowUIIsAbortError,
-    isSettledTaskState,
-    isTerminalTaskState,
-    sendA2ARequest,
-    type A2aError,
+    type A2aError, A2aRejection, A2aTransportError, flowUIIsAbortError,
+    consumeA2AStream, sendA2ARequest, waitForA2aRetry,
+    isSettledTaskState, isTerminalTaskState,
 } from '../../a2a/a2a-stream.js';
 import { STATE_ARTIFACT_ID } from '../../a2a/constants.js';
 import type { A2aAccumulatedTask } from '../../a2a/a2a-task-accumulator.js';
@@ -80,7 +67,6 @@ export interface FlowUIClientOptions {
     maxClientToolRounds?: number;
 }
 
-export type FlowUiClientEventType = 'frame' | 'task' | 'ui' | 'state' | 'error';
 type FlowUiClientHandler = (detail: unknown) => void;
 
 export interface FlowUiSendInput {
@@ -88,15 +74,6 @@ export interface FlowUiSendInput {
     files?: A2aFileSource[];
     action?: A2aUiActionInput | null;
     taskId?: string | null;
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve, reject) => {
-        signal.throwIfAborted();
-        const timer = setTimeout(() => { signal.removeEventListener('abort', cancel); resolve(); }, ms);
-        function cancel() { clearTimeout(timer); reject(signal.reason); }
-        signal.addEventListener('abort', cancel, { once: true });
-    });
 }
 
 export const SHARE_HOURS = 24;
@@ -358,7 +335,7 @@ export class FlowUIClient {
         this.store.emitChange();
         try {
             for (let attempt = 0; ; attempt++) {
-                if (attempt && !this.store.offline) await sleep(400 * attempt, signal);
+                if (attempt && !this.store.offline) await waitForA2aRetry(400 * attempt, signal);
                 await this.store.whenOnline(signal);
                 try {
                     return await read();
@@ -504,7 +481,7 @@ export class FlowUIClient {
             // Пауза нужна только перед переподключением: сервер закрыл стрим, а Task ещё открыт
             if (abort.signal.aborted || settled()) break;
             try {
-                await sleep(800, abort.signal);
+                await waitForA2aRetry(800, abort.signal);
             } catch (error) {
                 if (flowUIIsAbortError(error)) break;
                 throw error;

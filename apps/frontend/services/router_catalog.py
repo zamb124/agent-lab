@@ -2,12 +2,14 @@
 
 import asyncio
 
+from core.ai.inference_publication import publish_units
 from core.ai.router_access import RouterAccessDenied, RouterApplicationAccess
 from core.ai.router_identity import InvalidRouterKey
 from core.db.advisory_lock import try_session_advisory_lock
 from core.errors.boundary import PlatformAccessDeniedError
 from core.logging import get_logger
 from core.models.api_key import ApiKeyRecord
+from core.models.router_turn import RouterTurnPublication
 
 logger = get_logger(__name__)
 _BATCH = 64
@@ -20,6 +22,11 @@ async def refresh_catalogs(access: RouterApplicationAccess) -> int:
         return 0
     count = 0
     if access.publisher is not None:
+        try:
+            if await access.publish_local():
+                count += 1
+        except Exception as exc:
+            logger.error("router.local.publish_failed", reason=type(exc).__name__)
         for pool in access.deployment.flow_pools:
             try:
                 count += await access.publish_pool(pool)
@@ -37,6 +44,18 @@ async def refresh_catalogs(access: RouterApplicationAccess) -> int:
                 continue
             except Exception as exc:
                 logger.error("router.turn.publish_failed", target=route.publication_ref, reason=type(exc).__name__)
+        if access.deployment.inference_project:
+            after = ""
+            while tenants := await RouterTurnPublication.pending_units_by_company_id_asc(revision, after, _BATCH):
+                for tenant in tenants:
+                    try:
+                        if await publish_units(access, tenant):
+                            count += 1
+                    except Exception as exc:
+                        logger.error("router.units.publish_failed", reason=type(exc).__name__)
+                after = tenants[-1]
+                if len(tenants) < _BATCH:
+                    break
     after = ""
     while keys := await ApiKeyRecord.pending_router_catalogs_by_key_id_asc(
         revision, after, _BATCH, executable=access.publisher is not None,

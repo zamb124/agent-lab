@@ -397,8 +397,10 @@ export const publicSearchPageStyles = css`
     .answer-error-action {
         min-height: var(--control-height);
         border-radius: var(--control-radius);
-        padding-inline: var(--space-4);
+        padding: var(--space-2) var(--space-3);
         width: fit-content;
+        max-width: 100%;
+        margin-top: var(--space-1);
     }
     .answer-placeholder { font-size: var(--text-base); color: var(--text-secondary); }
     .stream-dot {
@@ -728,6 +730,12 @@ export const publicSearchPageStyles = css`
         color: var(--error);
         background: color-mix(in srgb, var(--error) 12%, transparent);
         box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error) 20%, transparent);
+    }
+
+    [data-state='pending'] .answer-error-icon {
+        color: var(--accent);
+        background: var(--accent-subtle);
+        box-shadow: none;
     }
 
     .answer-error-copy {

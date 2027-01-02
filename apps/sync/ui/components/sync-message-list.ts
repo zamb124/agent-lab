@@ -22,9 +22,12 @@ import { peerPosition } from '../_helpers/read-position.js';
 import { mentionParticipants } from '../_helpers/sync-mention-text.js';
 import { MessageViewport, messageViewportStyles } from '../_helpers/message-viewport.js';
 import { loadInitial, loadOlder, messageLane } from '../_helpers/message-actions.js';
+import { isOutboxMessage } from './sync-message-delivery.js';
 import { html, css } from 'lit';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult} from 'lit';
 import { skeletonStyles } from '@platform/lib/styles/shared/motion.styles.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { prefersReducedMotion } from '@platform/lib/utils/motion.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -50,6 +53,7 @@ export class SyncMessageList extends PlatformElement {
     declare channelType: string;
 
     static override styles: CSSResultGroup = css`
+        ${changeStyles}
         ${skeletonStyles}
         ${messageViewportStyles}
         :host {
@@ -164,6 +168,8 @@ export class SyncMessageList extends PlatformElement {
     private readonly _callUi = this.useSlice('sync/call_ui');
 
     private get _laneKey() { return JSON.stringify([this.channelId, this.threadId]); }
+
+    private readonly changes = new ChangedEntries(this);
 
     constructor() {
         super();
@@ -281,8 +287,14 @@ export class SyncMessageList extends PlatformElement {
                 </div>
             `;
         }
+        // Older history and the first load of a thread are baselines, not incoming messages.
+        if (channelData.loadedId && (!this.threadId || this.threadLoaded)) {
+            this.changes.observe(JSON.stringify([this._laneKey, channelData.loadedId]),
+                items.filter(row => !isOutboxMessage(row)), row => row.message_id, row => String(!!row.thread_anchor));
+        }
+        const notice = this.changes.removalNotice(this.t('list_removed', null, 'platform'));
         if (items.length === 0) {
-            return html`<div class="scroll"><platform-empty-state icon="chat" title=${this.t('message_list.empty')}></platform-empty-state></div>`;
+            return html`${notice}<div class="scroll"><platform-empty-state icon="chat" title=${this.t('message_list.empty')}></platform-empty-state></div>`;
         }
         const grouped = groupMessagesForRender(items, (k: string) => this.t(k), this.platformLocale);
         const participants = mentionParticipants(this._members.items, channelData.items);
@@ -295,6 +307,7 @@ export class SyncMessageList extends PlatformElement {
             ? channelData.olderError
             : null;
         return html`
+            ${notice}
             <div class="scroll">
                 ${loadingOlder ? html`<div class="loading-banner" role="status"><platform-spinner size="xs"></platform-spinner><span>${this.t('message_list.loading_history')}</span></div>` : ''}
                 ${initialError ? html`<div class="older-error" role="alert">${this.t('message_list.load_failed', {error: initialError})} ${retry}</div>` : ''}
@@ -308,6 +321,7 @@ export class SyncMessageList extends PlatformElement {
                         .message=${this._messageForBubble(entry.message, pinnedSet)}
                         .members=${members}
                         .peerRead=${peerRead}
+                        .arrival=${this.changes.has(entry.message.message_id)}
                         .insideThread=${!!this.threadId}
                         my-user-id=${this.myUserId}
                         channel-type=${this.channelType}

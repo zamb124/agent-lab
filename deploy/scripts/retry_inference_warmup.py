@@ -23,7 +23,7 @@ async def retry_warmup(model: str, generation: str, *, apply: bool) -> None:
             return
         if row.error != "warmup_failed":
             raise ValueError("Only failed warmups can be retried")
-        await wait_for_router()
+        await wait_for_router(warmup=False)
         if apply:
             queued = await row.request_status("pending")
             print(queued.api_model_id, queued.status)

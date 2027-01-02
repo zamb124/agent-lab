@@ -26,39 +26,20 @@ export function deriveTurnToasts(
     const task = store.task(store.activeTaskId);
     if (!task) return Object.freeze([]);
     const turn = conversationTurn(task, settings, locale, store.resumingTaskId);
+    const toast = (kind: TurnToast['kind'], body: string): readonly TurnToast[] => Object.freeze([{
+        id: `${kind}:${turn.taskId}`,
+        kind,
+        title: flowUIText(locale, 'turn_toast_' + kind),
+        body,
+        streaming: !turn.settled,
+        canCancel: !turn.settled && allowCancel,
+        dismissible: turn.settled,
+    }]);
     if (!turn.settled) {
-        const running = turn.activity.filter((item) => item.kind !== 'error').map((item) => item.label);
-        return Object.freeze([{
-            id: `working:${turn.taskId}`,
-            kind: 'working',
-            title: flowUIText(locale, 'turn_toast_working'),
-            body: running.slice(-3).join(' · '),
-            streaming: true,
-            canCancel: allowCancel,
-            dismissible: false,
-        }]);
+        const running = turn.activity.filter(item => item.kind !== 'error').map(item => item.label);
+        return toast('working', running.slice(-3).join(' · '));
     }
-    if (turn.error !== '') {
-        return Object.freeze([{
-            id: `error:${turn.taskId}`,
-            kind: 'error',
-            title: flowUIText(locale, 'turn_toast_error'),
-            body: turn.error,
-            streaming: false,
-            canCancel: false,
-            dismissible: true,
-        }]);
-    }
-    if (turn.text !== '') {
-        return Object.freeze([{
-            id: `response:${turn.taskId}`,
-            kind: 'response',
-            title: flowUIText(locale, 'turn_toast_response'),
-            body: turn.text.length > 280 ? `${turn.text.slice(0, 280)}…` : turn.text,
-            streaming: false,
-            canCancel: false,
-            dismissible: true,
-        }]);
-    }
-    return Object.freeze([]);
+    if (turn.error) return toast('error', turn.error);
+    if (!turn.text) return Object.freeze([]);
+    return toast('response', turn.text.length > 280 ? `${turn.text.slice(0, 280)}…` : turn.text);
 }

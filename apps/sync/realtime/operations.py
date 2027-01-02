@@ -66,6 +66,7 @@ from apps.sync.models.channels import (
     ChannelMemberRead,
     ChannelMemberRole,
     ChannelRead,
+    ChannelsNotificationSettingsUpdatePayload,
     ChannelType,
     ChannelUpdate,
 )
@@ -144,11 +145,6 @@ class ChannelsTypingPayload(BaseModel):
     channel_id: str = Field(min_length=1)
     typing: bool
     thread_id: str | None = Field(default=None)
-
-
-class ChannelsNotificationSettingsUpdatePayload(BaseModel):
-    channel_id: str = Field(min_length=1)
-    notifications_muted: bool
 
 
 class ChannelsAddMemberPayload(BaseModel):

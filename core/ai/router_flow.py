@@ -3,14 +3,15 @@
 import hashlib
 import json
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, replace
-from typing import ClassVar, Literal, override
+from dataclasses import dataclass, field, replace
+from typing import ClassVar, Literal, TypedDict, override
 
 from linnex_native import router_turn_key, turn_body_digest
 from pydantic import ConfigDict, Field
 
 from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE
 from core.ai.platform_config import require_ai_platform
+from core.ai.providers import PROVIDER_INFERENCE
 from core.billing.router import Digest, Identifier
 from core.capabilities.models import CapabilityCallRequest
 from core.capabilities.tokens import (
@@ -33,8 +34,18 @@ FLOW_PREFIX = "lnxf_"
 _PROXY_PREFIX = FLOW_PREFIX + "proxy_"
 
 
-def router_api_url() -> str:
-    return require_ai_platform().server.get_service_url("router").rstrip("/") + "/v1"
+class TurnEndpoints(TypedDict):
+    url: str
+    inference_url: str
+
+
+def turn_endpoints() -> TurnEndpoints:
+    """Pin both destinations at creation. Never replay a failed request via another Router."""
+    server = require_ai_platform().server
+    return TurnEndpoints(
+        url=server.router_endpoint("turns") + "/v1",
+        inference_url=server.router_endpoint("local") + "/v1",
+    )
 
 
 type CapabilityJob = Literal["sandbox_codegen", "text_transform", "image_transform"]
@@ -144,6 +155,11 @@ class RouterTurn(ABC):
     url: str
     company_id: str
     initiator: str
+    inference_url: str | None = field(default=None, kw_only=True)
+
+    def chat_url(self, provider: str) -> str:
+        root = self.inference_url if self.inference_url and provider == PROVIDER_INFERENCE else self.url
+        return f"{root}/chat/completions"
 
     def authorize(
         self, body: JsonObject, *, model: str, provider: str, source: str,
@@ -215,7 +231,7 @@ class ProxyTurn(RouterTurn):
         if not request_id.strip():
             raise ValueError("Router requires a nonempty request ID")
         return cls(
-            url=router_api_url(), company_id=company_id, initiator=user_id, scope=scope,
+            **turn_endpoints(), company_id=company_id, initiator=user_id, scope=scope,
             request_digest=hashlib.sha256(request_id.encode("utf-8")).hexdigest(),
         )
 

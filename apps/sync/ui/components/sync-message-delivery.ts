@@ -1,4 +1,5 @@
 import {css, html, nothing} from 'lit';
+import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
 import {PlatformElement} from '@platform/lib/platform-element/index.js';
 import {isPlainRecord} from '@platform/lib/events/payload.js';
 import {covers} from '../_helpers/read-position.js';
@@ -15,7 +16,8 @@ export function messageReceipt(
     const label = item._pending ? translate('message_bubble.send_pending')
         : read ? translate('message_bubble.receipt_read') : translate('message_bubble.receipt_sent');
     const icon = item._pending ? 'clock' : read ? 'check-double' : 'check';
-    return html`<span role="img" aria-label=${label} title=${label}>
+    const id = typeof item.message_id === 'string' ? item.message_id : undefined;
+    return html`<span role="img" aria-label=${label} title=${label} ?data-remote-change=${changeHighlight(id, icon)}>
         <platform-icon name=${icon} size="13"></platform-icon>
     </span>`;
 }

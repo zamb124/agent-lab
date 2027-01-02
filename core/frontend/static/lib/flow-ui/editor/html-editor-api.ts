@@ -3,11 +3,7 @@
  * Тексты сниппетов — i18n ``interface_editor.html_snippet_*``; этот модуль знает только id и merge.
  */
 
-import { isPlainRecord } from '../../events/payload.js';
-
-function recordOrEmpty(value: unknown): Record<string, unknown> {
-    return isPlainRecord(value) ? value : {};
-}
+import { isPlainRecord, recordOrEmpty } from '../../events/payload.js';
 
 export const HTML_EDITOR_VIEWPORTS = Object.freeze({ desktop: 1180, tablet: 820, mobile: 390 });
 export const HTML_EDITOR_LIVE_MS = 300;

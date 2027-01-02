@@ -157,11 +157,19 @@ describe('Модель и контекст в общем чате', function () 
             const calls = [
                 { tool: 'stock_transfers_create', fields: { moves: [{ product_id: 'p7', product_qty: 3 }] },
                     targets: { moves: { 'product_id:p7': 'Pencil' } } },
+                { tool: 'create_file', fields: { content_mode: 'raw', content: 'raw', pdf_max_image_width_pt: 400, docx_image_width_inches: 5 } },
+                { tool: 'edit_file', fields: { replace_all: false } },
+                { tool: 'sheets_append_rows', fields: { value_input_option: 'USER_ENTERED', insert_data_option: 'INSERT_ROWS' } },
                 { tool: 'gdocs_insert_text', fields: { text: 'Today', index: 1 } },
                 { tool: 'gdocs_find_replace', fields: { find: 'Today', replace: 'Tomorrow' } },
+                { tool: 'tables_create', fields: { scope: 'flow_session', columns: [{name: 'product', column_type: 'text'}]} },
+                { tool: 'tables_insert', fields: { rows: [{column_type: 'text', scope: 'flow_session'}]} },
                 { tool: 'networkle_create_relationship', fields: { source_entity_id: 'A', target_entity_id: 'B' } },
                 { tool: 'wiki_delete_page', fields: { wiki_page_id: 'one' } },
                 { tool: 'wiki_restore_page', fields: { wiki_page_id: 'two' } },
+                { tool: 'work_item_create', fields: { title: 'queue', assignee_type: 'queue', priority: 'normal' } },
+                { tool: 'work_item_move', fields: { item_state: 'in_progress' } },
+                { tool: 'work_item_assign', fields: { assignee_type: 'self' } },
             ].map(({ tool, fields, targets }) => ({
                 name: 'platform_review_tool', node_id: 'main', tool_call_id: tool,
                 arguments: { tool, fields, targets, decision_id: tool },
@@ -182,10 +190,22 @@ describe('Модель и контекст в общем чате', function () 
             expect(rows.innerText).to.contain('3');
             expect(ui.scrollWidth).to.be.at.most(ui.clientWidth + 1);
             const ru = locale === 'ru';
+            expect(qs(ui, '[data-target=columns]').textContent).to.include(ru ? 'Текст' : 'Text');
+            expect(qs(ui, '[data-target=scope]').textContent).to.include(ru ? 'сеанса' : 'session');
+            expect(qs(ui, '[data-review=tables_create] details').textContent).to.include('flow_session');
+            expect(qs(ui, '[data-review=tables_insert] mark').textContent).to.include('flow_session').and.include('text');
+            const file = qs(ui, '[data-review=create_file]');
+            expect(qs(file, 'dl').textContent).to.include(ru ? 'Без преобразования' : 'As provided').and.include('raw').and.not.include('PDF').and.not.include('DOCX');
+            expect(qs(file, 'details').textContent).to.include('PDF').and.include('400').and.include('DOCX');
+            expect(qs(ui, '[data-review=edit_file] dt').textContent).to.equal(ru ? 'Заменить все вхождения' : 'Replace all matches');
+            expect(qs(ui, '[data-review=sheets_append_rows]').textContent).to.include(ru ? 'Вставить новые строки' : 'Insert new rows').and.not.include('USER_ENTERED');
             expect(qs(ui, '[data-review=gdocs_insert_text] strong').textContent).to.include(ru ? 'Вставка' : 'Inserting');
             expect(qs(ui, '[data-review=gdocs_find_replace] strong').textContent).to.include(ru ? 'Замена' : 'Replacing');
             expect(qs(ui, '[data-review=wiki_delete_page] small').textContent).to.include(ru ? 'Вложенные страницы' : 'Nested pages');
             expect(qs(ui, '[data-review=wiki_restore_page] small').textContent).to.include(ru ? 'только эта страница' : 'Only this page');
+            const values = Array.from(ui.querySelectorAll('[data-review^=work_item_] mark'), mark => mark.textContent);
+            expect(values).to.deep.equal(ru ? ['queue', 'Очередь', 'Обычный', 'В работе', 'Текущий ИИ-сотрудник']
+                : ['queue', 'Queue', 'Normal', 'In progress', 'Current AI employee']);
             const relation = qs(ui, '[data-review=networkle_create_relationship]');
             expect(qs(relation, 'dt').textContent).to.equal(ru ? 'Исходная карточка' : 'Source entity');
             expect(qs(relation, 'dd').textContent).to.equal('A');
@@ -209,6 +229,47 @@ describe('Модель и контекст в общем чате', function () 
             const label = locale === 'ru' ? 'Снять реакцию' : 'Remove reaction';
             expect(qs(ui, '[data-choice=accept]').textContent?.trim()).to.include(label);
             expect(qs(ui, '[data-review]').textContent).to.include('message').and.not.include('null');
+            await done();
+        });
+
+        it(`поясняет выбор значений при слиянии карточек, ${locale}`, async () => {
+            const { root, start, update, host, done } = await chat(false, locale);
+            await start();
+            await setViewport({width: width + 16, height: 536});
+            const tool = 'networkle_merge_entities';
+            const ru = locale === 'ru';
+            const targets = { source_entity_id: ru ? 'Клиент' : 'Customer', survivor_entity_id: ru ? 'Заказчик' : 'Buyer' };
+            const fields = { source_entity_id: 'a', survivor_entity_id: 'b',
+                scalar_choices: { name: 'survivor' }, attribute_choices: { partner: 'source' } };
+            await update({ statusUpdate: {
+                taskId: 'turn', contextId: 'chat', status: { state: 'TASK_STATE_INPUT_REQUIRED', message: {
+                    role: 'ROLE_AGENT', messageId: 'merge', parts: [{ text: 'Review' }],
+                    metadata: { platform_interrupt: { body: { kind: 'client_tools', calls: [{
+                        name: 'platform_review_tool', node_id: 'main', tool_call_id: tool,
+                        arguments: { tool, fields, targets, decision_id: tool },
+                    }] } } },
+                } },
+            } });
+            root.hidden = true;
+            const ui = await fixture<HTMLElement>(html`<section data-resolved-theme=${theme}
+                style="position:fixed;left:8px;top:8px;width:${width}px;height:520px"></section>`);
+            const view = ui.attachShadow({mode: 'open'});
+            render(html`<style>${platformFlowUIStyles.cssText}</style><div class="viewport"
+                style="height:100%;justify-content:end">${renderToolReview(host.client!, locale)}</div>`, view);
+            expect(qs(view, '[data-target=scalar_choices]').textContent).to.contain(targets.survivor_entity_id);
+            expect(qs(view, '[data-target=attribute_choices]').textContent).to.contain(targets.source_entity_id);
+            expect(qs(view, 'details').textContent).to.include('survivor').and.include('source');
+            expect(qs(view, '[data-choice=accept]').hasAttribute('data-danger')).to.equal(true);
+            const panel = qs<HTMLElement>(view, '.tool-review');
+            expect(panel.scrollWidth).to.be.at.most(panel.clientWidth + 1);
+            const box = panel.getBoundingClientRect();
+            expect(box.right).to.be.at.most(innerWidth);
+            expect(box.bottom).to.be.at.most(innerHeight);
+            const body = qs(view, '.review-body');
+            expect(body.scrollHeight).to.be.at.most(body.clientHeight + 1);
+            await executeServerCommand('review-screenshot', {
+                path: `artifacts/review/merge-${theme}.png`, x: box.x, y: box.y, width: box.width, height: box.height,
+            });
             await done();
         });
 

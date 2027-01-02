@@ -129,7 +129,7 @@ async def test_cancel_and_reject_terminal_states(worktracker_service, unique_id:
     assert rejected.work_item.state is WorkItemState.FAILED
 
 
-async def test_move_syncs_state_from_column(worktracker_service, unique_id: str) -> None:
+async def test_move_syncs_state_from_column(worktracker_service: WorkItemService, unique_id: str) -> None:
     board = await worktracker_service.create_board(
         company_id="system",
         name=f"board-{unique_id}",
@@ -161,6 +161,9 @@ async def test_move_syncs_state_from_column(worktracker_service, unique_id: str)
         board_column_id="doing",
     )
     assert moved.state is WorkItemState.IN_PROGRESS
+    for state, column_id in ((WorkItemState.OPEN, "todo"), (WorkItemState.IN_PROGRESS, "doing")):
+        changed = await worktracker_service.move(company_id="system", work_item_id=item.work_item_id, state=state)
+        assert changed.state == state and changed.board_column_id == column_id
 
 
 async def test_claim_only_unclaimed_queue_item(

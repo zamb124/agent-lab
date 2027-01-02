@@ -205,6 +205,7 @@
         "selected": "Выбрано: {{count}}"
     },
     "trash": {
+        "empty": "Корзина пуста",
         "restore": "Восстановить",
         "deletePermanent": "Удалить навсегда",
         "permanentConfirmTitle": "Безвозвратное удаление",

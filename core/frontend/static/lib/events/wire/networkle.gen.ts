@@ -1539,6 +1539,14 @@ export interface NetworkleAttachmentsRemovePayload {
 }
 
 /**
+ * NetworkleCatalogChanged
+ */
+export interface NetworkleCatalogChanged {
+    "collection": "entities" | "relationships" | "suggests";
+    [key: string]: unknown;
+}
+
+/**
  * NetworkleCompanyInitPayload
  */
 export interface NetworkleCompanyInitPayload {
@@ -2321,11 +2329,29 @@ export type PlatformCommandEventPayload = {
  * PublicationRecallRequest
  */
 export interface PublicationRecallRequest {
+    /**
+     * Publication ID from the memory catalog.
+     */
     "publication_id": string;
+    /**
+     * Specific publication revision to search, if selected.
+     */
     "revision"?: number | null | undefined;
+    /**
+     * Calendar date for the memory query, in YYYY-MM-DD format.
+     */
     "as_of"?: string | null | undefined;
+    /**
+     * Question or search text for this publication.
+     */
     "query": string;
+    /**
+     * Token limit for the returned memory context.
+     */
     "max_tokens"?: number | undefined;
+    /**
+     * Retrieval breadth. Use narrow for focused lookup, standard for normal queries or wide for exploration.
+     */
     "budget"?: string | undefined;
     [key: string]: unknown;
 }
@@ -3053,6 +3079,7 @@ export interface NetworkleEventMap {
     "networkle/attachments/remove_failed": PlatformCommandEventPayload,
     "networkle/attachments/remove_requested": PlatformCommandEventPayload,
     "networkle/attachments/remove_succeeded": PlatformCommandEventPayload,
+    "networkle/catalog/changed": NetworkleCatalogChanged,
     "networkle/company/init_failed": PlatformCommandEventPayload,
     "networkle/company/init_requested": PlatformCommandEventPayload,
     "networkle/company/init_succeeded": PlatformCommandEventPayload,

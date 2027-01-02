@@ -18,9 +18,10 @@ import { html, css, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { sidebarStyles, sidebarNavItemStyles, sidebarSectionStyles } from '@platform/lib/styles/shared/sidebar.styles.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { toolbarShellStyles } from '@platform/lib/styles/shared/toolbar-shell.styles.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
-import { visibleFlows, catalogStatus, type CatalogStatus } from '../_helpers/flow-catalog.js';
+import { FlowChanges, visibleFlows, catalogStatus, type CatalogStatus } from '../_helpers/flow-catalog.js';
 import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-help-hint.js';
 import '@platform/lib/components/platform-modal-search-field.js';
@@ -185,7 +186,10 @@ export class FlowsCatalogList extends PlatformElement {
                 gap: var(--space-2);
             }
         `,
+        changeStyles,
     ];
+    private readonly changes = new FlowChanges(this);
+    private readonly company = this.select(s => s.auth.user?.company_id);
     private _flows: ControllerFor<'flows/flows'>;
     private _branchRemove: ControllerFor<'flows/branch_remove'>;
     private _currentFlowSel: SelectController<string | null>;
@@ -352,6 +356,7 @@ export class FlowsCatalogList extends PlatformElement {
     private _agentRow(flow: FlowResponse) {
         const id = flow.flow_id;
         return html`<platform-button block density="touch" variant="ghost" class="agent-row" data-action="open-chat"
+            data-catalog-id=${id} ?data-remote-change=${this.changes.has(id)}
             aria-label=${this.t('flows_home.chat_with', { name: flow.name })}
             @click=${() => this.navigate('flow_chat', { flowId: id })}>
             ${renderCatalogCover({ name: flow.name, background: resolveFlowCoverGradient(id), imageUrl: flow.store_card_image_url })}
@@ -394,6 +399,7 @@ export class FlowsCatalogList extends PlatformElement {
     override render(): TemplateResult {
         const items = visibleFlows(this._flows);
         const status = catalogStatus(this._flows, items.length);
+        this.changes.track(this.company.value, items, status);
         const qNorm = this._flowSearchQuery.trim().toLowerCase();
         const filteredItems = items.filter((f) => flowMatchesSidebarSearch(f, qNorm));
         if (this.mode === 'picker') return this._picker(filteredItems, status);
@@ -439,7 +445,7 @@ export class FlowsCatalogList extends PlatformElement {
                 <div class="section-content catalog-scroll catalog-inner-cards">
                     ${this._renderStatus(status, filteredItems.length === 0, cardCollapsed)}
                     ${repeat(filteredItems, flow => flow.flow_id, flow => html`
-                        <flow-card
+                        <flow-card data-catalog-id=${flow.flow_id} ?data-remote-change=${this.changes.has(flow.flow_id)}
                             .flow=${flow}
                             ?active=${flow.flow_id === currentFlowId}
                             ?expanded=${this._expanded[flow.flow_id] === true}

@@ -3,6 +3,8 @@
  */
 
 import { html, css, nothing } from 'lit';
+import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import type { PlatformEvent } from '@platform/lib/events/contract.js';
 import type { ResourceController, OpController } from '@platform/lib/base/use-resource.js';
@@ -13,6 +15,7 @@ import {
     canClaimWorkItem,
     truncateWorkItemId,
     workItemFromEventPayload,
+    workItemPropertyValues,
 } from '../_helpers/work-item-detail-shared.js';
 import {
     WORK_ITEM_EVENTS,
@@ -44,6 +47,7 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
 
     static override styles = [
         PlatformPage.styles,
+        changeStyles,
         workItemStateStyles,
         css`
             :host {
@@ -257,7 +261,9 @@ export class WorktrackerWorkItemDetailPage extends PlatformPage {
                                 ${this.t(`work_item_badge.state.${item.state}`, null, 'platform')}
                             </span>
                         ` : nothing}
-                        <platform-button icon="settings" variant="ghost" aria-label=${this.t('detail_page.open_properties')}
+                        <platform-button icon="settings" variant="ghost"
+                            ?data-remote-change=${changeHighlight(this.workItemId, JSON.stringify(workItemPropertyValues(item)))}
+                            aria-label=${this.t('detail_page.open_properties')}
                             @click=${this._openProperties}></platform-button>
                     </div>
                 ` : nothing}

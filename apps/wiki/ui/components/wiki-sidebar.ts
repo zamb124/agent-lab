@@ -18,6 +18,7 @@ import { toolbarIconAction } from '@platform/lib/styles/shared/button.styles.js'
 import '@platform/lib/components/platform-modal-search-field.js';
 import { html, css } from 'lit';
 import { PlatformServiceNavigation } from '@platform/lib/components/layout/platform-service-navigation.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
@@ -97,6 +98,7 @@ export class WikiSidebar extends PlatformServiceNavigation {
 
     static override styles = [
         PlatformServiceNavigation.styles,
+        changeStyles,
         css`
             .tools {
                 display: flex;
@@ -545,6 +547,7 @@ export class WikiSidebar extends PlatformServiceNavigation {
                     : this._deletePageFailure() !== null
                         ? html`<div class="delete-error" role="alert"><platform-icon name="alert-circle" size="16"></platform-icon><span>${this._deletePageFailure()}</span></div>`
                         : ''}
+                ${this.changes.removalNotice(this.t('list_removed', null, 'platform'))}
                 <div class="tree-wrap">
                     ${nodes.length === 0
                         ? html`<platform-empty-state

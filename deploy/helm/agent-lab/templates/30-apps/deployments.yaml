@@ -83,19 +83,39 @@ spec:
             {{- with $.Values.router.identitySecretName }}
             - name: ROUTER_CATALOG_REVISION
               value: {{ include "agentlab.routerCatalogRevision" $ | quote }}
+            {{- if not $.Values.router.retireShared }}
             - name: ROUTER_IDENTITY_PUBLIC_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ . }}
                   key: router-identity-public-key
             {{- end }}
+            {{- end }}
+            {{- if $.Values.router.retireShared }}
+            - name: ROUTER_CONTROL__OFFER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.router.publicationSecretName | quote }}
+                  key: router-offer-key
+            {{- else }}
             - name: ROUTER_CONTROL__SERVICE_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: {{ $.Values.platformSecretName }}
                   key: router-control-token
+            {{- end }}
             - name: ROUTER_CONTROL
               value: {{ dict "inference_project" "inference" "network" $.Values.namespace | toJson | quote }}
+            {{- with $.Values.router.grantsSecretName }}
+            {{- $grants := . }}
+            {{- range $field := list "routes" "flow_pools" "public_flows" }}
+            - name: ROUTER_CONTROL__{{ $field | upper }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $grants | quote }}
+                  key: {{ $field | replace "_" "-" }}
+            {{- end }}
+            {{- end }}
             {{- end }}
             - name: SERVER__HOST
               value: 0.0.0.0

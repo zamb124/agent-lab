@@ -345,9 +345,11 @@ def _require_canonical_graph_nodes(
                 )
             continue
         try:
-            _ = GraphNodeConfig.model_validate(node)
+            parsed = GraphNodeConfig.model_validate(node)
         except ValueError as exc:
             raise ValueError(f"{label}.{node_id}: node must match GraphNodeConfig schema: {exc}") from exc
+        if parsed.node_type == "code" and parsed.tool_id and not (parsed.code and parsed.code.strip()):
+            raise ValueError(f"{label}.{node_id}: tool {parsed.tool_id!r} requires an embedded program")
 
 
 class FlowConfig(CompanyScopedModel):
@@ -776,16 +778,22 @@ class FlowConfig(CompanyScopedModel):
             _ = await AssistantPublication.objects.create(instance=grant)
             return grant.publication_id
 
+    async def embed_tool_selections(self) -> None:
+        """Resolve selections as one batch before merging branch fragments or publishing code."""
+        groups: list[list[JsonValue]] = []
+        for nodes in (self.nodes, *(branch.nodes for branch in self.branches.values())):
+            for node in (nodes or {}).values():
+                tools = node.get("tools")
+                if isinstance(tools, list):
+                    groups.append(tools)
+        _ = await ToolReference.embed_selections(*groups)
+
     @classmethod
     async def create_version(
         cls, entity: Self, *, base_version: str | None = None, allow_audience_revocation: bool = True,
     ) -> bool:
         # Also covers graph writes from imports and API clients outside the editor.
-        roots: list[JsonValue] = list((entity.nodes or {}).values())
-        for branch in entity.branches.values():
-            if branch.nodes:
-                roots.extend(branch.nodes.values())
-        _ = await ToolReference.embed_selections(roots)
+        await entity.embed_tool_selections()
         _require_canonical_graph_nodes(entity.nodes, "nodes")
         for branch_key, branch in entity.branches.items():
             _require_canonical_graph_nodes(branch.nodes, f"branches.{branch_key}.nodes", fragments=True)
@@ -848,48 +856,23 @@ class FlowConfig(CompanyScopedModel):
         return await cls._current_flows().limit(limit).offset(offset).all()
 
     @classmethod
-    async def list_current_flow_index_by_created_at_desc(cls) -> list[FlowListIndexItem]:
-        """Все текущие flow, ORDER BY created_at DESC, flow_id. Читается страницами до конца. Предела у вызывающего нет. Элемент — flow_id и type."""
-        items: list[FlowListIndexItem] = []
-        offset = 0
+    async def _current_index[Item: (FlowListIndexItem, FlowToolPickerItem)](cls, model: type[Item]) -> list[Item]:
+        """Read only projection columns. Graphs, tools and UI documents stay out of listing queries."""
+        items: list[Item] = []
         while True:
-            rows = await cls._current_flows().limit(_PAGE).offset(offset).all()
-            items.extend(
-                FlowListIndexItem(flow_id=row.flow_id, flow_type=row.flow_type) for row in rows
-            )
+            query = cls._current_flows().limit(_PAGE).offset(len(items))
+            rows = await query.values(*model.model_fields).all()
+            items.extend(model.model_validate(row) for row in rows)
             if len(rows) < _PAGE:
                 return items
-            offset += _PAGE
 
     @classmethod
-    async def list_tool_picker_by_created_at_desc(cls, *, limit: int, offset: int = 0) -> list[FlowToolPickerItem]:
-        """Окно элементов picker, ORDER BY created_at DESC, flow_id. Элемент — flow_id, name, description, tags. limit < 1 и offset < 0 — ValueError."""
-        if limit < 1:
-            raise ValueError("limit must be >= 1")
-        if offset < 0:
-            raise ValueError("offset must be >= 0")
-        rows = await cls._current_flows().limit(limit).offset(offset).all()
-        return [
-            FlowToolPickerItem(
-                flow_id=row.flow_id,
-                name=row.name,
-                description=row.description,
-                tags=row.tags,
-            )
-            for row in rows
-        ]
+    async def list_current_flow_index_by_created_at_desc(cls) -> list[FlowListIndexItem]:
+        return await cls._current_index(FlowListIndexItem)
 
     @classmethod
     async def list_tool_picker_index_by_created_at_desc(cls) -> list[FlowToolPickerItem]:
-        """Все элементы picker, ORDER BY created_at DESC, flow_id. Читается страницами до конца. Предела у вызывающего нет. Элемент — flow_id, name, description, tags."""
-        items: list[FlowToolPickerItem] = []
-        offset = 0
-        while True:
-            page = await cls.list_tool_picker_by_created_at_desc(limit=_PAGE, offset=offset)
-            items.extend(page)
-            if len(page) < _PAGE:
-                return items
-            offset += _PAGE
+        return await cls._current_index(FlowToolPickerItem)
 
     @classmethod
     async def delete_by_flow_id(cls, flow_id: str) -> bool:

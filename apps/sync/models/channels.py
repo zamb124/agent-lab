@@ -211,3 +211,8 @@ class ChannelNotificationSettingsUpdate(BaseModel):
     notifications_muted: bool = Field(
         description="Не отправлять платформенные уведомления о новых сообщениях в этом канале.",
     )
+
+
+
+class ChannelsNotificationSettingsUpdatePayload(ChannelNotificationSettingsUpdate):
+    channel_id: str = Field(min_length=1)

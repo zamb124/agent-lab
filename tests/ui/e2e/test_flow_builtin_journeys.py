@@ -37,6 +37,7 @@ from tests.office.access_helpers import create_private_catalog
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_api_delete_flow,
+    flows_chat_session_url,
     flows_chat_wait_ready,
     flows_e2e_open_lara_chat,
     flows_llm_payload,
@@ -45,7 +46,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
 from tests.ui.e2e.lara_e2e_helpers import LARA_CHAT, LaraChat
 from tests.ui.e2e.lara_e2e_helpers import colleague as colleague
 from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_owner_user_id
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_wait_ws_open
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(200),
               pytest.mark.usefixtures("taskiq_worker", "flows_service")]
@@ -95,6 +96,14 @@ async def agent(
     "tables_create tables_list tables_schema tables_insert tables_query tables_update tables_delete_rows delete_file", id="rows",
 )], indirect=True)
 async def test_builtin_table(agent: LaraChat, unique_id: str) -> None:
+    viewer = await agent.page.context.new_page()
+    try:
+        await _table_journey(agent, unique_id, viewer)
+    finally:
+        await viewer.close()
+
+
+async def _table_journey(agent: LaraChat, unique_id: str, viewer: Page) -> None:
     created = await agent(
         (), "Создай таблицу с колонкой товара.", "Подготовила таблицу товаров.",
         tables_create={"name": f"sales_{unique_id}", "scope": "flow_session", "table_name": "data",
@@ -103,6 +112,44 @@ async def test_builtin_table(agent: LaraChat, unique_id: str) -> None:
     ref: JsonObject = {"file_id": created["tables_create"]["file_id"]}
     table: JsonObject = {**ref, "table_name": "data"}
     query: JsonObject = {**ref, "sql": "SELECT product FROM data"}
+    file_id = ref["file_id"]
+    assert isinstance(file_id, str)
+    link = f'a.fu-file[data-file-id="{file_id}"]'
+    card = agent.page.locator(link).first
+    await expect(card).to_contain_text(f"sales_{unique_id}")
+    await expect(agent.page.locator("article.task").last.locator(".cards")).to_have_attribute("data-remote-change", "")
+    await expect(card).to_be_in_viewport()
+    await agent.check_session_file(file_id, "table")
+    url = await flows_chat_session_url(agent.page)
+    grid = viewer.locator("platform-data-table-host")
+    rows = grid.locator("tbody tr")
+
+    async def open_table() -> None:
+        _ = await viewer.goto(url, wait_until="domcontentloaded")
+        await flows_chat_wait_ready(viewer)
+        await viewer.locator(link).first.click(timeout=15_000)
+        await expect(grid.locator(".col-title").first).to_have_text("product", timeout=15_000)
+        await expect(grid.locator(".status")).to_have_count(0)
+
+    async def snapshot(step: str) -> None:
+        _ = await viewer.screenshot(path=agent.folder / f"graph-table-{step}.png", animations="disabled")
+
+    async def check_row(step: str, value: str) -> None:
+        cell = rows.locator("td").nth(1)
+        await expect(cell).to_have_text(value, timeout=15_000)
+        await expect(rows).to_have_attribute("data-remote-change", "")
+        if step != "insert":
+            await expect(cell).to_have_attribute("data-remote-change", "")
+        await expect(cell).to_be_in_viewport()
+        await snapshot(step)
+        await open_table()
+        await expect(cell).to_have_text(value)
+        await expect(rows).not_to_have_attribute("data-remote-change", "")
+        await snapshot(step + "-saved")
+
+    await open_table()
+    await expect(rows).to_have_count(0)
+    await snapshot("created")
     added = await agent(
         (), "Проверь схему и добавь в таблицу яблоко.", "Добавила строку и проверила её.",
         tables_list=ref, tables_schema=ref, tables_insert={**table, "rows": [{"product": "яблоко"}]}, tables_query=query,
@@ -110,11 +157,20 @@ async def test_builtin_table(agent: LaraChat, unique_id: str) -> None:
     assert added["tables_schema"] == created["tables_create"]["schema"]
     assert "data" in str(added["tables_list"]) and added["tables_query"]["rows"] == [["яблоко"]]
     assert "supplier" not in str(added["tables_schema"])
+    await check_row("insert", "яблоко")
     extra = await agent(
         (), "Добавь колонку поставщика.", "Колонка добавлена.",
         tables_schema={**table, "columns": [{"name": "supplier", "column_type": "text"}]},
     )
     assert "supplier" in str(extra["tables_schema"])
+    column = grid.locator('th[data-column="supplier"]')
+    await expect(column).to_have_attribute("data-remote-change", "", timeout=15_000)
+    await expect(column).to_be_in_viewport()
+    await snapshot("column")
+    await open_table()
+    await expect(column).to_be_visible()
+    await expect(column).not_to_have_attribute("data-remote-change", "")
+    await snapshot("column-saved")
     schema = await agent((), "Сверь структуру таблицы.", "Поле поставщика есть.", tables_schema=ref)
     assert "supplier" in str(schema["tables_schema"])
     ids = added["tables_insert"]["row_ids"]
@@ -124,32 +180,91 @@ async def test_builtin_table(agent: LaraChat, unique_id: str) -> None:
         tables_update={**table, "values": {"product": "груша"}, "row_id": ids[0]}, tables_query=query,
     )
     assert edited["tables_query"]["rows"] == [["груша"]]
-    removed = await agent(
-        (), "Удали строку и тестовый файл.", "Проверила пустую таблицу и удалила файл.",
-        tables_delete_rows={**table, "row_ids": ids}, tables_query=query, delete_file=ref,
+    await check_row("updated", "груша")
+    restored = await agent(
+        (), "Верни исходный товар.", "В строке снова яблоко.",
+        tables_update={**table, "values": {"product": "яблоко"}, "row_id": ids[0]}, tables_query=query,
     )
-    assert removed["tables_query"]["rows"] == [] and removed["delete_file"]["deleted"] is True
+    assert restored["tables_query"]["rows"] == [["яблоко"]]
+    await check_row("restored", "яблоко")
+    removed = await agent(
+        (), "Удали созданную строку.", "Проверила, что таблица пуста.",
+        tables_delete_rows={**table, "row_ids": ids}, tables_query=query,
+    )
+    assert removed["tables_query"]["rows"] == []
+    await expect(grid.locator("[data-list-removal]")).to_be_in_viewport(timeout=15_000)
+    await expect(rows).to_have_count(0)
+    await snapshot("removed")
+    await open_table()
+    await expect(rows).to_have_count(0)
+    await expect(grid.locator("[data-list-removal]")).to_have_count(0)
+    await snapshot("removed-saved")
+    await viewer.get_by_role("button", name="Закрыть файл").click()
+    await expect(grid).to_have_count(0)
+    cleanup = await agent((), "Удали тестовый файл.", "Файл удалён.", delete_file=ref)
+    assert cleanup["delete_file"]["deleted"] is True
 
 
 @pytest.mark.parametrize("agent", [pytest.param("flows_create_assistant flows_revise_assistant flows_inspect flows_list flows_run_assistant", id="create")], indirect=True)
 async def test_builtin_assistant(agent: LaraChat, flows_ui: AppUI, auth_token_system: str, unique_id: str) -> None:
+    viewer = await agent.page.context.new_page()
+    try:
+        await _assistant_catalog(agent, flows_ui, auth_token_system, unique_id, viewer)
+    finally:
+        await viewer.close()
+
+
+async def _assistant_catalog(
+    agent: LaraChat, flows_ui: AppUI, auth_token_system: str, unique_id: str, viewer: Page,
+) -> None:
+    name = f"Доставка {unique_id}"
+    original = "Проверь статус доставки."
+    revision = "Уточни номер накладной."
+    catalog = viewer.locator("flows-home-page .flow-grid")
+    card = catalog.locator(".flow-card").filter(has_text=name)
+
+    async def open_catalog() -> None:
+        _ = await viewer.goto(f"{flows_ui.origin}/flows/", wait_until="domcontentloaded")
+        await ui_wait_ws_open(viewer)
+        await expect(catalog).to_be_visible(timeout=20_000)
+
+    async def snapshot(stage: str) -> None:
+        _ = await viewer.screenshot(path=agent.folder / f"graph-agent-{stage}.png", animations="disabled")
+
+    async def check_card(stage: str, description: str) -> None:
+        await expect(card.locator(".card-desc")).to_have_text(description, timeout=15_000)
+        await expect(card).to_have_attribute("data-remote-change", "")
+        await expect(card).to_be_in_viewport()
+        await expect(card).not_to_have_css("box-shadow", "none")
+        await snapshot(stage)
+        await open_catalog()
+        await expect(card.locator(".card-desc")).to_have_text(description)
+        await expect(card).not_to_have_attribute("data-remote-change", "")
+        await card.scroll_into_view_if_needed()
+        await snapshot(stage + "-saved")
+
+    await open_catalog()
+    await expect(card).to_have_count(0)
+    await expect(catalog.locator("[data-remote-change]")).to_have_count(0)
     created = await agent(
         (), "Создай помощника по срокам доставки и проверь список агентов.", "Добавила помощника по доставке.",
-        flows_create_assistant={"name": f"Доставка {unique_id}", "instructions": "Проверь статус доставки."}, flows_list={},
+        flows_create_assistant={"name": name, "instructions": original}, flows_list={},
     )
     flow = created["flows_create_assistant"]
     key = flow["flow_id"]
     assert isinstance(key, str)
     try:
+        await check_card("created", original)
         ref: JsonObject = {"flow_id": key, "version": flow["version"]}
         for action in ("flows_run_assistant", "flows_revise_assistant"):
             agent.targets[action] = {"flow_id": f"Доставка {unique_id}"}
         revised = await agent(
             (), "Проверь структуру и добавь вопрос про накладную.", "Инструкция обновлена.",
-            flows_inspect=ref, flows_revise_assistant={**ref, "instructions": "Уточни номер накладной."},
+            flows_inspect=ref, flows_revise_assistant={**ref, "instructions": revision},
         )
         version = revised["flows_revise_assistant"]["version"]
         assert revised["flows_inspect"]["flow_id"] == key and version != ref["version"]
+        await check_card("revised", revision)
         started = await agent(
             (), "Выполни обновлённого агента для проверки доставки.", "Проверочный запуск создан.",
             (text_response("Проверочный запуск создан."),),
@@ -158,8 +273,18 @@ async def test_builtin_assistant(agent: LaraChat, flows_ui: AppUI, auth_token_sy
         task_id = started["flows_run_assistant"]["task_id"]
         assert isinstance(task_id, str) and started["flows_run_assistant"]["version"] == version
         assert await A2ATaskProjection.any_task_in_company(company_id=ui_e2e_company_id(), task_id=task_id)
+        restored = await agent(
+            (), "Верни исходную инструкцию помощника.", "Вернула исходную инструкцию.",
+            flows_revise_assistant={"flow_id": key, "version": version, "instructions": original},
+        )
+        assert restored["flows_revise_assistant"]["version"] != version
+        await check_card("restored", original)
     finally:
         _ = await flows_api_delete_flow(flows_ui.origin, auth_token_system, key)
+    await expect(card).to_have_count(0, timeout=15_000)
+    await open_catalog()
+    await expect(card).to_have_count(0)
+    await snapshot("removed-saved")
 
 
 @pytest.mark.parametrize("agent", [pytest.param("calendar_list sandbox_codegen state_set", id="session")], indirect=True)

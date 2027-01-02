@@ -57,6 +57,7 @@ tables_create = sandbox_tool(
     ),
     tags=_TAGS,
     parameters_model=TablesCreateArgs,
+    present_files=True,
     permission=_PERM,
     effects=["create"],
     confirmation_floor="preview",

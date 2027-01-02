@@ -46,7 +46,7 @@ function _mergeChannelReadIntoItems(state: SyncChannelsSlice, result: Record<str
     if (!isChannelRead(candidate)) return state;
     const merged = _normalizeChannel(candidate);
     const items = state.items.map((x, i) => (i === idx ? merged : x));
-    return { ...state, items: Object.freeze(items) };
+    return { ...state, items: Object.freeze(items), byId: { ...state.byId, [merged.channel_id]: merged } };
 }
 
 function _normalizeChannel(channel: ChannelRead): ChannelRead {
@@ -218,6 +218,9 @@ export const channelsResource = createResourceCollection({
                 const item = _normalizeChannel(raw);
                 return { ...s, items: Object.freeze([...s.items, item]) };
             }
+            case 'sync/channel/notifications_updated':
+                if (!isPlatformEventType(event, 'sync/channel/notifications_updated')) return state;
+                return _mergeChannelReadIntoItems(s, event.payload);
             case 'sync/channel/updated': {
                 if (!isPlatformEventType(event, 'sync/channel/updated')) return state;
                 return _mergeChannelReadIntoItems(s, event.payload);

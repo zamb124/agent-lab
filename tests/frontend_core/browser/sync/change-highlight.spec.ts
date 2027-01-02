@@ -65,16 +65,100 @@ describe('Inline restore of a visible field', () => {
         observe('one', 'b2', 'c1');
         expect(changes.has('a')).to.equal(false);
         expect(changes.has('c')).to.equal(true);
+        expect(changes.removedCount).to.equal(1);
+        observe('one', 'c1', 'b2');
+        expect(changes.removedCount).to.equal(1);
         observe('two', 'c3');
+        expect(changes.removedCount).to.equal(0);
         reveal();
         expect(changes.has('c')).to.equal(false);
         expect(revealed).to.deep.equal(['a']);
         observe('two');
+        expect(changes.removedCount).to.equal(1);
         observe('two', 'c3');
+        expect(changes.removedCount).to.equal(0);
         expect(changes.has('c')).to.equal(true);
         host.remove();
         observe('two', 'c4');
         expect(changes.has('c')).to.equal(false);
+    });
+
+    it('reveals one rendered change per batch without opening unrelated branches', () => {
+        const list = new ChangedEntries({ addController() {}, removeController() {}, requestUpdate() {},
+            updateComplete: Promise.resolve(true) });
+        const observe = (...values: string[]) =>
+            list.observe('team', values, value => value.charAt(0), value => value.slice(1));
+        const row = document.createElement('div');
+        const actions: string[] = [];
+        row.scrollIntoView = () => { actions.push('scroll'); };
+        const reveal = () => list.revealOnce(id => id === 'b' ? row : null, id => actions.push('expand ' + id));
+        try {
+            observe('a0', 'b0', 'c0');
+            observe('a1', 'b1', 'c1');
+            reveal();
+            observe('a1', 'b1', 'c1');
+            reveal();
+            expect(actions).to.deep.equal(['scroll']);
+            expect(['a', 'b', 'c'].every(key => list.has(key))).to.equal(true);
+            observe('a2', 'b1', 'c2');
+            reveal();
+            observe('b1', 'c2');
+            list.revealOnce(id => id === 'c' ? row : null);
+            reveal();
+            expect(actions).to.deep.equal(['scroll', 'expand a', 'scroll']);
+        } finally {
+            list.clear();
+        }
+    });
+
+    it('shares one deadline across fields and lists and counts only visible time', async () => {
+        const container = await fixture<HTMLElement>(html`<section></section>`);
+        const list = new ChangedEntries({ addController() {}, removeController() {}, requestUpdate() {},
+            updateComplete: Promise.resolve(true) });
+        const browser: Window = window;
+        const set = browser.setTimeout;
+        const clear = browser.clearTimeout;
+        const timers = new Map<number, () => void>();
+        let now = 0;
+        let hidden = false;
+        const show = (value: string) => render(html`<span ?data-remote-change=${changeHighlight('row', value)}></span>`, container);
+        try {
+            Object.defineProperty(performance, 'now', {configurable: true, value: () => now});
+            Object.defineProperty(document, 'hidden', {configurable: true, get: () => hidden});
+            browser.setTimeout = (handler, ms, ...args) => {
+                const id = set(handler, ms, ...args);
+                if (typeof handler === 'function' && ms && ms > 1000) timers.set(id, () => { clear(id); timers.delete(id); handler(); });
+                return id;
+            };
+            browser.clearTimeout = id => { if (id !== undefined) timers.delete(id); clear(id); };
+            show('a');
+            show('b');
+            list.mark('a');
+            expect(timers.size).to.equal(1);
+            now = 5000;
+            hidden = true;
+            document.dispatchEvent(new Event('visibilitychange'));
+            list.mark('b');
+            expect(timers.size).to.equal(0);
+            now += 90_000;
+            hidden = false;
+            document.dispatchEvent(new Event('visibilitychange'));
+            expect(timers.size).to.equal(1);
+            now += 15_000;
+            timers.values().next().value?.();
+            expect(list.has('a')).to.equal(false);
+            expect(list.has('b')).to.equal(true);
+            expect(container.querySelector('[data-remote-change]')).to.equal(null);
+            list.clear();
+            expect(timers.size).to.equal(0);
+        } finally {
+            list.clear();
+            render(null, container);
+            browser.setTimeout = set;
+            browser.clearTimeout = clear;
+            Reflect.deleteProperty(performance, 'now');
+            Reflect.deleteProperty(document, 'hidden');
+        }
     });
 
     it('never restores a recycled row or a superseded value, even if a save finishes late', async () => {

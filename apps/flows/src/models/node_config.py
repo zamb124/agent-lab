@@ -741,19 +741,34 @@ class NodeConfig(CompanyScopedModel):
         rows = await cls.objects.filter(node_id__in=node_ids).all()
         return {row.node_id: row for row in rows}
 
+    def inline_node(self) -> JsonObject:
+        """Shared editable node data, with detached copies of all tool bindings."""
+        fields = {"node_type", "name", "description", "parameters_schema"}
+        if self.node_type == NodeType.CODE:
+            fields.update({
+                "code", "language", "entrypoint", "output_schema", "resources",
+                "input_mapping", "output_mapping", "state_mapping",
+            })
+        else:
+            fields.update({"prompt", "llm"})
+        result: JsonObject = self.model_dump(mode="json", include=fields, exclude_none=True)
+        if self.tools:
+            result["tools"] = [
+                tool.selection_payload() if isinstance(tool, ToolReference)
+                else tool.model_dump(mode="json", exclude_none=True)
+                for tool in self.tools
+            ]
+        return result
+
     def inline_tool(self) -> JsonObject:
         """Контракт инструмента для каталога, редактора и загрузчика бандлов."""
         if self.parameters_schema is None:
             raise ValueError(f"Node '{self.node_id}' used as tool requires parameters_schema")
-        fields = {"node_type", "name", "description", "prompt", "llm", "parameters_schema"}
-        if self.code:
-            fields.update({"code", "language", "entrypoint"})
-        if self.tools:
-            fields.add("tools")
-        return {
-            "tool_id": self.node_id,
-            **self.model_dump(mode="json", include=fields, exclude_none=True),
-        }
+        result = self.inline_node()
+        result["tool_id"] = self.node_id
+        if self.node_type == NodeType.CODE:
+            result.update(self.model_dump(mode="json", include={"tags", "public_fields"}, exclude_none=True))
+        return result
 
     @classmethod
     def node_row_id_for_active_company(cls, node_id: str) -> str:

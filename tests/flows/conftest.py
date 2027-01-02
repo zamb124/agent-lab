@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Mapping
 from contextvars import Token
 from functools import partial
 
@@ -302,10 +302,11 @@ async def remote_flow_server():
     public = {"base": "http://127.0.0.1:0"}
     received: list[JsonObject] = []
     submitted = asyncio.Event()
-    received_headers: list[dict[str, str]] = []
+    # Retain HTTP's case-insensitive lookup, including checks for prohibited headers.
+    received_headers: list[Mapping[str, str]] = []
     terminal: JsonObject = {}
     immediate = asyncio.Event()
-    lookups: list[dict[str, str]] = []
+    lookups: list[Mapping[str, str]] = []
 
     async def handle_agent_card(request):
         return web.json_response({
@@ -330,13 +331,13 @@ async def remote_flow_server():
         assert request.headers["A2A-Version"] == "1.0"
         if data["method"] == "GetTask":
             assert data["params"]["id"] == terminal["id"]
-            lookups.append(dict(request.headers))
+            lookups.append(request.headers.copy())
             return web.json_response({"jsonrpc": "2.0", "id": data["id"], "result": terminal})
         assert data["method"] == "SendMessage"
         assert "taskId" not in data["params"]["message"]
         received.append(data)
         submitted.set()
-        received_headers.append(dict(request.headers))
+        received_headers.append(request.headers.copy())
         if immediate.is_set():
             return web.json_response({
                 "jsonrpc": "2.0", "id": data["id"],

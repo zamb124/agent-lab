@@ -48,6 +48,7 @@ from core.models.router_key import (
     RouterPublication,
     RouterRecipientChoice,
 )
+from core.search.public import PUBLIC_SEARCH_FLOW_ID, PUBLIC_SEARCH_SESSION_ISSUER
 from core.types import JsonObject
 from core.utils.time import Instant, utcnow
 
@@ -284,7 +285,8 @@ class PublicFlowGrant(StrictBaseModel):
 
 
 class RouterDeployment(StrictBaseModel):
-    service_token: SecretStr = Field(repr=False, min_length=32)
+    service_token: SecretStr | None = Field(default=None, repr=False, min_length=32)
+    offer_key: SecretStr | None = Field(default=None, repr=False, min_length=32)
     network: Identifier
     draining: StrictBool = False
     inference_project: RouterProjectId | None = None
@@ -294,6 +296,11 @@ class RouterDeployment(StrictBaseModel):
     _embeds: dict[tuple[str, str], PublicFlowGrant] = PrivateAttr(default_factory=dict)
     _pools: PoolIndex = PrivateAttr(default_factory=dict)
     _flows: FlowIndex = PrivateAttr(default_factory=dict)
+
+    def allows_local_rerank(self, grant: PublicFlowGrant) -> bool:
+        return (grant.local_search_rerank and grant.company_id == SYSTEM_COMPANY_ID
+                and grant.issuer == PUBLIC_SEARCH_SESSION_ISSUER and grant.flow_id == PUBLIC_SEARCH_FLOW_ID
+                and grant.project_id == self.inference_project)
 
     def public_flow(self, embed_id: str, issuer: str) -> PublicFlowGrant | None:
         return self._embeds.get((embed_id, issuer))
@@ -378,11 +385,19 @@ class RouterDeployment(StrictBaseModel):
                 # Reject an in-place change to the grant since this deployment was indexed.
                 yield target
 
+    def offer_secret(self) -> SecretStr:
+        secret = self.offer_key or self.service_token
+        if not secret:
+            raise ValueError("Missing Router offer key")
+        return secret
+
     @model_validator(mode="after")
     def validate_deployment(self) -> Self:
-        value = self.service_token.get_secret_value()
+        if self.service_token is not None and self.offer_key is not None:
+            raise ValueError("Publisher-only mode must not have a control token")
+        value = self.offer_secret().get_secret_value()
         if not value.isascii() or not value.isprintable() or any(ch.isspace() for ch in value):
-            raise ValueError("Invalid Router service token")
+            raise ValueError("Invalid Router service token or offer key")
         index: dict[RouteScope, dict[str, list[RouterTarget]]] = {}
         if not self.routes and not self.flow_pools and not self.inference_project:
             raise ValueError("Missing Router grants")
@@ -426,6 +441,8 @@ class RouterDeployment(StrictBaseModel):
         }
         embeds: dict[tuple[str, str], PublicFlowGrant] = {}
         for grant in self.public_flows:
+            if grant.local_search_rerank and not self.allows_local_rerank(grant):
+                raise ValueError("Local rerank requires the System public search publication and inference project")
             binding = (grant.embed_id, grant.issuer)
             owner = (grant.company_id, grant.user_id, grant.flow_id)
             if binding in embeds or projects.get(owner) != grant.project_id:

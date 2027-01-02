@@ -218,6 +218,14 @@ def company_ai_accounts(profile: CompanyAIProviders, scope: CompanyScope, proxy:
     }
 
 
+def approved_balance_connections(profile: CompanyAIProviders) -> list[tuple[str, str, BalanceConnection]]:
+    """Only company connections with an approved balance endpoint can be published."""
+    return [
+        (item.provider, revision, BalanceConnection(endpoint, decrypt_secret(item.encrypted)))
+        for revision, item in _company_connections(profile).items() if (endpoint := item.endpoint)
+    ]
+
+
 def company_balance_connection(
     profile: CompanyAIProviders, provider: str, revision: str,
 ) -> BalanceConnection | None:

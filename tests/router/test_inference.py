@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 import httpx2
 import pytest
 from fastapi import FastAPI, Request, Response
+from linnex_native import rerank_scope as native_rerank_scope
 from pydantic import SecretStr, ValidationError
 from starlette.datastructures import UploadFile
 
@@ -19,10 +20,11 @@ from core.ai.adapters import create_model_catalog_adapter_registry
 from core.ai.company_settings import CompanyAIProviders, CompanyVoiceOverride, encrypt_secret
 from core.ai.inference import VadStream, invoke, rerank_scope, router_root
 from core.ai.inference_contracts import KINDS, MAX_BODY_BYTES, Method, dimension_probe
+from core.ai.inference_publication import publish_units
 from core.ai.provider_error import router_billing_error
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
-from core.ai.router_routes import RouterDeployment
+from core.ai.router_routes import FlowPoolGrant, PublicFlowGrant, RouterDeployment
 from core.ai.runtime import create_embedding_client_from_runtime
 from core.api.router_control import RouterControlHttp
 from core.authz import AuthzService
@@ -36,6 +38,7 @@ from core.context import reset_context, set_context
 from core.errors.boundary import PlatformUnavailableError
 from core.http.proxy_pool import ProxyPool
 from core.http.router_egress import RouterEgress
+from core.identity.embed_sessions import public_embed_execution
 from core.middleware.auth.route_config import RouteMatcher
 from core.models.billing_models import UsageRecord
 from core.models.billing_resource_price import BillingResourcePrice
@@ -46,6 +49,7 @@ from core.models.router_operation import RouterOperation
 from core.rag.post_retrieval_rerank import RerankResolution, RerankScoreCache, score_rerank_passages
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from core.utils.time import utcnow
+from core.utils.tokens import get_token_service
 from tests.fixtures.audio_bytes import minimal_wav_silence
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.financial import post_test_movement
@@ -58,7 +62,7 @@ from tests.fixtures.test_database_env import (
     TEST_WARMUP_PRIVATE,
 )
 from tests.rag.semantic_retrieval import assert_semantic_paraphrases
-from tests.router.client import running_router
+from tests.router.client import CatalogReader, inference_router, running_router
 from tests.router.load_probe import router_metrics
 
 
@@ -123,6 +127,7 @@ async def test_inference_preflight_waits_for_replica(
 
 
 async def test_catalog_grants_only_named_sections(
+    catalog_reader: CatalogReader,
     catalog_router: BaseSettings, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch, unused_tcp_port: int,
 ) -> None:
     from core.ai.adapters.catalog_base import AIProviderAdapterError
@@ -146,6 +151,7 @@ async def test_catalog_grants_only_named_sections(
         catalog_router.llm.openrouter = OpenRouterProviderConfig(
             base_url=origin, models_url=origin + "/models", api_key="platform-only", site_url="https://platform.example",
         )
+        await catalog_reader(origin, "system")
         consumer = catalog_router.model_copy(deep=True)
         consumer.llm.openrouter = OpenRouterProviderConfig(
             api_key="consumer-key", base_url=origin + "/invalid", models_url=origin + "/invalid",
@@ -167,6 +173,7 @@ async def test_catalog_grants_only_named_sections(
         assert {item.model_id for item in rows} == {"text,image", "vectors", "rerank"}
         assert calls == expected
         monkeypatch.setattr(get_settings().server, "router_service_url", f"http://127.0.0.1:{unused_tcp_port}")
+        monkeypatch.setattr(get_settings().server, "router_turns_url", None)
         with pytest.raises(AIProviderAdapterError, match="Router"):
             _ = await adapter.list_models(probe_embeddings=False)
         assert calls == expected
@@ -175,9 +182,10 @@ async def test_catalog_grants_only_named_sections(
 @pytest.mark.inference_cpu
 async def test_router_inference(
     router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
+    inference_dsn: str | None, frontend_client: httpx2.AsyncClient,
     system_user_id: str, authz_service: AuthzService, platform_redis_client: RedisClient,
 ) -> None:
-    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client)
+    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client, frontend_client, dsn=inference_dsn)
 
 
 @pytest.mark.slow
@@ -186,13 +194,15 @@ async def test_router_inference(
 @pytest.mark.usefixtures("live_embedding_model", "live_rerank_model")
 async def test_router_qwen_retrieval(
     router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
+    inference_dsn: str | None, frontend_client: httpx2.AsyncClient,
     system_user_id: str, authz_service: AuthzService, platform_redis_client: RedisClient,
 ) -> None:
-    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client, real_weights=True)
+    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client, frontend_client,
+                            dsn=inference_dsn, real_weights=True)
 
 
 async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorServer, ledger: RouterControl, principal: str,
-    authz: AuthzService, redis: RedisClient, *, real_weights: bool = False,
+    authz: AuthzService, redis: RedisClient, frontend: httpx2.AsyncClient, *, dsn: str | None, real_weights: bool = False,
 ) -> None:
     from apps.inference.http import execute
     from apps.inference.runtime import Runtime
@@ -214,7 +224,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
         backend="transformers" if real_weights else "placeholder", accelerator="cpu",
     )
     runtime = Runtime(cfg, permit_public_key=TEST_PERMIT_PUBLIC, warmup_key=SecretStr(TEST_WARMUP_PRIVATE), replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
-    row = InferenceModel(model_id="placement", kind="embedding", api_model_id="local/embedding",
+    row = InferenceModel(model_id=uuid4().hex, kind="embedding", api_model_id=f"local/embedding-{uuid4().hex}",
                          hf_model_id=cfg.embedding_models[0].hf_model_id if real_weights else "test/model",
                          status="warming", params={"dimension": dimension, "context_length": 64},
                          artifact_revision=cfg.embedding_models[0].revision if real_weights else "rev",
@@ -231,8 +241,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
     routes = app.router.routes[-2:]
     payload: JsonObject = {"model": row.api_model_id, "input": ["alpha", "beta"]}
     try:
-        async with runtime.serving(), running_router(router_executable, emulator_server.origin + "/control",
-                                  replica=emulator_server.origin) as (url, _):
+        async with runtime.serving(), inference_router(router_executable, emulator_server.origin, access, dsn) as (url, _):
             with (patch.object(get_settings().server, "router_service_url", url.removesuffix("/v1")),
                   patch.object(InferenceModel, "by_api_model_id", return_value=row)):
                 async with httpx2.AsyncClient(trust_env=False) as client:
@@ -249,7 +258,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                 assert attempts == ["embeddings"]  # direct request without a grant
                 attempts.clear()
                 # Only the replica knows the current generation. A probe cannot load a warming model.
-                denied = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
+                denied = await invoke("embeddings", dimension_probe(row.api_model_id), timeout=10, purpose="probe")
                 assert denied.status_code == 403 and attempts == ["embeddings"]
                 assert not runtime.residents and not runtime.profiles
                 warm = await invoke("embeddings", payload, timeout=180, purpose="warmup", warmup_key=SecretStr(TEST_WARMUP_PRIVATE), target_revision=row.artifact_revision, target_generation=row.generation)
@@ -257,6 +266,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                 assert len(warm.headers["x-linnex-attempt"]) == 32
                 row.status = "ready"
                 row.ready_until = InferenceModel.deadline()
+                assert await InferenceModel.set(row)
                 catalog = create_model_catalog_adapter_registry(get_settings()).get(PROVIDER_INFERENCE)
                 before = len(attempts)
                 with patch.object(InferenceModel, "list_ready_by_created_at_asc", return_value=[row]):
@@ -265,7 +275,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                 assert [(item.provider, item.model_id, item.native_dimension) for item in records] == [
                     (PROVIDER_INFERENCE, row.api_model_id, dimension),
                 ]
-                response = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
+                response = await invoke("embeddings", dimension_probe(row.api_model_id), timeout=10, purpose="probe")
                 assert response.status_code == 200, response.text
                 vector, = require_json_array(parse_json_object(response.content)["data"])
                 probe = require_json_object(vector)
@@ -302,7 +312,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                     for stage in ("queue", "compute"):
                         assert f"router_inference_embedding_{stage}_seconds_count 1" in metrics.text
                     embedding = create_embedding_client_from_runtime(
-                        provider="inference", billing_service=ledger.billing, cost_origin="platform", model="local/embedding",
+                        provider="inference", billing_service=ledger.billing, cost_origin="platform", model=row.api_model_id,
                     )
                     with patch("core.ai.embedding_client.get_context", return_value=scope):
                         assert len(await embedding.generate_embedding("no balance")) == dimension
@@ -311,6 +321,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                     if real_weights:
                         sent = len(attempts)
                         row.ready_until = InferenceModel.deadline()
+                        assert await InferenceModel.set(row)
                         attempt = await assert_semantic_paraphrases(row.api_model_id, company)
                         assert attempts[sent:] == ["embeddings"]
                         semantic = await RouterOperation.get(str(UUID(hex=attempt)))
@@ -321,11 +332,11 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                         )
                 row.ready_until = None
                 before = len(attempts)
-                expired = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
+                expired = await invoke("embeddings", dimension_probe(row.api_model_id), timeout=10, purpose="probe")
                 assert expired.status_code == 403
                 row.ready_until = InferenceModel.deadline()
                 row.generation = "g2"
-                stale = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
+                stale = await invoke("embeddings", dimension_probe(row.api_model_id), timeout=10, purpose="probe")
                 assert stale.status_code == 503
                 assert attempts[before:] == ["embeddings", "embeddings"]
                 assert len(runtime.residents) == 1
@@ -336,7 +347,8 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                     row.artifact_revision = cfg.rerank_models[0].revision
                 with (patch("core.ai.inference.get_context", return_value=scope),
                       patch("core.ai.rerank_client.get_context", return_value=scope)):
-                    await _check_rerank_cache(row, attempts, scope, principal, authz, redis, real_weights=real_weights)
+                    await _check_rerank_cache(row, attempts, scope, principal, authz, redis, company=company, real_weights=real_weights)
+                    await _check_guest_rerank(frontend, access, row, attempts)
                     activity = await ledger.billing.router_project_activity(company, "inference")
                     ranked = [item for item in activity.items if item.endpoint == "rerank"]
                     assert ranked and all(item.charged_rub == 0 and item.state == "settled" for item in ranked)
@@ -347,12 +359,14 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
                             ledger, company, "rerank", {"model": row.api_model_id, "query": "q", "passages": ["ok", "word " * 220]},
                         )
     finally:
+        _ = await row.delete()
         for route in routes:
             app.router.routes.remove(route)
 
 
 @pytest.mark.parametrize("interrupt", [False, True])
 async def test_router_shared_vad_streams(
+    inference_dsn: str | None,
     router_executable: Path, emulator_server: EmulatorServer, control: RouterControl, live_stack: LiveStack,
     interrupt: bool, live_vad_model: str, system_user_id: str, authz_service: AuthzService,
 ) -> None:
@@ -367,11 +381,13 @@ async def test_router_shared_vad_streams(
     access = RouterApplicationAccess(authz_service, control, deployment, get_settings().llm, ProxyConfig())
     app = FastAPI()
     app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
+    replica = live_stack.http("inference")
     with emulator_server.serve(app) as origin, patch("core.ai.inference.get_context", return_value=scope):
-        async with running_router(router_executable, origin + "/control", replica=live_stack.http("inference")) as (url, process):
+        async with inference_router(router_executable, origin, access, inference_dsn, replica=replica) as (url, process):
             with patch.object(get_settings().server, "router_service_url", url.removesuffix("/v1")):
                 if not interrupt:
                     await _assert_live_vad(live_vad_model, control, company)
+                    await _assert_metered_vad(live_vad_model, control, company, system_user_id)
                     return
                 stream = VadStream(live_vad_model, 10)
                 try:
@@ -394,6 +410,38 @@ async def test_router_shared_vad_streams(
                 assert item.charged_rub is None and not item.reconciled
                 overdue, = await RouterOperation.flag_overdue(company)
                 assert overdue["operation_id"] == notice["operation_id"] and overdue["reason"] == "unknown_outcome"
+
+
+async def _assert_metered_vad(model: str, control: RouterControl, company: str, principal: str) -> None:
+    async def call() -> httpx2.Response:
+        return await invoke("audio/vad", {"model": model, "sample_rate": 16000}, audio=bytes(32000), timeout=15)
+
+    # Live price changes must take effect even if the publisher is offline.
+    before = await Company.get(company)
+    assert before
+    await BillingResourcePrice.replace_catalog(company, {"vad": {"inference": 0.125}})
+    billing = control.billing
+    rates = await billing.get_effective_resource_base_prices_for_company(company)
+    unit = billing.catalog_unit(rates, before.tariff_plan, "vad", PROVIDER_INFERENCE)
+    assert unit is not None and unit > 0
+    paid = await call()
+    assert paid.status_code == 200, paid.text
+    op = await RouterOperation.get(str(UUID(hex=paid.headers["x-linnex-attempt"])))
+    assert op and op.state == "settled" and op.charged_rub == unit and op.held_rub == 0
+    usage = await UsageRecord.by_span_and_rule(op.operation_id, "router:inference")
+    assert usage and usage.quantity == 1 and usage.cost == unit
+    after = await Company.get(company)
+    assert after and after.balance == before.balance - unit
+    _ = await billing.update_router_project_limits(company, principal, RouterProjectLimits(
+        project_id="inference", revision=0, managed_daily_limit_rub=unit, byok_daily_requests=None,
+    ))
+    count = await RouterOperation.objects.filter(company_id=company).count()
+    denied = await call()
+    assert denied.status_code == 402, denied.text
+    assert denied.json()["error"]["code"] == "project_daily_limit_exceeded"
+    assert await RouterOperation.objects.filter(company_id=company).count() == count
+    latest = await Company.get(company)
+    assert latest and latest.balance == after.balance
 
 
 async def _assert_live_vad(live_vad_model: str, control: RouterControl, company: str) -> None:
@@ -440,25 +488,89 @@ async def _assert_context_rejection(
     assert after and after.balance == before.balance
 
 
+async def _check_guest_rerank(
+    frontend: httpx2.AsyncClient, access: RouterApplicationAccess, row: InferenceModel, attempts: list[str],
+) -> None:
+    origin = str(frontend.base_url).rstrip("/")
+    response = await frontend.post(
+        "/frontend/api/public/search/session", headers={"origin": origin, "referer": origin + "/search"},
+        json={"mode": "quick", "action": "run", "origin": origin, "run_id": uuid4().hex},
+    )
+    assert response.status_code == 200
+    signed = parse_json_object(response.content)["token"]
+    assert isinstance(signed, str)
+    token = get_token_service().validate_token(signed)
+    assert token is not None
+    guest = public_embed_execution(token)
+    assert guest and guest.company_id == "system" and guest.visitor_id != "system"
+    context = SimpleNamespace(visitor_scope=guest, user=SimpleNamespace(user_id=guest.visitor_id),
+                              active_company=SimpleNamespace(company_id=guest.company_id))
+    pool = FlowPoolGrant(
+        company_id=guest.company_id, user_id="system", flow_id=guest.flow_id, project_id="inference", egress="direct",
+    )
+    grant = PublicFlowGrant(
+        embed_id=guest.embed_id, issuer=guest.issuer, branch_id=guest.branch_id, company_id=guest.company_id,
+        flow_id=guest.flow_id, user_id=pool.user_id, project_id=pool.project_id, payment="free", local_search_rerank=True,
+    )
+    model = row.api_model_id
+
+    async def lookup() -> int:
+        return (await invoke("rerank", {"model": model}, timeout=10, purpose="cache")).status_code
+
+    before = len(attempts)
+    with patch("core.ai.inference.get_context", return_value=context):
+        assert await lookup() == 403
+        access.deployment = RouterDeployment(
+            service_token=access.deployment.service_token, network="test", inference_project=pool.project_id,
+            flow_pools=[pool], public_flows=[grant],
+        )
+        if access.publisher:
+            assert await access.publish_local()
+        assert (await rerank_scope(model, 10)).generation == row.generation
+        for invalid in (
+            guest.model_copy(update={"issuer": "unknown"}),
+            guest.model_copy(update={"revision": utcnow()}),
+            guest.model_copy(update={"session_id": "unrelated"}),
+        ):
+            with patch.object(context, "visitor_scope", invalid):
+                assert await lookup() == 403
+        assert len(attempts) == before
+        run = await invoke("rerank", {"model": model, "query": "q", "passages": ["ok"]},
+                           timeout=15, target_generation=row.generation)
+        assert run.status_code == 200 and attempts[before:] == ["rerank"]
+        op = await RouterOperation.get(str(UUID(hex=run.headers["x-linnex-attempt"])))
+        assert op and op.state == "settled" and op.charged_rub == 0
+        assert (op.company_id, op.project_id, op.user_id) == (guest.company_id, pool.project_id, guest.visitor_id)
+        access.deployment = RouterDeployment(
+            service_token=access.deployment.service_token, network="test", inference_project=pool.project_id,
+            flow_pools=[pool], public_flows=[grant.model_copy(update={"local_search_rerank": False})],
+        )
+        if access.publisher:
+            assert await access.publish_local()
+        assert await lookup() == 403
+        assert len(attempts) == before + 1
+
+
 async def _check_rerank_cache(row: InferenceModel, attempts: list[str], scope: SimpleNamespace, principal: str,
-    authz: AuthzService, redis: RedisClient, *, real_weights: bool,
+    authz: AuthzService, redis: RedisClient, *, company: str, real_weights: bool,
 ) -> None:
     row.kind = "rerank"
     row.params = {"context_length": 192}
-    row.api_model_id = "rank"
+    row.api_model_id = f"rank-{uuid4().hex}"
     resolution = RerankResolution(
-        enabled=True, provider="inference", model="rank", max_candidates=None, cost_origin="platform",
+        enabled=True, provider="inference", model=row.api_model_id, max_candidates=None, cost_origin="platform",
     )
     cache = RerankScoreCache(redis)
 
     async def publish(generation: str) -> None:
         row.generation = generation
         row.status = "warming"
-        response = await invoke("rerank", {"model": "rank", "query": "warmup", "passages": ["warmup"]},
+        response = await invoke("rerank", {"model": row.api_model_id, "query": "warmup", "passages": ["warmup"]},
                                 purpose="warmup", warmup_key=SecretStr(TEST_WARMUP_PRIVATE), target_revision=row.artifact_revision, target_generation=generation, timeout=180)
         assert response.status_code == 200
         row.status = "ready"
         row.ready_until = InferenceModel.deadline()
+        assert await InferenceModel.set(row)
 
     query = "What is the capital of France?"
     relevant = "Paris is the capital of France."
@@ -471,11 +583,15 @@ async def _check_rerank_cache(row: InferenceModel, attempts: list[str], scope: S
         )
 
     await publish("first")
-    initial = await rerank_scope("rank", 10)
+    initial = await rerank_scope(row.api_model_id, 10)
+    assert row.artifact_revision
+    assert initial.scope == native_rerank_scope(
+        company, "inference", row.api_model_id, initial.generation, row.artifact_revision,
+    )
     other_id = (await admission(principal)).company_id
     with patch.object(scope, "active_company", SimpleNamespace(company_id=other_id)):
         await sync_company_member_roles(authz, company_id=other_id, user_id=principal, roles=["owner"])
-        other = await rerank_scope("rank", 10)
+        other = await rerank_scope(row.api_model_id, 10)
     assert other.scope != initial.scope
     calls = len(attempts)
     first, duplicate = await score([relevant, relevant])
@@ -489,7 +605,7 @@ async def _check_rerank_cache(row: InferenceModel, attempts: list[str], scope: S
     assert await score([unrelated, relevant]) == [second, first]
     assert len(attempts) == calls + 2
     await publish("second")
-    stale = await invoke("rerank", {"model": "rank", "query": query, "passages": [unrelated]},
+    stale = await invoke("rerank", {"model": row.api_model_id, "query": query, "passages": [unrelated]},
                          timeout=10, target_generation=initial.generation)
     assert stale.status_code == 403
     assert await score([unrelated, relevant]) == pytest.approx([second, first], abs=1e-5)
@@ -498,7 +614,7 @@ async def _check_rerank_cache(row: InferenceModel, attempts: list[str], scope: S
 @pytest.mark.timeout(90)
 async def test_router_cloud_speech(
     router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
-    system_user_id: str, authz_service: AuthzService, monkeypatch: pytest.MonkeyPatch,
+    inference_dsn: str | None, system_user_id: str, authz_service: AuthzService, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No replica configured. Exercise approved provider, stale payer, rotation and fail-closed transport."""
     account = await admission(system_user_id)
@@ -546,8 +662,11 @@ async def test_router_cloud_speech(
 
     token = set_context(Context(user=user, active_company=company, channel="test"))
     try:
-        async with running_router(router_executable, origin + "/control") as (url, _):
+        async with inference_router(router_executable, origin, access, inference_dsn, tenant=cid) as (url, _):
             monkeypatch.setattr(settings.server, "router_service_url", url.removesuffix("/v1"))
+            if inference_dsn:
+                monkeypatch.setattr(settings.server, "router_turns_url", url.removesuffix("/v1"))
+                monkeypatch.setattr(settings.server, "router_service_url", "http://127.0.0.1:1")
             assert (await synthesize(True)).status_code == 403
             denied = await invoke("audio/speech", {**speech, "model": "unknown"}, provider="cloud_ru", timeout=10)
             assert denied.status_code == 403 and not requests
@@ -561,6 +680,10 @@ async def test_router_cloud_speech(
                 ))
                 await company.replace_ai_providers(profile.to_metadata_dict())
                 assert (await synthesize(False)).status_code == 403
+                if inference_dsn:
+                    # Even a previous BYOK binding cannot be opened during key rotation.
+                    assert (await synthesize(True)).status_code == 403
+                    assert await publish_units(access, cid)
                 assert (await synthesize(True)).content == wav
             await company.replace_ai_providers({})
             assert (await synthesize(True)).status_code == 403
@@ -583,6 +706,8 @@ async def test_router_cloud_speech(
                 "voice_tts": {"provider": "custom:lab", "voice": "alloy", "response_format": "wav", "sample_rate": 24000},
             })
             await company.replace_ai_providers(profile.to_metadata_dict())
+            if inference_dsn:
+                assert await publish_units(access, cid)
             for ref, byok, model in (
                 ("custom:other", True, speech["model"]), ("custom:lab", False, speech["model"]),
                 ("custom:lab", True, "other-model"),
@@ -606,6 +731,8 @@ async def test_router_cloud_speech(
             depleted = await Company.get(cid)
             assert depleted
             _ = await post_test_movement(cid, -depleted.balance - 1)
+            if inference_dsn:
+                assert await publish_units(access, cid)
             blocked = await invoke("audio/transcriptions", {"model": "openai/whisper-large-v3", "language": "ru"},
                                    provider="cloud_ru", audio=wav, file_name="question.wav", content_type="audio/wav", timeout=10)
             with pytest.raises(httpx2.HTTPStatusError) as denial:
@@ -629,8 +756,10 @@ async def test_router_cloud_speech(
 @pytest.mark.timeout(90)
 async def test_router_company_text_models(
     router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
-    system_user_id: str, authz_service: AuthzService, monkeypatch: pytest.MonkeyPatch,
+    inference_dsn: str | None, system_user_id: str, authz_service: AuthzService, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from contextlib import AsyncExitStack
+
     from fastapi.responses import JSONResponse
 
     from core.ai.company_settings import METADATA_KEY, encrypt_secret
@@ -659,6 +788,8 @@ async def test_router_company_text_models(
                        "extra_request_headers": {field: tenant}, "api_key_encrypted": encrypt_secret(key)},
         }}
         _ = await Company.set(company)
+        if access.publisher:
+            assert await publish_units(access, cid)
 
     async def supplier(request: Request) -> Response:
         body = parse_json_object(await request.body())
@@ -682,12 +813,22 @@ async def test_router_company_text_models(
     app.add_api_route("/v1/embeddings", supplier, methods=["POST"])
     app.add_api_route("/rerank", supplier, methods=["POST"])
     try:
-        async with running_router(router_executable, origin + "/control") as (url, _):
+        async with (
+            running_router(router_executable, origin + "/control") as (url, _),
+            AsyncExitStack() as pool,
+        ):
             monkeypatch.setattr(settings.server, "router_service_url", url.removesuffix("/v1"))
             platform = require_ai_platform()
             monkeypatch.setattr(platform.llm, "openai", OpenAIProviderConfig(
                 api_key="catalog-only", base_url=origin + "/v1",
             ))
+            if inference_dsn:
+                # The catalog probe has its own identity and credentials. Only the
+                # execution and cache requests may go to the publisher-only pool.
+                reader, _ = await pool.enter_async_context(
+                    inference_router(router_executable, origin, access, inference_dsn, tenant=cid)
+                )
+                monkeypatch.setattr(settings.server, "router_turns_url", reader.removesuffix("/v1"))
             adapter = create_model_catalog_adapter_registry(platform).get("openai")
             assert await adapter.probe_embedding_dimension("vectors") == 2
             invalid_probes: list[tuple[JsonObject, bool]] = [
@@ -710,6 +851,11 @@ async def test_router_company_text_models(
             refused = await invoke("embeddings", {"model": "vectors", "input": ["a"]},
                                    provider="openai", byok=True, timeout=10)
             assert refused.status_code == 403
+            if inference_dsn:
+                access.control.egress.policy = RouterEgressPolicy(
+                    providers={"openai": "proxy_then_direct", "openrouter": "direct"},
+                )
+                access.proxy = ProxyConfig(enabled=True, proxies=["http://127.0.0.1:1"])
             await save_profile("fixture-b")
             current = await rerank_scope("sort", 10, provider="openrouter", byok=True)
             assert stale.scope != current.scope
@@ -733,9 +879,10 @@ async def test_router_company_text_models(
             assert len(page.items) == 4
             rejected = [item for item in page.items if item.state == "rejected"]
             assert len(rejected) == 1 and rejected[0].held_rub == 0
-            await _check_inference_proxy(access, origin, cid)
-            access.control.egress.policy = RouterEgressPolicy(providers={"openai": "proxy_then_direct"})
-            access.proxy = ProxyConfig(enabled=True, proxies=["http://127.0.0.1:1"])
+            if not inference_dsn:
+                await _check_inference_proxy(access, origin, cid)
+                access.control.egress.policy = RouterEgressPolicy(providers={"openai": "proxy_then_direct"})
+                access.proxy = ProxyConfig(enabled=True, proxies=["http://127.0.0.1:1"])
             before = len(calls)
             result = await invoke("embeddings", {"model": "vectors", "input": ["first", "second"]},
                                   provider="openai", byok=True, timeout=10)
@@ -747,7 +894,14 @@ async def test_router_company_text_models(
             assert operation.receipt["proxy_attempt"] == "replacement"
             assert operation.receipt.get("proxy_connect_us") is None
             await save_profile("fixture-b", base="http://127.0.0.1:1")
-            await _check_inference_proxy(access, "http://127.0.0.1:1", cid, direct_first=True)
+            if not inference_dsn:
+                await _check_inference_proxy(access, "http://127.0.0.1:1", cid, direct_first=True)
+            else:
+                assert access.catalog_revision
+                await company.replace_ai_providers({})
+                revoked = await invoke("rerank", {"model": "sort"}, purpose="cache",
+                                       provider="openrouter", byok=True, timeout=10)
+                assert revoked.status_code == 403
         with pytest.raises(PlatformUnavailableError, match="Embedding request failed"):
             _ = await client.generate_embeddings(["first", "second"])
         assert await adapter.probe_embedding_dimension("vectors") is None

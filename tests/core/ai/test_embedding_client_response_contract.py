@@ -8,6 +8,7 @@ from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability
 from core.ai.retrieval_contracts import EmbeddingResponsePayload
 from core.ai.runtime import create_embedding_client_from_ai_model
+from core.config import get_settings
 from core.context import reset_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -73,7 +74,7 @@ async def test_company_embeddings_sign_owner_and_preserve_input_order(
     app = FastAPI()
     calls: list[str] = []
 
-    @app.post("/embeddings")
+    @app.post("/internal/inference/v1/embeddings")
     async def embeddings(request: Request) -> JsonObject:
         intent = verify_execution_claims(request.headers["authorization"].removeprefix("Bearer "), Intent)
         assert intent.byok and intent.company == "embedding-test"
@@ -86,7 +87,7 @@ async def test_company_embeddings_sign_owner_and_preserve_input_order(
     token = set_context(Context(user=user, active_company=company, channel="test"))
     try:
         with emulator_server.serve(app) as base_url:
-            monkeypatch.setattr("core.ai.inference.router_root", lambda: base_url)
+            monkeypatch.setattr(get_settings().server, "router_turns_url", base_url)
             client = create_embedding_client_from_ai_model(
                 ResolvedAIModel(
                     capability=AICapability.EMBEDDING,

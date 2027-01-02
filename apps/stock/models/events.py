@@ -22,6 +22,8 @@ from core.events.contract import EventDelivery, PlatformEvent, PlatformEventMeta
 from core.utils.time import InstantText
 
 STOCK_MOVE_DONE = "stock/move/done"
+STOCK_DECISION_CHANGED = "stock/decision/changed"
+STOCK_TRANSFER_CHANGED = "stock/transfer/changed"
 STOCK_TRANSFER_DONE = "stock/transfer/done"
 STOCK_QUANT_CHANGED = "stock/quant/changed"
 STOCK_VALUATION_CHANGED = "stock/valuation/changed"
@@ -55,6 +57,12 @@ class StockMoveDonePayload(BaseModel):
     origin_document_type: str | None = None
     origin_document_id: str | None = None
     done_at: InstantText
+
+
+class StockJournalChangedPayload(BaseModel):
+    """Refresh the authorized journal without exposing document data to company sockets."""
+
+    company_id: str
 
 
 class StockTransferDonePayload(BaseModel):
@@ -192,6 +200,8 @@ __all__ = [
     "STOCK_MOVE_LINE_ASSIGNED",
     "STOCK_MOVE_LINE_EXCEPTION",
     "STOCK_QUANT_CHANGED",
+    "STOCK_DECISION_CHANGED",
+    "STOCK_TRANSFER_CHANGED",
     "STOCK_TRANSFER_DONE",
     "STOCK_VALUATION_CHANGED",
     "STOCK_WAVE_RELEASED",
@@ -200,6 +210,7 @@ __all__ = [
     "StockMoveLineAssignedPayload",
     "StockMoveLineExceptionPayload",
     "StockQuantChangedPayload",
+    "StockJournalChangedPayload",
     "StockTransferDonePayload",
     "StockValuationChangedPayload",
     "StockWaveReleasedPayload",

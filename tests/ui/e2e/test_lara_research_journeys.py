@@ -2,7 +2,7 @@
 
 import pytest
 from httpx2 import AsyncClient
-from playwright.async_api import expect
+from playwright.async_api import Page, expect
 
 from core.clients.pravo import PravoClient
 from core.clients.rag_client import RagClient
@@ -12,8 +12,9 @@ from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.office_files import download_flow_file
 from tests.flows.agent_skills_harness import text_response, tool_rows
 from tests.networkle.analysis_helpers import note_analysis_responses
-from tests.ui.e2e.lara_e2e_helpers import LARA_CHAT, LaraChat
+from tests.ui.e2e.lara_e2e_helpers import LARA_CHAT, LaraChat, journal_today
 from tests.ui.e2e.lara_e2e_helpers import chat as chat
+from tests.ui.e2e.lara_e2e_helpers import open_journal as open_journal
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(200),
               pytest.mark.usefixtures("taskiq_worker", "flows_service")]
@@ -111,17 +112,36 @@ async def test_lara_catalog_search(chat: LaraChat, unique_id: str, auth_headers_
     )
 
 
-async def test_lara_analysis(chat: LaraChat, unique_id: str) -> None:
+async def test_lara_analysis(chat: LaraChat, unique_id: str, open_journal: Page) -> None:
     skills = ("networkle", "networkle-notes", "networkle-entities")
     title = f"Встреча {unique_id}"
     contact = f"Иван {unique_id}"
+
+    async def verify(step: str, state: str) -> None:
+        for saved in (False, True):
+            if saved:
+                _ = await open_journal.reload()
+            await expect(card).to_contain_text(contact, timeout=12_000)
+            await expect(card.locator(f".analyze-btn{state}")).to_be_visible(timeout=12_000)
+            if saved:
+                await expect(card).not_to_have_attribute("data-remote-change", "")
+            else:
+                await expect(card).to_have_attribute("data-remote-change", "")
+                await expect(card).to_be_in_viewport()
+            suffix = "-saved" if saved else ""
+            _ = await open_journal.screenshot(path=chat.folder / f"graph-entities-{step}{suffix}.png", animations="disabled")
+
     model = text_response(note_analysis_responses(title, contact)[0]["content"])
     created = await chat(
         skills, "Создай заметку о встрече и подготовь список участников.", "Нашла участника встречи.", (model,),
-        networkle_create_note_and_analyze={"name": title, "description": f"Участвовал {contact}."},
+        networkle_create_note_and_analyze={"name": title, "description": f"Участвовал {contact}.",
+                                           "note_date": await journal_today(open_journal)},
     )
     note = created["networkle_create_note_and_analyze"]
+    button = open_journal.locator(f'button[data-note-id="{note["entity_id"]}"]')
+    card = open_journal.locator(".note-card").filter(has=button)
     assert contact in str(require_json_object(note["analyze"])["entities"])
+    await verify("draft", ".has-draft")
     key: JsonObject = {"note_id": note["entity_id"]}
     ref: JsonObject = {"entity_id": note["entity_id"]}
     chat.targets = {
@@ -134,10 +154,22 @@ async def test_lara_analysis(chat: LaraChat, unique_id: str) -> None:
     )
     assert declined["networkle_discard_analysis_draft"]["status"] == "draft_discarded"
     assert "ai_analysis_draft" not in str(declined["networkle_get_entity"]["entity"])
-    analysis = await chat(
-        skills, "Проанализируй текст заметки заново.", "Повторный разбор готов.", (model,), networkle_analyze_note_text=key,
-    )
-    assert contact in str(analysis["networkle_analyze_note_text"]["analyze"])
+    await verify("discard", ":not(.has-draft):not(.has-applied):not(.analysis-failed)")
+    for step in ("analyze", "repeated-analysis"):
+        if step == "repeated-analysis":
+            discarded = await chat(
+                skills, "Отмени повторный разбор, оставь текст заметки.", "Разбор удалён, текст остался.",
+                networkle_discard_analysis_draft=key, networkle_get_entity=ref,
+            )
+            previous = require_json_object(discarded["networkle_get_entity"]["entity"])
+            assert contact in str(previous) and "ai_analysis_draft" not in str(previous)
+            await verify("analysis-removed", ":not(.has-draft):not(.has-applied):not(.analysis-failed)")
+        analysis = await chat(
+            skills, "Проанализируй текст заметки заново.", "Повторный разбор готов.", (model,),
+            networkle_analyze_note_text=key,
+        )
+        assert contact in str(analysis["networkle_analyze_note_text"]["analyze"])
+        await verify(step, ".has-draft")
     preview = await chat(
         skills, "Покажи черновик до сохранения.", "В заметке есть черновик разбора.",
         networkle_get_entity=ref,
@@ -150,3 +182,4 @@ async def test_lara_analysis(chat: LaraChat, unique_id: str) -> None:
     )
     assert applied["networkle_apply_analysis_draft"]["mode"] == "apply"
     assert "ai_analysis_applied_at" in str(applied["networkle_get_entity"]["entity"])
+    await verify("applied", ".has-applied")

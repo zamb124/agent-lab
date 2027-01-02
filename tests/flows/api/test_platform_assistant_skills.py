@@ -31,8 +31,8 @@ async def test_concurrent_install_preserves_company_skills(di, unique_id: str) -
     company_id = f"company_{unique_id}"
     async with company_scope(company_id, unique_id, di=di):
         counts = await asyncio.gather(
-            seed_platform_assistant_skills(di.files_service, company_id, missing_only=True),
-            seed_platform_assistant_skills(di.files_service, company_id, missing_only=True),
+            seed_platform_assistant_skills(di.files_service, company_id),
+            seed_platform_assistant_skills(di.files_service, company_id),
         )
         assert sorted(counts) == [0, len(PLATFORM_ASSISTANT_SEED_SKILL_IDS)]
         installed = await AgentSkill.by_ids(PLATFORM_ASSISTANT_SEED_SKILL_IDS)
@@ -40,10 +40,17 @@ async def test_concurrent_install_preserves_company_skills(di, unique_id: str) -
         skill = installed["documents-platform"]
         skill.body_markdown = "Company instructions"
         _ = await skill.save()
-        assert await seed_platform_assistant_skills(di.files_service, company_id, missing_only=True) == 0
+        assert await seed_platform_assistant_skills(di.files_service, company_id) == 0
         current = await AgentSkill.require_by_agent_skill_id(skill.agent_skill_id)
         assert current.body_markdown == skill.body_markdown
         assert current.references == skill.references
+        editor = installed["flows-editor"]
+        local_code = "async def run(args, state):\n    return 'company'\n"
+        editor.tool_refs[0].code = local_code
+        _ = await editor.save()
+        assert await seed_platform_assistant_skills(di.files_service, company_id) == 0
+        preserved = await AgentSkill.require_by_agent_skill_id(editor.agent_skill_id)
+        assert preserved.tool_refs[0].code == local_code
 
 
 @pytest.mark.asyncio
@@ -64,7 +71,7 @@ async def test_seed_platform_assistant_skills_idempotent(di, unique_id: str) -> 
             company_id,
         )
         assert first == seed_count
-        assert second == seed_count
+        assert second == 0
         for skill_id in LARA_PLATFORM_SKILL_ROOTS:
             skill = await AgentSkill.require_by_agent_skill_id(skill_id)
             assert skill.agent_skill_id == skill_id

@@ -48,7 +48,7 @@ class RouterControlHttp:
 
     async def handle(self, request: Request, action: str) -> JSONResponse:
         access = self.access
-        if access is None or action not in ROUTER_CONTROL_ACTIONS:
+        if access is None or access.deployment.service_token is None or action not in ROUTER_CONTROL_ACTIONS:
             return _response(404, {})
         service = request.headers.getlist("x-linnex-service")
         expected = access.deployment.service_token.get_secret_value().encode()

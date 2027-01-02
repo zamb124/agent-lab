@@ -18,6 +18,8 @@ import { html, css, nothing } from 'lit';
 import { NetworkleNamespacePage } from './networkle-namespace-page.js';
 import { CoreEvents } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
+import { ChangedEntries } from '@platform/lib/platform-element/change-highlight.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { platformConfirm } from '@platform/lib/components/platform-confirm-modal.js';
 import '@platform/lib/components/layout/page-header.js';
 import '@platform/lib/components/platform-empty-state.js';
@@ -201,16 +203,6 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
                 line-height: 1.25;
             }
 
-            .suggest-id {
-                color: var(--text-tertiary);
-                font-size: var(--text-xs);
-                font-family: var(--font-mono);
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                max-width: 280px;
-            }
-
             .status-pill {
                 ${outlinedBadge}
                 font-weight: var(--font-semibold);
@@ -366,8 +358,15 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
                 }
             }
         `,
+        changeStyles,
     ];
 
+    private readonly changes = new ChangedEntries(this);
+    private loadedScope = '';
+
+    private get listScope() {
+        return JSON.stringify([this._currentNamespace(), this._status]);
+    }
     private _suggestsList: OpController;
     private _resolveOp: OpController;
     private _dismissOp: OpController;
@@ -389,7 +388,13 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
             if (!isPlainRecord(event.payload)) {
                 throw new Error('NetworkleSuggestsPage: suggest list result required');
             }
+            if (this._suggestsList.isStaleResult(event)) return;
+            const request = event.payload.request;
+            if (!isPlainRecord(request)) return;
+            this.loadedScope = JSON.stringify([request.namespace, request.status]);
+            if (this.loadedScope !== this.listScope) return;
             this._prefetchTargetsFromPage(event.payload.result);
+            this.requestUpdate();
         });
         // Разбор suggest меняет очередь — перечитываем её с сервера, как после
         // любой мутации NETWORKLE (канон entities-page: merge/bulk succeeded → refresh).
@@ -413,6 +418,7 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
         if (typeof namespace !== 'string' || namespace.length === 0) {
             return;
         }
+        if (this.loadedScope !== this.listScope) this.changes.clear();
         this._suggestsList.run({
             namespace,
             status: this._status,
@@ -736,7 +742,8 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
             throw new Error(`NetworkleSuggestsPage._renderSuggest: unsupported status "${status}"`);
         }
         return html`
-            <article class="suggest-card">
+            <article class="suggest-card" data-suggestion=${requireSuggestId(suggest, 'NetworkleSuggestsPage._renderSuggest')}
+                ?data-remote-change=${this.changes.has(String(suggest.suggest_id))}>
                 <div class="suggest-head">
                     <div class="suggest-title">
                         <span class="suggest-icon">
@@ -744,7 +751,6 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
                         </span>
                         <div class="suggest-title-text">
                             <strong>${this._suggestTypeLabel(suggest)}</strong>
-                            <span class="suggest-id">${requireSuggestId(suggest, 'NetworkleSuggestsPage._renderSuggest')}</span>
                         </div>
                     </div>
                     <span class="status-pill ${status}">${this._statusLabel(status)}</span>
@@ -792,7 +798,12 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
     private _renderQueue(namespace: string): TemplateResult {
         const loading = this._suggestsList.busy;
         const error = this._suggestsList.error;
-        const items = this._pageItems();
+        const current = this.loadedScope === this.listScope;
+        const items = current ? this._pageItems() : [];
+        if (current && !loading && !error && this._suggestsList.lastResult) {
+            this.changes.observe(this.loadedScope, items,
+                item => requireSuggestId(item, 'NetworkleSuggestsPage'), item => String(item.status));
+        }
 
         return html`
             <div class="filter-group">
@@ -805,6 +816,7 @@ export class NetworkleSuggestsPage extends NetworkleNamespacePage {
                 <platform-icon name="folder" size="12"></platform-icon>
                 ${this.t('suggests_page.namespace_label', { namespace })}
             </div>
+            ${this.changes.removalNotice(this.t('list_removed', null, 'platform'))}
             ${error !== null
                 ? this._renderError()
                 : loading && items.length === 0

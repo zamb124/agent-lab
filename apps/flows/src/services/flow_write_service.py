@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from apps.flows.config import get_settings
+from apps.flows.src.events import FLOWS_FLOW_UPDATED
 from apps.flows.src.flow_ui.problems import assert_flow_ui_publishable
 from apps.flows.src.models.flow_api import FlowCreateRequest, FlowProgramRefresh
 from apps.flows.src.models.flow_config import (
@@ -21,10 +22,11 @@ from apps.flows.src.services.flow_access_service import FlowAccessService
 from apps.flows.src.services.flow_employee_provisioning import sync_flow_employee
 from apps.flows.src.tools.base import sanitize_tool_name
 from apps.flows.src.tools.programs import direct_operation, snapshot_tool
+from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.capabilities import CodeExecutionKind, match_capability_language
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
-from core.events import publish_event_to_user
+from core.events.readers import publish_to_readers
 from core.mail.service import MailService
 from core.request_scope import require_company
 from core.types import JsonObject, JsonValue
@@ -68,6 +70,13 @@ class FlowWriteService:
         """Сервер закрепляет снимок SDK до открытия транзакции версии."""
         checked = changed = 0
 
+        def dependencies(owner: JsonObject, snapshot: JsonObject) -> dict[str, JsonObject]:
+            """Private functions belong to the caller's SDK. Preserve omitted branch overrides."""
+            bindings = program_bindings(snapshot.get("tools"))
+            if "tools" in owner:
+                owner["tools"] = list(bindings.values())
+            return bindings
+
         async def publish(
             source: str, language: str, entrypoint: str | None, branch: str,
             previous: JsonValue, *, kind: CodeExecutionKind = "node", bindings: dict[str, JsonObject] | None = None,
@@ -91,14 +100,9 @@ class FlowWriteService:
             if not isinstance(tools, list):
                 return
             names: set[str] = set()
-            for index, value in enumerate(tools):
+            for index, item in enumerate(tools):
                 key = f"{path}.tools[{index}]"
-                item: JsonObject
-                if isinstance(value, str):
-                    item = {"tool_id": value}
-                elif isinstance(value, dict):
-                    item = value
-                else:
+                if not isinstance(item, dict):
                     raise ValueError(f"{key}: tool object required")
                 tool_id = item.get("tool_id")
                 if isinstance(tool_id, str):
@@ -125,10 +129,8 @@ class FlowWriteService:
                     entrypoint is not None and not isinstance(entrypoint, str)
                 ):
                     raise ValueError(f"{key}: invalid program")
-                bindings = program_bindings(tool.get("tools"))
-                if bindings:
-                    tool["tools"] = list(bindings.values())
-                previous = tool.pop("program_id", None)
+                bindings = dependencies(tool, tool)
+                previous = item.get("program_id")
                 if direct_operation(code, language, entrypoint) is None:
                     tool["program_id"] = await publish(
                         code, language, entrypoint, branch, previous, kind="tool", bindings=bindings,
@@ -141,9 +143,9 @@ class FlowWriteService:
             if nodes:
                 effective = branch_nodes(flow.nodes, config) if config is not None else nodes
                 for node_id, node in nodes.items():
-                    await pin_tools(node, branch, f"{branch}.{node_id}")
                     snapshot = effective[node_id]
                     if snapshot.get("node_type") not in ("code", "map"):
+                        await pin_tools(node, branch, f"{branch}.{node_id}")
                         continue
                     code = snapshot.get("code")
                     language = snapshot.get("language", "python")
@@ -154,7 +156,7 @@ class FlowWriteService:
                         raise ValueError(f"Node '{node_id}': invalid function declaration")
                     node["program_id"] = await publish(
                         code, language, entrypoint, branch, node.get("program_id"),
-                        bindings=program_bindings(snapshot.get("tools")),
+                        bindings=dependencies(node, snapshot),
                     )
             if edges:
                 for edge in edges:
@@ -164,6 +166,7 @@ class FlowWriteService:
                             condition.code, condition.language, condition.entrypoint, branch, condition.program_id,
                         )
 
+        await flow.embed_tool_selections()
         await pin("default", flow.nodes, flow.edges, None)
         for branch_id, branch in flow.branches.items():
             await pin(branch_id, branch.nodes, branch.edges, branch)
@@ -179,7 +182,7 @@ class FlowWriteService:
         # A program-only revision cannot change ownership, sharing or user settings.
         _ = await FlowConfig.create_version(candidate, base_version=version, allow_audience_revocation=False)
         if candidate.version != version:
-            await self._notify_revision(candidate)
+            await self.notify_revision(candidate)
         return FlowProgramRefresh(
             flow_id=flow_id, previous_version=version, version=candidate.version, checked=checked, changed=changed,
         )
@@ -228,16 +231,14 @@ class FlowWriteService:
     async def publish_revision(self, flow_config: FlowConfig, existing: FlowConfig) -> FlowConfig:
         await self.persist(flow_config, previous=existing)
         await sync_flow_employee(self._authz_service, self._mail_service, flow_config)
-        await self._notify_revision(flow_config)
+        await self.notify_revision(flow_config)
         return flow_config
 
-    @staticmethod
-    async def _notify_revision(flow_config: FlowConfig) -> None:
+    async def notify_revision(self, flow_config: FlowConfig) -> None:
         scope = require_company()
-        await publish_event_to_user(
-            user_id=scope.user_id,
-            type="flows/flow/updated",
-            payload={"flow_id": flow_config.flow_id, "version": flow_config.version},
+        await publish_to_readers(
+            scope, self._authz_service, AuthzObject.flow(flow_config.flow_id, company_id=scope.company_id),
+            FLOWS_FLOW_UPDATED, {"flow_id": flow_config.flow_id, "version": flow_config.version},
         )
 
     def _assert_publishable(

@@ -1,17 +1,34 @@
 """SIGTERM waits for receipt ownership even when the caller has already left."""
 
 import asyncio
+from decimal import Decimal
 from pathlib import Path
+from uuid import uuid4
 
 import httpx2
 import pytest
 from aiohttp import web
 
+from apps.frontend.di import FrontendDi
+from core.ai.router_control import RouterControl
+from core.models.billing_resource_price import BillingResourcePrice
+from core.models.identity_models import Company
+from core.models.router_operation import RouterOperation
 from core.types import parse_json_object
 from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
+from tests.fixtures.auth import Principal
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
-from tests.router.client import Router, running_router, sdk
+from tests.router.application import publish_application
+from tests.router.client import (
+    Router,
+    published_identity,
+    running_router,
+    sdk,
+    wait_publication_ready,
+)
+from tests.router.linux import kill_router
 from tests.router.load_probe import router_metrics
+from tests.router.provider_events import install_paused_stream
 
 
 @pytest.mark.parametrize("stage", ["admit", "stream", "finish", "disconnect"])
@@ -25,21 +42,6 @@ async def test_sigterm_keeps_exactly_one_inflight_receipt(
     stopping_at = "/admit" if stage == "admit" else "/finish"
 
     async with httpx2.AsyncClient(trust_env=False, timeout=8) as upstream:
-        async def stream_reply(request: web.Request) -> web.StreamResponse:
-            assert "x-linnex-service" not in request.headers
-            reply = await upstream.post(
-                origin + request.path, content=await request.read(),
-                headers={"authorization": request.headers["authorization"], "content-type": "application/json"},
-            )
-            first, separator, rest = reply.content.partition(b"\r\n\r\n")
-            assert separator and b"[DONE]" in rest
-            stream = web.StreamResponse(headers={"content-type": "text/event-stream"})
-            _ = await stream.prepare(request)
-            await stream.write(first + separator)
-            _ = await release.wait()
-            await stream.write(rest)
-            return stream
-
         async def hold(request: web.Request) -> web.Response:
             assert request.headers["x-linnex-service"] == TEST_ROUTER_CONTROL_TOKEN
             if request.path == "/ready":
@@ -61,7 +63,7 @@ async def test_sigterm_keeps_exactly_one_inflight_receipt(
 
         app = web.Application()
         _ = app.router.add_post("/{method}", hold)
-        _ = app.router.add_post("/v1/chat/completions", stream_reply)
+        install_paused_stream(app, upstream, origin, release)
         async with (
             ephemeral_web_server(app) as endpoint,
             running_router(router_executable, endpoint) as (url, process),
@@ -120,3 +122,94 @@ async def test_sigterm_keeps_exactly_one_inflight_receipt(
             assert sends == ["Bearer provider-key"]
             receipt, = receipts
             assert receipt["outcome"] == ("unknown" if stage == "disconnect" else "completed")
+
+
+@pytest.mark.usefixtures("openai_chat_deployment")
+@pytest.mark.parametrize("transition", ["upgrade", "rollback", "kill"])
+async def test_release_change_during_paid_stream(
+    frontend_client: httpx2.AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, control: RouterControl,
+    publication_release: str, router_control_url: Router, router_executable: Path,
+    receipt_dsn: str, monkeypatch: pytest.MonkeyPatch, transition: str,
+) -> None:
+    """Replace the reader, publication key and price while the original request is still in flight."""
+    origin, sends, _ = router_control_url
+    release = asyncio.Event()
+    app = web.Application()
+    async with httpx2.AsyncClient(trust_env=False, timeout=30) as http:
+        install_paused_stream(app, http, origin, release)
+        async with ephemeral_web_server(app) as upstream:
+            access, key, secret = await publish_application(
+                auth_principal, frontend_di, control, upstream, "managed", publication_release, frontend_client, monkeypatch,
+            )
+            before = await Company.get(key.company_id)
+            assert before
+            activity = RouterOperation.objects.filter(principal_id=key.key_id)
+            first, access.publisher = published_identity(publication_release)
+            await access.publish_catalog(key.key_id)
+            headers = {"Authorization": f"Bearer {secret}", "Idempotency-Key": "active-stream"}
+            body = {
+                "model": "test/chat", "messages": [{"role": "user", "content": "token-price"}],
+                "stream": True, "stream_options": {"include_usage": True},
+            }
+            async with (
+                running_router(
+                    router_executable, None, identity=first, receipt_dsn=receipt_dsn, isolate_to=upstream,
+                    previous_image=transition == "upgrade",
+                ) as (source, process),
+                http.stream("POST", source + "/chat/completions", headers=headers, json=body) as stream,
+            ):
+                try:
+                    assert stream.status_code == 200
+                    frames = stream.aiter_lines()
+                    first_frame = await anext(frames)
+                    assert first_frame.startswith("data:") and '"ok"' in first_frame
+                    [pending] = await activity.all()
+                    assert pending.state == "admitted" and pending.held_rub == 1
+                    await BillingResourcePrice.replace_catalog(key.company_id, {"llm": {"*": 0.002}})
+                    access.catalog_revision = uuid4().hex
+                    second, access.publisher = published_identity(access.catalog_revision)
+                    await access.publish_catalog(key.key_id)
+                    async with running_router(
+                        router_executable, None, identity=second, receipt_dsn=receipt_dsn, isolate_to=upstream,
+                        previous_image=transition == "rollback",
+                    ) as (receiver, _):
+                        await wait_publication_ready(http, receiver, "applications")
+                        target = receiver + "/chat/completions"
+                        assert (await http.post(target, headers=headers, json=body)).status_code == 409
+                        assert sends == ["Bearer provider-key"]
+                        if transition == "kill":
+                            await kill_router(process)
+                            with pytest.raises(httpx2.TransportError):
+                                _ = [line async for line in frames]
+                            release.set()
+                            [unresolved] = await activity.all()
+                            assert unresolved.operation_id == pending.operation_id
+                            assert unresolved.state == "admitted" and unresolved.held_rub == 1
+                            assert unresolved.receipt is None and unresolved.pending_receipt is None
+                            assert unresolved.usage_id is None and unresolved.charged_rub is None
+                            unchanged = await Company.get(key.company_id)
+                            assert unchanged and unchanged.balance_version == before.balance_version
+                            assert unchanged.balance == before.balance and len(sends) == 1
+                            assert (await http.post(target, headers=headers, json=body)).status_code == 409
+                            assert len(sends) == 1
+                            return
+                        release.set()
+                        tail = [line async for line in frames if line]
+                        assert tail[-1] == "data: [DONE]"
+                        assert any('"total_tokens"' in line and "105" in line for line in tail)
+                        assert (await http.post(target, headers=headers, json=body)).status_code == 409
+                        headers["Idempotency-Key"] = "next-stream"
+                        response = await http.post(target, headers=headers, json=body)
+                        assert response.status_code == 200 and response.text.rstrip().endswith("data: [DONE]")
+                finally:
+                    release.set()
+            assert sends == ["Bearer provider-key"] * 2
+            rows = await activity.all()
+            assert len(rows) == 2 and len({row.usage_id for row in rows}) == 2
+            for row in rows:
+                assert row.state == "settled" and row.receipt and row.usage_id and row.held_rub == 0
+                expected = "0.105" if row.operation_id == pending.operation_id else "0.210"
+                assert row.charged_rub == Decimal(expected)
+            after = await Company.get(key.company_id)
+            assert after and after.balance_version == before.balance_version + 2
+            assert after.balance == before.balance - Decimal("0.315")

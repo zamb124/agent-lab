@@ -12,7 +12,7 @@ from collections.abc import Callable
 from typing import Literal
 
 type StreamCut = Literal["before-request", "before-headers", "before-first-event", "after-first-event"]
-type ResponseCut = StreamCut | Literal["before-body"]
+type ResponseCut = StreamCut | Literal["before-body", "before-reply"]
 
 
 class TcpProxy:
@@ -35,7 +35,7 @@ class TcpProxy:
         self.first_event: bytes = b""
 
     def hold_next_stream(self, request_marker: bytes, *, at: ResponseCut) -> None:
-        """Удержать запрос, тело ответа HTTP или первый кадр SSE без подмены данных."""
+        """Удержать запрос, начало любого ответа, тело HTTP или первый кадр SSE."""
         self._cut_marker = request_marker
         self.matched_requests = 0
         self.intercepted.clear()
@@ -45,6 +45,9 @@ class TcpProxy:
     async def _hold_response(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, chunk: bytes,
     ) -> None:
+        if self._cut_at == "before-reply":
+            self.intercepted.set()
+            await asyncio.Future[None]()
         response = bytearray(chunk)
         while len(response) <= 1_048_576:
             headers, separator, body = response.partition(b"\r\n\r\n")

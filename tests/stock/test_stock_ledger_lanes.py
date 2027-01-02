@@ -101,6 +101,12 @@ class TestLaneIdempotency:
             ],
         )
         assert second.transfer_id == first.transfer_id
+        commit = await LaneCommit.by_idempotency_key(env.company_id, key, using="stock")
+        assert commit is not None
+        (changed,) = commit.platform_events()
+        assert changed.type == "stock/transfer/changed"
+        assert changed.payload == {"company_id": env.company_id}
+        assert changed.delivery and changed.delivery.company_id == env.company_id
         moves = await StockMove.list_for_transfer_by_created_at_asc(env.company_id, first.transfer_id)
         assert len(moves) == 1
         assert moves[0].product_uom_qty == Decimal("3")

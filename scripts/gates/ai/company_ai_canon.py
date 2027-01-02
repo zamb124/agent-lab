@@ -29,6 +29,7 @@ import sys
 from pathlib import Path
 
 from core.types import parse_json_object, require_json_object
+from scripts.gates.ai.router_calls import turn_error
 from scripts.gates.kit import REPO_ROOT, source_files
 
 _FORBIDDEN_METADATA_KEYS: tuple[str, ...] = (
@@ -375,7 +376,7 @@ def check_inference_boundary(path: str, source: str) -> list[str]:
         "inference" in source or "transport" in source or any(name in source for name in _MODEL_IMPORT_ROOTS)
     )
     check_turns = path.startswith(("apps/", "core/")) and (
-        ".chat" in source or ".stream" in source or ".invoke" in source
+        any(name in source for name in ("chat", "stream", "invoke", "ImageGen"))
     )
     routed = path in _ROUTED_MODEL_CLIENTS or path.startswith("core/ai/adapters/")
     transports = _MODEL_TRANSPORTS | {"LLMClient"} if product else _MODEL_TRANSPORTS
@@ -412,19 +413,8 @@ def check_inference_boundary(path: str, source: str) -> list[str]:
                         package == "apps.inference" or root in _LOCAL_MODEL_MODULES or package in _LOCAL_MODEL_MODULES
                     ):
                         return [f"{path}:{node.lineno}: only Inference may load local models"]
-            if check_turns and isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                receiver = node.func.value
-                name = receiver.id if isinstance(receiver, ast.Name) else (
-                    receiver.attr if isinstance(receiver, ast.Attribute) else ""
-                )
-                llm = name in {"llm", "llm_client"} or name.endswith("_llm")
-                if node.func.attr == "invoke" and llm:
-                    return [f"{path}:{node.lineno}: use signed chat for model requests"]
-                if node.func.attr == "chat" or (
-                    node.func.attr == "stream" and (llm or any(k.arg == "messages" for k in node.keywords))
-                ):
-                    if not any(k.arg == "flow_turn" and not isinstance(k.value, ast.Constant) for k in node.keywords):
-                        return [f"{path}:{node.lineno}: model calls require an explicit Router turn"]
+            if check_turns and isinstance(node, ast.Call) and (issue := turn_error(node)):
+                return [f"{path}:{node.lineno}: {issue}"]
             if isinstance(node, ast.ClassDef) and any(transport_name(base) for base in node.bases):
                 return [f"{path}:{node.lineno}: model implementations belong to Inference"]
             if isinstance(node, ast.Call) and (name := transport_name(node.func)):

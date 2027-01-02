@@ -14,7 +14,7 @@
  */
 
 import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
-import { changedValue, inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
+import { changeStyles, inlineAlert } from '@platform/lib/styles/shared/records.styles.js';
 import { MOBILE_SHELL_MQ } from '@platform/lib/utils/viewport-breakpoints.js';
 import { renderFileInput } from '@platform/lib/components/file-input.js';
 import { pageTitleTypography } from '@platform/lib/styles/shared/page-title.styles.js';
@@ -176,6 +176,7 @@ export class WikiPageView extends PlatformPage {
     };
 
     static override styles = [
+        changeStyles,
         PlatformPage.styles,
         css`
             :host {
@@ -377,7 +378,6 @@ export class WikiPageView extends PlatformPage {
             .full-width-switch[data-remote-change],
             .pm-editor > [data-remote-change] {
                 --change-accent: var(--wiki-accent);
-                ${changedValue}
             }
             .save-state[data-state='failed'] {
                 display: inline-flex;
@@ -491,6 +491,14 @@ export class WikiPageView extends PlatformPage {
                 void this._loadPage();
             }
         });
+        // A standalone editor may have no sidebar collection to observe.
+        for (const type of ['wiki/page/updated', 'wiki/page/published']) {
+            this.useEvent(type, event => {
+                if (!this._pages.byId[this.pageId] && isPlainRecord(event.payload)) {
+                    this._observeRevision(event.payload.page);
+                }
+            });
+        }
         this._routerSearchSel = this.select((s) => s.router.search);
         this._accessModalOpened = false;
     }
@@ -512,11 +520,13 @@ export class WikiPageView extends PlatformPage {
     override updated(changed: PropertyValues<this>) {
         super.updated(changed);
         this._maybeOpenAccessModal();
-        // The collection reducer already reconciles broadcasts and rejects stale revisions.
-        const summary = this._pages.byId[this.pageId];
+        this._observeRevision(this._pages.byId[this.pageId]);
+    }
+
+    private _observeRevision(summary: unknown): void {
         const page = this._page;
         if (page && page.wiki_page_id === this.pageId && isPlainRecord(summary)
-            && summary.namespace === page.namespace && typeof summary.updated_at === 'string'
+            && summary.wiki_page_id === this.pageId && summary.namespace === page.namespace && typeof summary.updated_at === 'string'
             && before(page.updated_at, summary.updated_at)) {
             const revision = JSON.stringify([page.namespace, this.pageId, summary.updated_at]);
             if (this._observedRevision !== revision) {

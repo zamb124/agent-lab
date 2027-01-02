@@ -392,6 +392,50 @@ describe('Публичный поиск', () => {
         expect(root.activeElement).to.equal(sources);
     });
 
+    it('проверяет исходный запуск без повторной отправки вопроса и не теряет источники', async () => {
+        const bus = getPlatformBus();
+        const state = () => search.selectors.slice(bus.getState());
+        const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
+        const requestId = state().lastRequestId;
+        if (!requestId) throw new Error('missing request id');
+        bus.dispatch(search.events.FAILED, {
+            message: 'search_check_result', body: { run_id: request.run_id, error_kind: 'search_check_result', detail: '' },
+        }, { source: 'http', causation_id: requestId });
+        const viewport = { width: window.innerWidth, height: window.innerHeight };
+        try {
+            for (const width of [320, 1280]) {
+                await setViewport({ width, height: 844 });
+                await nextFrame();
+                const panel = qs<HTMLElement>(root, '.answer-panel[role="status"]');
+                panel.scrollIntoView({ block: 'center', behavior: 'instant' });
+                await document.fonts.ready;
+                await nextFrame();
+                expect(panel.scrollWidth).to.be.at.most(panel.clientWidth + 1);
+                const action = qs<HTMLButtonElement>(panel, '.answer-error-action');
+                const rect = action.getBoundingClientRect();
+                const label = document.createRange();
+                label.selectNodeContents(action);
+                expect(label.getClientRects().length).to.equal(1);
+                expect(root.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)).to.equal(action);
+                const box = panel.getBoundingClientRect();
+                await executeServerCommand('review-screenshot', {
+                    path: `/tmp/public-search-check-${width}.png`,
+                    x: 0, y: Math.max(0, box.top - 10), width, height: box.height + 35,
+                });
+            }
+        } finally {
+            await setViewport(viewport);
+        }
+        const button = qs<HTMLButtonElement>(root, '.answer-error-action');
+        expect(button.textContent?.trim()).to.equal('Проверить результат');
+        button.click();
+        button.click();
+        await nextFrame();
+        expect(state().lastRequest?.payload).to.deep.equal({ run_id: request.run_id, check: true });
+        expect(state().stream.results).to.deep.equal(stream.results);
+        expect(state().active_run_id).to.equal(request.run_id);
+    });
+
     it('повторяет вопрос после ошибки и игнорирует кадры прекратившегося запуска', async () => {
         const bus = getPlatformBus();
         const root = shadow(await fixture(html`<public-search-page></public-search-page>`));
@@ -563,4 +607,95 @@ describe('Публичный поиск', () => {
         const turn: SearchTurn = { query: 'Кто?', mode: 'research' };
         expect(parseSearchRoute(publicSearchUrl(turn, trail))).to.deep.equal({ turn, trail });
     });
+});
+
+describe('Search transport recovery', () => {
+    const realFetch = window.fetch;
+    afterEach(() => {
+        window.fetch = realFetch;
+        resetPlatformState();
+    });
+
+    for (const issue of ['first frame lost', 'early EOF', 'forbidden', 'different task', 'broken JSON', 'idle', 'offline', 'expired', 'gateway timeout', 'revoked', 'cancel']) {
+        it(`sends a single question on ${issue}`, async () => {
+            resetPlatformState();
+            const bus = bootstrapTestBus({ factories: [search] });
+            const state = () => search.selectors.slice(bus.getState());
+            const requests: string[] = [];
+            const tokens: string[] = [];
+            let task = '';
+            const sse = (result: unknown) => new Response('data: ' + JSON.stringify({ result }) + '\n\n', {
+                headers: { 'content-type': 'text/event-stream' },
+            });
+            window.fetch = async (input, init) => {
+                if (String(input).endsWith('/frontend/api/public/search/session')) {
+                    requests.push('session');
+                    return Response.json({
+                        token: 'visitor-only', token_type: 'Bearer', branch_id: 'quick', flow_id: 'public_search',
+                        expires_at: issue === 'expired' ? '2000-01-01T00:00:00Z' : '2099-01-01T00:00:00Z', embed_id: 'search', remaining_units: 19, research_units: 5,
+                    });
+                }
+                if (!String(input).includes('/flows/')) return realFetch(input, init);
+                const rpc = JSON.parse(String(init?.body)) as {
+                    method: string; params: { id?: string; message?: { taskId: string } };
+                };
+                requests.push(rpc.method);
+                tokens.push(new Headers(init?.headers).get('authorization') + '/' + init?.credentials);
+                const contextId = request.run_id;
+                if (rpc.method === 'SendStreamingMessage') {
+                    task = rpc.params.message?.taskId ?? '';
+                    if (issue === 'first frame lost') throw new TypeError('connection reset');
+                    if (issue === 'gateway timeout') return new Response('lost response', { status: 504 });
+                    if (issue === 'forbidden') return Response.json({ error: { message: 'denied' } }, { status: 403 });
+                    if (issue === 'broken JSON') return new Response('data: !\n\n', { headers: { 'content-type': 'text/event-stream' } });
+                    return sse({ task: { id: task, contextId, status: { state: 'TASK_STATE_SUBMITTED' } } });
+                }
+                if (issue === 'revoked') return new Response('revoked', { status: 403 });
+                if (issue === 'offline' && requests.length <= 4) throw new TypeError('lost connection');
+                if ((issue === 'idle' || issue === 'expired') && requests.length <= 4) return sse({ task: { id: task, contextId, status: { state: 'TASK_STATE_WORKING' } } });
+                return sse({ task: {
+                    id: issue === 'different task' ? 'other' : rpc.params.id, contextId,
+                    status: { state: 'TASK_STATE_COMPLETED' },
+                    artifacts: [{ artifactId: 'state', parts: [{ mediaType: 'application/json', data: {
+                        serp_completed: { ...stream, markdown_sources: 'Example', file_context: '' },
+                    } }] }],
+                } });
+            };
+            dispatch(search.events.REQUESTED, request);
+            if (issue === 'cancel') {
+                await waitUntil(() => state().stream.task_primed);
+                dispatch('frontend/public_search_run/reset', {});
+                await new Promise(resolve => setTimeout(resolve, 500));
+            }
+            await waitUntil(() => !state().busy, 'search not settled', { timeout: 3500 });
+            const interrupted = ['idle', 'offline', 'expired'].includes(issue);
+            const reads = interrupted ? 2 : ['forbidden', 'broken JSON', 'cancel'].includes(issue) ? 0 : 1;
+            expect(requests).to.deep.equal(['session', 'SendStreamingMessage', ...Array(reads).fill('SubscribeToTask')]);
+            expect(tokens).to.deep.equal(Array(reads + 1).fill('Bearer visitor-only/omit'));
+            expect(task).to.not.equal('');
+            if (interrupted) {
+                expect(state().error_kind).to.equal('search_check_result');
+                expect(state().stream).to.deep.include({ query: request.query, remaining_units: 19 });
+                expect(JSON.stringify(state())).not.to.include('visitor-only');
+                dispatch(search.events.REQUESTED, { run_id: request.run_id, check: true });
+                await waitUntil(() => !state().busy);
+                if (issue === 'expired') {
+                    expect(state().error_kind).to.equal('search_check_expired');
+                    expect(requests).to.have.length(4);
+                    return;
+                }
+                expect(requests).to.deep.equal(['session', 'SendStreamingMessage', ...Array(3).fill('SubscribeToTask')]);
+                expect(tokens).to.deep.equal(Array(4).fill('Bearer visitor-only/omit'));
+                expect(state().recent).to.have.length(1);
+            }
+            if (issue === 'revoked') expect(state().error_kind).to.equal('search_check_expired');
+            if (interrupted || issue === 'early EOF' || issue === 'first frame lost' || issue === 'gateway timeout') {
+                expect(state().stream).to.deep.include({ completed: true, task_id: task, answer: stream.answer, remaining_units: 19 });
+            } else {
+                expect(state().stream.completed).to.equal(false);
+                expect(state().stream.answer).to.equal('');
+                if (issue !== 'cancel') expect(state().error_kind).not.to.equal('');
+            }
+        });
+    }
 });

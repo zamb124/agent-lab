@@ -34,7 +34,15 @@ Router доступен приложениям по `http://router:8030`. При
 
 В [`values.yaml`](helm/agent-lab/values.yaml): `inference.nodeName: master`, `gpuNodeNames: [master]`. Под получает `nvidia.com/gpu: 1`. Taint `dedicated=gpu` не используется.
 
+### Квота публичного поиска
+
+Перед сменой формата гостевой сессии примените [миграцию базы Flows](../migrations/flows/0033_search_reservations.py). Обновляйте frontend и Flows согласованно. При первом переходе остановите выдачу анонимных сессий поиска, дайте ранее выданным сессиям до 15 минут на запуск, дождитесь готовности обеих служб и возобновите выдачу. Старый токен без идентификатора резерва не запустит новый поиск. При откате также меняйте обе службы вместе. Статус принятых заданий проверяйте по исходному taskId.
+
+Счётчики старой суточной квоты в Redis истекают самостоятельно. При первом переходе для уже обращавшихся гостей откроется новое окно. Учтите дополнительный расход за неполные сутки и проверьте остаток квоты после первого запроса. Для авторизованных пользователей это окно не применяется.
+
 ### Ключи Router и прогрев моделей
+
+Для приложений, подписанных внешних вызовов и локальных моделей доступны независимые пулы `router-applications`, `router-turns` и `router-local`. [Переключение и откат](../apps/router/README.md#подписанные-запросы-flows-сервисов-и-гостей) выполняются отдельно. Prometheus собирает `/metrics` с каждого пода на порту 8030. Алерт `router-receipts-review` требует сверить журнал при неопределённом исходе, остановке повторной доставки или потере возможности сохранить квитанцию.
 
 Обычный трафик идёт через `router:8030`, пока `/ready` подтверждает доступ к службе допуска. Для прогрева Inference обращается к тем же подам через внутренний Service `router-warmup:8030`. Этот адрес доступен до готовности Frontend. Исполнитель ждёт ответа `/ready/inference` и подписывает запрос на прогрев. Оба адреса ведут в один и тот же Router с одинаковыми проверками доступа.
 
@@ -95,7 +103,7 @@ Router доступен приложениям по `http://router:8030`. При
 |------|----------|------------------------|
 | HTTP-приложения | `applications.*` → Deployments/Services из **`templates/30-apps/`** | Имена в **`EXPECTED_DEPLOYMENTS`** в [`deploy/scripts/cluster-health.sh`](scripts/cluster-health.sh) должны совпадать с включёнными сервисами (включая `secrets`, `wiki`, `worktracker`, `search`) |
 | Воркеры TaskIQ | `workers.*` → **`templates/40-workers/`** | Те же имена в **`EXPECTED_DEPLOYMENTS`** (`flows-worker`, `scheduler`, `rag-worker`, `sync-worker`, `networkle-worker`, `networkle-summary-worker`, `idle-worker`, `search-worker`). Health также ловит OOM/`worker-0 is dead` у idle/search |
-| Router | `templates/30-apps/router.yaml` | Обязателен для локальных и внешних моделей |
+| Router | `templates/30-apps/router.yaml` | Список обязательных Deployment задаёт аннотация `linnex.io/router-readers` сервиса `router`. [Переключение и возврат](../apps/router/README.md#отключение-общего-router) проверяют отдельно от смены прав. |
 | Inference | `inference.*` → `templates/50-gpu/inference.yaml` | Проверка кластера требует реплику, когда у Router задан `ROUTER_INFERENCE_URL` |
 | Прочие деплойменты | livekit, onlyoffice, grafana и т.д. в **`templates/60-external/`**, **`70-observability/`** | Уже перечислены в **`EXPECTED_DEPLOYMENTS`** / **`EXPECTED_STATEFULSETS`** / **`EXPECTED_DAEMONSETS`** |
 
@@ -112,8 +120,7 @@ Router доступен приложениям по `http://router:8030`. При
 
 | Скрипт | Где запускать | Назначение |
 |---|---|---|
-| [`bootstrap-master.sh`](scripts/bootstrap-master.sh) | master под root | hostname, harden-ssh, NVIDIA (`bootstrap-nvidia.sh`), MicroK8s, аддоны, лейбл GPU, Docker Engine (`bootstrap-host-docker.sh`) |
-| [`bootstrap-host-docker.sh`](scripts/bootstrap-host-docker.sh) | master под root | Docker CE рядом с MicroK8s, сокет `/var/run/docker.sock` для `sandbox` |
+| [`bootstrap-master.sh`](scripts/bootstrap-master.sh) | master под root | hostname, harden-ssh, NVIDIA (`bootstrap-nvidia.sh`), MicroK8s, аддоны, лейбл GPU |
 | [`kubeconfig-for-github-actions.sh`](scripts/kubeconfig-for-github-actions.sh) | локально / master | base64 kubeconfig с `https://77.91.94.127:16443` для `KUBECONFIG_B64` |
 | [`bootstrap-nvidia.sh`](scripts/bootstrap-nvidia.sh) | master под root | NVIDIA driver + toolkit + containerd drop-in (exit 10 = reboot) |
 | [`setup-wildcard-tls.sh`](scripts/setup-wildcard-tls.sh) | локально / master / CI | `cert-manager-webhook-regru` + ClusterIssuer `letsencrypt-prod-dns01` + Certificate `platform-tls` |

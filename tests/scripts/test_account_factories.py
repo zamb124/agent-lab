@@ -26,6 +26,23 @@ async def test_parallel_company_creation_keeps_every_member(unique_id: str) -> N
     assert company.owner_user_id in members
 
 
+async def test_adding_a_member_preserves_platform_model_selection(unique_id: str) -> None:
+    company_id = f"platform-{unique_id}"
+    await ensure_test_company_member(
+        company_id=company_id, company_name="Platform", user_id=f"owner-{unique_id}",
+        roles=["owner"], platform_llm=True,
+    )
+    original = await Company.get(company_id)
+    assert original and "ai_providers" not in original.metadata
+    member = f"member-{unique_id}"
+    await ensure_test_company_member(
+        company_id=company_id, company_name="Platform", user_id=member, roles=["member"],
+    )
+    current = await Company.get(company_id)
+    assert current and current.members[member] == ["member"]
+    assert current.metadata == original.metadata
+
+
 def test_reject_overlapping_accounts(accounts: Accounts) -> None:
     first, second = accounts.primary, accounts.secondary
     with pytest.raises(ValueError, match="distinct IDs"):

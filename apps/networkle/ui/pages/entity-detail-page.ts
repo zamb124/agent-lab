@@ -984,11 +984,13 @@ export class NetworkleEntityDetailPage extends PlatformPage {
     }
 
     _renderRelationsTab(_entity: Record<string, unknown>): TemplateResult {
+        if (!this._card) return html`<platform-empty-state loading></platform-empty-state>`;
         const rows = this._neighborRowsForDetail();
         return html`
             <div class="card-section">
                 <p class="section-title">${this.t('entity_detail_page.section_neighbors')}</p>
                 <networkle-related-neighbor-rows
+                    .scope=${this.itemId}
                     .rows=${rows}
                     .entityTypeRows=${this._entityTypesCatalogRows()}
                     .emptyText=${this.t('entity_detail_page.empty_neighbors')}

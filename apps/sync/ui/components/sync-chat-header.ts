@@ -10,7 +10,7 @@
 
 import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
 import { inlineIconAction } from '@platform/lib/styles/shared/button.styles.js';
-import { changedValue } from '@platform/lib/styles/shared/records.styles.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { statusDot } from '@platform/lib/styles/shared/badge.styles.js';
 import { regularIconAction, inlineActionRow } from '@platform/lib/styles/shared/button.styles.js';
 import { priceActionStyles } from '@platform/lib/styles/shared/price-action.styles.js';
@@ -60,6 +60,7 @@ export class SyncChatHeader extends PlatformElement {
     declare _headerMobile: boolean;
 
     static override styles: CSSResultGroup = [
+        changeStyles,
         PlatformElement.styles,
         css`
         ${priceActionStyles}
@@ -108,9 +109,9 @@ export class SyncChatHeader extends PlatformElement {
             gap: 2px;
         }
         .title-line { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+        .notification-state { display: inline-flex; flex: none; padding: var(--space-1); color: var(--text-secondary); }
         .restore-change { ${inlineIconAction} flex: none; color: var(--accent); }
         .title[data-remote-change] {
-            ${changedValue}
             width: fit-content;
             max-width: 100%;
             padding-inline: var(--space-2);
@@ -433,7 +434,14 @@ export class SyncChatHeader extends PlatformElement {
                                     }) !== null;
                                 },
                             } : undefined,
-                    )}</div>
+                    )}${changeHighlight(channel.channel_id, String(!!channel.notifications_muted), changed => {
+                        if (!changed && !channel.notifications_muted) return html``;
+                        const label = this.t(channel.notifications_muted ? 'channel_notifications.muted' : 'channel_notifications.enabled');
+                        return html`<span class="notification-state" role="img" ?data-remote-change=${changed}
+                            aria-label=${label} title=${label}>
+                            <platform-icon name=${channel.notifications_muted ? 'volume-off' : 'volume-up'} size="16"></platform-icon>
+                        </span>`;
+                    })}</div>
                     ${chatSubtitle(subtitle, peer, key => this.t(key))}
                 </div>
             `}

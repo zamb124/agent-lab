@@ -22,6 +22,11 @@ from apps.stock.models.enums import (
     ReflexPoint,
     StockDecisionStatus,
 )
+from apps.stock.models.events import (
+    STOCK_DECISION_CHANGED,
+    StockJournalChangedPayload,
+    company_event,
+)
 from core.lanes import LaneOutcome, LaneRun, LaneScope, run_in_lanes
 from core.models.platform_model import PlatformModel, instant_field
 from core.utils.time import utcnow
@@ -120,7 +125,11 @@ class StockDecision(PlatformModel):
 
         async def body(_scope: LaneScope) -> LaneOutcome[Self]:
             created = await cls.objects.create(instance=decision)
-            return LaneOutcome(result=created, events=[])
+            event = company_event(
+                STOCK_DECISION_CHANGED, StockJournalChangedPayload(company_id=company_id),
+                company_id=company_id, actor_user_id=actor_user_id,
+            )
+            return LaneOutcome(result=created, events=[event])
 
         return await run_in_lanes(
             [stock_warehouse_lane(company_id, warehouse_id)],

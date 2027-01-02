@@ -59,6 +59,11 @@ export function recordField(value: unknown, label: string): Record<string, unkno
     return value;
 }
 
+/** Optional display metadata only. Required fields use recordField. */
+export function recordOrEmpty(value: unknown): Record<string, unknown> {
+    return isPlainRecord(value) ? value : {};
+}
+
 export function stringField(value: unknown): string | null {
     return typeof value === 'string' && value.length > 0 ? value : null;
 }

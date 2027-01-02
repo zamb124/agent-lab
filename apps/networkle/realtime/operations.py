@@ -14,6 +14,7 @@ from apps.networkle.color_palette import assign_color_from_palette
 from apps.networkle.constants_graph import NOTE_ROOT_ENTITY_TYPE_ID
 from apps.networkle.di import Di
 from apps.networkle.entity_type_list_filter import resolve_list_entity_query_pair
+from apps.networkle.events import publish_catalog_changed
 from apps.networkle.integrations.protocol import NamespaceIntegrationConnector
 from apps.networkle.models.access_request import AccessRequest
 from apps.networkle.models.access_request_models import (
@@ -2187,6 +2188,7 @@ async def op_relationships_create(
         created = await Relationship.create(relationship)
     except UniqueViolationError:
         raise_conflict(PlatformConflictError("Relationship already exists"))
+    await publish_catalog_changed(scope.company_id, "relationships")
     return created
 
 
@@ -2198,7 +2200,7 @@ async def op_relationships_remove(
 ) -> None:
     _ = user
     _ = di
-    _ = _company_scope()
+    scope = _company_scope()
     relationship = await Relationship.get(payload.relationship_id)
     if relationship is not None:
         await di.entity_service.require_mutable_relationship(
@@ -2207,6 +2209,7 @@ async def op_relationships_remove(
     deleted = await Relationship.delete_by_id(payload.relationship_id)
     if not deleted:
         raise_not_found(PlatformNotFoundError("Relationship not found"))
+    await publish_catalog_changed(scope.company_id, "relationships")
 
 
 async def op_relationship_types_list(

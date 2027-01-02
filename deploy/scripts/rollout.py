@@ -21,6 +21,7 @@ from deploy.scripts.platform_secrets import BINDINGS, PROTECTED, live_secret, me
 GROUP_SIZE = 5
 SURGE_MEMORY_MI = 1024
 SURGE_CPU_M = 500
+ROUTER_READERS = {"router-applications", "router-turns", "router-local"}
 
 
 class Options(argparse.Namespace):
@@ -110,7 +111,7 @@ def workloads(manifest: str) -> dict[str, Workload]:
         if not name:
             raise ValueError("Unnamed deployment")
         component = obj["metadata"].get("labels", {}).get("app.kubernetes.io/component")
-        if component not in ("application", "worker", "gpu-inference") and name not in ("router", "router-applications"):
+        if component not in ("application", "worker", "gpu-inference") and name not in {"router", *ROUTER_READERS}:
             continue
         if name in result:
             raise ValueError(f"Duplicate deployment: {name}")
@@ -125,9 +126,27 @@ def groups(
     current: dict[str, Workload], target: dict[str, Workload], paused: set[str] | None = None,
 ) -> Iterator[tuple[str, ...]]:
     pending = {name for name, item in target.items() if name not in current or current[name].template != item.template}
+    if current and "router" in current and "router" not in target:
+        # Services are switched in the first Helm phase. Do not remove the last
+        # shared reader while the dedicated workloads are still being created.
+        required = ROUTER_READERS & target.keys()
+        if missing := required - current.keys():
+            raise ValueError(f"Deploy dedicated Router readers before retirement: {sorted(missing)}")
+        for name in current.keys() & target.keys():
+            for pool in ("LOCAL", "TURNS"):
+                field = f"SERVER__ROUTER_{pool}_URL"
+                if field in target[name].manifest and field not in current[name].manifest:
+                    raise ValueError(f"Switch {name} to the dedicated Router before retirement")
     if not pending or not current:
         yield tuple(sorted(pending))
         return
+    if "router" in pending and "router" not in current and "router-applications" in current:
+        # During rollback /ready on the shared Router needs the restored control API.
+        if (ROUTER_READERS & current.keys()) - target.keys():
+            raise ValueError("Restore the shared Router before retiring dedicated readers")
+        if "frontend" in pending:
+            pending.remove("frontend")
+            yield ("frontend",)
     workers = {name for name in pending if target[name].component == "worker"}
     gpu = {name for name in pending if target[name].component == "gpu-inference"}
     # Router must be ready before GPU warm-up. Publish the new SPA after its APIs.
@@ -140,11 +159,11 @@ def groups(
         {"router", "realtime", "secrets", "browser", "voice"},
         gpu | {"sync", "geo", "office"},
         {"wiki", "worktracker", "search", "flows", "rag"},
-        pending - workers - {"frontend", "router-applications"},
+        pending - workers - {"frontend"} - ROUTER_READERS,
         workers - {"scheduler"},
         {"frontend", "scheduler"},
         # A new reader revision is ready only after the publisher has produced a live snapshot.
-        {"router-applications"},
+        ROUTER_READERS,
     ):
         for batch in batches(group & pending, target):
             pending.difference_update(batch)

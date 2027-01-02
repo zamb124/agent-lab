@@ -4,7 +4,7 @@
 
 import { html, css, nothing } from 'lit';
 import { changeHighlight } from '@platform/lib/platform-element/change-highlight.js';
-import { changedValue } from '@platform/lib/styles/shared/records.styles.js';
+import { changeStyles } from '@platform/lib/styles/shared/records.styles.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-icon.js';
 import { repeat } from 'lit/directives/repeat.js';
@@ -52,10 +52,10 @@ export class OfficeExplorerTree extends PlatformElement {
     declare expandedCatalogIds: string[];
 
     static override styles: CSSResultGroup = [
+        changeStyles,
         PlatformElement.styles,
         surfaceActionStyles,
         css`
-            .item-main[data-remote-change] { ${changedValue} }
             :host {
                 display: flex;
                 flex-direction: column;

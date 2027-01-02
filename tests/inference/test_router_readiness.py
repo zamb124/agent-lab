@@ -54,6 +54,8 @@ async def test_late_router_defers_warmup_and_publishes_once(
         try:
             with emulator_server.serve(app) as url:
                 monkeypatch.setattr(get_settings().server, "router_service_url", url)
+                # The dedicated user pool has no ready endpoints during a cold start.
+                monkeypatch.setattr(get_settings().server, "router_local_url", "http://127.0.0.1:1")
                 await prepare_placement(runtime, row, router_retry_delays=(0,) * len(ROUTER_READY_DELAYS))
                 assert checks == 12
                 deferred = await InferenceModel.require(row.model_id)

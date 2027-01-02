@@ -43,9 +43,6 @@ _FREE_VARIANT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-
 _DEFAULT_DAILY = {"requesty": 200, "openrouter": 50}
 
 
-FREE_STATUS_PREFIX = "llm:free:status"
-
-
 def _proof_ttl(llm: LLMConfig) -> int:
     return min(llm.platform_free_pool.cache_ttl_seconds, 300)
 
